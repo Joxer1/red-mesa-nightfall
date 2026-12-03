@@ -93,7 +93,7 @@ controls.pointerSpeed=0.6;
 controls.addEventListener('lock',()=>{locked=true;});
 controls.addEventListener('unlock',()=>{locked=false;});
 const startBtn=document.querySelector('#start-screen');
-startBtn.addEventListener('click',()=>{started=true;startBtn.classList.add('gone');renderer.domElement.requestPointerLock?.();});
+startBtn.addEventListener('click',()=>{started=true;startBtn.classList.add('gone');controls.lock();});
 renderer.domElement.addEventListener('click',()=>{if(started&&!locked&&innerWidth>760)controls.lock();});
 let dragging=false,lastX=0,lastY=0;
 renderer.domElement.addEventListener('touchstart',e=>{if(e.touches.length){dragging=true;lastX=e.touches[0].clientX;lastY=e.touches[0].clientY;}},{passive:true});
@@ -111,7 +111,7 @@ const inspectFloor=new THREE.Mesh(new THREE.CircleGeometry(2.7,8),new THREE.Mesh
 let inspectModel=null,inspectAngle=0,inspectDrag=false,inspectLastX=0;
 function setInspectModel(source){if(inspectModel)inspectScene.remove(inspectModel);inspectModel=source?.clone(true)||null;if(!inspectModel)return;inspectModel.position.set(0,0,0);inspectModel.rotation.y=Math.PI;inspectModel.traverse(o=>{if(o.isMesh){o.material=o.material.clone();o.material.side=THREE.DoubleSide;}});inspectScene.add(inspectModel);const b=new THREE.Box3().setFromObject(inspectModel);const size=b.getSize(new THREE.Vector3());const center=b.getCenter(new THREE.Vector3());inspectModel.position.sub(center);inspectModel.position.y+=size.y/2;inspectCamera.position.set(0,Math.max(size.y*.55,1.35),Math.max(4.2,size.y*2.2));inspectCamera.lookAt(0,size.y*.48,0);}
 gulPromise.then(model=>{if(model){inspectButton.disabled=false;setInspectModel(model);}});
-inspectButton.addEventListener('click',()=>{inspectPanel.classList.toggle('hidden');if(inspectPanel.classList.contains('hidden')){if(locked)renderer.domElement.requestPointerLock?.();}else if(document.pointerLockElement)document.exitPointerLock();});
+inspectButton.addEventListener('click',()=>{inspectPanel.classList.toggle('hidden');if(inspectPanel.classList.contains('hidden')){if(locked)controls.lock();}else controls.unlock();});
 inspectClose.addEventListener('click',()=>inspectPanel.classList.add('hidden'));
 inspectCanvas.addEventListener('pointerdown',e=>{inspectDrag=true;inspectLastX=e.clientX;inspectCanvas.setPointerCapture(e.pointerId);});
 inspectCanvas.addEventListener('pointermove',e=>{if(inspectDrag&&inspectModel){inspectAngle+=(e.clientX-inspectLastX)*.012;inspectLastX=e.clientX;inspectModel.rotation.y=Math.PI+inspectAngle;}});
