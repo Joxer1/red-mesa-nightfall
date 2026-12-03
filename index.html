@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#090b0d" />
+    <title>RED MESA — Gece Vardiyası</title>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="hud">
+      <div class="brand">RED MESA <span>GECE VARDİYASI</span></div>
+      <div class="objective"><span class="dot"></span><span id="objective">İstasyona ulaş</span></div>
+      <div class="hint" id="hint">WASD hareket · Fare bakış · E etkileşim</div>
+      <button id="inspect-button" class="inspect-button" disabled>GÜL'Ü İNCELE</button>
+      <section id="inspect-panel" class="inspect-panel hidden">
+        <header><div><b>KARAKTER ARŞİVİ</b><span>GÜL · OYUNCU KARAKTERİ</span></div><button id="inspect-close" aria-label="Kapat">×</button></header>
+        <canvas id="inspect-canvas"></canvas>
+        <footer>MODELİ SÜRÜKLEYEREK DÖNDÜR</footer>
+      </section>
+      <div class="crosshair">+</div>
+      <div id="interaction" class="interaction hidden">[ E ] <span></span></div>
+      <button id="start-screen" class="start-screen"><b>RED MESA</b><span>SON GECE VARDİYASI</span><small>BAŞLAMAK İÇİN TIKLA</small></button>
+      <div id="mobile-controls" class="mobile-controls">
+        <div class="pad">
+          <button data-key="w">▲</button><div><button data-key="a">◀</button><button data-key="s">▼</button><button data-key="d">▶</button></div>
+        </div>
+        <button id="mobile-use">E<br><small>KULLAN</small></button>
+      </div>
+      <div id="message" class="message hidden"></div>
+      <div class="vignette"></div><div class="grain"></div><div class="scanlines"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
