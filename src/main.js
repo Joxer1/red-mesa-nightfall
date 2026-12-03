@@ -89,14 +89,25 @@ const keys=new Set(); addEventListener('keydown',e=>{keys.add(e.key.toLowerCase(
 let yaw=0,pitch=0,locked=false,started=false;
 const startBtn=document.querySelector('#start-screen');
 startBtn.addEventListener('click',()=>{started=true;startBtn.classList.add('gone');renderer.domElement.requestPointerLock?.();});
-document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(locked){lastMouseX=null;lastMouseY=null;}});
-let lastMouseX=null,lastMouseY=null;
+let lastMouseX=null,lastMouseY=null,ignoreFirstLockedMove=false;
+document.addEventListener('pointerlockchange',()=>{
+ locked=document.pointerLockElement===renderer.domElement;
+ lastMouseX=null;lastMouseY=null;
+ if(locked)ignoreFirstLockedMove=true;
+});
 document.addEventListener('mousemove',e=>{
  if(!started)return;
  if(!locked&&e.target!==renderer.domElement){lastMouseX=null;lastMouseY=null;return;}
- const dx=locked?e.movementX:(lastMouseX===null?0:e.clientX-lastMouseX);
- const dy=locked?e.movementY:(lastMouseY===null?0:e.clientY-lastMouseY);
+ let dx,dy;
+ if(locked){
+  dx=e.movementX||0;dy=e.movementY||0;
+  if(ignoreFirstLockedMove){ignoreFirstLockedMove=false;if(Math.abs(dx)>80||Math.abs(dy)>80)return;}
+ }else{
+  dx=lastMouseX===null?0:e.clientX-lastMouseX;
+  dy=lastMouseY===null?0:e.clientY-lastMouseY;
+ }
  lastMouseX=e.clientX;lastMouseY=e.clientY;
+ dx=THREE.MathUtils.clamp(dx,-80,80);dy=THREE.MathUtils.clamp(dy,-80,80);
  yaw-=dx*.0012;
  pitch=THREE.MathUtils.clamp(pitch-dy*.0012,-1.15,1.15);
 });
