@@ -77,8 +77,8 @@ function loadObj(path, position, scale, opts={}) { return new Promise(resolve=>o
      const m=new THREE.MeshStandardMaterial({color:hasColor?0xffffff:(opts.color||0x77736a), vertexColors:hasColor, roughness:1, flatShading:true});c.material=m;c.castShadow=true;c.receiveShadow=true;
    }); scene.add(obj); resolve(obj);
  },undefined,()=>resolve(null))); }
-const gulPromise=loadObj('/assets/gul.obj',[-16,0,-4],1.05,{rotation:Math.PI});
-const cashierPromise=loadObj('/assets/cashier.obj',[-18,0,-9.1],1.0,{rotation:0});
+const gulPromise=loadObj(import.meta.env.BASE_URL + 'assets/gul.obj',[-16,0,-4],1.05,{rotation:Math.PI});
+const cashierPromise=loadObj(import.meta.env.BASE_URL + 'assets/cashier.obj',[-18,0,-9.1],1.0,{rotation:0});
 const hero= new THREE.Group(); scene.add(hero); hero.position.set(0,0,8);
 const playerLamp=new THREE.SpotLight(0xe9dfc7,24,25,Math.PI/5,0.38,1.4); playerLamp.position.set(0,0,0);playerLamp.target.position.set(0,0,-1);camera.add(playerLamp);camera.add(playerLamp.target);scene.add(camera);
 // Ambient dust motes
