@@ -89,8 +89,17 @@ const keys=new Set(); addEventListener('keydown',e=>{keys.add(e.key.toLowerCase(
 let yaw=0,pitch=0,locked=false,started=false;
 const startBtn=document.querySelector('#start-screen');
 startBtn.addEventListener('click',()=>{started=true;startBtn.classList.add('gone');renderer.domElement.requestPointerLock?.();});
-document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;});
-document.addEventListener('mousemove',e=>{if(locked){yaw-=e.movementX*.0017; pitch=THREE.MathUtils.clamp(pitch-e.movementY*.0017,-1.15,1.15);}});
+document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(locked){lastMouseX=null;lastMouseY=null;}});
+let lastMouseX=null,lastMouseY=null;
+document.addEventListener('mousemove',e=>{
+ if(!started)return;
+ if(!locked&&e.target!==renderer.domElement){lastMouseX=null;lastMouseY=null;return;}
+ const dx=locked?e.movementX:(lastMouseX===null?0:e.clientX-lastMouseX);
+ const dy=locked?e.movementY:(lastMouseY===null?0:e.clientY-lastMouseY);
+ lastMouseX=e.clientX;lastMouseY=e.clientY;
+ yaw-=dx*.0012;
+ pitch=THREE.MathUtils.clamp(pitch-dy*.0012,-1.15,1.15);
+});
 renderer.domElement.addEventListener('click',()=>{if(started&&!locked&&innerWidth>760)renderer.domElement.requestPointerLock?.();});
 let dragging=false,lastX=0,lastY=0;
 renderer.domElement.addEventListener('touchstart',e=>{if(e.touches.length){dragging=true;lastX=e.touches[0].clientX;lastY=e.touches[0].clientY;}},{passive:true});
