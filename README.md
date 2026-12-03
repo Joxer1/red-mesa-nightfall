@@ -19,3 +19,9 @@ Masaüstünde ekrana tıklayıp fare kilidini açın; WASD ile yürüyün, farey
 - Kaynak OBJ’ler: Gül ve kasiyer. Mert ile Kızıl için Blender üretim betikleri `tools/` içinde; daha sonra animasyon rig’i/GLB üretimi yapılabilir.
 
 Bu henüz çevrimiçi çok oyunculu veya Android mağaza paketi içermez. Bunlar sonraki geliştirme aşamalarında bağlanacak.
+
+## Browser build
+
+After the first GitHub Pages deployment, play at: https://joxer1.github.io/red-mesa-nightfall/
+
+Every push to `main` builds and publishes the site automatically. Refresh that page after deployment completes to load the latest version.
