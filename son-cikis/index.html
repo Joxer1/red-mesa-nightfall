@@ -353,8 +353,25 @@ function startCharacterAnimation(instance,gltf,clipName,fade=0.22) {
   if(!clip)return null;
   const action=mixer.clipAction(clip);
   action.play();
-  animatedMixers.push({mixer,instance,clipName:String(clipName||'idle').toLowerCase(),actions:null,current:action});
+  const controller={mixer,instance,animations:gltf.animations,actions:new Map([[clip.name,action]]),current:action};
+  instance.userData.animationController=controller;
+  animatedMixers.push(controller);
   return mixer;
+}
+function setCharacterAnimation(instance,clipName) {
+  const controller=instance?.userData?.animationController;
+  if(!controller)return;
+  const clip=chooseClip(controller.animations,clipName);
+  if(!clip)return;
+  let next=controller.actions.get(clip.name);
+  if(!next){next=controller.mixer.clipAction(clip);controller.actions.set(clip.name,next);}
+  if(controller.current===next)return;
+  next.reset();
+  next.setEffectiveTimeScale(1);
+  next.fadeIn(0.18);
+  next.play();
+  if(controller.current)controller.current.fadeOut(0.18);
+  controller.current=next;
 }
 function placeModel(instance,item) {
   const pos=item.position||[0,0,0];
@@ -381,11 +398,69 @@ function addCharacterInstance(gltf,item,clipName,characterId) {
   instance.traverse(node=>{
     if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
   });
-  const mixer=startCharacterAnimation(instance,gltf,clipName);
+  startCharacterAnimation(instance,gltf,clipName);
   const entry=window.__polyManifest?.characters?.[characterId];
-  if(entry) addModelColliders(item,entry,transform);
+  if(entry) {
+    const before=collisionBoxes.length;
+    addModelColliders(item,entry,transform);
+    if(collisionBoxes.length>before)instance.userData.collider=collisionBoxes[before];
+  }
+  instance.userData.characterId=characterId;
   return instance;
 }
+const walkingAgents=[];
+const trafficVehicles=[];
+function addWalkingAgent(instance,waypoints,speed=1.05) {
+  if(!instance || !Array.isArray(waypoints) || waypoints.length<2)return;
+  setCharacterAnimation(instance,'walk');
+  walkingAgents.push({instance,waypoints,index:1,speed,collider:instance.userData.collider||null});
+}
+function updateWalkingAgents(delta) {
+  for(const agent of walkingAgents) {
+    const target=agent.waypoints[agent.index];
+    if(!target)continue;
+    const dx=target[0]-agent.instance.position.x;
+    const dz=target[1]-agent.instance.position.z;
+    const distance=Math.hypot(dx,dz);
+    if(distance<0.28) {
+      agent.index=(agent.index+1)%agent.waypoints.length;
+      continue;
+    }
+    const step=Math.min(distance,agent.speed*delta);
+    agent.instance.position.x+=dx/distance*step;
+    agent.instance.position.z+=dz/distance*step;
+    agent.instance.rotation.y=Math.atan2(dx,dz);
+    if(agent.collider) {
+      agent.collider.x=agent.instance.position.x;
+      agent.collider.z=agent.instance.position.z;
+    }
+  }
+}
+function addTrafficVehicle(models,manifest,part,x,z,direction,speed) {
+  const gltf=models.get(part),entry=manifest.parts?.[part];
+  if(!gltf || !entry)return null;
+  const instance=gltf.scene.clone(true);
+  const yaw=direction>0?Math.PI/2:-Math.PI/2;
+  const transform=placeModel(instance,{id:'road-traffic-'+trafficVehicles.length,part,position:[x,0,z],rotY:THREE.MathUtils.radToDeg(yaw)});
+  instance.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+  const size=entry.size_m||{x:2,y:1.5,z:4.7};
+  const halfX=(Math.abs(Math.cos(yaw))*size.x+Math.abs(Math.sin(yaw))*size.z)/2;
+  const halfZ=(Math.abs(Math.sin(yaw))*size.x+Math.abs(Math.cos(yaw))*size.z)/2;
+  const collider={x,z,halfX,halfZ};
+  collisionBoxes.push(collider);
+  trafficVehicles.push({instance,direction,speed,collider,minX:-165,maxX:165});
+  return instance;
+}
+function updateTraffic(delta) {
+  for(const car of trafficVehicles) {
+    car.instance.position.x+=car.direction*car.speed*delta;
+    if(car.direction>0 && car.instance.position.x>car.maxX)car.instance.position.x=car.minX;
+    else if(car.direction<0 && car.instance.position.x<car.minX)car.instance.position.x=car.maxX;
+    car.collider.x=car.instance.position.x;
+    car.collider.z=car.instance.position.z;
+  }
+}
+
 function findDoorPanels(storeObject) {
   const candidates=[];
   storeObject.traverse(node=>{
@@ -494,15 +569,22 @@ async function loadPolyMollyScene() {
     for(const item of layout.items||[]) {
       if(castByReplacement.has(item.id))continue;
       if(item.part==='human')continue;
-      const gltf=models.get(item.part);
-      const entry=manifest.parts?.[item.part];
+      const partKey=(item.part==='ground-tile' && item.params?.surface==='grass')?'ground-tile-grass':item.part;
+      const gltf=models.get(partKey);
+      const entry=manifest.parts?.[partKey];
       if(!gltf || !entry){missing++;continue;}
       const instance=gltf.scene.clone(true);
       const transform=placeModel(instance,item);
       instance.traverse(node=>{
         if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
       });
-      addModelColliders(item,entry,transform);
+      const isTraffic=(item.id==='road-sedan'||item.id==='road-pickup');
+      if(!isTraffic)addModelColliders(item,entry,transform);
+      else trafficVehicles.push({
+        instance,direction:item.id==='road-pickup'?1:-1,speed:item.id==='road-pickup'?7.2:6.6,
+        collider:{x:transform.position.x,z:transform.position.z,halfX:2.35,halfZ:1.0},
+        minX:-165,maxX:165
+      }) && collisionBoxes.push(trafficVehicles[trafficVehicles.length-1].collider);
       if(item.part==='convenience-store') {
         storePosition=transform.position.clone();
         storeRotation=transform.rotation;
@@ -532,12 +614,88 @@ async function loadPolyMollyScene() {
         position:cast.position || item?.position || [0,0,0],
         rotY:cast.rotY ?? item?.rotY ?? 0
       };
-      const character=addCharacterInstance(gltf,placement,cast.clip==='walk'?'walk':cast.clip==='run'?'run':'idle',charId);
-      if(cast.replaces==='cashier') {
-        cashierPosition=character.position.clone();
+      const requestedClip=String(cast.clip||'idle').toLowerCase();
+      const character=addCharacterInstance(gltf,placement,requestedClip,charId);
+      if(cast.replaces==='cashier')cashierPosition=character.position.clone();
+      if(cast.replaces==='patio-walk-1')addWalkingAgent(character,[[9.2,-11.9],[12.2,-10.4],[15.0,-10.7],[15.4,-8.8],[11.0,-8.5],[7.0,-9.4],[9.2,-11.9]],0.95);
+      if(cast.replaces==='patio-walk-2')addWalkingAgent(character,[[10.0,-11.6],[13.2,-10.1],[16.1,-10.6],[16.0,-8.8],[12.0,-8.1],[8.2,-9.2],[10.0,-11.6]],1.05);
+      if(cast.replaces==='diner-guest-walk-1') {
+        character.position.set(31.2,placement.position[1]||0,-9.4);
+        addWalkingAgent(character,[[31.2,-9.4],[27.5,-9.4],[23.0,-9.1],[20.8,-10.2],[24.4,-10.4],[29.5,-10.0],[31.2,-9.4]],1.0);
+      }
+      if(cast.replaces==='diner-guest-walk-2') {
+        character.position.set(32.8,placement.position[1]||0,-11.3);
+        addWalkingAgent(character,[[32.8,-11.3],[29.3,-11.2],[25.2,-10.8],[21.7,-11.5],[24.0,-12.0],[29.0,-12.1],[32.8,-11.3]],0.9);
+      }
+      if(character.userData.collider) {
+        character.userData.collider.x=character.position.x;
+        character.userData.collider.z=character.position.z;
       }
       characterCount++;
     }
+
+    // Extend the professionally-modelled road network using the same licensed
+    // road and ground GLBs; no new meshes are generated here.
+    const roadModel=models.get('road-tile');
+    const grassModel=models.get('ground-tile-grass');
+    const roadExisting=new Set((layout.items||[]).filter(x=>x.part==='road-tile').map(x=>Math.round(x.position[0])));
+    function addRoadSection(x,z,yaw) {
+      if(!roadModel)return;
+      const tile=roadModel.scene.clone(true);
+      placeModel(tile,{id:'extended-road',part:'road-tile',position:[x,-0.012,z],rotY:yaw});
+      tile.traverse(node=>{if(node.isMesh){node.receiveShadow=true;node.castShadow=true;}});
+    }
+    function addGrassSection(x,z) {
+      if(!grassModel)return;
+      const tile=grassModel.scene.clone(true);
+      placeModel(tile,{id:'roadside-grass',part:'ground-tile',position:[x,-0.006,z],rotY:0});
+    }
+    // Main highway: about 320 metres end-to-end, with linked side roads and
+    // a rear connector. The existing seven tiles remain part of the same road.
+    for(let x=-160;x<=160;x+=10) {
+      if(!roadExisting.has(x))addRoadSection(x,18,90);
+      addGrassSection(x,30);
+    }
+    for(const x of [-70,70]) {
+      for(let z=-52;z<=78;z+=10)if(z!==18)addRoadSection(x,z,0);
+    }
+    for(let x=-70;x<=70;x+=10) {
+      if(x!==-70&&x!==70)addRoadSection(x,78,90);
+      if(x!==-70&&x!==70)addRoadSection(x,-52,90);
+      addGrassSection(x,88);
+      addGrassSection(x,-64);
+    }
+    // Reuse the package's own trees to give the new verges visual landmarks.
+    const treeModel=models.get('tree');
+    if(treeModel) {
+      for(const [x,z] of [[-145,35],[-120,35],[-95,35],[-45,35],[45,35],[95,35],[120,35],[145,35],[-65,92],[65,92],[-65,-68],[65,-68]]) {
+        const tree=treeModel.scene.clone(true);
+        const t=placeModel(tree,{id:'roadside-tree',part:'tree',position:[x,0,z],rotY:(x*13)%360});
+        tree.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+        const treeEntry=manifest.parts?.tree;
+        if(treeEntry)addModelColliders({part:'tree'},treeEntry,t);
+      }
+    }
+    // Extra traffic uses downloaded vehicles and real road lanes.
+    addTrafficVehicle(models,manifest,'passenger-car',-112,16.1,1,7.8);
+    addTrafficVehicle(models,manifest,'suv',108,20.0,-1,8.6);
+    addTrafficVehicle(models,manifest,'pickup-truck',-48,20.0,1,7.1);
+    // Additional pedestrians use the pack's rigged characters and real walk clips.
+    const roadsidePedestrians=[
+      {char:'office-worker',x:-120,z:27,dir:1,speed:1.0,path:[[-120,27],[-70,27],[-20,27],[30,27],[80,27],[120,27]]},
+      {char:'student',x:120,z:33,dir:-1,speed:1.12,path:[[120,33],[70,33],[20,33],[-30,33],[-80,33],[-120,33]]},
+      {char:'camper',x:-120,z:70,dir:1,speed:0.92,path:[[-120,70],[-70,70],[-20,70],[30,70],[80,70],[120,70]]},
+      {char:'gas-attendant',x:120,z:72,dir:-1,speed:1.05,path:[[120,72],[70,72],[20,72],[-30,72],[-80,72],[-120,72]]}
+    ];
+    for(const pedestrian of roadsidePedestrians) {
+      const gltf=characters.get(pedestrian.char);
+      if(!gltf)continue;
+      const item={id:'roadside-pedestrian',position:[pedestrian.x,0,pedestrian.z],rotY:pedestrian.dir>0?90:-90};
+      const person=addCharacterInstance(gltf,item,'walk',pedestrian.char);
+      addWalkingAgent(person,pedestrian.path,pedestrian.speed);
+      characterCount++;
+    }
+    note.textContent='Yollar ve çevre genişletildi · hareketli trafik ve yayalar hazırlanıyor';
 
     // Player view is driven by a genuine rigged walk/run/idle skeleton instead
     // of artificial camera-shake. The body mesh is hidden to retain first-person view.
@@ -599,7 +757,7 @@ async function loadPolyMollyScene() {
     );
     warm.position.set(mapCentre.x,5,mapCentre.z);
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
-    note.textContent='Low-poly sahne hazır · '+placed+' model yerleştirildi · '+characterCount+' rigli karakter';
+    note.textContent='Low-poly sahne hazır · '+placed+' özgün yerleşim · '+characterCount+' rigli karakter · geniş yol ağı';
     mapReady=true;
   } catch(error) {
     console.error('Low-poly harita yüklenemedi:',error);
@@ -1142,6 +1300,8 @@ function animate() {
     updatePlayerRig(delta,false,false);
   }
 
+  updateWalkingAgents(delta);
+  updateTraffic(delta);
   for(const entry of animatedMixers)entry.mixer.update(delta);
   sendOnlineState(performance.now());
   smoothRemotePlayers(delta);
