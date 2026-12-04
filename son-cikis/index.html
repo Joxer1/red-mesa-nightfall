@@ -50,7 +50,7 @@
 #character-options select{width:100%;min-width:0;padding:10px;background:#15191a;color:#f0e4d0;border:1px solid #80613d;font:inherit;font-size:12px}
 #character-options input[type=color]{width:100%;height:38px;padding:3px;background:#15191a;border:1px solid #80613d;cursor:pointer}
 #character-help{font-size:10px;line-height:1.5;color:#938675}
-#cross{display:none}
+#cross{display:block}
 #panel{width:min(680px,94vw);max-height:94vh;overflow-y:auto}
 @media(max-width:520px){#character-setup{grid-template-columns:112px 1fr;gap:10px;padding:9px}#character-preview{width:112px;height:150px}#character-options select{font-size:10px;padding:8px}}
 #shift-task{margin-top:7px;color:#f1c78e}
@@ -136,10 +136,10 @@ playerBody.rotation.y = SPAWN_YAW;
 scene.add(playerBody);
 
 const pitchPivot = new THREE.Object3D();
-pitchPivot.position.set(0, 1.7, 0);
+pitchPivot.position.set(0, 1.58, 0); // eye height for the selected avatar
 playerBody.add(pitchPivot);
-scene.add(camera);
-camera.position.set(0,2.17,4.25);
+pitchPivot.add(camera);
+camera.position.set(0,0,0);
 camera.rotation.set(0,0,0);
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -614,7 +614,11 @@ function makePlayerAvatar(characters,id,color){
   playerRig.actions={};playerRig.currentAction=null;playerRig.head=null;playerRig.handBone=null;
   const avatar=cloneCharacter(gltf);
   avatar.traverse(node=>{
-    if(node.isSkinnedMesh){node.visible=true;node.castShadow=true;node.receiveShadow=true;}
+    if(node.isSkinnedMesh){
+      // Keep the torso, arms, hands and legs visible; hide only head/neck to avoid camera clipping.
+      node.visible=!/^(head|neck)$/i.test(node.name||'');
+      node.castShadow=true;node.receiveShadow=true;
+    }
     if(node.isBone && /head/i.test(node.name||''))playerRig.head=node;
     if(node.isBone && /hand_R/i.test(node.name||''))playerRig.handBone=node;
   });
@@ -672,16 +676,10 @@ function populateCharacterSelection(characters){
   document.getElementById('outfit-color').addEventListener('input',event=>{selectedOutfitColor=event.target.value;refreshCharacterPreview();});
   refreshCharacterPreview();
 }
-function updateThirdPersonCamera(delta){
-  // Keep the camera centered behind the character, not over one shoulder.
-  const pitch=THREE.MathUtils.clamp(pitchPivot.rotation.x,-0.42,0.42);
-  const distance=4.25;
-  const focus=playerBody.position.clone().add(new THREE.Vector3(0,1.02,0));
-  const localOffset=new THREE.Vector3(0,1.15-Math.tan(pitch)*distance,distance);
-  const offset=localOffset.applyAxisAngle(new THREE.Vector3(0,1,0),playerBody.rotation.y);
-  const desired=focus.clone().add(offset);
-  camera.position.lerp(desired,1-Math.exp(-delta*9));
-  camera.lookAt(focus);
+function updateFirstPersonCamera(){
+  // Camera is a child of the eye-height pivot; no third-person follow offset.
+  camera.position.set(0,0,0);
+  camera.rotation.set(0,0,0);
 }
 function createStockSupply(models){
   if(stockSupplyGroup)worldMapRoot.remove(stockSupplyGroup);
@@ -1736,7 +1734,7 @@ function animate() {
   updateWalkingAgents(delta);
   updateTraffic(delta);
   if(gameActive)updateShiftSimulation(delta);
-  updateThirdPersonCamera(delta);
+  updateFirstPersonCamera();
   if(!gameActive && characterPreviewRenderer && characterPreviewScene){
     if(characterPreviewMixer)characterPreviewMixer.update(delta);
     if(characterPreviewModel)characterPreviewModel.rotation.y+=delta*0.12;
