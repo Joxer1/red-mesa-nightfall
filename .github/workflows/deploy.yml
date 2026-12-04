@@ -120,6 +120,13 @@ jobs:
           print("MCP INITIALIZED",json.dumps(init)[:1000])
           result=rpc("tools/list",{},2)
           print("TOOLS",json.dumps(result,ensure_ascii=False))
+          def call_tool(name,args,request_id):
+              return rpc("tools/call",{"name":name,"arguments":args},request_id)
+          kits=call_tool("list_kits",{},3)
+          print("KITS",json.dumps(kits,ensure_ascii=False))
+          chars=call_tool("list_characters",{},4)
+          print("CHARACTERS",json.dumps(chars,ensure_ascii=False))
+
           PY
       - name: Publish RED MESA SON CIKIS web prototype
         run: |
