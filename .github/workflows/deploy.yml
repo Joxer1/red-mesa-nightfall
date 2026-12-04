@@ -92,6 +92,23 @@ jobs:
                   raise SystemExit(f"Invalid or incomplete GLB download: {path}")
               print(f"Verified {path.name}: {path.stat().st_size:,} bytes")
           PY
+      - name: Inspect Poly Molly free asset tools
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          def rpc(method, params, request_id):
+              body=json.dumps({"jsonrpc":"2.0","id":request_id,"method":method,"params":params}).encode()
+              req=urllib.request.Request("https://polymolly.dev/mcp",data=body,headers={"Content-Type":"application/json","Accept":"application/json, text/event-stream"})
+              with urllib.request.urlopen(req,timeout=45) as response:
+                  raw=response.read().decode("utf-8")
+              if raw.startswith("data:"):
+                  raw=next(line[5:].strip() for line in raw.splitlines() if line.startswith("data:"))
+              return json.loads(raw)
+          init=rpc("initialize",{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"red-mesa","version":"1.0"}},1)
+          print("MCP INITIALIZED",json.dumps(init)[:1000])
+          result=rpc("tools/list",{},2)
+          print("TOOLS",json.dumps(result,ensure_ascii=False))
+          PY
       - name: Publish RED MESA SON CIKIS web prototype
         run: |
           mkdir -p web/son-cikis/assets
