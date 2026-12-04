@@ -43,6 +43,16 @@
 #shift-hud{display:none;position:fixed;z-index:7;top:62px;right:18px;width:min(290px,calc(100vw - 36px));padding:13px 15px;background:#090c0eea;border:1px solid #987247;color:#eee0ca;box-shadow:0 8px 28px #0009;font-size:12px;line-height:1.7;pointer-events:none}
 #shift-hud strong{display:block;margin-bottom:5px;color:#e2b477;letter-spacing:2px;font-size:12px}
 #shift-hud .shift-stat{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #ffffff18;padding-top:3px}
+#character-setup{display:grid;grid-template-columns:150px 1fr;gap:15px;align-items:center;margin:16px 0 18px;padding:13px;border:1px solid #6f583c;background:#101312;text-align:left}
+#character-preview{width:150px;height:178px;background:radial-gradient(ellipse at 50% 65%,#59452d,#101313 72%)}
+#character-options{display:grid;gap:10px;min-width:0}
+#character-options label{display:grid;gap:5px;color:#c8b89e;font-size:10px;letter-spacing:2px}
+#character-options select{width:100%;min-width:0;padding:10px;background:#15191a;color:#f0e4d0;border:1px solid #80613d;font:inherit;font-size:12px}
+#character-options input[type=color]{width:100%;height:38px;padding:3px;background:#15191a;border:1px solid #80613d;cursor:pointer}
+#character-help{font-size:10px;line-height:1.5;color:#938675}
+#cross{display:none}
+#panel{width:min(680px,94vw);max-height:94vh;overflow-y:auto}
+@media(max-width:520px){#character-setup{grid-template-columns:112px 1fr;gap:10px;padding:9px}#character-preview{width:112px;height:150px}#character-options select{font-size:10px;padding:8px}}
 #shift-task{margin-top:7px;color:#f1c78e}
 #shift-panel{display:none;position:fixed;z-index:12;left:50%;bottom:7%;transform:translateX(-50%);width:min(560px,calc(100vw - 28px));padding:19px;background:#090c0ef5;border:1px solid #bd905c;box-shadow:0 16px 55px #000d;color:#e9dfce;pointer-events:auto}
 #shift-panel h2{margin:0 0 10px;color:#e5b77a;font-size:18px;letter-spacing:2px}
@@ -58,7 +68,7 @@
   <button id="copy-room-code">KODU KOPYALA</button>
   <button id="leave-online">ODADAN ÇIK</button>
 </div><div id="overlay"></div>
-<div id="shift-hud"><strong>RED MESA · GECE VARDİYASI</strong><div class="shift-stat"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div><div id="shift-task">Görev: Rafları doldur</div></div>
+<div id="shift-hud"><strong>RED MESA · GECE VARDİYASI</strong><div class="shift-stat"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Depo kutusu</span><b id="shift-boxes">3 kutu</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div><div id="shift-task">Görev: Rafları doldur</div></div>
 <div id="shift-panel"><h2 id="shift-panel-title">MÜŞTERİ</h2><div id="shift-panel-copy"></div><div id="shift-panel-actions"></div><div id="shift-panel-hint">Seçim yapmak için düğmelere tıkla veya klavyeyi kullan.</div></div>
 
 <div id="touch-look-area" aria-label="Kamerayı döndürmek için sürükle"></div>
@@ -73,7 +83,7 @@
   </div>
 </div>
 
-<div id="start"><div id="panel"><h1>RED MESA</h1><div id="sub">NIGHT SHIFT · GAS & MART</div><p>Gece vardiyası senin. Marketin kasiyerisin.<br>Rafları doldur, müşterilerin siparişlerini al ve para üstünü eksiksiz ver.</p><p>Bazen sıradan müşteriler gelir. Bazen de geceye yakışmayan sorular soran tuhaf tipler...</p><div id="online-controls">
+<div id="start"><div id="panel"><h1>RED MESA</h1><div id="sub">NIGHT SHIFT · GAS & MART</div><p>Gece vardiyası senin. Marketin kasiyerisin.<br>Rafları doldur, müşterilerin siparişlerini al ve para üstünü eksiksiz ver.</p><p>Bazen sıradan müşteriler gelir. Bazen de geceye yakışmayan sorular soran tuhaf tipler...</p><div id="character-setup"><canvas id="character-preview" aria-label="Karakter önizlemesi"></canvas><div id="character-options"><label>KARAKTERİNİ SEÇ<select id="character-choice"><option value="gas-attendant-f">Kasiyer</option></select></label><label>KIYAFET RENGİ<input id="outfit-color" type="color" value="#a77b4d"></label><div id="character-help">Mevcut 19 low-poly karakterden seç. Kıyafet rengini değiştir; oyunda tüm bedenin, kolların ve ellerin görünür.</div></div></div><div id="online-controls">
   <div id="online-title">ÇOK OYUNCULU · 4 OYUNCUYA KADAR</div>
   <input id="player-name" maxlength="16" autocomplete="nickname" placeholder="Oyuncu adın (isteğe bağlı)">
   <div id="online-actions">
@@ -128,9 +138,9 @@ scene.add(playerBody);
 const pitchPivot = new THREE.Object3D();
 pitchPivot.position.set(0, 1.7, 0);
 playerBody.add(pitchPivot);
-pitchPivot.add(camera);
-camera.position.set(0, 0, 0);
-camera.rotation.set(0, 0, 0);
+scene.add(camera);
+camera.position.set(0,2.2,4.0);
+camera.rotation.set(0,0,0);
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setSize(innerWidth, innerHeight);
@@ -329,16 +339,25 @@ function resolvePlayerCollision(previousX,previousZ) {
   p=pushOutOfColliders(p.x,desiredZ);
   playerBody.position.set(p.x,playerBody.position.y,p.z);
 }
-const storeDoor={open:false,progress:0,target:0,panels:[],position:new THREE.Vector3(),yaw:0};
+const storeDoor={open:false,progress:0,target:0,panels:[],position:new THREE.Vector3(),yaw:0,root:null,blocker:null};
 let interactionToastText='';
 let interactionToastUntil=0;
 const animatedMixers=[];
 const ACTIVE_SCENE_PARTS=new Set(['ground-tile','ground-marking','road-tile','kerb','fuel-canopy','pump-island','fuel-pump','safety-bollard','convenience-store','shelf-unit','checkout-counter','product-box','product-bottle','product-bag','fridge-cooler','shopping-basket','potted-plant','oil-display-rack','waste-bin','trash-station','price-pylon','coffee-station','ice-chest','propane-cage','delivery-pallet']);
 const shelfInteractionPoints=[];
 let checkoutPosition=null;
+let checkoutRotation=0;
 let activeCharacters=null;
-const shiftState={cash:500,stock:0,served:0,restockedShelves:new Set(),customer:null,order:null,stage:'restock',panelMode:'',changeGiven:0,nextCustomerAt:0,customerSequence:0,registerPoint:null};
-const playerRig={model:null,mixer:null,actions:{},head:null,currentAction:null,loaded:false};
+let activeModels=null;
+let stockSupplyPosition=null;
+let stockSupplyGroup=null;
+let stockSupplyMeshes=[];
+let characterPreviewRenderer=null,characterPreviewScene=null,characterPreviewCamera=null,characterPreviewModel=null,characterPreviewMixer=null;
+let selectedCharacterId='gas-attendant-f';
+let selectedOutfitColor='#a77b4d';
+let pauseMenuRequested=false;
+const shiftState={cash:500,stock:0,served:0,boxCount:3,carryingBox:false,restockedShelves:new Set(),customer:null,order:null,stage:'restock',panelMode:'',changeGiven:0,nextCustomerAt:0,nextShipmentAt:0,customerSequence:0,registerPoint:null,customerStand:null};
+const playerRig={model:null,mixer:null,actions:{},head:null,handBone:null,currentAction:null,loaded:false,carriedBox:null,characterId:null};
 let cashierPosition=null;
 let storePosition=null;
 let storeRotation=0;
@@ -480,30 +499,37 @@ function updateTraffic(delta) {
   }
 }
 
-function findDoorPanels(storeObject) {
-  const candidates=[];
-  storeObject.traverse(node=>{
-    if(node.isMesh && /door_(left|right)|door-(left|right)|sliding-door/i.test(node.name||'')) candidates.push(node);
-  });
-  return candidates.map((node,index)=>({
-    node,
-    base:node.position.clone(),
-    direction:node.position.x<0?-1:node.position.x>0?1:(index%2===0?-1:1)
-  }));
+function addDoorLeaf(root,side) {
+  const leaf=new THREE.Group();leaf.position.set(side*0.61,1.25,0);
+  const glass=new THREE.Mesh(new THREE.BoxGeometry(1.17,2.16,0.055),new THREE.MeshStandardMaterial({color:0x9bbdc1,transparent:true,opacity:0.43,roughness:0.16,metalness:0.18,side:THREE.DoubleSide}));
+  glass.position.y=0.02;
+  const frameMat=new THREE.MeshStandardMaterial({color:0x747c7a,roughness:0.55,metalness:0.7});
+  const bars=[[0,1.08,0.035,0.055,0.08],[0,-1.04,0.035,0.055,0.08],[-0.565,0,0.035,2.15,0.08],[0.565,0,0.035,2.15,0.08]];
+  leaf.add(glass);
+  for(const [x,y,w,height,d] of bars){const bar=new THREE.Mesh(new THREE.BoxGeometry(w,height,d),frameMat);bar.position.set(x,y,0.025);leaf.add(bar);}
+  const handle=new THREE.Mesh(new THREE.BoxGeometry(0.035,0.42,0.07),new THREE.MeshStandardMaterial({color:0xd4b27b,metalness:0.72,roughness:0.28}));
+  handle.position.set(side<0?0.47:-0.47,0.02,0.075);leaf.add(handle);
+  root.add(leaf);return {node:leaf,base:leaf.position.clone(),direction:side};
+}
+function installStoreDoor(storeObject,transform) {
+  storeObject.traverse(node=>{if(node.isMesh && /door_(left|right)/i.test(node.name||''))node.visible=false;});
+  const root=new THREE.Group();root.name='Working automatic sliding market doors';
+  const anchor=rotateLocalPoint(transform.position,transform.rotation,new THREE.Vector3(0,0,4.375));
+  root.position.copy(anchor);root.rotation.y=transform.rotation;scene.add(root);storeDoor.root=root;
+  storeDoor.panels=[addDoorLeaf(root,-1),addDoorLeaf(root,1)];
+  const center=rotateLocalPoint(transform.position,transform.rotation,new THREE.Vector3(0,0,4.48));
+  storeDoor.position.copy(center);storeDoor.yaw=transform.rotation;
+  const c=Math.cos(storeDoor.yaw),s=Math.sin(storeDoor.yaw);
+  storeDoor.blocker={x:center.x,z:center.z,halfX:Math.abs(c)*1.22+Math.abs(s)*0.12,halfZ:Math.abs(s)*1.22+Math.abs(c)*0.12};
+  collisionBoxes.push(storeDoor.blocker);
 }
 function updateSlidingDoor(delta) {
-  const blend=1-Math.exp(-delta*5.5);
+  const blend=1-Math.exp(-delta*7.5);
   storeDoor.progress+=(storeDoor.target-storeDoor.progress)*blend;
-  for(const panel of storeDoor.panels) {
-    panel.node.position.x=panel.base.x+panel.direction*1.35*storeDoor.progress;
-  }
+  if(Math.abs(storeDoor.progress-storeDoor.target)<0.002)storeDoor.progress=storeDoor.target;
+  for(const panel of storeDoor.panels)panel.node.position.x=panel.base.x+panel.direction*1.48*storeDoor.progress;
 }
 function toggleShopDoor() {
-  if(!storeDoor.panels.length) {
-    interactionToastText='KAPI MODELİNDE HAREKETLİ PANEL BULUNAMADI';
-    interactionToastUntil=performance.now()+2400;
-    return;
-  }
   storeDoor.open=!storeDoor.open;
   storeDoor.target=storeDoor.open?1:0;
 }
@@ -544,19 +570,12 @@ function interactWithWorld() {
   if(getDoorDistance()<2.4){toggleShopDoor();return;}
 }
 function applyStoreDoorCollision() {
-  // Door panels are real model meshes; keep a narrow moving physical volume
-  // while closed and remove it completely when the two leaves slide aside.
-  storeDoor.panels.forEach((panel,index)=>{
-    const position=panel.node.getWorldPosition(new THREE.Vector3());
-    if(!panel.collider) {
-      panel.collider={x:position.x,z:position.z,halfX:0.55,halfZ:0.10};
-      collisionBoxes.push(panel.collider);
-    }
-    panel.collider.x=position.x+panel.direction*0.55;
-    panel.collider.z=position.z;
-    panel.collider.halfX=storeDoor.open?0.01:0.55;
-    panel.collider.halfZ=0.10;
-  });
+  if(!storeDoor.blocker)return;
+  const c=Math.cos(storeDoor.yaw),s=Math.sin(storeDoor.yaw);
+  const halfWidth=storeDoor.open?0.015:1.22,halfDepth=storeDoor.open?0.015:0.12;
+  storeDoor.blocker.x=storeDoor.position.x;storeDoor.blocker.z=storeDoor.position.z;
+  storeDoor.blocker.halfX=Math.abs(c)*halfWidth+Math.abs(s)*halfDepth;
+  storeDoor.blocker.halfZ=Math.abs(s)*halfWidth+Math.abs(c)*halfDepth;
 }
 async function loadPolyMollyScene() {
   try {
@@ -622,14 +641,15 @@ async function loadPolyMollyScene() {
         collider:{x:transform.position.x,z:transform.position.z,halfX:2.35,halfZ:1.0},
         minX:-165,maxX:165
       }) && collisionBoxes.push(trafficVehicles[trafficVehicles.length-1].collider);
-      if(item.part==='shelf-unit')shelfInteractionPoints.push({id:item.id,x:transform.position.x,z:transform.position.z});
-      if(item.part==='checkout-counter')checkoutPosition=transform.position.clone();
+      if(item.part==='shelf-unit'){
+        instance.traverse(node=>{if(node.name&&node.name.toLowerCase()==='stock')node.visible=false;});
+        shelfInteractionPoints.push({id:item.id,x:transform.position.x,z:transform.position.z,instance,filled:false,rotation:transform.rotation});
+      }
+      if(item.part==='checkout-counter'){checkoutPosition=transform.position.clone();checkoutRotation=transform.rotation;}
       if(item.part==='convenience-store') {
         storePosition=transform.position.clone();
         storeRotation=transform.rotation;
-        storeDoor.position.copy(rotateLocalPoint(transform.position,transform.rotation,new THREE.Vector3(0,0,4.65)));
-        storeDoor.yaw=transform.rotation;
-        storeDoor.panels=findDoorPanels(instance);
+        installStoreDoor(instance,transform);
       }
       if(/generator/i.test(item.part) || /generator/i.test(item.id)) {
         generatorPosition=transform.position.clone();
