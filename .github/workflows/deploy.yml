@@ -126,6 +126,19 @@ jobs:
           print("KITS",json.dumps(kits,ensure_ascii=False))
           chars=call_tool("list_characters",{},4)
           print("CHARACTERS",json.dumps(chars,ensure_ascii=False))
+          def unpack_tool_result(value):
+              return json.loads(value["result"]["content"][0]["text"])
+          gas_kit=unpack_tool_result(call_tool("get_kit",{"id":"gas-station-diner"},5))
+          market_kit=unpack_tool_result(call_tool("get_kit",{"id":"supermarket"},6))
+          gas_scene=unpack_tool_result(call_tool("get_scene",{"kitId":"gas-station-diner"},7))
+          market_scene=unpack_tool_result(call_tool("get_scene",{"kitId":"supermarket"},8))
+          cashier=call_tool("build_character",{"id":"cashier","clips":["idle","walk","run","wave"],"format":"glb"},9)
+          print("GAS KIT SUMMARY",json.dumps({"id":gas_kit.get("id"),"keys":list(gas_kit.keys()),"parts":gas_kit.get("parts"),"scene":{k:gas_kit.get(k) for k in ["sampleScene","sample","layout"]}},ensure_ascii=False))
+          print("MARKET KIT SUMMARY",json.dumps({"id":market_kit.get("id"),"keys":list(market_kit.keys()),"parts":market_kit.get("parts")},ensure_ascii=False))
+          print("GAS SCENE SUMMARY",json.dumps({"keys":list(gas_scene.keys()),"sample":gas_scene},ensure_ascii=False)[:12000])
+          print("MARKET SCENE SUMMARY",json.dumps({"keys":list(market_scene.keys()),"sample":market_scene},ensure_ascii=False)[:8000])
+          print("CASHIER BUILD",json.dumps(cashier,ensure_ascii=False)[:5000])
+
 
           PY
       - name: Publish RED MESA SON CIKIS web prototype
