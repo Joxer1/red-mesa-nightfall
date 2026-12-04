@@ -365,7 +365,7 @@ function resolvePlayerCollision(previousX,previousZ) {
   p=pushOutOfColliders(p.x,desiredZ);
   playerBody.position.set(p.x,playerBody.position.y,p.z);
 }
-const storeDoor={open:false,progress:0,target:0,panels:[],position:new THREE.Vector3(),yaw:0,root:null,blocker:null};
+const storeDoor={open:false,progress:0,target:0,panels:[],position:new THREE.Vector3(),yaw:0,root:null,blocker:null,soundMoving:false};
 let interactionToastText='';
 let interactionToastUntil=0;
 const animatedMixers=[];
@@ -768,11 +768,16 @@ function updateSlidingDoor(delta) {
   storeDoor.progress+=(storeDoor.target-storeDoor.progress)*blend;
   if(Math.abs(storeDoor.progress-storeDoor.target)<0.002)storeDoor.progress=storeDoor.target;
   for(const panel of storeDoor.panels)panel.node.position.x=panel.base.x+panel.direction*1.48*storeDoor.progress;
+  const moving=Math.abs(storeDoor.progress-storeDoor.target)>0.015;
+  if(storeDoor.soundMoving && !moving){
+    storeDoor.soundMoving=false;playGameSound('slideStop');
+  }
 }
 function toggleShopDoor() {
   storeDoor.open=!storeDoor.open;
   storeDoor.target=storeDoor.open?1:0;
-  playGameSound(storeDoor.open?'doorOpen':'doorClose');
+  storeDoor.soundMoving=true;
+  playGameSound('slideStart');
 }
 function distanceTo(point) {
   return point?Math.hypot(playerBody.position.x-point.x,playerBody.position.z-point.z):Infinity;
@@ -3101,32 +3106,39 @@ let viewBobStrength=0;
 let gameSoundPools={};
 const lastGameSoundIndex={};
 const GAME_SOUND_FILES={
-  footstep:['footstep00','footstep01','footstep02','footstep03','footstep04','footstep05','footstep06','footstep07','footstep08','footstep09'],
-  pickup:['cloth1','cloth2','metalClick'],
-  place:['bookPlace1','bookPlace2'],
-  trash:['clothBelt','clothBelt2'],
-  scan:['metalClick','metalLatch'],
-  button:['metalClick'],
-  cash:['handleCoins','handleCoins2'],
-  doorOpen:['doorOpen_1','doorOpen_2'],
-  doorClose:['doorClose_1','doorClose_2'],
-  switch:['metalClick'],
-  accept:['bookOpen','bookPlace1'],
-  deny:['metalLatch'],
-  bag:['cloth1','cloth2','clothBelt']
+  walk:['cc0/walk_concrete_01.ogg','cc0/walk_concrete_02.ogg','cc0/walk_concrete_03.ogg','cc0/walk_concrete_04.ogg','cc0/walk_concrete_05.ogg'],
+  run:['cc0/run_gravel_01.wav','cc0/run_gravel_02.wav','cc0/run_gravel_03.wav','cc0/run_gravel_04.wav','cc0/run_gravel_05.wav','cc0/run_gravel_06.wav','cc0/run_gravel_07.wav','cc0/run_gravel_08.wav','cc0/run_gravel_09.wav','cc0/run_gravel_10.wav'],
+  pickup:['cc0/paper_01.ogg','cc0/paper_02.ogg','kenney-rpg-audio/cloth1.ogg'],
+  place:['kenney-rpg-audio/bookPlace1.ogg','kenney-rpg-audio/bookPlace2.ogg'],
+  trash:['cc0/paper_02.ogg','cc0/paper_03.ogg'],
+  scan:['cc0/scan_beep_01.ogg','cc0/scan_beep_02.ogg','cc0/scan_beep_03.ogg'],
+  button:['cc0/ui_click_01.ogg','cc0/ui_click_02.ogg','cc0/ui_click_03.ogg'],
+  cash:['kenney-rpg-audio/handleCoins.ogg','kenney-rpg-audio/handleCoins2.ogg'],
+  doorOpen:['kenney-rpg-audio/doorOpen_1.ogg','kenney-rpg-audio/doorOpen_2.ogg'],
+  doorClose:['kenney-rpg-audio/doorClose_1.ogg','kenney-rpg-audio/doorClose_2.ogg'],
+  slideStart:['cc0/slide_start_01.ogg','cc0/slide_start_02.ogg'],
+  slideStop:['cc0/slide_stop.ogg'],
+  switch:['cc0/switch_01.ogg','cc0/switch_02.ogg'],
+  accept:['kenney-rpg-audio/bookOpen.ogg','kenney-rpg-audio/bookPlace1.ogg'],
+  deny:['kenney-rpg-audio/metalLatch.ogg'],
+  bag:['cc0/paper_01.ogg','cc0/paper_02.ogg','cc0/paper_03.ogg'],
+  order:['cc0/ui_click_01.ogg','cc0/metal_button_01.ogg','cc0/metal_button_02.ogg'],
+  delivery:['cc0/metal_button_01.ogg','cc0/metal_button_02.ogg']
 };
 const GAME_SOUND_VOLUME={
-  footstep:0.34,pickup:0.48,place:0.50,trash:0.55,scan:0.48,
-  button:0.34,cash:0.60,doorOpen:0.48,doorClose:0.48,
-  switch:0.32,accept:0.48,deny:0.40,bag:0.48
+  walk:0.22,run:0.16,pickup:0.35,place:0.34,trash:0.34,scan:0.24,
+  button:0.22,cash:0.38,doorOpen:0.28,doorClose:0.28,
+  slideStart:0.24,slideStop:0.20,switch:0.20,accept:0.24,
+  deny:0.22,bag:0.28,order:0.24,delivery:0.32
 };
 function ensureGameAudio(){
   if(!window.Audio)return;
   for(const [event,names] of Object.entries(GAME_SOUND_FILES)){
     if(gameSoundPools[event])continue;
     gameSoundPools[event]=names.map(name=>{
-      const audio=new Audio(new URL('./assets/sfx/kenney-rpg-audio/'+name+'.ogg',window.location.href).href);
-      audio.preload='auto';audio.volume=GAME_SOUND_VOLUME[event]||0.45;return audio;
+      const relative=name.includes('/')?name:'kenney-rpg-audio/'+name+'.ogg';
+      const audio=new Audio(new URL('./assets/sfx/'+relative,window.location.href).href);
+      audio.preload='auto';audio.volume=GAME_SOUND_VOLUME[event]||0.35;return audio;
     });
   }
 }
@@ -3138,10 +3150,11 @@ function playGameSound(name){
   lastGameSoundIndex[name]=index;
   const audio=pool[index];
   try{
-    audio.pause();audio.currentTime=0;audio.volume=GAME_SOUND_VOLUME[name]||0.45;
+    audio.pause();audio.currentTime=0;audio.volume=GAME_SOUND_VOLUME[name]||0.35;
     const playback=audio.play();if(playback?.catch)playback.catch(()=>{});
   }catch(error){/* Audio is optional; missing files never stop gameplay. */}
 }
+
 
 function setPlayerAnimation(name) {
   const next=playerRig.actions[name];
@@ -3177,8 +3190,8 @@ function animate() {
     frameMoving=moved;frameSprinting=sprinting;
     if(moved){
       footstepDistance+=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ);
-      const stepLength=sprinting?0.86:1.12;
-      if(footstepDistance>=stepLength){footstepDistance%=stepLength;playGameSound('footstep');}
+      const stepLength=sprinting?1.55:1.08;
+      if(footstepDistance>=stepLength){footstepDistance%=stepLength;playGameSound(sprinting?'run':'walk');}
     }else footstepDistance=0;
     updatePlayerRig(delta,moved,sprinting);
 
