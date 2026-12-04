@@ -205,7 +205,10 @@ jobs:
           for variant_key,asset_id,item in variants:
               request_id+=1
               try:
-                  params=item.get("params",{})
+                  params=dict(item.get("params",{}))
+                  if variant_key=="convenience-store":
+                      params["cutaway"]=False
+                      params["roofUnits"]=False
                   built,_=tool("build_asset",{"id":asset_id,"params":params,"format":"glb"},request_id)
                   url=built.get("url")
                   if not url: raise RuntimeError(f"No parameterized GLB URL: {built}")
