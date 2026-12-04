@@ -356,6 +356,9 @@ const trashTosses=[];
 let checkoutPosition=null;
 let checkoutRotation=0;
 let checkoutTopY=1.05;
+let checkoutCounterRoot=null;
+let checkoutCounterLocalBounds=null;
+let checkoutCashierSide=1;
 let checkoutOrderGroup=null;
 let checkoutTerminal3D=null;
 const checkoutRaycaster=new THREE.Raycaster();
@@ -486,6 +489,58 @@ function setCharacterAnimation(instance,clipName) {
   if(controller.current)controller.current.fadeOut(0.18);
   controller.current=next;
 }
+function getLocalBoundsOfRoot(root){
+  root.updateWorldMatrix(true,true);
+  const worldBounds=new THREE.Box3().setFromObject(root);
+  const inverse=root.matrixWorld.clone().invert();
+  const localBounds=new THREE.Box3().makeEmpty();
+  for(let i=0;i<8;i++){
+    const point=new THREE.Vector3(
+      (i&1)?worldBounds.max.x:worldBounds.min.x,
+      (i&2)?worldBounds.max.y:worldBounds.min.y,
+      (i&4)?worldBounds.max.z:worldBounds.min.z
+    ).applyMatrix4(inverse);
+    localBounds.expandByPoint(point);
+  }
+  return localBounds;
+}
+function hideCheckoutScanPadMeshes(root,localBounds){
+  root.updateWorldMatrix(true,true);
+  const inverse=root.matrixWorld.clone().invert();
+  root.traverse(node=>{
+    if(!node.isMesh || !node.geometry)return;
+    const materials=Array.isArray(node.material)?node.material:[node.material];
+    const description=[node.name,...materials.map(m=>m?.name||'')].join(' ').toLowerCase();
+    const namedPad=/(conveyor|checkout.?belt|scan.?pad|scanner.?bed|rubber.?mat|cash.?mat|black.?tray)/i.test(description);
+    const worldBox=new THREE.Box3().setFromObject(node);
+    const localBox=worldBox.clone().applyMatrix4(inverse);
+    const size=localBox.getSize(new THREE.Vector3());
+    const nearTop=localBox.max.y>=localBounds.max.y-0.55;
+    const darkTop=nearTop && size.y<0.22 && size.x>0.5 && size.z>0.18 &&
+      materials.some(material=>{
+        if(!material?.color)return false;
+        const c=material.color;
+        return 0.2126*c.r+0.7152*c.g+0.0722*c.b<0.10;
+      });
+    if(namedPad || darkTop)node.visible=false;
+  });
+}
+function fitProductOnSurface(product,targetX,targetY,targetZ,maxWidth,maxDepth,maxHeight){
+  product.position.set(0,0,0);
+  product.rotation.set(0,product.userData.displayYaw||0,0);
+  product.scale.setScalar(1);
+  product.updateMatrixWorld(true);
+  const rawBounds=new THREE.Box3().setFromObject(product);
+  const rawSize=rawBounds.getSize(new THREE.Vector3());
+  const dimensions=[rawSize.x,rawSize.y,rawSize.z].map(v=>Math.max(v,0.001));
+  const scale=Math.min(maxWidth/dimensions[0],maxHeight/dimensions[1],maxDepth/dimensions[2]);
+  product.scale.setScalar(THREE.MathUtils.clamp(scale,0.05,2.5));
+  product.updateMatrixWorld(true);
+  const fittedBounds=new THREE.Box3().setFromObject(product);
+  const center=fittedBounds.getCenter(new THREE.Vector3());
+  product.position.set(targetX-center.x,targetY-fittedBounds.min.y+0.012,targetZ-center.z);
+  product.updateMatrixWorld(true);
+}
 function placeModel(instance,item) {
   const pos=item.position||[0,0,0];
   const rotation=THREE.MathUtils.degToRad(Number(item.rotY||0));
@@ -607,6 +662,7 @@ function updateSlidingDoor(delta) {
 function toggleShopDoor() {
   storeDoor.open=!storeDoor.open;
   storeDoor.target=storeDoor.open?1:0;
+  playGameSound('door');
 }
 function distanceTo(point) {
   return point?Math.hypot(playerBody.position.x-point.x,playerBody.position.z-point.z):Infinity;
@@ -637,16 +693,25 @@ function nearestShelf() {
   }
   return nearest;
 }
+function hasActiveCheckoutOrder(){
+  return Boolean(
+    shiftState.stage==='checkout' &&
+    shiftState.customer &&
+    shiftState.customer.state==='checkout' &&
+    shiftState.order &&
+    Array.isArray(shiftState.order.scanItems)
+  );
+}
 function currentInteractionPrompt() {
   if(performance.now()<interactionToastUntil)return interactionToastText;
   if(shiftState.panelMode)return '';
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
      distanceTo(shiftState.customer.instance.position)<4.0)return '[ E ] MÜŞTERİYLE KONUŞ';
-  if(shiftState.stage==='checkout' && shiftState.registerPoint &&
+  if(hasActiveCheckoutOrder() && shiftState.registerPoint &&
      distanceTo(shiftState.registerPoint)<3.6){
     const order=shiftState.order;
-    if(order && (order.scanned||0)<(order.scanItems?.length||0))
-      return '[ SOL TIK ] ÜRÜNE NİŞAN AL · BARKODU OKUT ('+(order.scanned||0)+'/'+order.scanItems.length+')';
+    if(order.scanned<order.scanItems.length)
+      return '[ SOL TIK ] ÜRÜNE NİŞAN AL · BARKODU OKUT ('+order.scanned+'/'+order.scanItems.length+')';
     return '[ SOL TIK ] FİZİKSEL POS EKRANINDAKİ TUŞLARI KULLAN';
   }
   if(shiftState.carryingBox){
@@ -668,10 +733,10 @@ function interactWithWorld() {
   if(!gameActive || shiftState.panelMode)return;
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
      distanceTo(shiftState.customer.instance.position)<4.0){openCustomerConversation();return;}
-  if(shiftState.stage==='checkout' && shiftState.registerPoint &&
+  if(hasActiveCheckoutOrder() && shiftState.registerPoint &&
      distanceTo(shiftState.registerPoint)<3.6){
     const order=shiftState.order;
-    interactionToastText=order && order.scanned<order.scanItems.length
+    interactionToastText=order.scanned<order.scanItems.length
       ?'Ürüne nişan alıp sol tıklayarak tek tek barkoddan geçir.'
       :'Fiziksel POS monitöründeki tuşlara nişan alıp sol tıkla.';
     interactionToastUntil=performance.now()+2200;return;
@@ -851,10 +916,15 @@ function populateCharacterSelection(characters){
   document.getElementById('outfit-color').addEventListener('input',event=>{selectedOutfitColor=event.target.value;refreshCharacterPreview();});
   refreshCharacterPreview();
 }
-function updateFirstPersonCamera(){
-  // Camera is a child of the eye-height pivot; no third-person follow offset.
-  camera.position.set(0,0,0);
-  camera.rotation.set(0,0,0);
+function updateFirstPersonCamera(delta=0,moving=false,sprinting=false){
+  const target=moving?1:0;
+  viewBobStrength+=(target-viewBobStrength)*(1-Math.exp(-delta*10));
+  if(moving)viewBobTime+=delta*(sprinting?15:10.5);
+  const amplitude=(sprinting?1.45:1)*viewBobStrength;
+  const vertical=Math.abs(Math.sin(viewBobTime*2))*0.024*amplitude;
+  const lateral=Math.sin(viewBobTime)*0.009*amplitude;
+  camera.position.set(lateral,vertical,0);
+  camera.rotation.set(0,0,Math.sin(viewBobTime)*0.006*amplitude);
 }
 function createOpenStockCarton(){
   const carton=new THREE.Group();
@@ -951,6 +1021,7 @@ function pickUpStockCrate(){
   playerRig.carriedCrateData=crate;
   shiftState.carryingCrate=true;
   shiftState.boxCount=Math.max(0,shiftState.boxCount-1);
+  playGameSound('pickup');
   updateShiftHud();
   interactionToastText='Koli elinde. E ile içinden ürün al; rafın yanında E ile yerleştir.';
   interactionToastUntil=performance.now()+2500;
@@ -964,6 +1035,7 @@ function pickUpStockBox(){
   crate.items.shift();
   item.mesh.parent?.remove(item.mesh);
   shiftState.carryingBox=true;
+  playGameSound('pickup');
   updateShiftHud();
   interactionToastText='Ürün avucunda. Rafın yanına gidip E ile bırak.';
   interactionToastUntil=performance.now()+1900;
@@ -1008,6 +1080,7 @@ function throwEmptyCrateIntoTrash(){
   playerRig.carriedCrate=null;
   playerRig.carriedCrateData=null;
   shiftState.carryingCrate=false;
+  playGameSound('trash');
   updateShiftHud();
   interactionToastText='Boş koli çöp kutusuna atıldı.';
   interactionToastUntil=performance.now()+1900;
@@ -1026,6 +1099,75 @@ function updateTrashTosses(delta){
     }
   }
 }
+function findShelfDisplaySurfaces(shelf){
+  if(shelf.displaySurfaces)return shelf.displaySurfaces;
+  const root=shelf.instance;
+  root.updateWorldMatrix(true,true);
+  const inverse=root.matrixWorld.clone().invert();
+  const buckets=new Map();
+  root.traverse(mesh=>{
+    if(!mesh.isMesh || !mesh.geometry?.attributes?.position)return;
+    const positions=mesh.geometry.attributes.position;
+    const indices=mesh.geometry.index;
+    const triangleCount=indices?indices.count/3:positions.count/3;
+    for(let tri=0;tri<triangleCount;tri++){
+      const ia=indices?indices.getX(tri*3):tri*3;
+      const ib=indices?indices.getX(tri*3+1):tri*3+1;
+      const ic=indices?indices.getX(tri*3+2):tri*3+2;
+      const a=new THREE.Vector3().fromBufferAttribute(positions,ia).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+      const b=new THREE.Vector3().fromBufferAttribute(positions,ib).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+      const c=new THREE.Vector3().fromBufferAttribute(positions,ic).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+      const normal=b.clone().sub(a).cross(c.clone().sub(a));
+      const area=normal.length()*0.5;
+      if(area<0.001 || normal.y/Math.max(normal.length(),0.000001)<0.78)continue;
+      const y=(a.y+b.y+c.y)/3;
+      const key=Math.round(y*32);
+      let bucket=buckets.get(key);
+      if(!bucket){
+        bucket={y:0,weight:0,area:0,minX:Infinity,maxX:-Infinity,minZ:Infinity,maxZ:-Infinity};
+        buckets.set(key,bucket);
+      }
+      bucket.y+=y*area;bucket.weight+=area;bucket.area+=area;
+      for(const p of [a,b,c]){
+        bucket.minX=Math.min(bucket.minX,p.x);bucket.maxX=Math.max(bucket.maxX,p.x);
+        bucket.minZ=Math.min(bucket.minZ,p.z);bucket.maxZ=Math.max(bucket.maxZ,p.z);
+      }
+    }
+  });
+  const bounds=getLocalBoundsOfRoot(root);
+  const surfaces=[...buckets.values()]
+    .map(item=>({...item,y:item.y/Math.max(item.weight,0.0001)}))
+    .filter(item=>{
+      const width=item.maxX-item.minX,depth=item.maxZ-item.minZ;
+      return item.area>0.055 && width>0.55 && depth>0.12 &&
+        item.y>bounds.min.y+0.12 && item.y<bounds.max.y-0.10;
+    })
+    .sort((a,b)=>a.y-b.y);
+  const unique=[];
+  for(const surface of surfaces){
+    const previous=unique[unique.length-1];
+    if(previous && Math.abs(previous.y-surface.y)<0.075 &&
+       Math.abs((previous.minX+previous.maxX)-(surface.minX+surface.maxX))<0.3){
+      previous.minX=Math.min(previous.minX,surface.minX);
+      previous.maxX=Math.max(previous.maxX,surface.maxX);
+      previous.minZ=Math.min(previous.minZ,surface.minZ);
+      previous.maxZ=Math.max(previous.maxZ,surface.maxZ);
+      previous.area+=surface.area;
+      continue;
+    }
+    unique.push({...surface});
+  }
+  if(unique.length<2){
+    const height=bounds.max.y-bounds.min.y;
+    shelf.displaySurfaces=[
+      {y:bounds.min.y+height*0.30,minX:bounds.min.x+0.12,maxX:bounds.max.x-0.12,minZ:bounds.min.z+0.10,maxZ:bounds.max.z-0.10},
+      {y:bounds.min.y+height*0.48,minX:bounds.min.x+0.12,maxX:bounds.max.x-0.12,minZ:bounds.min.z+0.10,maxZ:bounds.max.z-0.10}
+    ].filter(x=>x.maxX-x.minX>0.45 && x.maxZ-x.minZ>0.10);
+    return shelf.displaySurfaces;
+  }
+  shelf.displaySurfaces=unique;
+  return unique;
+}
 function placeCarriedBoxOnShelf(shelf){
   const product=playerRig.carriedProduct;
   const kind=playerRig.carriedProductKind;
@@ -1033,23 +1175,35 @@ function placeCarriedBoxOnShelf(shelf){
   if(!shelf.generatedProducts)shelf.generatedProducts=[];
   const slot=shelf.generatedProducts.length;
   if(slot>=PRODUCTS_PER_SHELF)return false;
+  const surfaces=findShelfDisplaySurfaces(shelf);
+  if(!surfaces.length)return false;
+  const level=Math.min(Math.floor(slot/3),surfaces.length-1);
+  const column=slot%3;
+  const surface=surfaces[level];
+  const width=surface.maxX-surface.minX;
+  const depth=surface.maxZ-surface.minZ;
+  if(width<0.45 || depth<0.08)return false;
+  const margin=Math.min(0.10,width*0.10);
+  const usableWidth=width-margin*2;
+  const targetX=surface.minX+margin+usableWidth*(column+0.5)/3;
+  const targetZ=(surface.minZ+surface.maxZ)*0.5;
+  product.userData.displayYaw=(slot%3-1)*0.10;
+  fitProductOnSurface(
+    product,targetX,surface.y,targetZ,
+    Math.min(usableWidth/3*0.76,0.36),
+    Math.min(depth*0.72,0.28),
+    kind==='product-bottle'?0.40:0.31
+  );
   product.parent?.remove(product);
   shelf.instance.add(product);
-  const column=slot%4;
-  const row=Math.floor(slot/4);
-  const level=Math.floor(row/2);
-  const depth=row%2===0?-0.19:0.19;
-  product.position.set(-0.78+column*0.52,[0.24,0.62,1.00,1.38][level],depth);
-  product.rotation.set(0,(slot%3)*0.18,0);
-  product.scale.setScalar(kind==='product-bottle'?1.18:kind==='product-box'?1.35:1.22);
   product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
   shelf.generatedProducts.push(product);
   playerRig.carriedProduct=null;
   playerRig.carriedProductKind=null;
   shiftState.carryingBox=false;
+  playGameSound('place');
   return true;
 }
-
 async function loadPolyMollyScene() {
   try {
     const [manifestResponse,layoutResponse]=await Promise.all([
@@ -1119,15 +1273,21 @@ async function loadPolyMollyScene() {
         minX:-165,maxX:165
       }) && collisionBoxes.push(trafficVehicles[trafficVehicles.length-1].collider);
       if(item.part==='shelf-unit'){
-        instance.traverse(node=>{if(node.name&&node.name.toLowerCase()==='stock')node.visible=false;});
-        shelfInteractionPoints.push({id:item.id,x:transform.position.x,z:transform.position.z,instance,filled:false,rotation:transform.rotation,generatedProducts:[]});
+        instance.traverse(node=>{
+          const name=String(node.name||'');
+          if(/(^stock$|stock.?items?|built.?in.?products?|shelf.?goods|merchandise)/i.test(name))node.visible=false;
+        });
+        shelfInteractionPoints.push({id:item.id,x:transform.position.x,z:transform.position.z,instance,filled:false,rotation:transform.rotation,generatedProducts:[],displaySurfaces:null});
       }
       if(item.part==='waste-bin' || item.part==='trash-station')
         trashPoints.push({id:item.id,position:transform.position.clone(),instance});
       if(item.part==='checkout-counter'){
         checkoutPosition=transform.position.clone();checkoutRotation=transform.rotation;
+        checkoutCounterRoot=instance;
         const counterBounds=new THREE.Box3().setFromObject(instance);
         checkoutTopY=Math.max(transform.position.y+0.72,counterBounds.max.y-0.42);
+        checkoutCounterLocalBounds=getLocalBoundsOfRoot(instance);
+        hideCheckoutScanPadMeshes(instance,checkoutCounterLocalBounds);
       }
       if(item.part==='convenience-store') {
         storePosition=transform.position.clone();
@@ -1439,9 +1599,18 @@ function spawnCheckoutOrderProducts(order){
   if(!checkoutPosition)return;
   checkoutOrderGroup=new THREE.Group();
   checkoutOrderGroup.name='Customer order on checkout counter';
-  checkoutOrderGroup.position.set(checkoutPosition.x,checkoutTopY+0.035,checkoutPosition.z);
+  checkoutOrderGroup.position.copy(checkoutPosition);
   checkoutOrderGroup.rotation.y=checkoutRotation;
   worldMapRoot.add(checkoutOrderGroup);
+  const bounds=checkoutCounterLocalBounds||new THREE.Box3(new THREE.Vector3(-1,0,-0.45),new THREE.Vector3(1,1,0.45));
+  const depth=bounds.max.z-bounds.min.z;
+  const areaMinX=bounds.min.x+0.18;
+  const areaMaxX=Math.max(areaMinX+0.55,bounds.max.x-0.95);
+  const trayWidth=Math.max(0.55,areaMaxX-areaMinX);
+  const columns=Math.min(3,Math.max(1,order.units||order.items.length));
+  const rowSpacing=Math.min(0.28,Math.max(0.18,depth*0.26));
+  const frontOffset=Math.max(0.16,depth*0.5-0.22);
+  const surfaceY=checkoutTopY-checkoutPosition.y+0.025;
   let slot=0,lineIndex=0;
   for(const line of order.items){
     const match=String(line).match(/^\s*(\d+)\s*[×x]\s*(.+)$/i);
@@ -1453,20 +1622,29 @@ function spawnCheckoutOrderProducts(order){
       const source=activeModels?.get(kind);
       let product;
       if(source)product=source.scene.clone(true);
-      else product=new THREE.Mesh(new THREE.BoxGeometry(0.26,0.22,0.22),new THREE.MeshStandardMaterial({color:0xa94b38,roughness:1,flatShading:true}));
-      const scale=kind==='product-bottle'?0.62:kind==='product-box'?0.68:0.62;
-      product.scale.setScalar(scale);
-      product.position.set(-0.45+(slot%3)*0.42,0.12+Math.floor(slot/3)*0.02,0.20+Math.floor(slot/3)*0.26);
-      product.rotation.y=(slot%2)*0.22;
+      else product=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.24,0.20),new THREE.MeshStandardMaterial({color:0xa94b38,roughness:1,flatShading:true}));
       product.traverse?.(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+      const column=slot%columns;
+      const row=Math.floor(slot/columns);
+      const cellWidth=trayWidth/columns;
+      const targetX=areaMinX+cellWidth*(column+0.5);
+      const targetZ=checkoutCashierSide*(frontOffset-row*rowSpacing);
+      product.userData.displayYaw=(slot%2)*0.14;
+      fitProductOnSurface(
+        product,targetX,surfaceY,targetZ,
+        Math.min(cellWidth*0.72,0.34),
+        Math.min(depth*0.22,0.27),
+        kind==='product-bottle'?0.40:0.30
+      );
       checkoutOrderGroup.add(product);
-      order.scanItems.push({label,kind,price,mesh:product,barcode:'RM-'+String(slot+1).padStart(4,'0')});
+      order.scanItems.push({label,kind,price,mesh:product,barcode:'RM-'+String(slot+1).padStart(4,'0'),scanned:false});
       slot++;
     }
     lineIndex++;
   }
-  updateCheckoutTerminal();
+  updateCheckoutTerminal(true);
 }
+
 function scanCheckoutProduct(item){
   const order=shiftState.order;
   if(!order || !item || item.scanned || !item.mesh?.parent)return false;
@@ -1474,6 +1652,7 @@ function scanCheckoutProduct(item){
   item.scanned=true;
   order.scanned=order.scanItems.filter(entry=>entry.scanned).length;
   order.scannedTotal=(order.scannedTotal||0)+item.price;
+  playGameSound('scan');
   firstPersonHands.scanPulseUntil=performance.now()+360;
   if(firstPersonHands.scannerBeam)firstPersonHands.scannerBeam.visible=true;
   if(firstPersonHands.scannerRoot){
@@ -1506,7 +1685,12 @@ function createPhysicalCheckoutTerminal(){
   const localPlayer=playerBody.position.clone().sub(checkoutPosition);
   localPlayer.applyAxisAngle(new THREE.Vector3(0,1,0),-checkoutRotation);
   const side=localPlayer.z>=0?1:-1;
-  const mount=rotateLocalPoint(checkoutPosition,checkoutRotation,new THREE.Vector3(0.36,checkoutTopY-checkoutPosition.y,0.10*side));
+  checkoutCashierSide=side;
+  const bounds=checkoutCounterLocalBounds||new THREE.Box3(new THREE.Vector3(-1,0,-0.45),new THREE.Vector3(1,1,0.45));
+  const halfDepth=(bounds.max.z-bounds.min.z)*0.5;
+  const monitorX=THREE.MathUtils.clamp(bounds.max.x-0.48,bounds.min.x+0.42,bounds.max.x-0.25);
+  const monitorZ=-side*Math.max(0.12,halfDepth-0.18);
+  const mount=rotateLocalPoint(checkoutPosition,checkoutRotation,new THREE.Vector3(monitorX,checkoutTopY-checkoutPosition.y,monitorZ));
   root.position.copy(mount);
   root.rotation.y=checkoutRotation+(side<0?Math.PI:0);
 
@@ -1540,7 +1724,7 @@ function drawPhysicalCheckoutScreen(){
   const terminal=checkoutTerminal3D;
   if(!terminal)return;
   const {canvas,ctx}=terminal;
-  const order=shiftState.order;
+  const order=hasActiveCheckoutOrder()?shiftState.order:null;
   const items=order?.scanItems||[];
   const allScanned=Boolean(order && items.length>0 && order.scanned>=items.length);
   const signature=[
@@ -1670,8 +1854,9 @@ function touchPhysicalCheckoutScreen(hit){
     interactionToastText='POS ekranindaki tuslardan birine nişan al.';
     interactionToastUntil=performance.now()+1400;return true;
   }
-  if(button.action==='cash')addChange(button.value);
+  if(button.action==='cash'){playGameSound('button');addChange(button.value);}
   else if(button.action==='reset'){
+    playGameSound('button');
     shiftState.changeGiven=0;terminal.errorText='';updateCheckoutTerminal(true);
   }else if(button.action==='pay')confirmCashPayment();
   return true;
@@ -1687,7 +1872,7 @@ function handleCheckoutWorldPointerDown(event){
     }
   }
   const order=shiftState.order;
-  if(shiftState.stage!=='checkout' || !order || !order.scanItems?.length)return;
+  if(!hasActiveCheckoutOrder() || !order || !order.scanItems?.length)return;
   let selected=null,bestDistance=4.8;
   for(const item of order.scanItems){
     if(item.scanned || !item.mesh?.parent)continue;
@@ -1713,6 +1898,7 @@ function showOrderCard(){
       shiftState.order=order;
       shiftState.stage='checkout';
       spawnCheckoutOrderProducts(order);
+      playGameSound('accept');
       closeShiftPanel();updateShiftHud();
       interactionToastText='Sipariş kabul edildi. Ürüne nişan alıp sol tıklayarak elindeki barkod okuyucuyla okut.';
       interactionToastUntil=performance.now()+3000;
@@ -1721,7 +1907,11 @@ function showOrderCard(){
       customer.state='leaving';customer.pathIndex=0;
       customer.path=customer.exitPath;setCharacterAnimation(customer.instance,'walk');
       clearCheckoutOrderProducts();
-      closeShiftPanel();shiftState.order=null;updateCheckoutTerminal(true);
+      closeShiftPanel();shiftState.order=null;
+      shiftState.stage=shiftState.stock<4?'restock':'ready';
+      shiftState.changeGiven=0;
+      if(checkoutTerminal3D)checkoutTerminal3D.errorText='';
+      updateShiftHud();updateCheckoutTerminal(true);playGameSound('deny');
     }}
   ]);
 }
@@ -1798,6 +1988,7 @@ function confirmCashPayment(){
     setCharacterAnimation(customer.instance,'walk');
   }
   shiftState.nextCustomerAt=performance.now()+3300;
+  playGameSound('cash');
 }
 
 function handleShiftPanelKey(event){
@@ -1914,6 +2105,7 @@ function showMobileControls(show) {
   if (!show) resetMobileInput();
 }
 function startGame() {
+  ensureGameAudio();
   if(!mapReady){note.textContent='Low-poly modeller yükleniyor, birazdan tekrar başlat';return;}
   if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   gameActive = true;
@@ -1937,6 +2129,7 @@ function tryInteract() {
 function toggleFlashlight() {
   flashlightOn = !flashlightOn;
   flashlight.intensity = flashlightOn ? 45 : 0;
+  playGameSound('switch');
 }
 function applyTouchLook(dx,dy) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
@@ -2363,6 +2556,69 @@ window.addEventListener('blur', () => {
 });
 
 const clock=new THREE.Clock();
+let gameAudioContext=null;
+let ambientAudioNodes=null;
+let footstepDistance=0;
+let viewBobTime=0;
+let viewBobStrength=0;
+function ensureGameAudio(){
+  const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+  if(!AudioContextClass)return;
+  if(!gameAudioContext)gameAudioContext=new AudioContextClass();
+  if(gameAudioContext.state==='suspended')gameAudioContext.resume().catch(()=>{});
+  if(!ambientAudioNodes){
+    const ctx=gameAudioContext;
+    const hum=ctx.createOscillator(),humGain=ctx.createGain();
+    hum.type='sine';hum.frequency.value=54;humGain.gain.value=0.004;
+    hum.connect(humGain);humGain.connect(ctx.destination);hum.start();
+    const highHum=ctx.createOscillator(),highGain=ctx.createGain();
+    highHum.type='triangle';highHum.frequency.value=108;highGain.gain.value=0.0011;
+    highHum.connect(highGain);highGain.connect(ctx.destination);highHum.start();
+    ambientAudioNodes={hum,humGain,highHum,highGain};
+  }
+}
+function playTone(frequency,endFrequency,duration,volume,type='sine',delay=0){
+  if(!gameAudioContext)return;
+  const ctx=gameAudioContext,now=ctx.currentTime+delay;
+  const osc=ctx.createOscillator(),gain=ctx.createGain();
+  osc.type=type;osc.frequency.setValueAtTime(frequency,now);
+  if(endFrequency)osc.frequency.exponentialRampToValueAtTime(Math.max(20,endFrequency),now+duration);
+  gain.gain.setValueAtTime(0.0001,now);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002,volume),now+Math.min(0.012,duration*0.3));
+  gain.gain.exponentialRampToValueAtTime(0.0001,now+duration);
+  osc.connect(gain);gain.connect(ctx.destination);
+  osc.start(now);osc.stop(now+duration+0.02);
+}
+function playNoise(duration,volume,filterFrequency=900){
+  if(!gameAudioContext)return;
+  const ctx=gameAudioContext;
+  const length=Math.max(1,Math.floor(ctx.sampleRate*duration));
+  const buffer=ctx.createBuffer(1,length,ctx.sampleRate);
+  const data=buffer.getChannelData(0);
+  for(let i=0;i<length;i++)data[i]=(Math.random()*2-1)*(1-i/length);
+  const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
+  source.buffer=buffer;filter.type='lowpass';filter.frequency.value=filterFrequency;
+  gain.gain.setValueAtTime(volume,ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.0001,ctx.currentTime+duration);
+  source.connect(filter);filter.connect(gain);gain.connect(ctx.destination);source.start();
+}
+function playGameSound(name){
+  if(!gameAudioContext)return;
+  if(gameAudioContext.state==='suspended')gameAudioContext.resume().catch(()=>{});
+  switch(name){
+    case 'footstep':playNoise(0.075,0.035,420);playTone(105,58,0.09,0.035,'triangle');break;
+    case 'pickup':playTone(390,610,0.12,0.035,'triangle');playTone(650,820,0.08,0.018,'sine',0.08);break;
+    case 'place':playNoise(0.10,0.05,260);playTone(145,78,0.12,0.045,'triangle');break;
+    case 'trash':playNoise(0.24,0.07,360);playTone(170,55,0.20,0.045,'square');break;
+    case 'scan':playTone(880,1050,0.07,0.04,'sine');playTone(1320,980,0.08,0.025,'sine',0.075);break;
+    case 'button':playTone(520,420,0.055,0.025,'square');break;
+    case 'cash':playTone(740,880,0.10,0.035,'sine');playTone(980,1180,0.15,0.04,'sine',0.08);break;
+    case 'door':playTone(78,132,0.38,0.035,'sawtooth');playNoise(0.22,0.018,500);break;
+    case 'switch':playTone(290,170,0.07,0.025,'square');break;
+    case 'accept':playTone(520,690,0.11,0.035,'sine');break;
+    case 'deny':playTone(210,135,0.18,0.03,'triangle');break;
+  }
+}
 function setPlayerAnimation(name) {
   const next=playerRig.actions[name];
   if(!next || playerRig.currentAction===next)return;
@@ -2380,6 +2636,8 @@ function updatePlayerRig(delta,moving,sprinting) {
 function animate() {
   requestAnimationFrame(animate);
   const delta=Math.min(clock.getDelta(),0.05);
+  let frameMoving=false;
+  let frameSprinting=false;
 
   if(gameActive || controls.isLocked) {
     const sprinting=Boolean(keys.ShiftLeft||keys.ShiftRight||mobileSprint);
@@ -2392,6 +2650,12 @@ function animate() {
     playerBody.position.z=THREE.MathUtils.clamp(playerBody.position.z,playBounds.minZ,playBounds.maxZ);
     resolvePlayerCollision(previousX,previousZ);
     const moved=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ)>0.0005;
+    frameMoving=moved;frameSprinting=sprinting;
+    if(moved){
+      footstepDistance+=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ);
+      const stepLength=sprinting?0.58:0.78;
+      if(footstepDistance>=stepLength){footstepDistance%=stepLength;playGameSound('footstep');}
+    }else footstepDistance=0;
     updatePlayerRig(delta,moved,sprinting);
 
     const interactionText=currentInteractionPrompt();
@@ -2416,7 +2680,7 @@ function animate() {
     if(firstPersonHands.scannerBeam)
       firstPersonHands.scannerBeam.visible=scannerActive && performance.now()<firstPersonHands.scanPulseUntil;
   }
-  updateFirstPersonCamera();
+  updateFirstPersonCamera(delta,frameMoving,frameSprinting);
   if(!gameActive && characterPreviewRenderer && characterPreviewScene){
     if(characterPreviewMixer)characterPreviewMixer.update(delta);
     if(characterPreviewModel)characterPreviewModel.rotation.y+=delta*0.12;
