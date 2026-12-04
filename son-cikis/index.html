@@ -139,7 +139,7 @@ const pitchPivot = new THREE.Object3D();
 pitchPivot.position.set(0, 1.7, 0);
 playerBody.add(pitchPivot);
 scene.add(camera);
-camera.position.set(0,2.2,4.0);
+camera.position.set(0,2.17,4.25);
 camera.rotation.set(0,0,0);
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -619,6 +619,9 @@ function makePlayerAvatar(characters,id,color){
     if(node.isBone && /hand_R/i.test(node.name||''))playerRig.handBone=node;
   });
   applyOutfitTint(avatar,color);
+  // Poly Molly / Mixamo avatars face local +Z; player movement uses local -Z.
+  // Turn the visible rig around so W moves toward the character's face.
+  avatar.rotation.y=Math.PI;
   playerBody.add(avatar);
   playerRig.model=avatar;playerRig.characterId=id;playerRig.mixer=new THREE.AnimationMixer(avatar);
   for(const clip of gltf.animations||[]){
@@ -670,11 +673,15 @@ function populateCharacterSelection(characters){
   refreshCharacterPreview();
 }
 function updateThirdPersonCamera(delta){
-  const pitch=THREE.MathUtils.clamp(pitchPivot.rotation.x,-0.68,0.68);
-  const offset=new THREE.Vector3(-2.1,2.15-Math.sin(pitch)*1.1,1.55).applyAxisAngle(new THREE.Vector3(0,1,0),playerBody.rotation.y);
-  const desired=playerBody.position.clone().add(offset);
+  // Keep the camera centered behind the character, not over one shoulder.
+  const pitch=THREE.MathUtils.clamp(pitchPivot.rotation.x,-0.42,0.42);
+  const distance=4.25;
   const focus=playerBody.position.clone().add(new THREE.Vector3(0,1.02,0));
-  camera.position.lerp(desired,1-Math.exp(-delta*11));camera.lookAt(focus);
+  const localOffset=new THREE.Vector3(0,1.15-Math.tan(pitch)*distance,distance);
+  const offset=localOffset.applyAxisAngle(new THREE.Vector3(0,1,0),playerBody.rotation.y);
+  const desired=focus.clone().add(offset);
+  camera.position.lerp(desired,1-Math.exp(-delta*9));
+  camera.lookAt(focus);
 }
 function createStockSupply(models){
   if(stockSupplyGroup)worldMapRoot.remove(stockSupplyGroup);
