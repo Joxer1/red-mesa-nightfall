@@ -3,9 +3,43 @@
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08090b;color:#e8dfce;font-family:Consolas,monospace}canvas{display:block}#overlay{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 35%,#050607b8 100%)}#title{position:fixed;top:20px;left:24px;letter-spacing:4px;font-size:18px;color:#c6a16d;text-shadow:0 2px 8px #000}#hud{position:fixed;left:24px;bottom:22px;font-size:12px;line-height:1.8;color:#ddd2be;text-shadow:0 2px 5px #000}#prompt{position:fixed;bottom:22%;left:50%;transform:translateX(-50%);font-size:14px;background:#090b0ddd;border:1px solid #8c6a42;padding:10px 16px;display:none}#cross{position:fixed;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#e8dfceaa;box-shadow:0 0 4px #000;transform:translate(-50%,-50%)}#start{position:fixed;inset:0;background:linear-gradient(#07090bd9,#07090bf2),radial-gradient(ellipse at 50% 60%,#49331e,#08090b 65%);display:grid;place-items:center;pointer-events:auto;z-index:5}#panel{width:min(560px,90vw);border:1px solid #80613d;background:#0b0d0eeF;padding:34px;box-shadow:0 20px 80px #000;text-align:center}h1{font-size:clamp(30px,7vw,54px);letter-spacing:7px;color:#c18b55;margin:0 0 8px}#sub{letter-spacing:4px;color:#9b8a72;font-size:12px;margin-bottom:26px}p{color:#c6bba9;line-height:1.6;font-size:13px}button{pointer-events:auto;border:1px solid #a57a4c;background:#8b4d2d;color:#fff1df;padding:13px 26px;font:inherit;letter-spacing:2px;cursor:pointer;margin-top:15px}button:hover{background:#a65c35}#note{font-size:11px;color:#817766;margin-top:18px}
 
-</style></head><body><div id="title">RED MESA <span style="color:#77634e">/</span> SON ÇIKIŞ</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>F — EL FENERİ<br>E — ETKİLEŞİM<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><div id="overlay"></div>
 
-<div id="start"><div id="panel"><h1>RED MESA</h1><div id="sub">SON ÇIKIŞ · BÖLÜM 01</div><p>Gece yarısı. Issız bir otoyol. Telefon çekmiyor.<br>Uzakta tek bir ışık: Red Mesa Gas & Mart.</p><p>Bu kısa web prototipinde benzinlik çevresini keşfet ve jeneratörü bul.</p><button id="play">OYUNA BAŞLA</button><div id="note">Kulaklık önerilir · Masaüstü tarayıcı için</div></div></div>
+#online-controls{margin-top:22px;padding-top:18px;border-top:1px solid #51412f}
+#online-title{font-size:11px;letter-spacing:3px;color:#c6a16d;margin-bottom:10px}
+#online-controls input{min-width:0;width:100%;padding:11px 10px;border:1px solid #675239;background:#111416;color:#f2e8d8;font:inherit;text-transform:uppercase;letter-spacing:2px}
+#online-controls input::placeholder{color:#766d60}
+#player-name{margin-bottom:9px;text-transform:none!important;letter-spacing:0!important}
+#online-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#online-actions button{margin:0;padding:11px 8px;font-size:11px}
+#join-row{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px}
+#join-row button{margin:0;padding:10px 13px;font-size:11px}
+#room-status{min-height:30px;margin-top:10px;font-size:11px;line-height:1.5;color:#bca98b}
+#net-hud{display:none;position:fixed;z-index:8;top:18px;right:18px;max-width:min(350px,calc(100vw - 36px));padding:12px 14px;border:1px solid #80613d;background:#090b0eeb;color:#e8dfce;font-size:11px;line-height:1.6;box-shadow:0 8px 30px #000;pointer-events:auto}
+#net-hud button{margin:5px 5px 0 0;padding:7px 9px;font-size:10px;letter-spacing:1px}
+#net-hud strong{color:#d4a36c;letter-spacing:2px}
+#room-code-display{font-size:18px;letter-spacing:4px;color:#e8c28d;font-weight:bold}
+@media(max-width:520px){#panel{padding:22px 18px}#online-actions{grid-template-columns:1fr}#net-hud{font-size:10px}}
+</style></head><body><div id="title">RED MESA <span style="color:#77634e">/</span> SON ÇIKIŞ</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>F — EL FENERİ<br>E — ETKİLEŞİM<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><div id="net-hud">
+  <div><strong>RED MESA ONLINE</strong></div>
+  <div id="net-hud-line">Bağlantı hazırlanıyor...</div>
+  <div>ODA: <span id="room-code-display">------</span></div>
+  <button id="copy-room-code">KODU KOPYALA</button>
+  <button id="leave-online">ODADAN ÇIK</button>
+</div><div id="overlay"></div>
+
+<div id="start"><div id="panel"><h1>RED MESA</h1><div id="sub">SON ÇIKIŞ · BÖLÜM 01</div><p>Gece yarısı. Issız bir otoyol. Telefon çekmiyor.<br>Uzakta tek bir ışık: Red Mesa Gas & Mart.</p><p>Bu kısa web prototipinde benzinlik çevresini keşfet ve jeneratörü bul.</p><div id="online-controls">
+  <div id="online-title">ÇOK OYUNCULU · 4 OYUNCUYA KADAR</div>
+  <input id="player-name" maxlength="16" autocomplete="nickname" placeholder="Oyuncu adın (isteğe bağlı)">
+  <div id="online-actions">
+    <button id="create-room">ODA OLUŞTUR</button>
+    <button id="play">TEK OYUNCULU OYNA</button>
+  </div>
+  <div id="join-row">
+    <input id="join-code" maxlength="6" inputmode="text" autocomplete="off" placeholder="6 HANELİ ODA KODU">
+    <button id="join-room">KATIL</button>
+  </div>
+  <div id="room-status">Arkadaşlarınla oynamak için oda oluştur veya bir oda koduna katıl.</div>
+</div><div id="note">Kulaklık önerilir · Masaüstü tarayıcı için</div></div></div>
 <script type="importmap">
 {
   "imports": {
@@ -14,6 +48,7 @@
   }
 }
 </script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script type="module">
 import * as THREE from 'three';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
@@ -195,7 +230,282 @@ const keys = Object.create(null);
 let flashlightOn = false;
 let generatorFound = false;
 
-document.getElementById('play').addEventListener('click', () => controls.lock());
+// ---------------- RED MESA ONLINE MULTIPLAYER ----------------
+// PeerJS uses a shared signaling service to establish WebRTC data channels.
+// After the handshake, game state is sent directly between players.
+const online = {
+  peer: null, hostConnection: null, connections: new Map(), remotePlayers: new Map(),
+  roomCode: '', isHost: false, ready: false, playerName: '', lastSend: 0
+};
+const MAX_PLAYERS = 4;
+const roomStatus = document.getElementById('room-status');
+const netHud = document.getElementById('net-hud');
+const netHudLine = document.getElementById('net-hud-line');
+const roomCodeDisplay = document.getElementById('room-code-display');
+const playButton = document.getElementById('play');
+
+function setOnlineStatus(text) {
+  roomStatus.textContent = text;
+  netHudLine.textContent = text;
+}
+function makeRoomCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, value => alphabet[value % alphabet.length]).join('');
+}
+function getPlayerName() {
+  const value = document.getElementById('player-name').value.trim();
+  return (value || 'Gezgin').replace(/[<>]/g, '').slice(0, 16);
+}
+function sendConnection(connection, data) {
+  if (connection && connection.open) {
+    try { connection.send(data); } catch (error) { console.warn('Online gönderim hatası:', error); }
+  }
+}
+function localPlayerState() {
+  return {
+    id: online.peer ? online.peer.id : 'local',
+    name: online.playerName || 'Gezgin',
+    x: playerBody.position.x, y: playerBody.position.y, z: playerBody.position.z,
+    yaw: playerBody.rotation.y, pitch: pitchPivot.rotation.x, flashlight: flashlightOn
+  };
+}
+function snapshotAllPlayers() {
+  const players = [localPlayerState()];
+  for (const remote of online.remotePlayers.values()) {
+    players.push({
+      id:remote.id, name:remote.name, x:remote.target.x, y:remote.target.y, z:remote.target.z,
+      yaw:remote.targetYaw, pitch:remote.targetPitch, flashlight:remote.flashlightOn
+    });
+  }
+  return players;
+}
+function makeNameSprite(name) {
+  const labelCanvas = document.createElement('canvas');
+  labelCanvas.width = 256; labelCanvas.height = 64;
+  const context = labelCanvas.getContext('2d');
+  context.fillStyle = 'rgba(5,7,9,.78)'; context.fillRect(4,8,248,48);
+  context.strokeStyle = '#9a744b'; context.strokeRect(4,8,248,48);
+  context.font = 'bold 23px Consolas, monospace'; context.textAlign = 'center'; context.textBaseline = 'middle';
+  context.fillStyle = '#ead8bd'; context.fillText(String(name || 'Gezgin').slice(0,16),128,33);
+  const texture = new THREE.CanvasTexture(labelCanvas);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false}));
+  sprite.scale.set(1.9,0.48,1); sprite.position.y=2.22;
+  return sprite;
+}
+function playerColor(id) {
+  let hash=0;
+  for(let i=0;i<id.length;i++) hash=(hash*31+id.charCodeAt(i))|0;
+  const palette=[0x783b36,0x526b68,0x766044,0x4c526f];
+  return palette[Math.abs(hash)%palette.length];
+}
+function createRemotePlayer(state) {
+  if(!state || !state.id || (online.peer && state.id===online.peer.id)) return null;
+  const existing=online.remotePlayers.get(state.id);
+  if(existing) return existing;
+  const group=new THREE.Group();
+  const coat=new THREE.Mesh(new THREE.CylinderGeometry(.25,.34,.95,7),new THREE.MeshStandardMaterial({color:playerColor(state.id),roughness:1,flatShading:true}));
+  coat.position.y=.88;
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.22,7,6),new THREE.MeshStandardMaterial({color:0xb99270,roughness:1,flatShading:true}));
+  head.position.y=1.53;
+  const backpack=new THREE.Mesh(new THREE.BoxGeometry(.42,.52,.2),new THREE.MeshStandardMaterial({color:0x292b2c,roughness:1,flatShading:true}));
+  backpack.position.set(0,.98,.27);
+  group.add(coat,head,backpack,makeNameSprite(state.name));
+  scene.add(group);
+  const remote={
+    id:state.id,name:state.name||'Gezgin',group,head,
+    target:new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0),
+    targetYaw:Number(state.yaw)||0,targetPitch:Number(state.pitch)||0,
+    flashlightOn:Boolean(state.flashlight),lastSeen:performance.now()
+  };
+  group.position.copy(remote.target);
+  online.remotePlayers.set(state.id,remote);
+  updateRemoteCount();
+  return remote;
+}
+function updateRemotePlayer(state) {
+  if(!state || !state.id || (online.peer && state.id===online.peer.id)) return;
+  const remote=createRemotePlayer(state);
+  if(!remote) return;
+  remote.target.set(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0);
+  remote.targetYaw=Number(state.yaw)||0;
+  remote.targetPitch=THREE.MathUtils.clamp(Number(state.pitch)||0,-MAX_PITCH,MAX_PITCH);
+  remote.flashlightOn=Boolean(state.flashlight);
+  remote.lastSeen=performance.now();
+}
+function removeRemotePlayer(id) {
+  const remote=online.remotePlayers.get(id);
+  if(!remote) return;
+  scene.remove(remote.group);
+  remote.group.traverse(node=>{
+    if(node.isMesh){node.geometry.dispose();node.material.dispose();}
+    if(node.isSprite && node.material.map) node.material.map.dispose();
+  });
+  online.remotePlayers.delete(id);
+  updateRemoteCount();
+}
+function updateRemoteCount() {
+  const count=online.remotePlayers.size+(online.peer?1:0);
+  netHudLine.textContent=(online.isHost?'Oda sahibi':'Misafir')+' · '+count+'/'+MAX_PLAYERS+' oyuncu';
+}
+function sendToAllGuests(message,exceptPeerId='') {
+  for(const [id,connection] of online.connections) if(id!==exceptPeerId) sendConnection(connection,message);
+}
+function hostHandleMessage(connection,message) {
+  if(!message || typeof message!=='object') return;
+  if(message.type==='join') {
+    if(!online.remotePlayers.has(connection.peer) && online.connections.size>MAX_PLAYERS-1) {
+      sendConnection(connection,{type:'room-full'}); connection.close(); return;
+    }
+    const initial=message.player||{};
+    const player={id:connection.peer,name:String(initial.name||'Gezgin').slice(0,16),x:0,y:0,z:0,yaw:0,pitch:0,flashlight:false};
+    updateRemotePlayer(player);
+    sendConnection(connection,{type:'welcome',host:localPlayerState(),players:snapshotAllPlayers()});
+    sendToAllGuests({type:'player-joined',player},connection.peer);
+    updateRemoteCount();
+  } else if(message.type==='state' && message.player && message.player.id===connection.peer) {
+    updateRemotePlayer(message.player);
+    sendToAllGuests({type:'state',player:message.player});
+  } else if(message.type==='leave') {
+    removeRemotePlayer(connection.peer);
+    sendToAllGuests({type:'player-left',id:connection.peer},connection.peer);
+  }
+}
+function attachHostConnection(connection) {
+  online.connections.set(connection.peer,connection);
+  connection.on('data',message=>hostHandleMessage(connection,message));
+  connection.on('close',()=>{
+    online.connections.delete(connection.peer);
+    removeRemotePlayer(connection.peer);
+    sendToAllGuests({type:'player-left',id:connection.peer});
+    updateRemoteCount();
+  });
+  connection.on('error',error=>console.warn('Oyuncu bağlantı hatası:',error));
+}
+function handleGuestMessage(message) {
+  if(!message || typeof message!=='object') return;
+  if(message.type==='welcome') {
+    if(message.host) updateRemotePlayer(message.host);
+    for(const player of (message.players||[])) updateRemotePlayer(player);
+    online.ready=true;
+    setOnlineStatus('Odaya bağlandın. Arkadaşların katılabilir!');
+    updateRemoteCount();
+  } else if(message.type==='state' || message.type==='player-joined') {
+    updateRemotePlayer(message.player);
+  } else if(message.type==='player-left') {
+    removeRemotePlayer(message.id);
+  } else if(message.type==='room-full') {
+    setOnlineStatus('Bu oda dolu. Başka bir oda kodu dene.');
+    leaveOnline(false);
+  }
+}
+function connectAsGuest(peer,code) {
+  const hostId='rm-'+code.toLowerCase();
+  online.isHost=false; online.roomCode=code;
+  roomCodeDisplay.textContent=code; netHud.style.display='block';
+  online.hostConnection=peer.connect(hostId,{reliable:true,metadata:{name:online.playerName}});
+  const connection=online.hostConnection;
+  connection.on('open',()=>{
+    setOnlineStatus('Oda bulundu, oyuncular eşleştiriliyor...');
+    sendConnection(connection,{type:'join',player:{name:online.playerName}});
+  });
+  connection.on('data',handleGuestMessage);
+  connection.on('close',()=>{
+    if(online.peer){
+      setOnlineStatus('Oda sahibiyle bağlantı kesildi.');
+      for(const id of [...online.remotePlayers.keys()]) removeRemotePlayer(id);
+      online.ready=false;
+    }
+  });
+  connection.on('error',error=>setOnlineStatus('Bağlantı hatası: '+(error.type||error.message||'bilinmeyen hata')));
+}
+function createOnlineRoom() {
+  if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
+  if(online.peer) leaveOnline(false);
+  online.playerName=getPlayerName(); online.roomCode=makeRoomCode(); online.isHost=true; online.ready=false;
+  roomCodeDisplay.textContent=online.roomCode; netHud.style.display='block';
+  setOnlineStatus('Oda oluşturuluyor...');
+  controls.lock();
+  const peer=new window.Peer('rm-'+online.roomCode.toLowerCase(),{debug:1});
+  online.peer=peer;
+  peer.on('open',()=>{
+    online.ready=true;
+    setOnlineStatus('Oda hazır. Kodu arkadaşlarına gönder.');
+    updateRemoteCount();
+  });
+  peer.on('connection',connection=>attachHostConnection(connection));
+  peer.on('error',error=>{
+    console.error('PeerJS oda hatası:',error);
+    if(error.type==='unavailable-id') setOnlineStatus('Oda kodu çakıştı. Tekrar ODA OLUŞTUR düğmesine bas.');
+    else setOnlineStatus('Oda bağlantı hatası: '+(error.type||error.message||'bilinmeyen hata'));
+  });
+  peer.on('disconnected',()=>setOnlineStatus('Sinyal sunucusuyla bağlantı koptu. Mevcut oyuncular kalabilir.'));
+  peer.on('close',()=>setOnlineStatus('Oda kapandı.'));
+}
+function joinOnlineRoom() {
+  if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
+  const code=document.getElementById('join-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(!/^[A-Z0-9]{6}$/.test(code)){setOnlineStatus('Lütfen 6 karakterli oda kodu gir.');return;}
+  if(online.peer) leaveOnline(false);
+  online.playerName=getPlayerName(); online.roomCode=code; online.isHost=false; online.ready=false;
+  roomCodeDisplay.textContent=code; netHud.style.display='block';
+  setOnlineStatus('Bağlantı kuruluyor...');
+  controls.lock();
+  const peer=new window.Peer(undefined,{debug:1});
+  online.peer=peer;
+  peer.on('open',()=>connectAsGuest(peer,code));
+  peer.on('error',error=>{
+    console.error('PeerJS katılma hatası:',error);
+    setOnlineStatus('Bağlantı kurulamadı: '+(error.type||error.message||'bilinmeyen hata'));
+  });
+  peer.on('close',()=>setOnlineStatus('Bağlantı kapandı.'));
+}
+function leaveOnline(unlock=true) {
+  if(online.hostConnection){sendConnection(online.hostConnection,{type:'leave'});online.hostConnection.close();}
+  sendToAllGuests({type:'player-left',id:online.peer?online.peer.id:''});
+  for(const connection of online.connections.values()){try{connection.close();}catch{}}
+  online.connections.clear();
+  if(online.peer){try{online.peer.destroy();}catch{}}
+  online.peer=null;online.hostConnection=null;online.roomCode='';online.isHost=false;online.ready=false;
+  for(const id of [...online.remotePlayers.keys()]) removeRemotePlayer(id);
+  netHud.style.display='none';roomCodeDisplay.textContent='------';
+  playButton.textContent='TEK OYUNCULU OYNA';
+  setOnlineStatus('Arkadaşlarınla oynamak için oda oluştur veya bir oda koduna katıl.');
+  if(unlock) controls.unlock();
+}
+document.getElementById('create-room').addEventListener('click',createOnlineRoom);
+document.getElementById('join-room').addEventListener('click',joinOnlineRoom);
+document.getElementById('copy-room-code').addEventListener('click',async()=>{
+  if(!online.roomCode)return;
+  try{await navigator.clipboard.writeText(online.roomCode);netHudLine.textContent='Oda kodu kopyalandı · '+online.roomCode;}
+  catch{netHudLine.textContent='Oda kodun: '+online.roomCode;}
+});
+document.getElementById('leave-online').addEventListener('click',()=>leaveOnline(true));
+window.addEventListener('beforeunload',()=>{
+  if(online.hostConnection)sendConnection(online.hostConnection,{type:'leave'});
+  sendToAllGuests({type:'player-left',id:online.peer?online.peer.id:''});
+  if(online.peer)online.peer.destroy();
+});
+function sendOnlineState(now) {
+  if(!online.peer || !online.ready || !controls.isLocked || now-online.lastSend<65)return;
+  online.lastSend=now;
+  const message={type:'state',player:localPlayerState()};
+  if(online.isHost)sendToAllGuests(message);
+  else sendConnection(online.hostConnection,message);
+}
+function smoothRemotePlayers(delta) {
+  const blend=1-Math.exp(-delta*14);
+  for(const remote of online.remotePlayers.values()){
+    remote.group.position.lerp(remote.target,blend);
+    const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
+    remote.group.rotation.y+=yawDelta*blend;
+    remote.head.rotation.x+=(remote.targetPitch-remote.head.rotation.x)*blend;
+  }
+}
+// ---------------- END ONLINE MULTIPLAYER ----------------
+
+playButton.addEventListener('click', () => controls.lock());
 
 controls.addEventListener('lock', () => {
   startScreen.style.display = 'none';
@@ -203,7 +513,11 @@ controls.addEventListener('lock', () => {
 
 controls.addEventListener('unlock', () => {
   startScreen.style.display = 'grid';
+  if (online.peer) playButton.textContent = 'OYUNA DÖN';
   for (const key in keys) keys[key] = false;
+});
+controls.addEventListener('lock', () => {
+  if (online.peer) playButton.textContent = 'OYUN DEVAM EDİYOR';
 });
 
 document.addEventListener('keydown', event => {
@@ -258,6 +572,8 @@ function animate() {
     }
   }
 
+  sendOnlineState(performance.now());
+  smoothRemotePlayers(delta);
   renderer.render(scene, camera);
 }
 animate();
