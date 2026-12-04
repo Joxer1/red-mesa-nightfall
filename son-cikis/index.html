@@ -815,6 +815,11 @@ function hasActiveCheckoutOrder(){
 function currentInteractionPrompt() {
   if(performance.now()<interactionToastUntil)return interactionToastText;
   if(shiftState.panelMode)return '';
+  if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5)
+    return staffRoomDoor.open?'[ E ] PERSONEL ODASI KAPISINI KAPAT':'[ E ] PERSONEL / KARGO ODASINI AÇ';
+  if(staffRoomMonitor && distanceTo(staffRoomMonitor.root.position)<2.8 &&
+     shiftState.boxCount===0 && !shiftState.carryingCrate && !shiftState.carryingBox)
+    return '[ SOL TIK ] KARGO MONİTÖRÜNDEN 3 KOLİ SİPARİŞ ET';
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
      distanceTo(shiftState.customer.instance.position)<4.0)return '[ E ] MÜŞTERİYLE KONUŞ';
   if(hasActiveCheckoutOrder() && shiftState.registerPoint &&
@@ -841,6 +846,12 @@ function currentInteractionPrompt() {
 }
 function interactWithWorld() {
   if(!gameActive || shiftState.panelMode)return;
+  if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5){toggleStaffRoomDoor();return;}
+  if(staffRoomMonitor && distanceTo(staffRoomMonitor.root.position)<2.8 &&
+     shiftState.boxCount===0 && !shiftState.carryingCrate && !shiftState.carryingBox){
+    interactionToastText='Kargo siparisi icin monitore sol tikla.';
+    interactionToastUntil=performance.now()+1800;return;
+  }
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
      distanceTo(shiftState.customer.instance.position)<4.0){openCustomerConversation();return;}
   if(hasActiveCheckoutOrder() && shiftState.registerPoint &&
@@ -1187,14 +1198,15 @@ function drawStaffStockMonitor(){
   ctx.textAlign='left';
   ctx.fillStyle='#938b78';ctx.font='16px monospace';
   ctx.fillText('Mevcut koliler bitince yeni teslimat iste.',28,500);
+  monitor.buttonRects=[button];
   monitor.texture.needsUpdate=true;
 }
 function updateStaffStockMonitor(force=false){drawStaffStockMonitor();}
 function requestStaffStockDelivery(){
   if(staffStockDeliveryPending)return;
-  if(shiftState.boxCount>0 || shiftState.carryingCrate || shiftState.carryingBox){
+  if(shiftState.boxCount>0 || shiftState.carryingCrate || shiftState.carryingBox || staffStockDeliveryPending){
     if(staffRoomMonitor)staffRoomMonitor.lastSignature='';
-    interactionToastText='Once mevcut kolileri bitir, sonra yeni teslimat iste.';
+    interactionToastText=staffStockDeliveryPending?'Kargo teslimati zaten hazirlaniyor.':'Once mevcut kolileri bitir, sonra yeni teslimat iste.';
     interactionToastUntil=performance.now()+2400;
     updateStaffStockMonitor(true);return;
   }
@@ -1353,6 +1365,7 @@ function pickUpStockCrate(){
   playerRig.carriedCrateData=crate;
   shiftState.carryingCrate=true;
   shiftState.boxCount=Math.max(0,shiftState.boxCount-1);
+  updateStaffStockMonitor(true);
   playGameSound('pickup');
   updateShiftHud();
   interactionToastText='Koli elinde. E ile içinden ürün al; rafın yanında E ile yerleştir.';
@@ -1854,8 +1867,8 @@ function updateShiftHud(){
   if(shiftState.stage==='ready')task='Görev: İlk müşteriyi bekle';
   if(shiftState.stage==='customer')task='Görev: Müşterinin siparişini al';
   if(shiftState.stage==='checkout')task='Görev: Müşteri ürünlerini kasada tek tek okut, sonra para üstünü ver';
-  if(shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 && !shiftState.carryingCrate)
-    task='Görev: Yeni ürün kolisi bekleniyor';
+  if(shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 && !shiftState.carryingCrate && !shiftState.carryingBox)
+    task=staffStockDeliveryPending?'Görev: Personel odasinda kargo teslimatini bekle':'Görev: Personel odasindaki monitorden 3 yeni koli siparis et';
   document.getElementById('shift-task').textContent=task;
 }
 function closeShiftPanel(){
@@ -1895,6 +1908,7 @@ function restockShelf(shelf){
   }
   shiftState.stock=Math.min(30,shiftState.stock+1);
   const completed=syncShelfCompletion();
+  updateStaffStockMonitor(true);
   if(completed>=3 && shiftState.stock>=4)shiftState.stage='ready';
   else if(shiftState.stage!=='checkout')shiftState.stage='restock';
   if(shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 &&
@@ -2375,6 +2389,12 @@ function handleCheckoutWorldPointerDown(event){
   checkoutPointerHandled=false;
   if(!gameActive || event.button!==0)return;
   setCheckoutRayFromPointer(event);
+  if(staffRoomMonitor?.screen){
+    const stockHits=checkoutRaycaster.intersectObject(staffRoomMonitor.screen,false);
+    if(stockHits.length && stockHits[0].distance<4.8){
+      checkoutPointerHandled=true;touchStaffStockMonitor(stockHits[0]);return;
+    }
+  }
   if(checkoutTerminal3D?.screen){
     const screenHits=checkoutRaycaster.intersectObject(checkoutTerminal3D.screen,false);
     if(screenHits.length && screenHits[0].distance<4.8){
@@ -2565,9 +2585,12 @@ function removeShiftCustomer(){
 }
 function updateShiftSimulation(delta){
   const customer=shiftState.customer;
-  if(!customer && shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 && !shiftState.carryingCrate && !shiftState.carryingBox && shiftState.nextShipmentAt>0 && performance.now()>=shiftState.nextShipmentAt){
-    shiftState.boxCount=3;shiftState.nextShipmentAt=0;createStockSupply(activeModels);
-    interactionToastText='Tedarik kolisi geldi. Depodan yeni kutu alabilirsin.';interactionToastUntil=performance.now()+2600;
+  if(staffStockDeliveryPending && staffStockDeliveryAt>0 && performance.now()>=staffStockDeliveryAt){
+    shiftState.boxCount+=3;shiftState.nextShipmentAt=0;staffStockDeliveryAt=0;staffStockDeliveryPending=false;
+    createStockSupply(activeModels);updateStaffStockMonitor(true);updateShiftHud();
+    playGameSound('delivery');
+    interactionToastText='Kargo teslim edildi. 3 yeni koli personel odasinda.';
+    interactionToastUntil=performance.now()+2800;
   }
   if(customer && (customer.state==='arriving'||customer.state==='leaving')){
     const target=customer.path[customer.pathIndex];
@@ -3164,6 +3187,7 @@ function animate() {
     prompt.textContent=interactionText;
     prompt.style.display=interactionText?'block':'none';
     updateSlidingDoor(delta);
+    updateStaffRoomDoor(delta);
     applyStoreDoorCollision();
   } else {
     updatePlayerRig(delta,false,false);
@@ -3174,6 +3198,7 @@ function animate() {
   if(gameActive)updateShiftSimulation(delta);
   updateTrashTosses(delta);
   updateCheckoutTerminal();
+  updateStaffStockMonitor();
   if(firstPersonHands.scannerRoot){
     const scannerActive=Boolean(gameActive && shiftState.stage==='checkout' && shiftState.order &&
       (shiftState.order.scanned||0)<(shiftState.order.scanItems?.length||0));
