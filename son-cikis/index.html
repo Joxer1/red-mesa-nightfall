@@ -316,6 +316,8 @@ function resolvePlayerCollision(previousX,previousZ) {
   playerBody.position.set(p.x,playerBody.position.y,p.z);
 }
 const storeDoor={open:false,progress:0,target:0,panels:[],position:new THREE.Vector3(),yaw:0};
+let interactionToastText='';
+let interactionToastUntil=0;
 const animatedMixers=[];
 const playerRig={model:null,mixer:null,actions:{},head:null,currentAction:null,loaded:false};
 let cashierPosition=null;
