@@ -333,7 +333,7 @@ const storeDoor={open:false,progress:0,target:0,panels:[],position:new THREE.Vec
 let interactionToastText='';
 let interactionToastUntil=0;
 const animatedMixers=[];
-const ACTIVE_SCENE_PARTS=new Set(['ground-tile','ground-marking','road-tile','kerb','fuel-canopy','pump-island','fuel-pump','safety-bollard','convenience-store','shelf-unit','checkout-counter','product-box','product-bottle','product-bag','fridge-cooler','shopping-basket','potted-plant','oil-display-rack','waste-bin','trash-station','price-pylon','coffee-station','fridge','ice-chest','propane-cage','delivery-pallet']);
+const ACTIVE_SCENE_PARTS=new Set(['ground-tile','ground-marking','road-tile','kerb','fuel-canopy','pump-island','fuel-pump','safety-bollard','convenience-store','shelf-unit','checkout-counter','product-box','product-bottle','product-bag','fridge-cooler','shopping-basket','potted-plant','oil-display-rack','waste-bin','trash-station','price-pylon','coffee-station','ice-chest','propane-cage','delivery-pallet']);
 const shelfInteractionPoints=[];
 let checkoutPosition=null;
 let activeCharacters=null;
@@ -602,6 +602,8 @@ async function loadPolyMollyScene() {
     let placed=0,missing=0;
     for(const item of layout.items||[]) {
       if(!ACTIVE_SCENE_PARTS.has(item.part))continue;
+      if(item.part==='ground-marking' && !(/^road-line-\\d+$/.test(item.id)||item.id==='arrow-in'||item.id==='arrow-out'))continue;
+      if(item.part==='potted-plant' && item.id!=='store-plant')continue;
       if(castByReplacement.has(item.id))continue;
       if(item.part==='human')continue;
       const partKey=(item.part==='ground-tile' && item.params?.surface==='grass')?'ground-tile-grass':item.part;
