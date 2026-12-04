@@ -22,6 +22,8 @@ var cfg := ConfigFile.new()
 var brightness := 1.15
 var pixels := 2.0
 var touch_ui: Control
+var had_mouse_capture := false
+var capture_wait := 0.0
 
 func _ready() -> void:
 	cfg.load("user://settings.cfg")
@@ -43,33 +45,36 @@ func build_world() -> void:
 	env.background_color = Color("262a32")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("8291a6")
-	env.ambient_light_energy = 0.65
+	env.ambient_light_energy = 0.4
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	world.environment = env
 	add_child(world)
 	var moon := DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-38, -35, 0)
 	moon.light_color = Color("a9b9d0")
-	moon.light_energy = 0.55
+	moon.light_energy = 0.3
 	add_child(moon)
 	var map := preload("res://assets/mesa.glb").instantiate()
 	add_child(map)
+	restore_palette(map)
 	add_collisions(map)
 	for pos in [Vector3(5, 3.7, 1), Vector3(11, 3.7, 1), Vector3(21, 3.2, -1.4)]:
 		var lamp := OmniLight3D.new()
 		lamp.position = pos
 		lamp.light_color = Color("ffcc8c")
-		lamp.light_energy = 3
+		lamp.light_energy = 1.6
 		lamp.omni_range = 10
 		add_child(lamp)
 	var cashier := MODELS[2].instantiate()
 	cashier.position = Vector3(20, 0.12, -1)
 	cashier.rotation.y = PI
 	add_child(cashier)
+	restore_palette(cashier)
 	var gul := MODELS[1].instantiate()
 	gul.position = Vector3(10, 0.12, 7)
 	gul.rotation.y = PI
 	add_child(gul)
+	restore_palette(gul)
 	var sign := Label3D.new()
 	sign.text = "RED MESA\n24 SAAT"
 	sign.font_size = 64
@@ -89,6 +94,16 @@ func build_world() -> void:
 	light.light_energy = 3
 	light.omni_range = 10
 	viewer.add_child(light)
+
+func restore_palette(node: Node) -> void:
+	if node is MeshInstance3D:
+		for surface in range(node.mesh.get_surface_count()):
+			var colors = node.mesh.surface_get_arrays(surface)[Mesh.ARRAY_COLOR]
+			var material = node.mesh.surface_get_material(surface)
+			if colors != null and colors.size() > 0 and material is StandardMaterial3D:
+				material.vertex_color_use_as_albedo = true
+	for child in node.get_children():
+		restore_palette(child)
 
 func add_collisions(node: Node) -> void:
 	if node is MeshInstance3D:
@@ -183,6 +198,8 @@ func show_menu() -> void:
 func start_game() -> void:
 	started = true
 	menu.hide()
+	had_mouse_capture = false
+	capture_wait = 0.0
 	player.capture()
 	if DisplayServer.is_touchscreen_available():
 		touch_ui.show()
@@ -235,6 +252,7 @@ func show_viewer() -> void:
 		model.queue_free()
 	model = MODELS[model_index].instantiate()
 	viewer.add_child(model)
+	restore_palette(model)
 	model.position.x = 1.8
 
 func build_touch(ui: CanvasLayer) -> void:
@@ -290,5 +308,11 @@ func _process(delta: float) -> void:
 		var near_cashier := player.position.distance_to(Vector3(20,0.12,-1)) < 3.2
 		var near_gul := player.position.distance_to(Vector3(10,0.12,7)) < 3.2
 		prompt.text = "E · Konuş" if (stage == 0 and near_cashier) or (stage == 1 and near_gul) else "+"
-		if not DisplayServer.is_touchscreen_available() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			show_menu()
+		if not DisplayServer.is_touchscreen_available():
+			capture_wait += delta
+			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				had_mouse_capture = true
+			elif had_mouse_capture:
+				show_menu()
+			elif capture_wait > 1.0 and stage == 0:
+				notice.text = "Fare kilidi açılamadı: sol tuşu basılı tutup sürükle. WASD yürü · ESC menü"

@@ -33,7 +33,7 @@ func _ready() -> void:
 	flashlight = SpotLight3D.new()
 	flashlight.position = Vector3(0.16, -0.12, 0)
 	flashlight.light_color = Color(1.0, 0.87, 0.65)
-	flashlight.light_energy = 5
+	flashlight.light_energy = 3
 	flashlight.spot_range = 32
 	flashlight.spot_angle = 36
 	flashlight.spot_attenuation = 0.65
@@ -68,6 +68,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if skip_first_motion:
 			skip_first_motion = false
 			return
+		apply_look(event.screen_relative)
+	elif event is InputEventMouseMotion and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		apply_look(event.screen_relative)
 	elif event is InputEventScreenDrag and event.position.x > get_viewport().get_visible_rect().size.x * 0.45:
 		apply_look(event.screen_relative * 1.8)

@@ -36,6 +36,8 @@ jobs:
         run: ~/godot-bin/Godot_v4.7.2-stable_linux.x86_64 --headless --path godot --editor --import
       - name: Test FPS controller
         run: ~/godot-bin/Godot_v4.7.2-stable_linux.x86_64 --headless --path godot --script res://tests/test_player.gd
+      - name: Test map and story
+        run: timeout 30s ~/godot-bin/Godot_v4.7.2-stable_linux.x86_64 --headless --path godot --script res://tests/test_world.gd
       - name: Export web game
         run: |
           mkdir -p web
