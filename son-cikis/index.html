@@ -552,7 +552,7 @@ function findCounterTopSurface(root,localBounds){
       return item.area>0.22 && width>0.95 && depth>0.42 &&
         item.y>localBounds.min.y+(localBounds.max.y-localBounds.min.y)*0.42;
     })
-    .sort((a,b)=>b.y-a.y || b.area-a.area);
+    .sort((a,b)=>b.area-a.area || b.y-a.y);
   if(candidates.length)return candidates[0];
   return {y:localBounds.max.y-0.035,minX:localBounds.min.x+0.08,maxX:localBounds.max.x-0.08,minZ:localBounds.min.z+0.08,maxZ:localBounds.max.z-0.08,area:0};
 }
