@@ -155,6 +155,29 @@ jobs:
 
 
           PY
+      - name: Inspect sample gas station and supermarket layouts
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          headers={"Content-Type":"application/json","Accept":"application/json, text/event-stream","User-Agent":"Mozilla/5.0","Origin":"https://polymolly.dev","Referer":"https://polymolly.dev/agents"}
+          def rpc(method,params,request_id):
+              body=json.dumps({"jsonrpc":"2.0","id":request_id,"method":method,"params":params}).encode()
+              req=urllib.request.Request("https://polymolly.dev/mcp",data=body,headers=headers)
+              with urllib.request.urlopen(req,timeout=60) as r: raw=r.read().decode()
+              return json.loads(raw)
+          def tool(name,args,rid):
+              res=rpc("tools/call",{"name":name,"arguments":args},rid)
+              return json.loads(res["result"]["content"][0]["text"])
+          for kit in ["gas-station-diner","supermarket"]:
+              meta=tool("get_scene",{"kitId":kit},10 if kit=="gas-station-diner" else 11)
+              req=urllib.request.Request(meta["layout_url"],headers={"User-Agent":"Mozilla/5.0","Referer":"https://polymolly.dev/pack/"+kit})
+              with urllib.request.urlopen(req,timeout=60) as r: layout=json.loads(r.read().decode())
+              from collections import Counter
+              count=Counter(x["part"] for x in layout.get("items",[]))
+              print("SCENE",kit,"TOTAL",len(layout.get("items",[])),"UNIQUE",len(count),"PARTS",json.dumps(count.most_common(),ensure_ascii=False))
+              print("SCENE CAST",kit,json.dumps(layout.get("cast",[]),ensure_ascii=False)[:5000])
+              print("SCENE ITEM SAMPLE",kit,json.dumps(layout.get("items",[])[:8],ensure_ascii=False))
+          PY
       - name: Publish RED MESA SON CIKIS web prototype
         run: |
           mkdir -p web/son-cikis/assets
