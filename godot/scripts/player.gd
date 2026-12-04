@@ -14,6 +14,11 @@ var flashlight: SpotLight3D
 var _awaiting_first_motion := true
 var _previous_accumulation := true
 const PITCH_LIMIT := deg_to_rad(85.0)
+# Per-event guards, not a frame-rate-dependent speed limit. Reject corrupt
+# pointer-lock/recentering deltas entirely so they cannot leak into later frames.
+const MAX_MOUSE_EVENT_PIXELS := 256.0
+const MAX_MOUSE_EVENT_ANGLE := PI / 4.0
+var rejected_mouse_events := 0
 
 func _ready() -> void:
 	name = "PlayerBody"
@@ -82,6 +87,10 @@ func consume_mouse_motion(motion: Vector2, captured: bool) -> void:
 	# Pointer capture can reposition the cursor. Ignore that transition event.
 	if _awaiting_first_motion:
 		_awaiting_first_motion = false
+		return
+	var largest_axis := maxf(absf(motion.x), absf(motion.y))
+	if largest_axis > MAX_MOUSE_EVENT_PIXELS or largest_axis * sensitivity > MAX_MOUSE_EVENT_ANGLE:
+		rejected_mouse_events += 1
 		return
 	apply_look(motion)
 

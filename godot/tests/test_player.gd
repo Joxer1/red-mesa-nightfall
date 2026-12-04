@@ -57,6 +57,26 @@ func run() -> void:
 	check(forward.is_equal_approx(Vector3(-1, 0, 0)), "W must follow body yaw without vertical motion")
 	check(is_equal_approx(player.movement_direction(Vector2(1, -1)).length(), 1.0), "Diagonal movement must have unit speed")
 	check((-player.camera.global_basis.z).normalized().dot(forward) > 0, "Camera and W must face the same horizontal direction")
+	player.enabled = true
+	player._awaiting_first_motion = false
+	var stable_yaw: float = player.yaw
+	var stable_pitch: float = player.pitch
+	for spike in [Vector2(1571, 0), Vector2(-1571, 0), Vector2(0, 900), Vector2(800, -900)]:
+		player.consume_mouse_motion(spike, true)
+		check(player.yaw == stable_yaw and player.pitch == stable_pitch, "Intermittent spike must not rotate either axis")
+	check(player.rejected_mouse_events == 4, "Rejected events must be counted")
+	player.consume_mouse_motion(Vector2(10, -5), true)
+	check(is_equal_approx(player.yaw, stable_yaw - 0.02), "Normal input after spike must work immediately")
+	check(is_equal_approx(player.pitch, stable_pitch + 0.01), "Rejected pitch must not accumulate")
+	player.sensitivity = 0.006
+	stable_yaw = player.yaw
+	player.consume_mouse_motion(Vector2(200, 0), true)
+	check(player.yaw == stable_yaw, "High sensitivity must also enforce angular spike limit")
+	player.sensitivity = player.MOUSE_SENSITIVITY
+	player.yaw = 0.0
+	for i in range(100):
+		player.consume_mouse_motion(Vector2(20, 0), true)
+	check(is_equal_approx(player.yaw, wrapf(-4.0, -PI, PI)), "Sustained fast turning must cross 180 degrees without clipping")
 	print("FPS regression checks: ", "PASS" if failures == 0 else "FAIL")
 	player.queue_free()
 	quit(failures)
