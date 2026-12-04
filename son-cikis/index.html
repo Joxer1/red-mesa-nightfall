@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>RED MESA: SON ÇIKIŞ</title>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>RED MESA: NIGHT SHIFT</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08090b;color:#e8dfce;font-family:Consolas,monospace}canvas{display:block}#overlay{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 35%,#050607b8 100%)}#title{position:fixed;top:20px;left:24px;letter-spacing:4px;font-size:18px;color:#c6a16d;text-shadow:0 2px 8px #000}#hud{position:fixed;left:24px;bottom:22px;font-size:12px;line-height:1.8;color:#ddd2be;text-shadow:0 2px 5px #000}#prompt{position:fixed;bottom:22%;left:50%;transform:translateX(-50%);font-size:14px;background:#090b0ddd;border:1px solid #8c6a42;padding:10px 16px;display:none}#cross{position:fixed;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#e8dfceaa;box-shadow:0 0 4px #000;transform:translate(-50%,-50%)}#start{position:fixed;inset:0;background:linear-gradient(#07090bd9,#07090bf2),radial-gradient(ellipse at 50% 60%,#49331e,#08090b 65%);display:grid;place-items:center;pointer-events:auto;z-index:5}#panel{width:min(560px,90vw);border:1px solid #80613d;background:#0b0d0eeF;padding:34px;box-shadow:0 20px 80px #000;text-align:center}h1{font-size:clamp(30px,7vw,54px);letter-spacing:7px;color:#c18b55;margin:0 0 8px}#sub{letter-spacing:4px;color:#9b8a72;font-size:12px;margin-bottom:26px}p{color:#c6bba9;line-height:1.6;font-size:13px}button{pointer-events:auto;border:1px solid #a57a4c;background:#8b4d2d;color:#fff1df;padding:13px 26px;font:inherit;letter-spacing:2px;cursor:pointer;margin-top:15px}button:hover{background:#a65c35}#note{font-size:11px;color:#817766;margin-top:18px}
 
@@ -39,13 +39,27 @@
   #net-hud{top:max(8px,env(safe-area-inset-top));right:8px;padding:8px;max-width:48vw}
   #net-hud button{padding:6px;margin:2px;font-size:9px}
 }
-</style></head><body><div id="title">RED MESA <span style="color:#77634e">/</span> SON ÇIKIŞ</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>F — EL FENERİ<br>E — ETKİLEŞİM<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><div id="net-hud">
+
+#shift-hud{display:none;position:fixed;z-index:7;top:62px;right:18px;width:min(290px,calc(100vw - 36px));padding:13px 15px;background:#090c0eea;border:1px solid #987247;color:#eee0ca;box-shadow:0 8px 28px #0009;font-size:12px;line-height:1.7;pointer-events:none}
+#shift-hud strong{display:block;margin-bottom:5px;color:#e2b477;letter-spacing:2px;font-size:12px}
+#shift-hud .shift-stat{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #ffffff18;padding-top:3px}
+#shift-task{margin-top:7px;color:#f1c78e}
+#shift-panel{display:none;position:fixed;z-index:12;left:50%;bottom:7%;transform:translateX(-50%);width:min(560px,calc(100vw - 28px));padding:19px;background:#090c0ef5;border:1px solid #bd905c;box-shadow:0 16px 55px #000d;color:#e9dfce;pointer-events:auto}
+#shift-panel h2{margin:0 0 10px;color:#e5b77a;font-size:18px;letter-spacing:2px}
+#shift-panel-copy{white-space:pre-line;font-size:13px;line-height:1.65;color:#d8cbb7}
+#shift-panel-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+#shift-panel-actions button{margin:0;padding:10px 13px;font-size:11px;letter-spacing:1px}
+#shift-panel-hint{margin-top:10px;color:#9c907e;font-size:10px}
+@media(max-width:600px){#shift-hud{top:44px;right:8px;width:205px;padding:8px 10px;font-size:10px}#shift-panel{bottom:16%;padding:14px}#shift-panel h2{font-size:15px}#shift-panel-copy{font-size:12px}#shift-panel-actions button{padding:9px 10px;font-size:10px}}
+</style></head><body><div id="title">RED MESA <span style="color:#77634e">/</span> SON ÇIKIŞ</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>E — ETKİLEŞİM<br>1-5 — PARA ÜSTÜ<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><div id="net-hud">
   <div><strong>RED MESA ONLINE</strong></div>
   <div id="net-hud-line">Bağlantı hazırlanıyor...</div>
   <div>ODA: <span id="room-code-display">------</span></div>
   <button id="copy-room-code">KODU KOPYALA</button>
   <button id="leave-online">ODADAN ÇIK</button>
 </div><div id="overlay"></div>
+<div id="shift-hud"><strong>RED MESA · GECE VARDİYASI</strong><div class="shift-stat"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div><div id="shift-task">Görev: Rafları doldur</div></div>
+<div id="shift-panel"><h2 id="shift-panel-title">MÜŞTERİ</h2><div id="shift-panel-copy"></div><div id="shift-panel-actions"></div><div id="shift-panel-hint">Seçim yapmak için düğmelere tıkla veya klavyeyi kullan.</div></div>
 
 <div id="touch-look-area" aria-label="Kamerayı döndürmek için sürükle"></div>
 <div id="mobile-controls">
@@ -59,7 +73,7 @@
   </div>
 </div>
 
-<div id="start"><div id="panel"><h1>RED MESA</h1><div id="sub">SON ÇIKIŞ · BÖLÜM 01</div><p>Gece yarısı. Issız bir otoyol. Telefon çekmiyor.<br>Uzakta tek bir ışık: Red Mesa Gas & Mart.</p><p>Bu kısa web prototipinde benzinlik çevresini keşfet ve jeneratörü bul.</p><div id="online-controls">
+<div id="start"><div id="panel"><h1>RED MESA</h1><div id="sub">NIGHT SHIFT · GAS & MART</div><p>Gece vardiyası senin. Marketin kasiyerisin.<br>Rafları doldur, müşterilerin siparişlerini al ve para üstünü eksiksiz ver.</p><p>Bazen sıradan müşteriler gelir. Bazen de geceye yakışmayan sorular soran tuhaf tipler...</p><div id="online-controls">
   <div id="online-title">ÇOK OYUNCULU · 4 OYUNCUYA KADAR</div>
   <input id="player-name" maxlength="16" autocomplete="nickname" placeholder="Oyuncu adın (isteğe bağlı)">
   <div id="online-actions">
@@ -319,6 +333,11 @@ const storeDoor={open:false,progress:0,target:0,panels:[],position:new THREE.Vec
 let interactionToastText='';
 let interactionToastUntil=0;
 const animatedMixers=[];
+const ACTIVE_SCENE_PARTS=new Set(['ground-tile','ground-marking','road-tile','kerb','fuel-canopy','pump-island','fuel-pump','safety-bollard','convenience-store','shelf-unit','checkout-counter','product-box','product-bottle','product-bag','fridge-cooler','shopping-basket','potted-plant','oil-display-rack','waste-bin','trash-station','price-pylon','coffee-station','fridge','ice-chest','propane-cage','delivery-pallet']);
+const shelfInteractionPoints=[];
+let checkoutPosition=null;
+let activeCharacters=null;
+const shiftState={cash:500,stock:0,served:0,restockedShelves:new Set(),customer:null,order:null,stage:'restock',panelMode:'',changeGiven:0,nextCustomerAt:0,customerSequence:0,registerPoint:null};
 const playerRig={model:null,mixer:null,actions:{},head:null,currentAction:null,loaded:false};
 let cashierPosition=null;
 let storePosition=null;
@@ -464,7 +483,7 @@ function updateTraffic(delta) {
 function findDoorPanels(storeObject) {
   const candidates=[];
   storeObject.traverse(node=>{
-    if(node.isMesh && /door|sliding|panel/i.test(node.name||'')) candidates.push(node);
+    if(node.isMesh && /door_(left|right)|door-(left|right)|sliding-door/i.test(node.name||'')) candidates.push(node);
   });
   return candidates.map((node,index)=>({
     node,
@@ -494,21 +513,35 @@ function distanceTo(point) {
 function getDoorDistance(){return distanceTo(storeDoor.position);}
 function getCashierDistance(){return distanceTo(cashierPosition);}
 function getGeneratorDistance(){return distanceTo(generatorPosition);}
+function nearestShelf() {
+  let nearest=null,best=2.45;
+  for(const shelf of shelfInteractionPoints) {
+    const distance=Math.hypot(playerBody.position.x-shelf.x,playerBody.position.z-shelf.z);
+    if(distance<best){best=distance;nearest=shelf;}
+  }
+  return nearest;
+}
 function currentInteractionPrompt() {
   if(performance.now()<interactionToastUntil)return interactionToastText;
-  if(getDoorDistance()<2.25)return storeDoor.open?'[ E ] MARKET KAPISINI KAPAT':'[ E ] MARKET KAPISINI AÇ';
-  if(generatorPosition && !generatorFound && getGeneratorDistance()<2.6)return '[ E ] JENERATÖRÜ İNCELE';
-  if(cashierPosition && getCashierDistance()<2.2)return '[ E ] KASİYERLE KONUŞ';
+  if(shiftState.panelMode)return '';
+  if(shiftState.customer && shiftState.customer.state==='waiting' &&
+     distanceTo(shiftState.customer.instance.position)<2.65)return '[ E ] MÜŞTERİYLE KONUŞ';
+  if(shiftState.stage==='checkout' && shiftState.registerPoint &&
+     distanceTo(shiftState.registerPoint)<2.8)return '[ E ] KASAYI AÇ · PARA ÜSTÜNÜ VER';
+  const shelf=nearestShelf();
+  if(shelf && (shiftState.stage==='restock' || shiftState.stock<4))return '[ E ] RAFA ÜRÜN YERLEŞTİR';
+  if(getDoorDistance()<2.4)return storeDoor.open?'[ E ] MARKET KAPISINI KAPAT':'[ E ] MARKET KAPISINI AÇ';
   return '';
 }
 function interactWithWorld() {
-  if(!gameActive)return;
-  if(getDoorDistance()<2.25){toggleShopDoor();return;}
-  if(generatorPosition && !generatorFound && getGeneratorDistance()<2.6){finishGenerator();return;}
-  if(cashierPosition && getCashierDistance()<2.2) {
-    interactionToastText='KASİYER: Hoş geldin. Dikkat et, dışarıda hava pek iyi değil.';
-    interactionToastUntil=performance.now()+4200;
-  }
+  if(!gameActive || shiftState.panelMode)return;
+  if(shiftState.customer && shiftState.customer.state==='waiting' &&
+     distanceTo(shiftState.customer.instance.position)<2.65){openCustomerConversation();return;}
+  if(shiftState.stage==='checkout' && shiftState.registerPoint &&
+     distanceTo(shiftState.registerPoint)<2.8){openCashRegister();return;}
+  const shelf=nearestShelf();
+  if(shelf && (shiftState.stage==='restock' || shiftState.stock<4)){restockShelf(shelf);return;}
+  if(getDoorDistance()<2.4){toggleShopDoor();return;}
 }
 function applyStoreDoorCollision() {
   // Door panels are real model meshes; keep a narrow moving physical volume
@@ -560,6 +593,7 @@ async function loadPolyMollyScene() {
     ]);
     const models=new Map(modelPairs.filter(x=>x[1]));
     const characters=new Map(characterPairs.filter(x=>x[1]));
+    activeCharacters=characters;
 
     const itemById=new Map((layout.items||[]).map(item=>[item.id,item]));
     const castByReplacement=new Map();
@@ -567,6 +601,7 @@ async function loadPolyMollyScene() {
 
     let placed=0,missing=0;
     for(const item of layout.items||[]) {
+      if(!ACTIVE_SCENE_PARTS.has(item.part))continue;
       if(castByReplacement.has(item.id))continue;
       if(item.part==='human')continue;
       const partKey=(item.part==='ground-tile' && item.params?.surface==='grass')?'ground-tile-grass':item.part;
@@ -585,6 +620,8 @@ async function loadPolyMollyScene() {
         collider:{x:transform.position.x,z:transform.position.z,halfX:2.35,halfZ:1.0},
         minX:-165,maxX:165
       }) && collisionBoxes.push(trafficVehicles[trafficVehicles.length-1].collider);
+      if(item.part==='shelf-unit')shelfInteractionPoints.push({id:item.id,x:transform.position.x,z:transform.position.z});
+      if(item.part==='checkout-counter')checkoutPosition=transform.position.clone();
       if(item.part==='convenience-store') {
         storePosition=transform.position.clone();
         storeRotation=transform.rotation;
@@ -605,6 +642,7 @@ async function loadPolyMollyScene() {
 
     let characterCount=0;
     for(const cast of layout.cast||[]) {
+      if(!['attendant-1','attendant-2'].includes(cast.replaces))continue;
       const item=cast.replaces?itemById.get(cast.replaces):null;
       const charId=(cast.replaces==='cashier' && characters.has('cashier'))?'cashier':cast.char;
       const gltf=characters.get(charId);
@@ -634,68 +672,7 @@ async function loadPolyMollyScene() {
       characterCount++;
     }
 
-    // Extend the professionally-modelled road network using the same licensed
-    // road and ground GLBs; no new meshes are generated here.
-    const roadModel=models.get('road-tile');
-    const grassModel=models.get('ground-tile-grass');
-    const roadExisting=new Set((layout.items||[]).filter(x=>x.part==='road-tile').map(x=>Math.round(x.position[0])));
-    function addRoadSection(x,z,yaw) {
-      if(!roadModel)return;
-      const tile=roadModel.scene.clone(true);
-      placeModel(tile,{id:'extended-road',part:'road-tile',position:[x,-0.012,z],rotY:yaw});
-      tile.traverse(node=>{if(node.isMesh){node.receiveShadow=true;node.castShadow=true;}});
-    }
-    function addGrassSection(x,z) {
-      if(!grassModel)return;
-      const tile=grassModel.scene.clone(true);
-      placeModel(tile,{id:'roadside-grass',part:'ground-tile',position:[x,-0.006,z],rotY:0});
-    }
-    // Main highway: about 320 metres end-to-end, with linked side roads and
-    // a rear connector. The existing seven tiles remain part of the same road.
-    for(let x=-160;x<=160;x+=10) {
-      if(!roadExisting.has(x))addRoadSection(x,18,90);
-      addGrassSection(x,30);
-    }
-    for(const x of [-70,70]) {
-      for(let z=-52;z<=78;z+=10)if(z!==18)addRoadSection(x,z,0);
-    }
-    for(let x=-70;x<=70;x+=10) {
-      if(x!==-70&&x!==70)addRoadSection(x,78,90);
-      if(x!==-70&&x!==70)addRoadSection(x,-52,90);
-      addGrassSection(x,88);
-      addGrassSection(x,-64);
-    }
-    // Reuse the package's own trees to give the new verges visual landmarks.
-    const treeModel=models.get('tree');
-    if(treeModel) {
-      for(const [x,z] of [[-145,35],[-120,35],[-95,35],[-45,35],[45,35],[95,35],[120,35],[145,35],[-65,92],[65,92],[-65,-68],[65,-68]]) {
-        const tree=treeModel.scene.clone(true);
-        const t=placeModel(tree,{id:'roadside-tree',part:'tree',position:[x,0,z],rotY:(x*13)%360});
-        tree.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
-        const treeEntry=manifest.parts?.tree;
-        if(treeEntry)addModelColliders({part:'tree'},treeEntry,t);
-      }
-    }
-    // Extra traffic uses downloaded vehicles and real road lanes.
-    addTrafficVehicle(models,manifest,'passenger-car',-112,16.1,1,7.8);
-    addTrafficVehicle(models,manifest,'suv',108,20.0,-1,8.6);
-    addTrafficVehicle(models,manifest,'pickup-truck',-48,20.0,1,7.1);
-    // Additional pedestrians use the pack's rigged characters and real walk clips.
-    const roadsidePedestrians=[
-      {char:'office-worker',x:-120,z:27,dir:1,speed:1.0,path:[[-120,27],[-70,27],[-20,27],[30,27],[80,27],[120,27]]},
-      {char:'student',x:120,z:33,dir:-1,speed:1.12,path:[[120,33],[70,33],[20,33],[-30,33],[-80,33],[-120,33]]},
-      {char:'camper',x:-120,z:70,dir:1,speed:0.92,path:[[-120,70],[-70,70],[-20,70],[30,70],[80,70],[120,70]]},
-      {char:'gas-attendant',x:120,z:72,dir:-1,speed:1.05,path:[[120,72],[70,72],[20,72],[-30,72],[-80,72],[-120,72]]}
-    ];
-    for(const pedestrian of roadsidePedestrians) {
-      const gltf=characters.get(pedestrian.char);
-      if(!gltf)continue;
-      const item={id:'roadside-pedestrian',position:[pedestrian.x,0,pedestrian.z],rotY:pedestrian.dir>0?90:-90};
-      const person=addCharacterInstance(gltf,item,'walk',pedestrian.char);
-      addWalkingAgent(person,pedestrian.path,pedestrian.speed);
-      characterCount++;
-    }
-    note.textContent='Yollar ve çevre genişletildi · hareketli trafik ve yayalar hazırlanıyor';
+    // Keep the authored gas-station forecourt compact; unused diner and roadside assets remain in the library for later modes.
 
     // Player view is driven by a genuine rigged walk/run/idle skeleton instead
     // of artificial camera-shake. The body mesh is hidden to retain first-person view.
@@ -721,8 +698,9 @@ async function loadPolyMollyScene() {
 
     // Spawn just outside the real entrance, oriented toward the glass doors.
     if(storePosition) {
-      const spawn=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,7.2));
-      SPAWN_POSITION.copy(spawn);SPAWN_YAW=storeRotation;
+      const cashierStand=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(3.8,0,-3.25));
+      SPAWN_POSITION.copy(cashierStand);SPAWN_YAW=storeRotation+Math.PI;
+      if(checkoutPosition)shiftState.registerPoint=checkoutPosition.clone();
       const generatorAssetId=manifest.generator_asset_id;
       const generatorModel=generatorAssetId?models.get(generatorAssetId):null;
       const generatorEntry=generatorAssetId?manifest.parts?.[generatorAssetId]:null;
@@ -797,6 +775,253 @@ const joystickElement = document.getElementById('mobile-joystick');
 const joystickThumb = document.getElementById('joystick-thumb');
 const mobileMove = new THREE.Vector2();
 let gameActive = false;
+
+function formatCash(value){return '₺'+Number(value||0).toLocaleString('tr-TR');}
+const shiftHudElement=document.getElementById('shift-hud');
+const shiftPanelElement=document.getElementById('shift-panel');
+const shiftPanelTitle=document.getElementById('shift-panel-title');
+const shiftPanelCopy=document.getElementById('shift-panel-copy');
+const shiftPanelActions=document.getElementById('shift-panel-actions');
+const shiftPanelHint=document.getElementById('shift-panel-hint');
+function updateShiftHud(){
+  document.getElementById('shift-cash').textContent=formatCash(shiftState.cash);
+  document.getElementById('shift-stock').textContent=shiftState.stock+' ürün';
+  document.getElementById('shift-served').textContent=shiftState.served+' müşteri';
+  let task='Görev: Rafları doldur ('+shiftState.restockedShelves.size+'/3)';
+  if(shiftState.stage==='ready')task='Görev: İlk müşteriyi bekle';
+  if(shiftState.stage==='customer')task='Görev: Müşterinin siparişini al';
+  if(shiftState.stage==='checkout')task='Görev: Kasada para üstünü hazırla';
+  if(shiftState.stage==='restock' && shiftState.restockedShelves.size>=3)task='Görev: Stoğu yenile';
+  document.getElementById('shift-task').textContent=task;
+}
+function closeShiftPanel(){
+  shiftState.panelMode='';
+  shiftPanelElement.style.display='none';
+  shiftPanelActions.replaceChildren();
+}
+function showShiftPanel(mode,title,copy,actions,hint){
+  shiftState.panelMode=mode;
+  shiftPanelTitle.textContent=title;
+  shiftPanelCopy.textContent=copy;
+  shiftPanelHint.textContent=hint||'Seçim için düğmeye tıkla veya klavye kısayolunu kullan.';
+  shiftPanelActions.replaceChildren();
+  for(const action of actions||[]){
+    const button=document.createElement('button');
+    button.type='button';button.textContent=action.label;
+    button.addEventListener('click',action.run);
+    shiftPanelActions.appendChild(button);
+  }
+  shiftPanelElement.style.display='block';
+  for(const key in keys)keys[key]=false;
+}
+function restockShelf(shelf){
+  if(shiftState.restockedShelves.size<3 && shiftState.restockedShelves.has(shelf.id)){
+    interactionToastText='Bu reyonu zaten doldurdun. Diğer rafları da yerleştir.';
+    interactionToastUntil=performance.now()+2000;return;
+  }
+  if(shiftState.restockedShelves.size<3)shiftState.restockedShelves.add(shelf.id);
+  shiftState.stock=Math.min(30,shiftState.stock+5);
+  if(shiftState.restockedShelves.size>=3)shiftState.stage='ready';
+  else shiftState.stage='restock';
+  updateShiftHud();
+  interactionToastText='Rafa 5 ürün yerleştirildi · Stok: '+shiftState.stock;
+  interactionToastUntil=performance.now()+1900;
+  if(shiftState.stage==='ready' && !shiftState.customer)shiftState.nextCustomerAt=performance.now()+1400;
+}
+const oddCustomerIds=['detective','trucker','grandma','grandpa','camper','mechanic-f'];
+const regularCustomerIds=['office-worker','student','barista','receptionist','schoolboy','schoolgirl','camper-f','gas-attendant'];
+const oddQuestions=[
+  'Az önce marketin dışında kendi arabamı gördüm. Ama benim arabamın plakası içerideki buzdolabında yazıyor. Sence neden?',
+  'Saat 03:17 olduğunda kasanın fişi kendi kendine uzuyor mu? Dün gece benim adımı yazdı.',
+  'Şu kameranın kaydettiği görüntüleri hiç geriye doğru izledin mi? Ben bugün buraya ikinci kez geliyorum.',
+  'Bana iki su ver. Birini ben içeceğim, diğerini birazdan gelecek ama görünmeyen misafire bırakacağım.',
+  'Bu markette gece vardiyasında hiç kimse tek başına çalışmıyor, değil mi?'
+];
+const orderCatalog=[
+  {items:['2 × Soğuk su','1 × Sandviç'],total:68,units:3},
+  {items:['1 × Kahve','1 × Çikolata'],total:47,units:2},
+  {items:['2 × Enerji içeceği','1 × Cips'],total:86,units:3},
+  {items:['1 × Bisküvi','2 × Soda'],total:59,units:3},
+  {items:['1 × Süt','1 × Ekmek','1 × Çikolata'],total:74,units:3},
+  {items:['3 × Soğuk su','1 × Sakız'],total:53,units:4}
+];
+function makeCustomerOrder(){
+  const source=orderCatalog[Math.floor(Math.random()*orderCatalog.length)];
+  const paid=[50,100,200].find(value=>value>=source.total)||200;
+  return {items:source.items.slice(),total:source.total,paid,change:paid-source.total,units:source.units};
+}
+function showOrderCard(){
+  const customer=shiftState.customer;
+  if(!customer)return;
+  const order=customer.order;
+  const lines=order.items.join('\n');
+  const copy=customer.name+' sipariş veriyor:\n'+lines+'\n\nTOPLAM: '+formatCash(order.total)+'\nÖDEYECEĞİ: '+formatCash(order.paid)+'\nMüşteri siparişi kabul etmeni bekliyor.';
+  showShiftPanel('order','SİPARİŞİ AL',copy,[
+    {label:'SİPARİŞİ KABUL ET',run:()=>{
+      customer.state='checkout';
+      shiftState.order=order;
+      shiftState.stage='checkout';
+      closeShiftPanel();updateShiftHud();
+      interactionToastText='Sipariş alındı. Kasaya dön ve para üstünü hazırla.';
+      interactionToastUntil=performance.now()+2500;
+    }},
+    {label:'ŞİMDİLİK REDDET',run:()=>{
+      customer.state='leaving';customer.pathIndex=0;
+      customer.path=customer.exitPath;setCharacterAnimation(customer.instance,'walk');
+      closeShiftPanel();shiftState.order=null;
+    }}
+  ]);
+}
+function openCustomerConversation(){
+  const customer=shiftState.customer;
+  if(!customer || customer.state!=='waiting')return;
+  if(customer.isOdd){
+    const question=oddQuestions[Math.floor(Math.random()*oddQuestions.length)];
+    showShiftPanel('dialogue','TUHAF MÜŞTERİ',customer.name+': “'+question+'”\n\nNasıl cevap vereceksin?',[
+      {label:'1 · SAKİNCE CEVAP VER',run:()=>replyToOddCustomer('Burası sadece bir benzinlik marketi. İhtiyacın olanı söyle, yardımcı olayım.')},
+      {label:'2 · SORUYU SOR',run:()=>replyToOddCustomer('Bu soruyu neden bana soruyorsun? Daha önce burada mıydın?')},
+      {label:'3 · KONUYU DEĞİŞTİR',run:()=>replyToOddCustomer('Gece uzun. Önce siparişini alalım.') }
+    ],'1 / 2 / 3 tuşlarıyla da cevap verebilirsin.');
+  }else showOrderCard();
+}
+function replyToOddCustomer(reply){
+  const customer=shiftState.customer;
+  if(!customer)return;
+  customer.reply=reply;
+  showShiftPanel('dialogue','MÜŞTERİNİN CEVABI',customer.name+': “'+(customer.isOdd?'Anladım... ama burada bir şeylerin ters gittiğini sen de hissediyorsun.':'Teşekkürler.')+'”\n\nSen: “'+reply+'”',[
+    {label:'SİPARİŞİ GÖR',run:showOrderCard}
+  ]);
+}
+function openCashRegister(){
+  if(shiftState.stage!=='checkout' || !shiftState.order)return;
+  shiftState.changeGiven=0;
+  renderCashRegister();
+}
+function renderCashRegister(errorText){
+  const order=shiftState.order;
+  if(!order)return;
+  const copy='SİPARİŞ: '+order.items.join(' · ')+'\nTUTAR: '+formatCash(order.total)+'\nMÜŞTERİNİN VERDİĞİ: '+formatCash(order.paid)+'\nGEREKEN PARA ÜSTÜ: '+formatCash(order.change)+'\n\nÇEKMECEYE KOYDUĞUN: '+formatCash(shiftState.changeGiven)+(errorText?'\n\n'+errorText:'');
+  const denominations=[1,5,10,20,50];
+  const actions=denominations.map((value,index)=>({label:(index+1)+' · +'+value+' TL',run:()=>addChange(value)}));
+  actions.push({label:'SIFIRLA',run:()=>{shiftState.changeGiven=0;renderCashRegister();}});
+  actions.push({label:'PARA ÜSTÜNÜ VER',run:confirmCashPayment});
+  showShiftPanel('register','KASA · PARA ÜSTÜ',copy,actions,'1-5 tuşları para ekler · ENTER müşteriye verir · BACKSPACE sıfırlar.');
+}
+function addChange(value){
+  if(shiftState.panelMode!=='register')return;
+  shiftState.changeGiven+=value;
+  renderCashRegister();
+}
+function confirmCashPayment(){
+  if(!shiftState.order || shiftState.panelMode!=='register')return;
+  if(shiftState.changeGiven!==shiftState.order.change){
+    renderCashRegister('HATALI PARA ÜSTÜ! Tutarı düzeltip yeniden dene.');
+    return;
+  }
+  const customer=shiftState.customer;
+  shiftState.cash+=shiftState.order.total;
+  shiftState.stock=Math.max(0,shiftState.stock-shiftState.order.units);
+  shiftState.served++;
+  shiftState.order=null;
+  shiftState.stage=shiftState.stock<4?'restock':'ready';
+  closeShiftPanel();updateShiftHud();
+  interactionToastText='Ödeme tamamlandı. Doğru para üstü! +'+formatCash(customer?.order?.total||0);
+  interactionToastUntil=performance.now()+2600;
+  if(customer){
+    customer.state='leaving';customer.path=customer.exitPath;customer.pathIndex=0;
+    setCharacterAnimation(customer.instance,'walk');
+  }
+  shiftState.nextCustomerAt=performance.now()+3300;
+}
+function handleShiftPanelKey(event){
+  if(!shiftState.panelMode)return false;
+  if(shiftState.panelMode==='dialogue' && ['Digit1','Digit2','Digit3','Numpad1','Numpad2','Numpad3'].includes(event.code)){
+    const choice=Number(event.key);
+    const replies=[
+      'Burası sadece bir benzinlik marketi. İhtiyacın olanı söyle, yardımcı olayım.',
+      'Bu soruyu neden bana soruyorsun? Daha önce burada mıydın?',
+      'Gece uzun. Önce siparişini alalım.'
+    ];
+    replyToOddCustomer(replies[Math.max(0,Math.min(2,choice-1))]);return true;
+  }
+  if(shiftState.panelMode==='register'){
+    const map={Digit1:1,Digit2:5,Digit3:10,Digit4:20,Digit5:50,Numpad1:1,Numpad2:5,Numpad3:10,Numpad4:20,Numpad5:50};
+    if(map[event.code]){addChange(map[event.code]);return true;}
+    if(event.code==='Enter'){confirmCashPayment();return true;}
+    if(event.code==='Backspace'){shiftState.changeGiven=0;renderCashRegister();return true;}
+  }
+  if(event.code==='Escape'){closeShiftPanel();return true;}
+  return true;
+}
+function addCustomerCharacter(){
+  if(!activeCharacters || !storePosition || shiftState.customer || shiftState.stock<4)return;
+  const isOdd=Math.random()<0.34;
+  const choices=isOdd?oddCustomerIds:regularCustomerIds;
+  let characterId=choices[Math.floor(Math.random()*choices.length)];
+  if(!activeCharacters.has(characterId))characterId='office-worker';
+  const gltf=activeCharacters.get(characterId);
+  if(!gltf)return;
+  const start=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,6.7));
+  const entry=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,4.45));
+  const bend=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(1.8,0,2.4));
+  const queue=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(3.8,0,0.8));
+  const exit1=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(1.8,0,2.4));
+  const exit2=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,4.45));
+  const exit3=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,6.7));
+  const person=addCharacterInstance(gltf,{id:'shift-customer-'+(++shiftState.customerSequence),position:[start.x,0.15,start.z],rotY:180},'walk',characterId);
+  storeDoor.open=true;storeDoor.target=1;
+  const nameMap={'office-worker':'Ofis çalışanı','student':'Öğrenci','barista':'Kahve tutkunu','receptionist':'Müşteri','schoolboy':'Genç müşteri','schoolgirl':'Genç müşteri','camper-f':'Yolcu','gas-attendant':'Yolcu','detective':'Dedektif','trucker':'Kamyon şoförü','grandma':'Yaşlı kadın','grandpa':'Yaşlı adam','camper':'Yolcu','mechanic-f':'Tamirci'};
+  shiftState.customer={
+    instance:person,characterId,name:nameMap[characterId]||'Müşteri',isOdd,
+    state:'arriving',path:[entry,bend,queue],exitPath:[queue,exit1,exit2,exit3],
+    pathIndex:0,speed:1.25,order:makeCustomerOrder(),collider:person.userData.collider||null
+  };
+  shiftState.stage='customer';updateShiftHud();
+}
+function removeShiftCustomer(){
+  const customer=shiftState.customer;
+  if(!customer)return;
+  if(customer.collider){
+    const index=collisionBoxes.indexOf(customer.collider);
+    if(index>=0)collisionBoxes.splice(index,1);
+  }
+  worldMapRoot.remove(customer.instance);
+  shiftState.customer=null;
+  shiftState.nextCustomerAt=performance.now()+2800;
+  if(shiftState.stock<4)shiftState.stage='restock';
+  else shiftState.stage='ready';
+  updateShiftHud();
+}
+function updateShiftSimulation(delta){
+  const customer=shiftState.customer;
+  if(customer && (customer.state==='arriving'||customer.state==='leaving')){
+    const target=customer.path[customer.pathIndex];
+    if(target){
+      const dx=target.x-customer.instance.position.x,dz=target.z-customer.instance.position.z;
+      const distance=Math.hypot(dx,dz);
+      if(distance<0.22){
+        customer.pathIndex++;
+        if(customer.pathIndex>=customer.path.length){
+          if(customer.state==='arriving'){
+            customer.state='waiting';setCharacterAnimation(customer.instance,'idle');
+            interactionToastText=customer.isOdd?'İçeri tuhaf bir müşteri girdi.':'Bir müşteri sipariş vermek için bekliyor.';
+            interactionToastUntil=performance.now()+2400;
+          }else removeShiftCustomer();
+        }
+      }else{
+        const step=Math.min(distance,customer.speed*delta);
+        customer.instance.position.x+=dx/distance*step;
+        customer.instance.position.z+=dz/distance*step;
+        customer.instance.rotation.y=Math.atan2(dx,dz);
+        if(customer.collider){customer.collider.x=customer.instance.position.x;customer.collider.z=customer.instance.position.z;}
+      }
+    }
+  }
+  if(!customer && shiftState.restockedShelves.size>=3 && shiftState.stock>=4 &&
+     performance.now()>=shiftState.nextCustomerAt)addCustomerCharacter();
+  updateShiftHud();
+}
+
 let mobileSprint = false;
 let joystickPointerId = null;
 let lookPointerId = null;
@@ -822,6 +1047,7 @@ function startGame() {
   if(!mapReady){note.textContent='Low-poly modeller yükleniyor, birazdan tekrar başlat';return;}
   gameActive = true;
   startScreen.style.display = 'none';
+  shiftHudElement.style.display='block';updateShiftHud();
   if (isTouchDevice()) showMobileControls(true);
   else controls.lock();
 }
@@ -911,7 +1137,7 @@ sprintButton.addEventListener('pointerup',releaseSprint);
 sprintButton.addEventListener('pointercancel',releaseSprint);
 sprintButton.addEventListener('lostpointercapture',releaseSprint);
 document.getElementById('mobile-menu').addEventListener('pointerdown',event=>{
-  event.preventDefault();gameActive=false;showMobileControls(false);
+  event.preventDefault();gameActive=false;shiftHudElement.style.display='none';closeShiftPanel();showMobileControls(false);
   playButton.textContent=online.peer?'OYUNA DÖN':'TEK OYUNCULU OYNA';
   startScreen.style.display='grid';
 });
@@ -1220,12 +1446,14 @@ playButton.addEventListener('click', () => startGame());
 controls.addEventListener('lock', () => {
   gameActive = true;
   startScreen.style.display = 'none';
+  shiftHudElement.style.display='block';updateShiftHud();
 });
 
 controls.addEventListener('unlock', () => {
   if (!isTouchDevice()) {
     gameActive = false;
     startScreen.style.display = 'grid';
+    shiftHudElement.style.display='none';closeShiftPanel();
     if (online.peer) playButton.textContent = 'OYUNA DÖN';
   }
   for (const key in keys) keys[key] = false;
@@ -1236,6 +1464,7 @@ controls.addEventListener('lock', () => {
 
 document.addEventListener('keydown', event => {
   if (!gameActive && !controls.isLocked) return;
+  if(handleShiftPanelKey(event)){event.preventDefault();return;}
   keys[event.code] = true;
 
   if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(event.code)) {
@@ -1302,6 +1531,7 @@ function animate() {
 
   updateWalkingAgents(delta);
   updateTraffic(delta);
+  if(gameActive)updateShiftSimulation(delta);
   for(const entry of animatedMixers)entry.mixer.update(delta);
   sendOnlineState(performance.now());
   smoothRemotePlayers(delta);
