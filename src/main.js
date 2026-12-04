@@ -89,7 +89,14 @@ dustGeo.setAttribute('position',new THREE.BufferAttribute(dustPos,3)); const dus
 const keys=new Set(); addEventListener('keydown',e=>{keys.add(e.key.toLowerCase()); if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase()))e.preventDefault(); if(e.key.toLowerCase()==='e') interact();}); addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 let locked=false,started=false;
 const controls=new PointerLockControls(camera,renderer.domElement);
-controls.pointerSpeed=0.6;
+const sensitivityInput=document.querySelector('#look-sensitivity'),sensitivityValue=document.querySelector('#sensitivity-value');
+const savedSensitivity=Number(localStorage.getItem('redMesaMouseSensitivity'));
+controls.pointerSpeed=Number.isFinite(savedSensitivity)&&savedSensitivity>=0.2&&savedSensitivity<=1.4?savedSensitivity:0.6;
+sensitivityInput.value=String(controls.pointerSpeed);sensitivityValue.value=controls.pointerSpeed.toFixed(1)+'×';
+sensitivityInput.addEventListener('input',()=>{controls.pointerSpeed=Number(sensitivityInput.value);sensitivityValue.value=controls.pointerSpeed.toFixed(1)+'×';localStorage.setItem('redMesaMouseSensitivity',String(controls.pointerSpeed));});
+const settingsButton=document.querySelector('#settings-button'),settingsPanel=document.querySelector('#settings-panel');
+settingsButton.addEventListener('click',()=>{settingsPanel.classList.toggle('hidden');if(!settingsPanel.classList.contains('hidden'))controls.unlock();});
+document.querySelector('#settings-close').addEventListener('click',()=>settingsPanel.classList.add('hidden'));
 controls.addEventListener('lock',()=>{locked=true;});
 controls.addEventListener('unlock',()=>{locked=false;});
 const startBtn=document.querySelector('#start-screen');
