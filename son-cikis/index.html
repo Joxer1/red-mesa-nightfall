@@ -525,7 +525,7 @@ function currentInteractionPrompt() {
   if(performance.now()<interactionToastUntil)return interactionToastText;
   if(shiftState.panelMode)return '';
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
-     distanceTo(shiftState.customer.instance.position)<2.65)return '[ E ] MÜŞTERİYLE KONUŞ';
+     distanceTo(shiftState.customer.instance.position)<4.6)return '[ E ] MÜŞTERİYLE KONUŞ';
   if(shiftState.stage==='checkout' && shiftState.registerPoint &&
      distanceTo(shiftState.registerPoint)<2.8)return '[ E ] KASAYI AÇ · PARA ÜSTÜNÜ VER';
   const shelf=nearestShelf();
@@ -536,7 +536,7 @@ function currentInteractionPrompt() {
 function interactWithWorld() {
   if(!gameActive || shiftState.panelMode)return;
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
-     distanceTo(shiftState.customer.instance.position)<2.65){openCustomerConversation();return;}
+     distanceTo(shiftState.customer.instance.position)<4.6){openCustomerConversation();return;}
   if(shiftState.stage==='checkout' && shiftState.registerPoint &&
      distanceTo(shiftState.registerPoint)<2.8){openCashRegister();return;}
   const shelf=nearestShelf();
@@ -939,6 +939,7 @@ function confirmCashPayment(){
 }
 function handleShiftPanelKey(event){
   if(!shiftState.panelMode)return false;
+  if((shiftState.panelMode==='dialogue'||shiftState.panelMode==='order') && event.code==='Enter'){const first=shiftPanelActions.querySelector('button');if(first)first.click();return true;}
   if(shiftState.panelMode==='dialogue' && ['Digit1','Digit2','Digit3','Numpad1','Numpad2','Numpad3'].includes(event.code)){
     const choice=Number(event.key);
     const replies=[
