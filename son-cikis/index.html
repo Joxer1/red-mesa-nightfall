@@ -136,7 +136,7 @@ playerBody.rotation.y = SPAWN_YAW;
 scene.add(playerBody);
 
 const pitchPivot = new THREE.Object3D();
-pitchPivot.position.set(0, 1.72, -0.12); // slightly forward of the face to prevent head clipping when looking down
+pitchPivot.position.set(0, 1.66, 0); // true eye height; local avatar mesh is hidden from this first-person camera
 playerBody.add(pitchPivot);
 pitchPivot.add(camera);
 camera.position.set(0,0,0);
@@ -350,6 +350,8 @@ const ACTIVE_SCENE_PARTS=new Set(['ground-tile','ground-marking','road-tile','ke
 const shelfInteractionPoints=[];
 let checkoutPosition=null;
 let checkoutRotation=0;
+let checkoutTopY=1.05;
+let checkoutOrderGroup=null;
 let activeCharacters=null;
 let activeModels=null;
 let stockSupplyPosition=null;
@@ -360,8 +362,47 @@ let characterPreviewRenderer=null,characterPreviewScene=null,characterPreviewCam
 let selectedCharacterId='gas-attendant-f';
 let selectedOutfitColor='#a77b4d';
 let pauseMenuRequested=false;
-const shiftState={cash:500,stock:0,served:0,boxCount:3,carryingBox:false,restockedShelves:new Set(),customer:null,order:null,stage:'restock',panelMode:'',changeGiven:0,nextCustomerAt:0,nextShipmentAt:0,customerSequence:0,registerPoint:null,customerStand:null};
-const playerRig={model:null,mixer:null,actions:{},head:null,handBone:null,currentAction:null,loaded:false,carriedBox:null,carriedProduct:null,carriedProductKind:null,characterId:null};
+const shiftState={cash:500,stock:0,served:0,boxCount:3,carryingBox:false,carryingCrate:false,restockedShelves:new Set(),customer:null,order:null,stage:'restock',panelMode:'',changeGiven:0,nextCustomerAt:0,nextShipmentAt:0,customerSequence:0,registerPoint:null,customerStand:null};
+const playerRig={model:null,mixer:null,actions:{},head:null,handBone:null,currentAction:null,loaded:false,carriedBox:null,carriedCrate:null,carriedCrateData:null,carriedProduct:null,carriedProductKind:null,characterId:null};
+
+// First-person arms are camera-space meshes: this prevents the camera from ever
+// entering the avatar's head/torso while keeping a visible hand grip for carried items.
+const firstPersonHands={root:new THREE.Group(),leftAnchor:new THREE.Group(),rightAnchor:new THREE.Group(),sleeveMaterial:null,skinMaterial:null};
+firstPersonHands.root.name='First-person hands';
+camera.add(firstPersonHands.root);
+function initializeFirstPersonHands(){
+  firstPersonHands.root.clear();
+  firstPersonHands.sleeveMaterial=new THREE.MeshStandardMaterial({color:selectedOutfitColor,roughness:1,flatShading:true});
+  firstPersonHands.skinMaterial=new THREE.MeshStandardMaterial({color:0xb98466,roughness:1,flatShading:true});
+  const addArm=(x,angle)=>{
+    const arm=new THREE.Mesh(new THREE.CylinderGeometry(0.085,0.12,0.62,7),firstPersonHands.sleeveMaterial);
+    arm.position.set(x,-0.63,-0.66);
+    arm.rotation.z=angle;
+    arm.castShadow=true;arm.receiveShadow=true;
+    firstPersonHands.root.add(arm);
+  };
+  addArm(-0.48,-0.58);
+  addArm(0.48,0.58);
+  const addHand=(anchor)=>{
+    const palm=new THREE.Mesh(new THREE.BoxGeometry(0.15,0.085,0.17),firstPersonHands.skinMaterial);
+    palm.castShadow=true;palm.receiveShadow=true;anchor.add(palm);
+    for(let i=0;i<4;i++){
+      const finger=new THREE.Mesh(new THREE.BoxGeometry(0.027,0.075,0.045),firstPersonHands.skinMaterial);
+      finger.position.set(-0.048+i*0.032,-0.045,-0.075);
+      finger.castShadow=true;anchor.add(finger);
+    }
+    const thumb=new THREE.Mesh(new THREE.BoxGeometry(0.045,0.08,0.075),firstPersonHands.skinMaterial);
+    thumb.position.set(0.09,0.005,-0.035);
+    thumb.rotation.z=-0.35;thumb.castShadow=true;anchor.add(thumb);
+  };
+  firstPersonHands.leftAnchor.position.set(-0.34,-0.37,-0.78);
+  firstPersonHands.rightAnchor.position.set(0.34,-0.37,-0.78);
+  firstPersonHands.root.add(firstPersonHands.leftAnchor,firstPersonHands.rightAnchor);
+  addHand(firstPersonHands.leftAnchor);
+  addHand(firstPersonHands.rightAnchor);
+  firstPersonHands.root.visible=true;
+}
+initializeFirstPersonHands();
 let cashierPosition=null;
 let storePosition=null;
 let storeRotation=0;
@@ -544,11 +585,11 @@ function getDoorDistance(){return distanceTo(storeDoor.position);}
 function getCashierDistance(){return distanceTo(cashierPosition);}
 function getGeneratorDistance(){return distanceTo(generatorPosition);}
 function nearestShelf() {
+  if(shiftState.stage==='checkout')return null;
   let nearest=null,best=2.8;
   for(const shelf of shelfInteractionPoints) {
     const itemCount=shelf.generatedProducts?.length||0;
-    const canRefill=itemCount<16 && (!shelf.filled || (shiftState.stage==='restock' && shiftState.stock<4));
-    if(!canRefill)continue;
+    if(itemCount>=16)continue;
     const distance=Math.hypot(playerBody.position.x-shelf.x,playerBody.position.z-shelf.z);
     if(distance<best){best=distance;nearest=shelf;}
   }
@@ -560,13 +601,20 @@ function currentInteractionPrompt() {
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
      distanceTo(shiftState.customer.instance.position)<4.0)return '[ E ] MÜŞTERİYLE KONUŞ';
   if(shiftState.stage==='checkout' && shiftState.registerPoint &&
-     distanceTo(shiftState.registerPoint)<3.0)return '[ E ] KASAYI AÇ · PARA ÜSTÜNÜ VER';
+     distanceTo(shiftState.registerPoint)<3.0){
+    const order=shiftState.order;
+    if(order && (order.scanned||0)<(order.scanItems?.length||0))
+      return '[ E ] ÜRÜNÜ BARKODDAN GEÇİR ('+(order.scanned||0)+'/'+order.scanItems.length+')';
+    return '[ E ] KASAYI AÇ · PARA ÜSTÜNÜ VER';
+  }
   if(shiftState.carryingBox){
     const shelf=nearestShelf();
     if(shelf)return '[ E ] ELİNDEKİ ÜRÜNÜ RAFA YERLEŞTİR';
   }
-  if(!shiftState.carryingBox && shiftState.boxCount>0 && stockSupplyPosition &&
-     distanceTo(stockSupplyPosition)<2.6)return '[ E ] AÇIK KOLİDEN TEK ÜRÜN AL';
+  if(shiftState.carryingCrate && playerRig.carriedCrateData?.items.length)
+    return '[ E ] KOLİDEN TEK ÜRÜN AL';
+  if(!shiftState.carryingCrate && !shiftState.carryingBox && shiftState.boxCount>0 && nearestStockCrate())
+    return '[ E ] KOLİYİ ELİNE AL · TAŞI';
   if(getDoorDistance()<2.6)return storeDoor.open?'[ E ] MARKET KAPISINI KAPAT':'[ E ] MARKET KAPISINI AÇ';
   return '';
 }
@@ -575,13 +623,19 @@ function interactWithWorld() {
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
      distanceTo(shiftState.customer.instance.position)<4.0){openCustomerConversation();return;}
   if(shiftState.stage==='checkout' && shiftState.registerPoint &&
-     distanceTo(shiftState.registerPoint)<3.0){openCashRegister();return;}
+     distanceTo(shiftState.registerPoint)<3.0){
+    const order=shiftState.order;
+    if(order && (order.scanned||0)<(order.scanItems?.length||0)){scanNextCheckoutProduct();return;}
+    openCashRegister();return;
+  }
   if(shiftState.carryingBox){
     const shelf=nearestShelf();
     if(shelf){restockShelf(shelf);return;}
   }
-  if(!shiftState.carryingBox && shiftState.boxCount>0 && stockSupplyPosition &&
-     distanceTo(stockSupplyPosition)<2.6){pickUpStockBox();return;}
+  if(shiftState.carryingCrate && playerRig.carriedCrateData?.items.length){pickUpStockBox();return;}
+  if(!shiftState.carryingCrate && !shiftState.carryingBox && shiftState.boxCount>0 && nearestStockCrate()){
+    pickUpStockCrate();return;
+  }
   if(getDoorDistance()<2.6){toggleShopDoor();return;}
 }
 function applyStoreDoorCollision() {
@@ -682,17 +736,14 @@ function makePlayerAvatar(characters,id,color){
   playerRig.actions={};playerRig.currentAction=null;playerRig.head=null;playerRig.handBone=null;
   const avatar=cloneCharacter(gltf);
   avatar.traverse(node=>{
-    const nodeName=String(node.name||'');
-    if(node.isSkinnedMesh){
-      stripHeadTrianglesFromPlayerMesh(node);
-      node.visible=!/(head|neck|hair|jaw|face|eye)/i.test(nodeName);
-      node.castShadow=true;node.receiveShadow=true;
-    } else if(node.isMesh && /(head|neck|hair|jaw|face|eye)/i.test(nodeName)) {
-      node.visible=false;
-    }
-    if(node.isBone && /head/i.test(nodeName))playerRig.head=node;
-    if(node.isBone && /(right.?hand|hand[_ -]?r$)/i.test(nodeName))playerRig.handBone=node;
+    if(node.isSkinnedMesh){node.castShadow=true;node.receiveShadow=true;}
+    if(node.isBone && /head/i.test(node.name||''))playerRig.head=node;
+    if(node.isBone && /hand/i.test(node.name||''))playerRig.handBone=node;
   });
+  // Hide the complete local character mesh: only the camera-space arms/hands are rendered.
+  avatar.visible=false;
+  firstPersonHands.sleeveMaterial.color.set(color);
+  firstPersonHands.root.visible=true;
   applyOutfitTint(avatar,color);
   // Poly Molly / Mixamo avatars face local +Z; player movement uses local -Z.
   // Turn the visible rig around so W moves toward the character's face.
@@ -774,15 +825,16 @@ function createOpenStockCarton(){
 }
 function createStockSupply(models){
   if(stockSupplyGroup)worldMapRoot.remove(stockSupplyGroup);
-  stockSupplyGroup=new THREE.Group();stockSupplyGroup.name='Open cartons with individual stock';worldMapRoot.add(stockSupplyGroup);
+  stockSupplyGroup=new THREE.Group();stockSupplyGroup.name='Movable open stock cartons';worldMapRoot.add(stockSupplyGroup);
   stockSupplyGroup.position.copy(stockSupplyPosition||new THREE.Vector3());
+  stockSupplyGroup.rotation.y=storeRotation;
   stockSupplyMeshes=[];stockSupplyCrates=[];
   if(!stockSupplyPosition)return;
-  const cratePlacements=[[0,0,0],[1.02,0,0],[0.51,0,0.84]];
+  const cratePlacements=[[0,0,0],[1.18,0,0],[0.58,0,1.02]];
   const productKinds=['product-bottle','product-bag','product-box','product-bottle','product-box','product-bag'];
   const itemSlots=[[-0.25,0.22,-0.17],[0,0.22,-0.17],[0.25,0.22,-0.17],[-0.25,0.22,0.16],[0,0.22,0.16],[0.25,0.22,0.16]];
   for(let i=0;i<shiftState.boxCount;i++){
-    const crateRoot=new THREE.Group();crateRoot.name='Open stock carton '+(i+1);
+    const crateRoot=new THREE.Group();crateRoot.name='Movable open stock carton '+(i+1);
     crateRoot.position.set(...cratePlacements[i%cratePlacements.length]);
     crateRoot.add(createOpenStockCarton());
     const items=[];
@@ -802,39 +854,81 @@ function createStockSupply(models){
     stockSupplyMeshes.push(crateRoot);
   }
 }
+function nearestStockCrate(maxDistance=2.7){
+  let nearest=null,best=maxDistance;
+  const worldPosition=new THREE.Vector3();
+  for(const crate of stockSupplyCrates){
+    if(!crate.root.parent || !crate.items.length)continue;
+    crate.root.getWorldPosition(worldPosition);
+    const distance=Math.hypot(playerBody.position.x-worldPosition.x,playerBody.position.z-worldPosition.z);
+    if(distance<best){best=distance;nearest=crate;}
+  }
+  return nearest?{crate:nearest,distance:best}:null;
+}
 function attachProductToPlayer(kind){
   const source=activeModels?.get(kind);
-  if(!source || !playerRig.model)return false;
+  if(!source)return false;
   if(playerRig.carriedProduct)playerRig.carriedProduct.parent?.remove(playerRig.carriedProduct);
   const product=source.scene.clone(true);
-  product.scale.setScalar(kind==='product-bottle'?1.05:kind==='product-box'?1.28:1.08);
+  product.scale.setScalar(kind==='product-bottle'?0.72:kind==='product-box'?0.82:0.76);
   product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
-  const holder=playerRig.handBone||playerRig.model;
-  holder.add(product);
-  if(playerRig.handBone){
-    product.position.set(0.02,-0.035,-0.11);
-    product.rotation.set(-0.12,0.04,0);
-  } else {
-    product.position.set(0.34,1.03,0.24);
-    product.rotation.set(-0.12,0.12,0);
-  }
+  const bounds=new THREE.Box3().setFromObject(product);
+  const center=bounds.getCenter(new THREE.Vector3());
+  // The item sits in the palm; fingers remain visible around the lower/front edges.
+  product.position.set(-center.x,-center.y,-center.z-0.11);
+  firstPersonHands.rightAnchor.add(product);
   playerRig.carriedProduct=product;
   playerRig.carriedProductKind=kind;
   return true;
 }
+function pickUpStockCrate(){
+  if(shiftState.carryingCrate || shiftState.carryingBox || shiftState.boxCount<=0)return;
+  const nearby=nearestStockCrate();
+  if(!nearby)return;
+  const crate=nearby.crate;
+  const index=stockSupplyCrates.indexOf(crate);
+  if(index>=0)stockSupplyCrates.splice(index,1);
+  stockSupplyMeshes=stockSupplyCrates.map(entry=>entry.root);
+  crate.root.parent?.remove(crate.root);
+  camera.add(crate.root);
+  crate.root.position.set(-0.43,-0.56,-1.02);
+  crate.root.rotation.set(-0.12,0.10,0);
+  crate.root.scale.setScalar(0.58);
+  playerRig.carriedCrate=crate.root;
+  playerRig.carriedCrateData=crate;
+  shiftState.carryingCrate=true;
+  shiftState.boxCount=Math.max(0,shiftState.boxCount-1);
+  updateShiftHud();
+  interactionToastText='Koli elinde. E ile içinden ürün al; rafın yanında E ile yerleştir.';
+  interactionToastUntil=performance.now()+2500;
+}
 function pickUpStockBox(){
-  if(shiftState.carryingBox || shiftState.boxCount<=0)return;
-  const crate=stockSupplyCrates.find(entry=>entry.items.length>0);
-  if(!crate){interactionToastText='Açılacak ürün kolisi kalmadı.';interactionToastUntil=performance.now()+1800;return;}
+  if(!shiftState.carryingCrate || shiftState.carryingBox || !playerRig.carriedCrateData)return;
+  const crate=playerRig.carriedCrateData;
   const item=crate.items[0];
+  if(!item){dropEmptyCarriedCrate();return;}
   if(!attachProductToPlayer(item.kind))return;
   crate.items.shift();
   item.mesh.parent?.remove(item.mesh);
   shiftState.carryingBox=true;
-  if(crate.items.length===0)shiftState.boxCount=Math.max(0,shiftState.boxCount-1);
   updateShiftHud();
-  interactionToastText='Ürün elinde. Rafa yaklaş ve E ile tek tek yerleştir.';
-  interactionToastUntil=performance.now()+2200;
+  interactionToastText='Ürün avucunda. Rafın yanına gidip E ile bırak.';
+  interactionToastUntil=performance.now()+1900;
+  if(crate.items.length===0)dropEmptyCarriedCrate();
+}
+function dropEmptyCarriedCrate(){
+  const root=playerRig.carriedCrate;
+  if(!root)return;
+  camera.remove(root);
+  worldMapRoot.add(root);
+  const yaw=playerBody.rotation.y;
+  root.position.set(playerBody.position.x-Math.sin(yaw)*0.7,0.03,playerBody.position.z-Math.cos(yaw)*0.7);
+  root.rotation.set(0,yaw,0);
+  root.scale.setScalar(1);
+  playerRig.carriedCrate=null;
+  playerRig.carriedCrateData=null;
+  shiftState.carryingCrate=false;
+  updateShiftHud();
 }
 function placeCarriedBoxOnShelf(shelf){
   const product=playerRig.carriedProduct;
@@ -851,7 +945,7 @@ function placeCarriedBoxOnShelf(shelf){
   const depth=row%2===0?-0.19:0.19;
   product.position.set(-0.78+column*0.52,[0.24,0.62,1.00,1.38][level],depth);
   product.rotation.set(0,(slot%3)*0.18,0);
-  product.scale.setScalar(kind==='product-bottle'?1.30:kind==='product-box'?1.58:1.38);
+  product.scale.setScalar(kind==='product-bottle'?1.18:kind==='product-box'?1.35:1.22);
   product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
   shelf.generatedProducts.push(product);
   playerRig.carriedProduct=null;
@@ -931,7 +1025,11 @@ async function loadPolyMollyScene() {
         instance.traverse(node=>{if(node.name&&node.name.toLowerCase()==='stock')node.visible=false;});
         shelfInteractionPoints.push({id:item.id,x:transform.position.x,z:transform.position.z,instance,filled:false,rotation:transform.rotation});
       }
-      if(item.part==='checkout-counter'){checkoutPosition=transform.position.clone();checkoutRotation=transform.rotation;}
+      if(item.part==='checkout-counter'){
+        checkoutPosition=transform.position.clone();checkoutRotation=transform.rotation;
+        const counterBounds=new THREE.Box3().setFromObject(instance);
+        checkoutTopY=Math.max(transform.position.y+0.72,counterBounds.max.y-0.42);
+      }
       if(item.part==='convenience-store') {
         storePosition=transform.position.clone();
         storeRotation=transform.rotation;
@@ -986,7 +1084,20 @@ async function loadPolyMollyScene() {
     makePlayerAvatar(characters,selectedCharacterId,selectedOutfitColor);
 
     if(storePosition){
-      stockSupplyPosition=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(3.45,0.15,-3.25));
+      if(shelfInteractionPoints.length){
+        const shelfCentre=shelfInteractionPoints.reduce((sum,shelf)=>{
+          sum.x+=shelf.x;sum.z+=shelf.z;return sum;
+        },{x:0,z:0});
+        shelfCentre.x/=shelfInteractionPoints.length;
+        shelfCentre.z/=shelfInteractionPoints.length;
+        const registerX=checkoutPosition?.x??storePosition.x;
+        const registerZ=checkoutPosition?.z??storePosition.z;
+        const awayX=shelfCentre.x-registerX,awayZ=shelfCentre.z-registerZ;
+        const length=Math.hypot(awayX,awayZ)||1;
+        stockSupplyPosition=new THREE.Vector3(shelfCentre.x+awayX/length*1.15,0.03,shelfCentre.z+awayZ/length*1.15);
+      }else{
+        stockSupplyPosition=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(-3.4,0.03,0.6));
+      }
       createStockSupply(models);
     }
 
@@ -1046,7 +1157,7 @@ async function loadPolyMollyScene() {
     }
     playerBody.position.copy(SPAWN_POSITION);
     playerBody.rotation.y=SPAWN_YAW;
-    pitchPivot.position.set(0,1.72,-0.12);
+    pitchPivot.position.set(0,1.66,0);
 
     playBounds={
       minX:sceneBounds.minX-5,maxX:sceneBounds.maxX+5,
@@ -1111,12 +1222,13 @@ function updateShiftHud(){
   document.getElementById('shift-cash').textContent=formatCash(shiftState.cash);
   document.getElementById('shift-stock').textContent=shiftState.stock+' ürün';
   document.getElementById('shift-served').textContent=shiftState.served+' müşteri';
-  document.getElementById('shift-boxes').textContent=shiftState.boxCount+' kutu'+(shiftState.carryingBox?' · ürün elde':'');
-  let task='Görev: Açık koliden ürün al ve raflara tek tek diz ('+shiftState.restockedShelves.size+'/3 raf)';
+  document.getElementById('shift-boxes').textContent=shiftState.boxCount+' kutu'+(shiftState.carryingCrate?' · koli taşınıyor':(shiftState.carryingBox?' · ürün elde':''));
+  let task='Görev: Depodaki koliyi taşı, içinden ürün al ve raflara tek tek diz ('+shiftState.restockedShelves.size+'/3 raf)';
+  if(shiftState.carryingCrate)task='Görev: Koli elinde · E ile içinden ürün al';
   if(shiftState.carryingBox)task='Görev: Elindeki ürünü rafa yerleştir';
   if(shiftState.stage==='ready')task='Görev: İlk müşteriyi bekle';
   if(shiftState.stage==='customer')task='Görev: Müşterinin siparişini al';
-  if(shiftState.stage==='checkout')task='Görev: Kasada doğru para üstünü ver';
+  if(shiftState.stage==='checkout')task='Görev: Müşteri ürünlerini kasada tek tek okut, sonra para üstünü ver';
   if(shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0)task='Görev: Yeni ürün kolisi bekleniyor';
   document.getElementById('shift-task').textContent=task;
 }
@@ -1144,7 +1256,7 @@ function showShiftPanel(mode,title,copy,actions,hint){
 }
 function restockShelf(shelf){
   if(!shiftState.carryingBox || !playerRig.carriedProduct){
-    interactionToastText='Önce açık koliden tek bir ürün al.';interactionToastUntil=performance.now()+1800;return;
+    interactionToastText='Önce koliden bir ürün al.';interactionToastUntil=performance.now()+1800;return;
   }
   if((shelf.generatedProducts?.length||0)>=16){
     interactionToastText='Bu rafın bütün gözleri dolu.';interactionToastUntil=performance.now()+1600;return;
@@ -1156,11 +1268,11 @@ function restockShelf(shelf){
   if(!shiftState.restockedShelves.has(shelf.id))shiftState.restockedShelves.add(shelf.id);
   shiftState.stock=Math.min(30,shiftState.stock+1);
   if(shiftState.restockedShelves.size>=3 && shiftState.stock>=4)shiftState.stage='ready';
-  else shiftState.stage='restock';
-  if(shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 && shiftState.nextShipmentAt===0)
+  else if(shiftState.stage!=='checkout')shiftState.stage='restock';
+  if(shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 && !shiftState.carryingCrate && shiftState.nextShipmentAt===0)
     shiftState.nextShipmentAt=performance.now()+4200;
   updateShiftHud();
-  interactionToastText='Ürün rafa yerleştirildi · +1 ürün. Koliden sıradakini alabilirsin.';
+  interactionToastText='Ürün rafa yerleştirildi · +1 ürün. Koli içinden sıradakini alabilirsin.';
   interactionToastUntil=performance.now()+1900;
   if(shiftState.stage==='ready' && !shiftState.customer)shiftState.nextCustomerAt=performance.now()+1400;
 }
@@ -1181,6 +1293,67 @@ const orderCatalog=[
   {items:['1 × Süt','1 × Ekmek','1 × Çikolata'],total:74,units:3},
   {items:['3 × Soğuk su','1 × Sakız'],total:53,units:4}
 ];
+function clearCheckoutOrderProducts(){
+  if(checkoutOrderGroup){
+    checkoutOrderGroup.parent?.remove(checkoutOrderGroup);
+    checkoutOrderGroup=null;
+  }
+}
+function getProductKindForOrderItem(label){
+  const value=String(label||'').toLocaleLowerCase('tr-TR');
+  if(/su|kahve|enerji|soda|süt/.test(value))return 'product-bottle';
+  if(/cips|sakız/.test(value))return 'product-bag';
+  return 'product-box';
+}
+function spawnCheckoutOrderProducts(order){
+  clearCheckoutOrderProducts();
+  order.scanItems=[];
+  order.scanned=0;
+  if(!checkoutPosition)return;
+  checkoutOrderGroup=new THREE.Group();
+  checkoutOrderGroup.name='Customer order on checkout counter';
+  checkoutOrderGroup.position.set(checkoutPosition.x,checkoutTopY+0.035,checkoutPosition.z);
+  checkoutOrderGroup.rotation.y=checkoutRotation;
+  worldMapRoot.add(checkoutOrderGroup);
+  let slot=0;
+  for(const line of order.items){
+    const match=String(line).match(/^\\s*(\\d+)\\s*[×x]\\s*(.+)$/i);
+    const count=match?Number(match[1]):1;
+    const label=match?match[2]:String(line);
+    const kind=getProductKindForOrderItem(label);
+    for(let i=0;i<count;i++){
+      const source=activeModels?.get(kind);
+      let product;
+      if(source)product=source.scene.clone(true);
+      else product=new THREE.Mesh(new THREE.BoxGeometry(0.26,0.22,0.22),new THREE.MeshStandardMaterial({color:0xa94b38,roughness:1,flatShading:true}));
+      const scale=kind==='product-bottle'?0.62:kind==='product-box'?0.68:0.62;
+      product.scale.setScalar(scale);
+      product.position.set(-0.45+(slot%3)*0.42,0.12+Math.floor(slot/3)*0.02,0.20+Math.floor(slot/3)*0.26);
+      product.rotation.y=(slot%2)*0.22;
+      product.traverse?.(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+      checkoutOrderGroup.add(product);
+      order.scanItems.push({label,kind,mesh:product});
+      slot++;
+    }
+  }
+}
+function scanNextCheckoutProduct(){
+  const order=shiftState.order;
+  if(!order || !order.scanItems?.length)return;
+  const index=order.scanned||0;
+  const item=order.scanItems[index];
+  if(!item)return;
+  item.mesh.parent?.remove(item.mesh);
+  order.scanned=index+1;
+  updateShiftHud();
+  if(order.scanned>=order.scanItems.length){
+    interactionToastText='Bütün ürünler okutuldu. E ile kasayı açıp para üstünü hazırla.';
+    interactionToastUntil=performance.now()+2600;
+  }else{
+    interactionToastText='Okutuldu: '+item.label+' · sıradaki ürünü tara ('+order.scanned+'/'+order.scanItems.length+')';
+    interactionToastUntil=performance.now()+1800;
+  }
+}
 function makeCustomerOrder(){
   const source=orderCatalog[Math.floor(Math.random()*orderCatalog.length)];
   const paid=[50,100,200].find(value=>value>=source.total)||200;
@@ -1197,13 +1370,15 @@ function showOrderCard(){
       customer.state='checkout';
       shiftState.order=order;
       shiftState.stage='checkout';
+      spawnCheckoutOrderProducts(order);
       closeShiftPanel();updateShiftHud();
-      interactionToastText='Sipariş alındı. Kasaya dön ve para üstünü hazırla.';
-      interactionToastUntil=performance.now()+2500;
+      interactionToastText='Sipariş kabul edildi. Ürünler kasaya kondu; kasada E ile tek tek okut.';
+      interactionToastUntil=performance.now()+3000;
     }},
     {label:'ŞİMDİLİK REDDET',run:()=>{
       customer.state='leaving';customer.pathIndex=0;
       customer.path=customer.exitPath;setCharacterAnimation(customer.instance,'walk');
+      clearCheckoutOrderProducts();
       closeShiftPanel();shiftState.order=null;
     }}
   ]);
@@ -1230,13 +1405,17 @@ function replyToOddCustomer(reply){
 }
 function openCashRegister(){
   if(shiftState.stage!=='checkout' || !shiftState.order)return;
+  if((shiftState.order.scanned||0)<(shiftState.order.scanItems?.length||0)){
+    interactionToastText='Önce kasanın üstündeki bütün ürünleri barkoddan geçir.';
+    interactionToastUntil=performance.now()+2200;return;
+  }
   shiftState.changeGiven=0;
   renderCashRegister();
 }
 function renderCashRegister(errorText){
   const order=shiftState.order;
   if(!order)return;
-  const copy='SİPARİŞ: '+order.items.join(' · ')+'\nTUTAR: '+formatCash(order.total)+'\nMÜŞTERİNİN VERDİĞİ: '+formatCash(order.paid)+'\nGEREKEN PARA ÜSTÜ: '+formatCash(order.change)+'\n\nÇEKMECEYE KOYDUĞUN: '+formatCash(shiftState.changeGiven)+(errorText?'\n\n'+errorText:'');
+  const copy='SİPARİŞ: '+order.items.join(' · ')+'\nTARANAN ÜRÜN: '+(order.scanned||0)+' / '+(order.scanItems?.length||0)+'\nTUTAR: '+formatCash(order.total)+'\nMÜŞTERİNİN VERDİĞİ: '+formatCash(order.paid)+'\nGEREKEN PARA ÜSTÜ: '+formatCash(order.change)+'\n\nÇEKMECEYE KOYDUĞUN: '+formatCash(shiftState.changeGiven)+(errorText?'\n\n'+errorText:'');
   const denominations=[1,5,10,20,50];
   const actions=denominations.map((value,index)=>({label:(index+1)+' · +'+value+' TL',run:()=>addChange(value)}));
   actions.push({label:'SIFIRLA',run:()=>{shiftState.changeGiven=0;renderCashRegister();}});
@@ -1250,17 +1429,21 @@ function addChange(value){
 }
 function confirmCashPayment(){
   if(!shiftState.order || shiftState.panelMode!=='register')return;
+  if((shiftState.order.scanned||0)<(shiftState.order.scanItems?.length||0)){
+    renderCashRegister('Önce kasadaki tüm ürünleri okutmalısın.');return;
+  }
   if(shiftState.changeGiven!==shiftState.order.change){
     renderCashRegister('HATALI PARA ÜSTÜ! Tutarı düzeltip yeniden dene.');
     return;
   }
   const customer=shiftState.customer;
+  clearCheckoutOrderProducts();
   shiftState.cash+=shiftState.order.total;
   shiftState.stock=Math.max(0,shiftState.stock-shiftState.order.units);
   shiftState.served++;
   shiftState.order=null;
   shiftState.stage=shiftState.stock<4?'restock':'ready';
-  if(shiftState.stage==='restock' && shiftState.boxCount===0 && !shiftState.carryingBox)shiftState.nextShipmentAt=performance.now()+4200;
+  if(shiftState.stage==='restock' && shiftState.boxCount===0 && !shiftState.carryingBox && !shiftState.carryingCrate)shiftState.nextShipmentAt=performance.now()+4200;
   closeShiftPanel();updateShiftHud();
   interactionToastText='Ödeme tamamlandı. Doğru para üstü! +'+formatCash(customer?.order?.total||0);
   interactionToastUntil=performance.now()+2600;
@@ -1330,7 +1513,7 @@ function removeShiftCustomer(){
 }
 function updateShiftSimulation(delta){
   const customer=shiftState.customer;
-  if(!customer && shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 && shiftState.nextShipmentAt>0 && performance.now()>=shiftState.nextShipmentAt){
+  if(!customer && shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 && !shiftState.carryingCrate && !shiftState.carryingBox && shiftState.nextShipmentAt>0 && performance.now()>=shiftState.nextShipmentAt){
     shiftState.boxCount=3;shiftState.nextShipmentAt=0;createStockSupply(activeModels);
     interactionToastText='Tedarik kolisi geldi. Depodan yeni kutu alabilirsin.';interactionToastUntil=performance.now()+2600;
   }
