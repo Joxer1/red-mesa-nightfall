@@ -7,16 +7,9 @@ const root = document.querySelector('#game');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x111316);
 scene.fog = new THREE.FogExp2(0x111316, 0.014);
-const playerBody = new THREE.Group();
-playerBody.name = 'PlayerBody';
-scene.add(playerBody);
-const pitchPivot = new THREE.Group();
-pitchPivot.name = 'PitchPivot';
-playerBody.add(pitchPivot);
 const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 180);
 camera.rotation.order = 'YXZ';
 camera.position.set(0, 1.62, 0);
-pitchPivot.add(camera);
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(1);
 const renderScale = 0.55;
@@ -88,7 +81,7 @@ function loadObj(path, position, scale, opts={}) { return new Promise(resolve=>o
 const gulPromise=loadObj(import.meta.env.BASE_URL + 'assets/gul.obj',[-16,0,-4],1.05,{rotation:Math.PI});
 const cashierPromise=loadObj(import.meta.env.BASE_URL + 'assets/cashier.obj',[-18,0,-9.1],1.0,{rotation:0});
 const hero= new THREE.Group(); scene.add(hero); hero.position.set(0,0,8);
-const playerLamp=new THREE.SpotLight(0xe9dfc7,24,25,Math.PI/5,0.38,1.4); playerLamp.position.set(0,0,0);playerLamp.target.position.set(0,0,-1);camera.add(playerLamp);camera.add(playerLamp.target);
+const playerLamp=new THREE.SpotLight(0xe9dfc7,24,25,Math.PI/5,0.38,1.4); playerLamp.position.set(0,0,0);playerLamp.target.position.set(0,0,-1);camera.add(playerLamp);camera.add(playerLamp.target);scene.add(camera);
 // Ambient dust motes
 const dustGeo=new THREE.BufferGeometry(); const dustCount=250; const dustPos=new Float32Array(dustCount*3);
 for(let i=0;i<dustCount;i++){dustPos[i*3]=(Math.random()-.5)*65;dustPos[i*3+1]=Math.random()*7;dustPos[i*3+2]=(Math.random()-.5)*75;}
@@ -97,28 +90,33 @@ const keys=new Set(); addEventListener('keydown',e=>{keys.add(e.key.toLowerCase(
 let locked=false,started=false;
 const canvas = renderer.domElement;
 const controls = new PointerLockControls(camera, canvas);
-// FPS mouse look: raw Pointer Lock deltas, yaw on body, pitch on camera pivot.
+// Keep the lock lifecycle, but apply rotation only once per rendered frame.
 controls.enabled = false;
-let cameraYaw = 0;
-let cameraPitch = 0;
-function resetLookInput() {
-  // Do not reset yaw/pitch on lock/unlock. Only discard stale input.
+const pendingLook = new THREE.Vector2();
+let ignoreNextMouse = true;
+function resetLook() {
+  pendingLook.set(0, 0);
+  ignoreNextMouse = true;
 }
-function applyLookDelta(dx, dy) {
+function queueLook(dx, dy, gain) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-  const gain = 0.002 * controls.pointerSpeed;
-  cameraYaw -= dx * gain;
-  cameraPitch -= dy * gain;
-  cameraPitch = THREE.MathUtils.clamp(cameraPitch, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
-  playerBody.rotation.y = cameraYaw;
-  pitchPivot.rotation.x = cameraPitch;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) > 160) return;
+  pendingLook.x += dx * gain;
+  pendingLook.y += dy * gain;
+}
+function applyLook(dt) {
+  pendingLook.clampLength(0, Math.min(0.09, dt * 6));
+  camera.rotation.y -= pendingLook.x;
+  camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x - pendingLook.y, -1.48, 1.48);
+  pendingLook.set(0, 0);
 }
 document.addEventListener('mousemove', event => {
   if (!locked || document.pointerLockElement !== canvas) return;
-  applyLookDelta(event.movementX, event.movementY);
+  if (ignoreNextMouse) { ignoreNextMouse = false; return; }
+  queueLook(event.movementX, event.movementY, 0.002 * controls.pointerSpeed);
 });
-window.addEventListener('blur', () => { resetLookInput(); keys.clear(); });
-document.querySelector('#build-version').textContent = 'SÜRÜM 0.3.2 · FPS MOUSELOOK';
+window.addEventListener('blur', () => { resetLook(); keys.clear(); });
+document.querySelector('#build-version').textContent = 'SÜRÜM 0.3.1 · FARE KONTROLÜ';
 const sensitivityInput=document.querySelector('#look-sensitivity'),sensitivityValue=document.querySelector('#sensitivity-value');
 const savedSensitivity=Number(localStorage.getItem('redMesaMouseSensitivity'));
 controls.pointerSpeed=Number.isFinite(savedSensitivity)&&savedSensitivity>=0.2&&savedSensitivity<=1.4?savedSensitivity:0.6;
@@ -127,8 +125,8 @@ sensitivityInput.addEventListener('input',()=>{controls.pointerSpeed=Number(sens
 const settingsButton=document.querySelector('#settings-button'),settingsPanel=document.querySelector('#settings-panel');
 settingsButton.addEventListener('click',()=>{settingsPanel.classList.toggle('hidden');if(!settingsPanel.classList.contains('hidden'))controls.unlock();});
 document.querySelector('#settings-close').addEventListener('click',()=>settingsPanel.classList.add('hidden'));
-controls.addEventListener('lock',()=>{locked=true;resetLookInput();});
-controls.addEventListener('unlock',()=>{locked=false;resetLookInput();keys.clear();});
+controls.addEventListener('lock',()=>{locked=true;resetLook();});
+controls.addEventListener('unlock',()=>{locked=false;resetLook();keys.clear();});
 const startBtn=document.querySelector('#start-screen');
 async function captureMouse() {
   if (document.pointerLockElement === canvas) return;
@@ -157,8 +155,7 @@ canvas.addEventListener('pointerdown', event => {
 });
 canvas.addEventListener('pointermove', event => {
   if (locked || event.pointerId !== dragId) return;
-  const gain = event.pointerType === 'touch' ? 1.75 : 1;
-  applyLookDelta((event.clientX-lastX) * gain, (event.clientY-lastY) * gain);
+  queueLook(event.clientX-lastX, event.clientY-lastY, event.pointerType === 'touch' ? 0.0035 : 0.002 * controls.pointerSpeed);
   lastX = event.clientX;
   lastY = event.clientY;
 });
@@ -187,9 +184,9 @@ const interactables=[{name:'cashier',label:'Kasiyerle konuş',p:new THREE.Vector
 const clock=new THREE.Clock();
 function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);applyLook(dt);
  let f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));let s=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
- if(f||s){const len=Math.hypot(f,s);f/=len;s/=len;const speed=keys.has('shift')?5:3.2;const playerYaw=cameraYaw;const forward=new THREE.Vector3(-Math.sin(playerYaw),0,-Math.cos(playerYaw));const right=new THREE.Vector3(Math.cos(playerYaw),0,-Math.sin(playerYaw));playerBody.position.addScaledVector(forward,f*speed*dt);playerBody.position.addScaledVector(right,s*speed*dt);playerBody.position.x=THREE.MathUtils.clamp(playerBody.position.x,-43,43);playerBody.position.z=THREE.MathUtils.clamp(playerBody.position.z,-52,52);}
+ if(f||s){const len=Math.hypot(f,s);f/=len;s/=len;const speed=keys.has('shift')?5:3.2;const playerYaw=camera.rotation.y;const forward=new THREE.Vector3(-Math.sin(playerYaw),0,-Math.cos(playerYaw));const right=new THREE.Vector3(Math.cos(playerYaw),0,-Math.sin(playerYaw));camera.position.addScaledVector(forward,f*speed*dt);camera.position.addScaledVector(right,s*speed*dt);camera.position.x=THREE.MathUtils.clamp(camera.position.x,-43,43);camera.position.z=THREE.MathUtils.clamp(camera.position.z,-52,52);}
  const walking=Boolean(f||s);const bob=walking?Math.sin(clock.elapsedTime*(keys.has('shift')?17:12))*.045:0;camera.position.y=1.62+bob;
- const pos=playerBody.position;let found=null;for(const o of interactables){if(pos.distanceTo(o.p)<o.r){found=o;break;}}near=found?.name||'';interaction.classList.toggle('hidden',!found);if(found)actionText.textContent=found.label;
+ const pos=camera.position;let found=null;for(const o of interactables){if(pos.distanceTo(o.p)<o.r){found=o;break;}}near=found?.name||'';interaction.classList.toggle('hidden',!found);if(found)actionText.textContent=found.label;
  dust.rotation.y=clock.elapsedTime*.006;renderer.render(scene,camera);if(!inspectPanel.classList.contains('hidden')){if(inspectModel)inspectModel.rotation.y+=(Math.PI+inspectAngle-inspectModel.rotation.y)*.08;inspectRenderer.render(inspectScene,inspectCamera);}}
 animate();
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();resizeRenderTarget();});
