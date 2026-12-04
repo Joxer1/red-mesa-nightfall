@@ -260,7 +260,7 @@ function resolvePlayerCollision(previousX,previousZ) {
 }
 function addSolidBox(parent,x,y,z,width,height,depth,material,name) {
   const mesh=addBox(parent,x,y,z,width,height,depth,material,name);
-  parent.updateMatrixWorld(true);
+  parent.updateWorldMatrix(true,false);
   const center=new THREE.Vector3(x,y,z).applyMatrix4(parent.matrixWorld);
   const axisX=new THREE.Vector3(1,0,0).transformDirection(parent.matrixWorld);
   const axisZ=new THREE.Vector3(0,0,1).transformDirection(parent.matrixWorld);
@@ -306,6 +306,7 @@ const concreteTexture=makeNoiseTexture('#77746b','#c5bca7',5200,39);
 const rustTexture=makeNoiseTexture('#713c29','#d08a4e',3100,47);
 const woodTexture=makeNoiseTexture('#63432d','#b18a5d',2400,59);
 const tileTexture=makeNoiseTexture('#b4afa2','#e2ddce',2400,73);
+sandTexture.repeat.set(30,18);asphaltTexture.repeat.set(110,4);concreteTexture.repeat.set(8,5);tileTexture.repeat.set(8,4);rustTexture.repeat.set(2,2);woodTexture.repeat.set(2,2);
 const sandMat=new THREE.MeshStandardMaterial({map:sandTexture,color:0xc5a879,roughness:1});
 const asphaltMat=new THREE.MeshStandardMaterial({map:asphaltTexture,color:0xb5b1a8,roughness:0.96});
 const concreteMat=new THREE.MeshStandardMaterial({map:concreteTexture,color:0xd0c6ad,roughness:1});
@@ -395,6 +396,8 @@ addSign(mapRoot,'RED MESA  /  MARKET',-188,17.1,69.7,25,4.2);
 
 // Automatic sliding glass entrance. Two physical panels slide into the side frames.
 const doorState={open:false,progress:0,target:0,left:null,right:null,leftCollider:null,rightCollider:null};
+let interactionToastText='';
+let interactionToastUntil=0;
 const doorCenterX=-188,doorZ=70.0,doorPanelWidth=3.5,doorPanelHeight=10.4,doorClosedLeft=-189.65,doorClosedRight=-186.35;
 function makeDoorPanel(x,name) {
   const group=new THREE.Group();group.position.set(x,0,doorZ);group.name=name;mapRoot.add(group);
@@ -469,7 +472,7 @@ addBox(generatorGroup,0,3.3,0,0.9,0.38,0.7,redLampMat);
 const genLight=new THREE.PointLight(0xff3928,6,10,2);
 genLight.position.set(0,4.1,0);generatorGroup.add(genLight);
 addBox(generatorGroup,0,0.42,0,8.6,0.45,5.4,concreteMat);
-registerMapCollider(-145,103,8.6,5.4);
+// Generator casing collider is registered by addSolidBox above.
 
 // Yard clutter, barrels, crates and barriers all block player movement.
 function createBarrel(x,z,colorMat=rustMat) {
@@ -638,6 +641,13 @@ addBox(hotFood,0,2.0,0,4.1,0.12,3.5,glassMat);
 // Fallback geometry remains visible when a remote asset cannot be loaded.
 const storeGLTFLoader=new GLTFLoader();
 const storeModelLoadState={loaded:0,failed:0,total:5};
+function noteStoreAssetResult(success) {
+  if(success)storeModelLoadState.loaded=storeModelLoadState.loaded+1;
+  else storeModelLoadState.failed=storeModelLoadState.failed+1;
+  if(storeModelLoadState.loaded+storeModelLoadState.failed>=storeModelLoadState.total) {
+    note.textContent='Market hazır · '+storeModelLoadState.loaded+'/'+storeModelLoadState.total+' CC0 modeli yüklendi'+(storeModelLoadState.failed?' · yedek modeller kullanılıyor':'');
+  }
+}
 function addCC0Model(url,position,rotation,expectedHeight,onReady,onError) {
   storeGLTFLoader.load(url,gltf=>{
     const model=gltf.scene;
@@ -652,10 +662,10 @@ function addCC0Model(url,position,rotation,expectedHeight,onReady,onError) {
       if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
     });
     scene.add(model);
-    storeModelLoadState.loaded++;
+    noteStoreAssetResult(true);
     if(onReady)onReady(model);
   },undefined,error=>{
-    storeModelLoadState.failed++;
+    noteStoreAssetResult(false);
     console.warn('CC0 market modeli yüklenemedi:',url,error);
     if(onError)onError(error);
     if(storeModelLoadState.loaded+storeModelLoadState.failed>=storeModelLoadState.total) {
@@ -683,9 +693,9 @@ storeGLTFLoader.load('./assets/cc0/grocery-shelf.glb',gltf=>{
     scene.add(model);item.fallback.visible=false;
     attachModelCollider(item.x,item.z,1.32,1.08);
   }
-  storeModelLoadState.loaded++;
+  noteStoreAssetResult(true);
 },undefined,error=>{
-  storeModelLoadState.failed++;
+  noteStoreAssetResult(false);
   console.warn('CC0 grocery shelf modeli yüklenemedi:',error);
 });
 function loadSingleStoreModel(url,x,z,rotation,height,fallback,width,depth) {
@@ -698,13 +708,13 @@ function loadSingleStoreModel(url,x,z,rotation,height,fallback,width,depth) {
     model.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
     scene.add(model);fallback.visible=false;
     attachModelCollider(x,z,width,depth);
-    storeModelLoadState.loaded++;
-  },undefined,error=>{storeModelLoadState.failed++;console.warn('CC0 market modeli yüklenemedi:',url,error);});
+    noteStoreAssetResult(true);
+  },undefined,error=>{noteStoreAssetResult(false);console.warn('CC0 market modeli yüklenemedi:',url,error);});
 }
 loadSingleStoreModel('./assets/cc0/refrigerated-display.glb',-39.16,22.25,Math.PI,2.06,fridgeFallback,2.55,0.92);
 loadSingleStoreModel('./assets/cc0/checkout-counter.glb',-36.52,19.12,Math.PI,1.29,counterFallback,3.12,2.32);
 loadSingleStoreModel('./assets/cc0/cozy-villager-shopkeeper.glb',-36.65,20.9,Math.PI,1.76,cashierFallback,0.62,0.62);
-const vendingFallback=new THREE.Group();vendingFallback.position.set(-159.8,0,100);vendingFallback.scale.y=5.8;mapRoot.add(vendingFallback);
+const vendingFallback=new THREE.Group();vendingFallback.position.set(-159.8,0,100);vendingFallback.scale.y=4.55;mapRoot.add(vendingFallback);
 addSolidBox(vendingFallback,0,0.92,0,4.4,1.84,3.8,darkMetalMat,'Snack vending machine collision');
 addBox(vendingFallback,0,0.96,-1.96,3.5,1.48,0.08,glassMat);
 for(let row=0;row<4;row++)for(let col=0;col<3;col++)
@@ -723,6 +733,7 @@ function getCashierDistance() {
   return Math.hypot(playerBody.position.x-x,playerBody.position.z-z);
 }
 function currentInteractionPrompt() {
+  if(performance.now()<interactionToastUntil)return interactionToastText;
   const doorDistance=getDoorDistance(),generatorDistance=getGeneratorDistance(),cashierDistance=getCashierDistance();
   if(doorDistance<2.25)return doorState.open?'[ E ] MARKET KAPISINI KAPAT':'[ E ] MARKET KAPISINI AÇ';
   if(!generatorFound && generatorDistance<2.6)return '[ E ] JENERATÖRÜ İNCELE';
@@ -734,8 +745,8 @@ function interactWithWorld() {
   if(getDoorDistance()<2.25){toggleShopDoor();return;}
   if(!generatorFound && getGeneratorDistance()<2.6){finishGenerator();return;}
   if(getCashierDistance()<2.2){
-    prompt.textContent='KASİYER: Hoş geldin. Dikkat et, dışarıda hava pek iyi değil.';
-    prompt.style.display='block';window.setTimeout(()=>{if(prompt.textContent.startsWith('KASİYER:'))prompt.style.display='none';},4200);
+    interactionToastText='KASİYER: Hoş geldin. Dikkat et, dışarıda hava pek iyi değil.';
+    interactionToastUntil=performance.now()+4200;
   }
 }
 note.textContent='Market kuruluyor · CC0 raflar, kasa ve soğutucular yükleniyor';
@@ -801,9 +812,10 @@ function finishGenerator() {
   if (generatorFound) return;
   generatorFound = true;
   syncObjective();
-  prompt.textContent = 'JENERATÖRÜN KABLOLARI KESİLMİŞ...';
-  prompt.style.display = 'block';
-  window.setTimeout(() => { prompt.style.display = 'none'; }, 4000);
+  interactionToastText='JENERATÖRÜN KABLOLARI KESİLMİŞ...';
+  interactionToastUntil=performance.now()+4000;
+  prompt.textContent=interactionToastText;
+  prompt.style.display='block';
 }
 function tryInteract() {
   interactWithWorld();
