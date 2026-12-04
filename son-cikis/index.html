@@ -1916,9 +1916,6 @@ function restockShelf(shelf){
   updateStaffStockMonitor(true);
   if(completed>=3 && shiftState.stock>=4)shiftState.stage='ready';
   else if(shiftState.stage!=='checkout')shiftState.stage='restock';
-  if(shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 &&
-     !shiftState.carryingCrate && !shiftState.carryingBox && shiftState.nextShipmentAt===0)
-    shiftState.nextShipmentAt=performance.now()+4200;
   updateShiftHud();
   const count=shelf.generatedProducts?.length||0;
   interactionToastText=count>=PRODUCTS_PER_SHELF
@@ -3126,7 +3123,7 @@ const GAME_SOUND_FILES={
   delivery:['cc0/metal_button_01.ogg','cc0/metal_button_02.ogg']
 };
 const GAME_SOUND_VOLUME={
-  walk:0.22,run:0.16,pickup:0.35,place:0.34,trash:0.34,scan:0.24,
+  walk:0.17,run:0.12,pickup:0.30,place:0.34,trash:0.34,scan:0.24,
   button:0.22,cash:0.38,doorOpen:0.28,doorClose:0.28,
   slideStart:0.24,slideStop:0.20,switch:0.20,accept:0.24,
   deny:0.22,bag:0.28,order:0.24,delivery:0.32
@@ -3190,7 +3187,7 @@ function animate() {
     frameMoving=moved;frameSprinting=sprinting;
     if(moved){
       footstepDistance+=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ);
-      const stepLength=sprinting?1.55:1.08;
+      const stepLength=sprinting?2.75:1.95;
       if(footstepDistance>=stepLength){footstepDistance%=stepLength;playGameSound(sprinting?'run':'walk');}
     }else footstepDistance=0;
     updatePlayerRig(delta,moved,sprinting);
