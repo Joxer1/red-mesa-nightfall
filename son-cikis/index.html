@@ -2706,6 +2706,10 @@ window.addEventListener('blur', () => {
 });
 
 const clock=new THREE.Clock();
+// Shared state used by the first-person head-bob and recorded footstep cadence.
+let footstepDistance=0;
+let viewBobTime=0;
+let viewBobStrength=0;
 let gameSoundPools={};
 const lastGameSoundIndex={};
 const GAME_SOUND_FILES={
