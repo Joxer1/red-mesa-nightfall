@@ -445,6 +445,18 @@ initializeFirstPersonHands();
 let cashierPosition=null;
 let storePosition=null;
 let storeRotation=0;
+let convenienceStoreRoot=null;
+let convenienceStoreBounds=null;
+let staffRoomPosition=null;
+let staffRoomRotation=0;
+let staffRoomFloorY=0;
+let staffRoomDoorLocal=null;
+let staffRoomDoor=null;
+let staffRoomMonitor=null;
+let staffRoomPallet=null;
+let staffStockDeliveryPending=false;
+let staffStockDeliveryAt=0;
+let staffStockCratePosition=null;
 let generatorPosition=null;
 let sceneBounds={minX:Infinity,maxX:-Infinity,minZ:Infinity,maxZ:-Infinity};
 const polyLoader=new GLTFLoader();
@@ -1002,6 +1014,219 @@ function updateFirstPersonCamera(delta=0,moving=false,sprinting=false){
   camera.position.set(lateral,vertical,0);
   camera.rotation.set(0,0,Math.sin(viewBobTime)*0.006*amplitude);
 }
+function findRearServiceDoor(root,localBounds){
+  root.updateWorldMatrix(true,true);
+  const inverse=root.matrixWorld.clone().invert();
+  const entries=[];
+  root.traverse(node=>{
+    if(!node.isMesh || !node.geometry)return;
+    if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();
+    const raw=node.geometry.boundingBox;if(!raw)return;
+    const box=raw.clone().applyMatrix4(inverse);
+    const size=box.getSize(new THREE.Vector3());
+    const center=box.getCenter(new THREE.Vector3());
+    const backDistance=Math.abs(box.min.z-localBounds.min.z);
+    if(backDistance>0.9 || size.y<1.25 || size.y>2.8 || size.x<0.35 || size.x>2.0 || size.z>0.42)return;
+    const name=String(node.name||'').toLowerCase();
+    const named=/(back|rear|service|staff).*(door|leaf)|door.*(back|rear|service|staff)/i.test(name);
+    const panelLike=size.x<1.75 && size.y>1.5;
+    if(named || panelLike)entries.push({node,box,size,center,named,backDistance});
+  });
+  const named=entries.filter(x=>x.named);
+  const chosen=(named.length?named:entries).sort((a,b)=>a.backDistance-b.backDistance)[0];
+  if(!chosen){
+    const x=THREE.MathUtils.clamp(
+      localBounds.max.x-3.0,
+      localBounds.min.x+2.8,
+      localBounds.max.x-2.8
+    );
+    return {x,z:localBounds.min.z+0.08,width:1.18,height:2.12,leafNodes:[]};
+  }
+  const cluster=entries.filter(x=>Math.abs(x.center.z-chosen.center.z)<0.3 &&
+    Math.abs(x.center.y-chosen.center.y)<0.4 && Math.abs(x.center.x-chosen.center.x)<1.35);
+  const source=cluster.length?cluster:[chosen];
+  const minX=Math.min(...source.map(x=>x.box.min.x));
+  const maxX=Math.max(...source.map(x=>x.box.max.x));
+  return {
+    x:(minX+maxX)*0.5,
+    z:localBounds.min.z+0.055,
+    width:THREE.MathUtils.clamp(maxX-minX,0.88,1.55),
+    height:THREE.MathUtils.clamp(Math.max(...source.map(x=>x.size.y)),1.85,2.25),
+    leafNodes:source.map(x=>x.node)
+  };
+}
+function hideRearDoorLeaves(root,doorInfo){
+  if(!root || !doorInfo)return;
+  const nodeSet=new Set(doorInfo.leafNodes||[]);
+  root.traverse(node=>{
+    const name=String(node.name||'').toLowerCase();
+    if(node.isMesh && (nodeSet.has(node) || /(?:back|rear|service|staff).*door|door.*(?:back|rear|service|staff)/i.test(name))){
+      const bounds=new THREE.Box3().setFromObject(node);
+      const inverse=root.matrixWorld.clone().invert();
+      const localBox=bounds.clone().applyMatrix4(inverse);
+      const center=localBox.getCenter(new THREE.Vector3());
+      if(Math.abs(center.z-convenienceStoreBounds.min.z)<1.2)node.visible=false;
+    }
+  });
+}
+function addStaffRoomDoorCollider(){
+  if(!staffRoomDoor || staffRoomDoor.collider)return;
+  const p=staffRoomDoor.position;
+  staffRoomDoor.collider={
+    x:p.x,z:p.z,halfX:staffRoomDoor.width*0.5,
+    halfZ:0.12,staffDoorBlocker:true
+  };
+  collisionBoxes.push(staffRoomDoor.collider);
+}
+function setStaffRoomDoorCollision(enabled){
+  if(!staffRoomDoor)return;
+  if(enabled){addStaffRoomDoorCollider();return;}
+  if(staffRoomDoor.collider){
+    const i=collisionBoxes.indexOf(staffRoomDoor.collider);
+    if(i>=0)collisionBoxes.splice(i,1);
+    staffRoomDoor.collider=null;
+  }
+}
+function toggleStaffRoomDoor(){
+  if(!staffRoomDoor)return;
+  staffRoomDoor.open=!staffRoomDoor.open;
+  staffRoomDoor.target=staffRoomDoor.open?1:0;
+  setStaffRoomDoorCollision(!staffRoomDoor.open);
+  playGameSound(staffRoomDoor.open?'doorOpen':'doorClose');
+}
+function updateStaffRoomDoor(delta){
+  if(!staffRoomDoor)return;
+  const blend=1-Math.exp(-delta*6.5);
+  staffRoomDoor.progress+=(staffRoomDoor.target-staffRoomDoor.progress)*blend;
+  if(Math.abs(staffRoomDoor.progress-staffRoomDoor.target)<0.002)
+    staffRoomDoor.progress=staffRoomDoor.target;
+  staffRoomDoor.leaf.rotation.y=-staffRoomDoor.progress*1.48;
+}
+function createStaffRoomPallet(){
+  if(!staffRoomPosition || staffRoomPallet)return;
+  const root=new THREE.Group();root.name='Staff room delivery pallet';
+  const wood=new THREE.MeshStandardMaterial({color:0x96613a,roughness:1,flatShading:true});
+  const darkWood=new THREE.MeshStandardMaterial({color:0x63432e,roughness:1,flatShading:true});
+  const add=(w,h,d,x,y,z,material)=>{
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+    mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
+  };
+  for(const z of [-0.34,0,0.34])add(2.75,0.12,0.18,0,0.06,z,darkWood);
+  for(const x of [-1.18,-0.4,0.4,1.18])add(0.62,0.055,0.82,x,0.145,0,wood);
+  const position=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0,-1.55));
+  root.position.copy(position);root.rotation.y=staffRoomRotation;worldMapRoot.add(root);
+  staffRoomPallet=root;
+  staffStockCratePosition=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.175,-1.55));
+}
+function createStaffStockMonitor(){
+  if(staffRoomMonitor || !staffRoomPosition)return;
+  const canvas=document.createElement('canvas');canvas.width=800;canvas.height=560;
+  const ctx=canvas.getContext('2d');if(!ctx)return;
+  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+  const root=new THREE.Group();root.name='Personnel room supply order terminal';
+  const desk=new THREE.Mesh(new THREE.BoxGeometry(1.15,0.10,0.62),new THREE.MeshStandardMaterial({color:0x63432f,roughness:1,flatShading:true}));
+  desk.position.y=0.78;desk.castShadow=true;desk.receiveShadow=true;root.add(desk);
+  for(const x of [-0.48,0.48])for(const z of [-0.22,0.22]){
+    const leg=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.76,0.07),new THREE.MeshStandardMaterial({color:0x26332e,roughness:1,flatShading:true}));
+    leg.position.set(x,0.38,z);leg.castShadow=true;root.add(leg);
+  }
+  const shell=new THREE.Mesh(new THREE.BoxGeometry(0.86,0.59,0.075),new THREE.MeshStandardMaterial({color:0x17211d,roughness:0.7,metalness:0.15,flatShading:true}));
+  shell.position.set(0,1.22,-0.08);shell.castShadow=true;root.add(shell);
+  const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.80,0.53),new THREE.MeshBasicMaterial({map:texture,toneMapped:false}));
+  screen.position.set(0,1.22,-0.035);root.add(screen);
+  const worldPosition=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(-1.55,0,-0.72));
+  root.position.copy(worldPosition);root.rotation.y=staffRoomRotation;worldMapRoot.add(root);
+  staffRoomMonitor={root,screen,canvas,ctx,texture,buttonRects:[],lastSignature:''};
+  updateStaffStockMonitor(true);
+}
+function drawStaffStockMonitor(){
+  const monitor=staffRoomMonitor;if(!monitor)return;
+  const {canvas,ctx}=monitor;
+  const signature=[shiftState.boxCount,shiftState.carryingCrate,shiftState.carryingBox,staffStockDeliveryPending,staffStockDeliveryAt>0].join('|');
+  if(signature===monitor.lastSignature)return;
+  monitor.lastSignature=signature;monitor.buttonRects=[];
+  ctx.fillStyle='#0a120f';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#183229';ctx.fillRect(0,0,canvas.width,76);
+  ctx.fillStyle='#d2a66e';ctx.fillRect(0,73,canvas.width,3);
+  ctx.fillStyle='#f0d2a2';ctx.font='bold 29px monospace';ctx.fillText('RED MESA  /  PERSONEL KARGO',24,47);
+  ctx.fillStyle='#d7d0c1';ctx.font='20px monospace';ctx.fillText('DEPO STOK DURUMU',28,124);
+  ctx.fillStyle='#101c16';ctx.fillRect(24,150,752,126);
+  ctx.strokeStyle='#8b704e';ctx.lineWidth=2;ctx.strokeRect(24,150,752,126);
+  ctx.fillStyle='#d9c9ad';ctx.font='22px monospace';
+  ctx.fillText('Hazir koli: '+(shiftState.boxCount+(shiftState.carryingCrate?1:0)),48,195);
+  ctx.fillStyle=staffStockDeliveryPending?'#e7be7a':'#9bc59d';
+  ctx.fillText(staffStockDeliveryPending?'KARGO YOLDA · 3 KOLI HAZIRLANIYOR':'TESLIMAT DURUMU: BEKLEMEDE',48,238);
+  const button={x:24,y:322,w:752,h:116,action:'order'};
+  ctx.fillStyle=staffStockDeliveryPending?'#344239':'#314b3b';
+  ctx.fillRect(button.x,button.y,button.w,button.h);
+  ctx.strokeStyle='#d0a56c';ctx.lineWidth=3;ctx.strokeRect(button.x,button.y,button.w,button.h);
+  ctx.fillStyle='#f5d7a9';ctx.font='bold 29px monospace';ctx.textAlign='center';
+  ctx.fillText(staffStockDeliveryPending?'KARGO SIPARISI VERILDI':'3 YENI KOLI SIPARIS ET',400,button.y+69);
+  ctx.textAlign='left';
+  ctx.fillStyle='#938b78';ctx.font='16px monospace';
+  ctx.fillText('Mevcut koliler bitince yeni teslimat iste.',28,500);
+  monitor.texture.needsUpdate=true;
+}
+function updateStaffStockMonitor(force=false){drawStaffStockMonitor();}
+function requestStaffStockDelivery(){
+  if(staffStockDeliveryPending)return;
+  if(shiftState.boxCount>0 || shiftState.carryingCrate || shiftState.carryingBox){
+    if(staffRoomMonitor)staffRoomMonitor.lastSignature='';
+    interactionToastText='Once mevcut kolileri bitir, sonra yeni teslimat iste.';
+    interactionToastUntil=performance.now()+2400;
+    updateStaffStockMonitor(true);return;
+  }
+  staffStockDeliveryPending=true;
+  staffStockDeliveryAt=performance.now()+6500;
+  shiftState.nextShipmentAt=staffStockDeliveryAt;
+  playGameSound('order');
+  updateStaffStockMonitor(true);updateShiftHud();
+  interactionToastText='Kargo odasi siparisi alindi. Teslimat hazirlaniyor.';
+  interactionToastUntil=performance.now()+2200;
+}
+function touchStaffStockMonitor(hit){
+  const monitor=staffRoomMonitor;if(!monitor || !hit?.uv)return false;
+  const x=hit.uv.x*monitor.canvas.width,y=(1-hit.uv.y)*monitor.canvas.height;
+  const button=monitor.buttonRects.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h);
+  if(button?.action==='order'){requestStaffStockDelivery();return true;}
+  playGameSound('button');return true;
+}
+function createStaffRoom(models,manifest){
+  if(!convenienceStoreRoot || !convenienceStoreBounds || staffRoomPosition)return false;
+  const shell=models.get('staff-room-shell'),entry=manifest.parts?.['staff-room-shell'];
+  if(!shell || !entry){console.warn('Staff room shell model missing from manifest');return false;}
+  const door=staffRoomDoorLocal||{
+    x:THREE.MathUtils.clamp(convenienceStoreBounds.max.x-3.0,convenienceStoreBounds.min.x+2.8,convenienceStoreBounds.max.x-2.8),
+    z:convenienceStoreBounds.min.z+0.055,width:1.18,height:2.12,leafNodes:[]
+  };
+  const size=entry.size_m||{x:6,y:3.2,z:6};
+  const roomDepth=Number(size.z)||6;
+  const localCenter=new THREE.Vector3(door.x,0,door.z-roomDepth*0.5+0.06);
+  const worldCenter=rotateLocalPoint(storePosition,storeRotation,localCenter);
+  const instance=shell.scene.clone(true);
+  const placement={id:'integrated-staff-stock-room',part:'staff-room-shell',position:[worldCenter.x,storePosition.y||0,worldCenter.z],rotY:THREE.MathUtils.radToDeg(storeRotation)};
+  const transform=placeModel(instance,placement);
+  instance.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+  addModelColliders(placement,entry,transform);
+  staffRoomPosition=worldCenter;staffRoomRotation=storeRotation;staffRoomFloorY=worldCenter.y;
+  hideRearDoorLeaves(convenienceStoreRoot,door);
+  const doorPosition=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(door.x,door.height*0.5,door.z+0.06));
+  const hinge=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(door.x-door.width*0.5,0,door.z+0.06));
+  const doorRoot=new THREE.Group();doorRoot.name='Integrated staff-room service door';
+  doorRoot.position.copy(hinge);doorRoot.rotation.y=storeRotation;
+  const leaf=new THREE.Group();leaf.position.set(door.width*0.5,0,0);
+  const panel=new THREE.Mesh(new THREE.BoxGeometry(door.width,door.height,0.085),new THREE.MeshStandardMaterial({color:0x273a32,roughness:0.9,flatShading:true}));
+  panel.position.set(0,door.height*0.5,0);panel.castShadow=true;panel.receiveShadow=true;leaf.add(panel);
+  const inset=new THREE.Mesh(new THREE.BoxGeometry(door.width*0.76,door.height*0.72,0.018),new THREE.MeshStandardMaterial({color:0x374c41,roughness:1,flatShading:true}));
+  inset.position.set(0,door.height*0.53,0.05);leaf.add(inset);
+  const knob=new THREE.Mesh(new THREE.SphereGeometry(0.045,8,6),new THREE.MeshStandardMaterial({color:0xc49c63,metalness:0.6,roughness:0.32}));
+  knob.position.set(door.width*0.34,1.03,0.07);leaf.add(knob);doorRoot.add(leaf);scene.add(doorRoot);
+  staffRoomDoor={root:doorRoot,leaf,open:false,progress:0,target:0,position:doorPosition,width:door.width,collider:null};
+  addStaffRoomDoorCollider();
+  createStaffRoomPallet();createStaffStockMonitor();
+  return true;
+}
+
 function createOpenStockCarton(){
   const carton=new THREE.Group();
   carton.name='Open cardboard restock carton';
