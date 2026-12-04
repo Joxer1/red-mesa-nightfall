@@ -443,22 +443,22 @@ for(const x of [-228,-188,-148]) {
 }
 addBox(mapRoot,-188,12.95,53,88,0.28,1.2,trimMat);
 function createFuelPump(x,z) {
-  addSolidBox(mapRoot,x,1.55,z,2.45,2.9,1.65,whiteMat,'Fuel pump');
-  addBox(mapRoot,x,3.12,z-0.04,1.6,0.72,0.09,darkMetalMat);
-  addBox(mapRoot,x,3.12,z-0.105,1.28,0.42,0.04,glassMat);
-  addBox(mapRoot,x-0.5,1.65,z-0.86,0.25,0.6,0.08,yellowMat);
+  addSolidBox(mapRoot,x,3.55,z,2.45,7.1,1.65,whiteMat,'Fuel pump');
+  addBox(mapRoot,x,5.55,z-0.04,1.6,0.72,0.09,darkMetalMat);
+  addBox(mapRoot,x,5.55,z-0.105,1.28,0.42,0.04,glassMat);
+  addBox(mapRoot,x-0.5,3.3,z-0.86,0.25,0.6,0.08,yellowMat);
   const hose=new THREE.Mesh(new THREE.TorusGeometry(0.57,0.075,7,18,Math.PI*1.25),darkMetalMat);
   hose.position.set(x+1.12,1.72,z-0.15);hose.rotation.z=Math.PI/2;mapRoot.add(hose);
-  addSolidBox(mapRoot,x+1.2,0.56,z-0.83,0.35,1.1,0.35,darkMetalMat,'Pump bollard');
+  addSolidBox(mapRoot,x+1.2,1.8,z-0.83,0.35,3.6,0.35,darkMetalMat,'Pump bollard');
 }
 createFuelPump(-214,53);createFuelPump(-188,53);createFuelPump(-162,53);
 
 // Yard clutter, barrels, crates and barriers all block player movement.
 function createBarrel(x,z,colorMat=rustMat) {
-  addCylinder(mapRoot,x,1.45,z,1.05,1.05,2.9,colorMat,14);
-  addCylinder(mapRoot,x,2.92,z,1.04,1.04,0.12,darkMetalMat,14);
+  addCylinder(mapRoot,x,2.05,z,1.05,1.05,4.0,colorMat,14);
+  addCylinder(mapRoot,x,4.0,z,1.04,1.04,0.12,darkMetalMat,14);
   addCylinder(mapRoot,x,0.12,z,1.04,1.04,0.12,darkMetalMat,14);
-  for(const y of [0.72,2.1]) {
+  for(const y of [1.0,3.1]) {
     const band=new THREE.Mesh(new THREE.TorusGeometry(1.06,0.07,6,18),darkMetalMat);
     band.position.set(x,y,z);band.rotation.x=Math.PI/2;mapRoot.add(band);
   }
@@ -475,9 +475,9 @@ addSolidBox(mapRoot,-246,2,111,9,4,6,darkMetalMat,'Junk metal bin');
 addBox(mapRoot,-246,4.1,111,9.4,0.32,6.4,rustMat);
 function createBarrier(x,z,rotation=0) {
   const group=new THREE.Group();group.position.set(x,0,z);group.rotation.y=rotation;mapRoot.add(group);
-  addSolidBox(group,0,0.8,0,8,1.6,2,concreteMat,'Road barrier');
+  addSolidBox(group,0,3.4,0,8,6.8,2,concreteMat,'Road barrier');
   for(let i=-3;i<=3;i+=2) {
-    const stripe=addBox(group,i,0.84,-1.03,0.72,1.35,0.08,yellowMat);stripe.rotation.z=-0.35;
+    const stripe=addBox(group,i,3.45,-1.03,0.72,6.4,0.08,yellowMat);stripe.rotation.z=-0.35;
   }
 }
 createBarrier(-254,66,0.08);createBarrier(-134,120,-0.15);createBarrier(-207,132,Math.PI/2);
@@ -508,7 +508,7 @@ for(let i=0;i<46;i++) {
 
 // Procedural fallback fixtures are visible until their external CC0 GLB replacement loads.
 function createFallbackShelf(localX,localZ) {
-  const group=new THREE.Group();group.position.set(localX,0,localZ);mapRoot.add(group);
+  const group=new THREE.Group();group.position.set(localX,0,localZ);group.scale.set(1.08,4.5,1.08);mapRoot.add(group);
   addSolidBox(group,0,0.98,0,5.3,1.96,4.4,shelfPaint,'Shelf base collision');
   addBox(group,0,0.08,0,5.4,0.16,4.5,shelfMetal);
   addBox(group,0,1.85,0,5.3,0.16,4.4,shelfMetal);
@@ -542,7 +542,7 @@ const shelfFallbacks=[
 ].map(p=>({ ...p, group:createFallbackShelf(p.x,p.z) }));
 
 function createFallbackFridge() {
-  const group=new THREE.Group();group.position.set(-177,0,99);mapRoot.add(group);
+  const group=new THREE.Group();group.position.set(-177,0,99);group.scale.set(1,4.5,1);mapRoot.add(group);
   addSolidBox(group,0,1.03,0,11.4,2.06,4.0,darkMetalMat,'Refrigerator collision');
   addBox(group,0,1.02,0,11.1,1.9,3.7,new THREE.MeshStandardMaterial({color:0x647780,roughness:0.26,metalness:0.35}));
   addBox(group,0,1.05,-2.02,10.5,1.8,0.08,glassMat);
@@ -559,7 +559,7 @@ function createFallbackFridge() {
 const fridgeFallback=createFallbackFridge();
 
 function createFallbackCounter() {
-  const group=new THREE.Group();group.position.set(-166,0,88);mapRoot.add(group);
+  const group=new THREE.Group();group.position.set(-166,0,88);group.scale.set(1,3,1);mapRoot.add(group);
   addSolidBox(group,0,0.62,0,14,1.24,4.2,darkMetalMat,'Checkout counter collision');
   addBox(group,0,1.28,0,14.4,0.12,4.5,woodMat);
   addBox(group,1.0,1.42,-0.1,2.5,0.16,2.2,shelfPaint);
@@ -573,7 +573,7 @@ function createFallbackCounter() {
 const counterFallback=createFallbackCounter();
 
 function createCashierFallback() {
-  const group=new THREE.Group();group.position.set(-166,0,95);mapRoot.add(group);
+  const group=new THREE.Group();group.position.set(-166,0,95);group.scale.setScalar(3);mapRoot.add(group);
   const shirt=new THREE.MeshStandardMaterial({color:0xe0d7c6,roughness:0.9});
   const apron=new THREE.MeshStandardMaterial({color:0x3b6a55,roughness:0.95});
   const skin=new THREE.MeshStandardMaterial({color:0xb98261,roughness:0.92});
@@ -603,12 +603,12 @@ const cashierFallback=createCashierFallback();
 registerMapCollider(-166,95,2.8,2.8);
 
 // Cold drinks, snacks and store props on the wall and near the checkout.
-const freezerGroup=new THREE.Group();freezerGroup.position.set(-158.5,0,88);mapRoot.add(freezerGroup);
+const freezerGroup=new THREE.Group();freezerGroup.position.set(-158.5,0,88);freezerGroup.scale.y=5.8;mapRoot.add(freezerGroup);
 addSolidBox(freezerGroup,0,0.72,0,4.4,1.44,4.0,whiteMat,'Ice cream freezer collision');
 addBox(freezerGroup,0,1.5,0,4.5,0.1,4.1,glassMat);
 addBox(freezerGroup,0,0.9,-2.05,4.0,0.85,0.08,glassMat);
 for(let x=-1.5;x<=1.51;x+=1.0)addBox(freezerGroup,x,1.0,-1.72,0.58,0.8,0.5,snackMats[(x+5)%snackMats.length|0]);
-const hotFood=new THREE.Group();hotFood.position.set(-157,0,97);mapRoot.add(hotFood);
+const hotFood=new THREE.Group();hotFood.position.set(-157,0,97);hotFood.scale.y=3;mapRoot.add(hotFood);
 addSolidBox(hotFood,0,1.0,0,4.0,2.0,3.4,darkMetalMat,'Hot food warmer');
 for(let i=-1;i<=1;i++) {
   const roller=addCylinder(hotFood,i*1.1,1.4,-1.8,0.1,0.1,3.2,trimMat,10);roller.rotation.x=Math.PI/2;
