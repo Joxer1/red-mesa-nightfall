@@ -224,7 +224,7 @@ jobs:
                   # Preserve a usable file path to the base model if the variant build fails.
                   if variant_key=="ground-tile-grass" and "ground-tile" in manifest["parts"]:
                       manifest["parts"][variant_key]=dict(manifest["parts"]["ground-tile"])
-                    license_text="""POLY MOLLY FREE LICENSE
+          license_text="""POLY MOLLY FREE LICENSE
           https://polymolly.dev/license
           All low-poly models, packs, rigged characters and bundled animation clips used by RED MESA: SON CIKIS are licensed for commercial and non-commercial use.
           Permission includes use, modification, conversion, combination and distribution embedded in the finished game; no attribution is required.
