@@ -53,7 +53,7 @@ jobs:
           match = re.search(r'<script type="module">\s*(.*?)\s*</script>', source, re.S)
           if not match:
               raise SystemExit("RED MESA module script not found")
-          required = ["createOnlineRoom", "joinOnlineRoom", "sendOnlineState", "syncObjective", "peerjs@1.5.5"]
+          required = ["createOnlineRoom", "joinOnlineRoom", "sendOnlineState", "syncObjective", "peerjs@1.5.5", "mobile-joystick", "touch-look-area", "mobile-flashlight", "mobile-interact", "mobile-sprint", "function startGame()", "function applyTouchLook(dx,dy)"]
           missing = [item for item in required if item not in source]
           if missing:
               raise SystemExit("Missing online features: " + ", ".join(missing))
