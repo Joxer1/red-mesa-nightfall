@@ -301,6 +301,27 @@ function registerColliderAt(position,rotation,collider) {
     collisionBoxes.push({x:cx+(doorHalf+sideHalf),z:cz,halfX:sideHalf,halfZ});
     return;
   }
+  if(collider.__part==='convenience-store' && staffRoomDoorLocal && convenienceStoreBounds){
+    const nearRear=Math.abs(collider.center.z-staffRoomDoorLocal.z)<0.95;
+    const namedRear=/(back|rear|service|staff)/i.test(label);
+    if(nearRear && (namedRear || collider.center.z<convenienceStoreBounds.min.z+0.8) && size.x>staffRoomDoorLocal.width+0.25){
+      const gapMin=staffRoomDoorLocal.x-staffRoomDoorLocal.width*0.5-0.08;
+      const gapMax=staffRoomDoorLocal.x+staffRoomDoorLocal.width*0.5+0.08;
+      const wallMin=collider.center.x-size.x*0.5;
+      const wallMax=collider.center.x+size.x*0.5;
+      const addSegment=(minX,maxX)=>{
+        const width=maxX-minX;if(width<0.16)return;
+        const world=rotateLocalPoint(position,rotation,new THREE.Vector3((minX+maxX)*0.5,collider.center.y,collider.center.z));
+        const localHalfX=width*0.5;
+        const segmentHalfX=(Math.abs(c)*localHalfX+Math.abs(ss)*size.z*0.5);
+        const segmentHalfZ=(Math.abs(ss)*localHalfX+Math.abs(c)*size.z*0.5);
+        collisionBoxes.push({x:world.x,z:world.z,halfX:segmentHalfX,halfZ:segmentHalfZ});
+      };
+      addSegment(wallMin,Math.min(wallMax,gapMin));
+      addSegment(Math.max(wallMin,gapMax),wallMax);
+      return;
+    }
+  }
   collisionBoxes.push({x:cx,z:cz,halfX,halfZ});
 }
 function isBlockedAt(x,z) {
@@ -454,6 +475,7 @@ let staffRoomDoorLocal=null;
 let staffRoomDoor=null;
 let staffRoomMonitor=null;
 let staffRoomPallet=null;
+let staffStockCratePosition=null;
 let staffStockDeliveryPending=false;
 let staffStockDeliveryAt=0;
 let staffStockCratePosition=null;
@@ -1563,6 +1585,13 @@ async function loadPolyMollyScene() {
       if(!gltf || !entry){missing++;continue;}
       const instance=gltf.scene.clone(true);
       const transform=placeModel(instance,item);
+      if(item.part==='convenience-store'){
+        storePosition=transform.position.clone();
+        storeRotation=transform.rotation;
+        convenienceStoreRoot=instance;
+        convenienceStoreBounds=getLocalBoundsOfRoot(instance);
+        staffRoomDoorLocal=findRearServiceDoor(instance,convenienceStoreBounds);
+      }
       instance.traverse(node=>{
         if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
       });
@@ -1609,8 +1638,6 @@ async function loadPolyMollyScene() {
         checkoutTopY=transform.position.y+checkoutCounterTopSurface.y;
       }
       if(item.part==='convenience-store') {
-        storePosition=transform.position.clone();
-        storeRotation=transform.rotation;
         installStoreDoor(instance,transform);
       }
       if(/generator/i.test(item.part) || /generator/i.test(item.id)) {
