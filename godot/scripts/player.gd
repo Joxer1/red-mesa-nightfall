@@ -10,8 +10,7 @@ var bob_time := 0.0
 var head: Node3D
 var camera: Camera3D
 var flashlight: SpotLight3D
-var _web_mouse_callback: JavaScriptObject
-var _web_document: JavaScriptObject
+var _web_mouse_installed := false
 const PITCH_LIMIT := deg_to_rad(85.0)
 
 func _ready() -> void:
@@ -40,16 +39,17 @@ func _ready() -> void:
 	flashlight.spot_attenuation = 0.65
 	camera.add_child(flashlight)
 
-	# Web export: listen to the browser's raw Pointer Lock mouse events.
-	# This bypasses Godot's HTML5 InputEventMouseMotion stream, which can
-	# occasionally report large, spurious deltas in browser builds.
+	# Web export: install the same raw DOM Pointer Lock mouse listener
+	# used by the working Three.js build. Godot's translated HTML5 mouse
+	# motion events are ignored on web; the browser deltas are accumulated
+	# without clamping and consumed once per rendered frame.
 	if OS.has_feature("web"):
-		_web_mouse_callback = JavaScriptBridge.create_callback(_on_web_mouse_move)
-		_web_document = JavaScriptBridge.get_interface("document")
-		_web_document.addEventListener("mousemove", _web_mouse_callback)
+		_install_web_mouse_listener()
 
 func capture() -> void:
 	enabled = true
+	if OS.has_feature("web"):
+		_clear_web_mouse_delta()
 	if not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -57,6 +57,8 @@ func release() -> void:
 	enabled = false
 	touch_move = Vector2.ZERO
 	velocity = Vector3.ZERO
+	if OS.has_feature("web"):
+		_clear_web_mouse_delta()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 # Absolute yaw/pitch state is never read back from Euler angles or the camera.
@@ -69,19 +71,62 @@ func apply_look(motion: Vector2) -> void:
 	rotation.y = yaw
 	head.rotation.x = pitch
 
-func _on_web_mouse_move(args: Array) -> void:
-	if not enabled or args.is_empty():
+func _install_web_mouse_listener() -> void:
+	if _web_mouse_installed:
 		return
-	var event: JavaScriptObject = args[0]
-	var browser_locked: bool = _web_document.pointerLockElement != null
-	var left_button_down: bool = (int(event.buttons) & 1) != 0
-	if not browser_locked and not left_button_down:
+	var script := """
+		(() => {
+			if (window.__redMesaRawMouseInstalled) return "ready";
+			window.__redMesaRawMouseDX = 0;
+			window.__redMesaRawMouseDY = 0;
+			document.addEventListener("mousemove", (event) => {
+				const canvas = document.querySelector("canvas");
+				if (!canvas || document.pointerLockElement !== canvas) return;
+				const dx = Number(event.movementX);
+				const dy = Number(event.movementY);
+				if (Number.isFinite(dx)) window.__redMesaRawMouseDX += dx;
+				if (Number.isFinite(dy)) window.__redMesaRawMouseDY += dy;
+			}, { passive: true });
+			window.__redMesaReadRawMouse = () => {
+				const dx = window.__redMesaRawMouseDX || 0;
+				const dy = window.__redMesaRawMouseDY || 0;
+				window.__redMesaRawMouseDX = 0;
+				window.__redMesaRawMouseDY = 0;
+				return String(dx) + "," + String(dy);
+			};
+			window.__redMesaClearRawMouse = () => {
+				window.__redMesaRawMouseDX = 0;
+				window.__redMesaRawMouseDY = 0;
+			};
+			window.__redMesaRawMouseInstalled = true;
+			return "ready";
+		})();
+	"""
+	JavaScriptBridge.eval(script)
+	_web_mouse_installed = true
+
+func _clear_web_mouse_delta() -> void:
+	if OS.has_feature("web") and _web_mouse_installed:
+		JavaScriptBridge.eval("if (window.__redMesaClearRawMouse) window.__redMesaClearRawMouse();")
+
+func _read_web_mouse_delta() -> void:
+	if not enabled or not _web_mouse_installed:
 		return
-	# Read the browser's native Pointer Lock deltas, not Godot's translated
-	# HTML5 InputEventMouseMotion values.
-	var dx := float(event.movementX)
-	var dy := float(event.movementY)
-	apply_look(Vector2(dx, dy))
+	# Read accumulated native browser deltas. No dt scaling, no clamping,
+	# and no rejection of large values: this is the same handling as the
+	# working RED_MESA_INDEX_YENI.html Pointer Lock implementation.
+	var raw: String = str(JavaScriptBridge.eval("window.__redMesaReadRawMouse ? window.__redMesaReadRawMouse() : '0,0'"))
+	var values := raw.split(",", false, 2)
+	if values.size() != 2:
+		return
+	var dx := values[0].to_float()
+	var dy := values[1].to_float()
+	if dx != 0.0 or dy != 0.0:
+		apply_look(Vector2(dx, dy))
+
+func _process(_delta: float) -> void:
+	if OS.has_feature("web"):
+		_read_web_mouse_delta()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not enabled:
