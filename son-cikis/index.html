@@ -577,6 +577,139 @@ function applyStoreDoorCollision() {
   storeDoor.blocker.halfX=Math.abs(c)*halfWidth+Math.abs(s)*halfDepth;
   storeDoor.blocker.halfZ=Math.abs(s)*halfWidth+Math.abs(c)*halfDepth;
 }
+
+const CHARACTER_LABELS={
+  'barista':'Barista','camper':'Kampçı','camper-f':'Kampçı kadın','detective':'Dedektif',
+  'diner-cook':'Aşçı','diner-waiter':'Garson','diner-waitress-f':'Garson kadın',
+  'gas-attendant':'Benzinlik görevlisi','gas-attendant-f':'Benzinlik görevlisi kadın',
+  'grandma':'Yaşlı kadın','grandpa':'Yaşlı adam','mechanic-f':'Tamirci kadın',
+  'office-worker':'Ofis çalışanı','receptionist':'Resepsiyon görevlisi',
+  'schoolboy':'Öğrenci erkek','schoolgirl':'Öğrenci kız','student':'Üniversite öğrencisi',
+  'trucker':'Tır şoförü','cashier':'Kasiyer'
+};
+function applyOutfitTint(model,color){
+  if(!model)return;
+  const clothing=/^(hips|spine|chest|upperChest|upperArm|lowerArm|upperLeg|lowerLeg|foot|toe)/i;
+  model.traverse(node=>{
+    if(!node.isSkinnedMesh || !clothing.test(node.name||''))return;
+    const tintMaterial=material=>{const copy=material.clone();if(copy.color)copy.color.set(color);return copy;};
+    node.material=Array.isArray(node.material)?node.material.map(tintMaterial):tintMaterial(node.material);
+  });
+}
+function makePlayerAvatar(characters,id,color){
+  const gltf=characters?.get(id)||characters?.get('gas-attendant-f')||characters?.get('cashier')||characters?.values().next().value;
+  if(!gltf)return;
+  if(playerRig.mixer)playerRig.mixer.stopAllAction();
+  if(playerRig.model)playerBody.remove(playerRig.model);
+  if(playerRig.carriedBox){playerRig.carriedBox.parent?.remove(playerRig.carriedBox);playerRig.carriedBox=null;shiftState.carryingBox=false;}
+  playerRig.actions={};playerRig.currentAction=null;playerRig.head=null;playerRig.handBone=null;
+  const avatar=cloneCharacter(gltf);
+  avatar.traverse(node=>{
+    if(node.isSkinnedMesh){node.visible=true;node.castShadow=true;node.receiveShadow=true;}
+    if(node.isBone && /head/i.test(node.name||''))playerRig.head=node;
+    if(node.isBone && /hand_R/i.test(node.name||''))playerRig.handBone=node;
+  });
+  applyOutfitTint(avatar,color);
+  playerBody.add(avatar);
+  playerRig.model=avatar;playerRig.characterId=id;playerRig.mixer=new THREE.AnimationMixer(avatar);
+  for(const clip of gltf.animations||[]){
+    const key=clip.name.toLowerCase();
+    if(key.includes('walk'))playerRig.actions.walk=playerRig.mixer.clipAction(clip);
+    else if(key.includes('run'))playerRig.actions.run=playerRig.mixer.clipAction(clip);
+    else if(key.includes('idle'))playerRig.actions.idle=playerRig.mixer.clipAction(clip);
+  }
+  if(!playerRig.actions.idle && gltf.animations?.length)playerRig.actions.idle=playerRig.mixer.clipAction(gltf.animations[0]);
+  playerRig.loaded=Object.keys(playerRig.actions).length>0;
+  if(playerRig.actions.idle){playerRig.currentAction=playerRig.actions.idle;playerRig.currentAction.play();}
+}
+function refreshCharacterPreview(){
+  if(!activeCharacters)return;
+  const gltf=activeCharacters.get(selectedCharacterId)||activeCharacters.get('gas-attendant-f')||activeCharacters.values().next().value;
+  if(!gltf)return;
+  if(!characterPreviewRenderer){
+    try{
+      const canvas=document.getElementById('character-preview');
+      characterPreviewRenderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'low-power'});
+      characterPreviewRenderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+      characterPreviewRenderer.setSize(150,178,false);
+      characterPreviewRenderer.outputColorSpace=THREE.SRGBColorSpace;
+      characterPreviewScene=new THREE.Scene();
+      characterPreviewCamera=new THREE.PerspectiveCamera(35,150/178,0.1,30);
+      characterPreviewCamera.position.set(0,1.0,3.45);characterPreviewCamera.lookAt(0,0.9,0);
+      characterPreviewScene.add(new THREE.HemisphereLight(0xe8e0cf,0x483525,2.0));
+      const key=new THREE.DirectionalLight(0xffd4a0,2.2);key.position.set(-2,4,4);characterPreviewScene.add(key);
+    }catch(error){console.warn('Karakter önizlemesi açılamadı:',error);return;}
+  }
+  if(characterPreviewMixer)characterPreviewMixer.stopAllAction();
+  if(characterPreviewModel)characterPreviewScene.remove(characterPreviewModel);
+  characterPreviewModel=cloneCharacter(gltf);characterPreviewModel.rotation.y=Math.PI;
+  applyOutfitTint(characterPreviewModel,selectedOutfitColor);characterPreviewScene.add(characterPreviewModel);
+  characterPreviewMixer=new THREE.AnimationMixer(characterPreviewModel);
+  const idle=(gltf.animations||[]).find(a=>/idle/i.test(a.name))||(gltf.animations||[])[0];
+  if(idle)characterPreviewMixer.clipAction(idle).play();
+  if(!gameActive)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
+}
+function populateCharacterSelection(characters){
+  const select=document.getElementById('character-choice');select.replaceChildren();
+  for(const id of [...characters.keys()].sort((a,b)=>(CHARACTER_LABELS[a]||a).localeCompare(CHARACTER_LABELS[b]||b,'tr'))){
+    const option=document.createElement('option');option.value=id;option.textContent=CHARACTER_LABELS[id]||id;select.appendChild(option);
+  }
+  selectedCharacterId=characters.has('gas-attendant-f')?'gas-attendant-f':(characters.has('cashier')?'cashier':characters.keys().next().value);
+  select.value=selectedCharacterId;document.getElementById('outfit-color').value=selectedOutfitColor;
+  select.addEventListener('change',()=>{selectedCharacterId=select.value;refreshCharacterPreview();});
+  document.getElementById('outfit-color').addEventListener('input',event=>{selectedOutfitColor=event.target.value;refreshCharacterPreview();});
+  refreshCharacterPreview();
+}
+function updateThirdPersonCamera(delta){
+  const pitch=THREE.MathUtils.clamp(pitchPivot.rotation.x,-0.68,0.68);
+  const offset=new THREE.Vector3(-2.1,2.15-Math.sin(pitch)*1.1,1.55).applyAxisAngle(new THREE.Vector3(0,1,0),playerBody.rotation.y);
+  const desired=playerBody.position.clone().add(offset);
+  const focus=playerBody.position.clone().add(new THREE.Vector3(0,1.02,0));
+  camera.position.lerp(desired,1-Math.exp(-delta*11));camera.lookAt(focus);
+}
+function createStockSupply(models){
+  if(stockSupplyGroup)worldMapRoot.remove(stockSupplyGroup);
+  stockSupplyGroup=new THREE.Group();stockSupplyGroup.name='Visible restock cartons';worldMapRoot.add(stockSupplyGroup);
+  stockSupplyMeshes=[];
+  const source=models.get('product-box');if(!source || !stockSupplyPosition)return;
+  const placements=[[0,0,0],[0.64,0,0],[0.32,0.92,0]];
+  for(let i=0;i<shiftState.boxCount;i++){
+    const box=source.scene.clone(true);box.scale.setScalar(3.15);box.position.set(...placements[i%placements.length]);
+    box.rotation.y=(i%2)*0.12;box.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});
+    stockSupplyGroup.add(box);stockSupplyMeshes.push(box);
+  }
+}
+function attachProductBoxToPlayer(){
+  const source=activeModels?.get('product-box');if(!source || !playerRig.model)return;
+  const box=source.scene.clone(true);box.scale.setScalar(2.35);
+  box.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});
+  const holder=playerRig.handBone||playerRig.model;holder.add(box);
+  if(playerRig.handBone){box.position.set(0.05,-0.16,-0.18);box.rotation.set(-0.25,0.15,0);}
+  else{box.position.set(0.38,1.02,0.28);box.rotation.set(0,0.15,0);}
+  playerRig.carriedBox=box;
+}
+function pickUpStockBox(){
+  if(shiftState.carryingBox || shiftState.boxCount<=0)return;
+  const mesh=stockSupplyMeshes.pop();if(mesh)mesh.parent?.remove(mesh);
+  shiftState.boxCount--;shiftState.carryingBox=true;attachProductBoxToPlayer();updateShiftHud();
+  interactionToastText='Koli elinde. Bir rafa yaklaş ve E ile ürünleri yerleştir.';
+  interactionToastUntil=performance.now()+2400;
+}
+function placeProductsOnShelf(shelf){
+  const kinds=['product-bottle','product-box','product-bag'],levels=[0.24,0.62,1.00,1.38];
+  for(let level=0;level<levels.length;level++)for(let slot=0;slot<4;slot++){
+    const kind=kinds[(level+slot)%kinds.length],source=activeModels?.get(kind);if(!source)continue;
+    const product=source.scene.clone(true),scale=kind==='product-bottle'?1.45:kind==='product-box'?1.8:1.75;
+    product.scale.setScalar(scale);product.position.set(-0.78+slot*0.52,levels[level],slot%2===0?-0.19:0.19);
+    product.rotation.y=(slot%2)*Math.PI/2;
+    product.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});shelf.instance.add(product);
+  }
+}
+function placeCarriedBoxOnShelf(){
+  if(playerRig.carriedBox){playerRig.carriedBox.parent?.remove(playerRig.carriedBox);playerRig.carriedBox=null;}
+  shiftState.carryingBox=false;
+}
+
 async function loadPolyMollyScene() {
   try {
     const [manifestResponse,layoutResponse]=await Promise.all([
@@ -612,7 +745,8 @@ async function loadPolyMollyScene() {
     ]);
     const models=new Map(modelPairs.filter(x=>x[1]));
     const characters=new Map(characterPairs.filter(x=>x[1]));
-    activeCharacters=characters;
+    activeCharacters=characters;activeModels=models;
+    populateCharacterSelection(characters);
 
     const itemById=new Map((layout.items||[]).map(item=>[item.id,item]));
     const castByReplacement=new Map();
@@ -696,28 +830,44 @@ async function loadPolyMollyScene() {
 
     // Keep the authored gas-station forecourt compact; unused diner and roadside assets remain in the library for later modes.
 
-    // Player view is driven by a genuine rigged walk/run/idle skeleton instead
-    // of artificial camera-shake. The body mesh is hidden to retain first-person view.
-    const playerCharacter=characters.get('camper') || characters.get('gas-attendant');
-    if(playerCharacter) {
-      const avatar=cloneCharacter(playerCharacter);
-      avatar.traverse(node=>{
-        if(node.isSkinnedMesh)node.visible=false;
-        if(node.isBone && /head/i.test(node.name))playerRig.head=node;
-      });
-      playerBody.add(avatar);
-      playerRig.model=avatar;
-      playerRig.mixer=new THREE.AnimationMixer(avatar);
-      for(const clip of playerCharacter.animations) {
-        const key=clip.name.toLowerCase();
-        if(key.includes('walk'))playerRig.actions.walk=playerRig.mixer.clipAction(clip);
-        else if(key.includes('run'))playerRig.actions.run=playerRig.mixer.clipAction(clip);
-        else if(key.includes('idle'))playerRig.actions.idle=playerRig.mixer.clipAction(clip);
-      }
-      playerRig.loaded=Object.keys(playerRig.actions).length>0;
-      if(playerRig.actions.idle){playerRig.currentAction=playerRig.actions.idle;playerRig.currentAction.play();}
+    // The player is a fully visible, selectable rigged Poly Molly character.
+    makePlayerAvatar(characters,selectedCharacterId,selectedOutfitColor);
+
+    if(storePosition){
+      stockSupplyPosition=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(3.45,0.15,-3.25));
+      createStockSupply(models);
     }
 
+    // The cashier stands behind the actual checkout counter and faces the queue.
+    if(storePosition) {
+      const cashierStand=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(4.9,0,-1.6));
+      SPAWN_POSITION.copy(cashierStand);
+      SPAWN_YAW=storeRotation+Math.PI/2;
+      if(checkoutPosition){
+        shiftState.registerPoint=checkoutPosition.clone();
+        shiftState.customerStand=rotateLocalPoint(checkoutPosition,checkoutRotation,new THREE.Vector3(0,0,1.45));
+      }
+      const generatorAssetId=manifest.generator_asset_id;
+      const generatorModel=generatorAssetId?models.get(generatorAssetId):null;
+      const generatorEntry=generatorAssetId?manifest.parts?.[generatorAssetId]:null;
+      if(generatorModel && generatorEntry) {
+        const generatorPlacement={
+          id:'objective-generator',
+          position:rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(-8.5,0,-5)).toArray(),
+          rotY:THREE.MathUtils.radToDeg(storeRotation)
+        };
+        const genObject=generatorModel.scene.clone(true);
+        const genTransform=placeModel(genObject,generatorPlacement);
+        genObject.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+        addModelColliders({part:generatorAssetId},generatorEntry,genTransform);
+        generatorPosition=genTransform.position.clone();
+      }
+    } else {
+      SPAWN_POSITION.set(0,0,5);SPAWN_YAW=0;
+    }
+    playerBody.position.copy(SPAWN_POSITION);
+    playerBody.rotation.y=SPAWN_YAW;
+    pitchPivot.rotation.set(0,0,0);
     // Spawn just outside the real entrance, oriented toward the glass doors.
     if(storePosition) {
       const cashierStand=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(3.8,0,-3.25));
@@ -757,7 +907,7 @@ async function loadPolyMollyScene() {
     );
     warm.position.set(mapCentre.x,5,mapCentre.z);
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
-    note.textContent='Low-poly sahne hazır · '+placed+' özgün yerleşim · '+characterCount+' rigli karakter · geniş yol ağı';
+    note.textContent='Market ve kasa hazır · '+placed+' özgün yerleşim · '+characterCount+' karakter · karakter seçimi aktif';
     mapReady=true;
   } catch(error) {
     console.error('Low-poly harita yüklenemedi:',error);
@@ -1070,6 +1220,7 @@ function showMobileControls(show) {
 }
 function startGame() {
   if(!mapReady){note.textContent='Low-poly modeller yükleniyor, birazdan tekrar başlat';return;}
+  if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   gameActive = true;
   startScreen.style.display = 'none';
   shiftHudElement.style.display='block';updateShiftHud();
