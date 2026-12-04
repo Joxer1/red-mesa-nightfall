@@ -1,27 +1,27 @@
-# RED MESA — Gece Vardiyası
+# RED MESA — Godot remake
 
-Web tarayıcısında çalışan, masaüstü ve mobil dokunmatik kontrolleri olan low-poly retro korku prototipi. Kaynak arşivdeki harita ve karakter OBJ modelleri `public/assets` altına kopyalanmıştır. OBJ vertex renkleri korunur.
+The active game is now **Godot 4.7.2**, at `godot/project.godot`.
+Play: https://joxer1.github.io/red-mesa-nightfall/
 
-## Çalıştırma
+The old Three.js files remain as an archived reference, but are no longer built or deployed. Open `godot/project.godot` in Godot and press F6/F5 to run the new game. No Node.js server is needed for the hosted game.
 
-```bash
-npm install
-npm run dev
+## First playable slice (Godot 1.0.0)
+- Original Red Mesa exterior map with mesh collisions, imported from the supplied OBJ with vertex colors preserved.
+- Mert, Gül, cashier and Kızıl models, including a rotating character gallery.
+- CharacterBody3D FPS movement, sprint, flashlight, separate yaw/pitch nodes, ±85° pitch limit. Mouse uses Godot `screen_relative` while captured; no camera Euler feedback, no custom browser pointer recentering.
+- Optional positional head bob, persisted sensitivity/brightness/pixel settings, retro quantization/pixel shader.
+- Short exterior introduction: talk to cashier, return to Gül. The supplied building is solid exterior geometry; no playable interior yet.
+- Basic touch movement and look controls; Android packaging is deferred.
+
+This is a single-player foundation. Multiplayer, full story, rigged character animation, sound design and Android release are not implemented yet.
+
+## Checks and publishing
 ```
+godot --headless --path godot --editor --import
+godot --headless --path godot --script res://tests/test_player.gd
+godot --headless --path godot --quit-after 120
+godot --headless --path godot --export-release Web
+```
+`main` pushes import assets, run FPS regression checks, export a single-threaded Compatibility/WebGL2 build, then deploy GitHub Pages. Settings/menu show the Godot build identifier; `/build.txt` contains the deployed commit SHA. The web export intentionally disables PWA/service worker caching.
 
-Masaüstünde ekrana tıklayıp fare kilidini açın; WASD ile yürüyün, fareyle bakın, E ile yakındaki nesneleri inceleyin. Telefonda ekranın sağını sürükleyerek bakın; soldaki yön tuşlarını kullanın.
-
-## İlk dilim
-
-- Gece atmosferi, sis, el feneri, CRT tarama çizgileri ve hafif film greni
-- Çöl otoyolu, istasyon dışı, pompa, tabela, tezgâhtar ve basit hikâye etkileşimleri
-- Web ve mobil tarayıcıya uygun input/UI, fare bakışı düzeltmesi, yürüyüş kamera salınımı, düşük çözünürlüklü piksel görünümü ve sürükleyerek döndürülebilen Gül karakter inceleme paneli
-- Kaynak OBJ’ler: Gül ve kasiyer. Mert ile Kızıl için Blender üretim betikleri `tools/` içinde; daha sonra animasyon rig’i/GLB üretimi yapılabilir.
-
-Bu henüz çevrimiçi çok oyunculu veya Android mağaza paketi içermez. Bunlar sonraki geliştirme aşamalarında bağlanacak.
-
-## Browser build
-
-After the first GitHub Pages deployment, play at: https://joxer1.github.io/red-mesa-nightfall/
-
-Every push to `main` builds and publishes the site automatically. Refresh that page after deployment completes to load the latest version.
+Source assets are in `public/assets` and `tools`; converted GLBs are in `godot/assets`. Character generator scripts and original user assets are retained.

@@ -1,39 +1,49 @@
-name: Deploy Red Mesa to GitHub Pages
-
+name: Build Godot and deploy Red Mesa
 on:
   push:
     branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
   pages: write
   id-token: write
-
 concurrency:
   group: github-pages
   cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - name: Cache Godot
+        id: godot-cache
+        uses: actions/cache@v4
         with:
-          node-version: 22
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
-      - name: Build
-        run: npm run build
-      - name: Upload site
-        uses: actions/upload-pages-artifact@v4
+          path: |
+            ~/godot-bin
+            ~/.local/share/godot/export_templates/4.7.2.stable
+          key: godot-4.7.2-linux-web-v1
+      - name: Install Godot 4.7.2 and web template
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot-bin ~/.local/share/godot/export_templates/4.7.2.stable
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d ~/godot-bin
+          chmod +x ~/godot-bin/Godot_v4.7.2-stable_linux.x86_64
+          curl --fail --location --retry 3 https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz -o /tmp/templates.tpz
+          unzip -jo /tmp/templates.tpz templates/web_nothreads_release.zip templates/version.txt -d ~/.local/share/godot/export_templates/4.7.2.stable
+      - name: Import assets
+        run: ~/godot-bin/Godot_v4.7.2-stable_linux.x86_64 --headless --path godot --editor --import
+      - name: Test FPS controller
+        run: ~/godot-bin/Godot_v4.7.2-stable_linux.x86_64 --headless --path godot --script res://tests/test_player.gd
+      - name: Export web game
+        run: |
+          mkdir -p web
+          ~/godot-bin/Godot_v4.7.2-stable_linux.x86_64 --headless --path godot --export-release Web
+          printf '%s\n' '${{ github.sha }}' > web/build.txt
+      - uses: actions/upload-pages-artifact@v4
         with:
-          path: dist
-
+          path: web
   deploy:
     environment:
       name: github-pages
