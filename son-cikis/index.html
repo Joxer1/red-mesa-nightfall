@@ -19,6 +19,26 @@
 #net-hud strong{color:#d4a36c;letter-spacing:2px}
 #room-code-display{font-size:18px;letter-spacing:4px;color:#e8c28d;font-weight:bold}
 @media(max-width:520px){#panel{padding:22px 18px}#online-actions{grid-template-columns:1fr}#net-hud{font-size:10px}}
+
+#touch-look-area{display:none;position:fixed;z-index:3;right:0;top:0;width:58vw;height:100dvh;touch-action:none;pointer-events:auto}
+#mobile-controls{display:none;position:fixed;z-index:6;inset:0;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none}
+#mobile-controls.active{display:block}
+#mobile-joystick{position:absolute;left:22px;bottom:max(24px,env(safe-area-inset-bottom));width:142px;height:142px;border:2px solid #c6a16d88;border-radius:50%;background:#090b0b88;box-shadow:inset 0 0 22px #0009;pointer-events:auto;touch-action:none}
+#joystick-thumb{position:absolute;left:50%;top:50%;width:58px;height:58px;transform:translate(-50%,-50%);border-radius:50%;border:2px solid #e8c28d;background:#8b4d2dcc;box-shadow:0 3px 16px #000a}
+#mobile-actions{position:absolute;right:18px;bottom:max(24px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,64px);gap:10px;pointer-events:auto}
+#mobile-actions button{width:64px;height:58px;margin:0;padding:5px 3px;border-radius:12px;background:#141414d9;border:1px solid #b38a5a;color:#f2e2ca;font-size:10px;letter-spacing:1px;touch-action:none}
+#mobile-actions button:active,#mobile-actions button.pressed{background:#a45b34}
+#mobile-hint{position:absolute;left:50%;top:13px;transform:translateX(-50%);padding:7px 10px;background:#080a0dcc;border:1px solid #84634388;color:#ddc8a5;font-size:10px;white-space:nowrap;pointer-events:none}
+@media (pointer:coarse), (hover:none) and (max-width:900px){
+  #hud{display:none}
+  #title{top:max(10px,env(safe-area-inset-top));left:12px;font-size:12px;letter-spacing:2px}
+  #panel{max-height:94dvh;overflow:auto;padding:22px 18px}
+  #sub{margin-bottom:14px}
+  #panel p{font-size:12px;margin:9px 0}
+  #note{margin-top:10px}
+  #net-hud{top:max(8px,env(safe-area-inset-top));right:8px;padding:8px;max-width:48vw}
+  #net-hud button{padding:6px;margin:2px;font-size:9px}
+}
 </style></head><body><div id="title">RED MESA <span style="color:#77634e">/</span> SON ÇIKIŞ</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>F — EL FENERİ<br>E — ETKİLEŞİM<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><div id="net-hud">
   <div><strong>RED MESA ONLINE</strong></div>
   <div id="net-hud-line">Bağlantı hazırlanıyor...</div>
@@ -26,6 +46,18 @@
   <button id="copy-room-code">KODU KOPYALA</button>
   <button id="leave-online">ODADAN ÇIK</button>
 </div><div id="overlay"></div>
+
+<div id="touch-look-area" aria-label="Kamerayı döndürmek için sürükle"></div>
+<div id="mobile-controls">
+  <div id="mobile-hint">SOL: YÜRÜ · SAĞ: BAK</div>
+  <div id="mobile-joystick" aria-label="Hareket joystick'i"><div id="joystick-thumb"></div></div>
+  <div id="mobile-actions">
+    <button id="mobile-flashlight" type="button">FENER</button>
+    <button id="mobile-interact" type="button">KULLAN</button>
+    <button id="mobile-sprint" type="button">KOŞ</button>
+    <button id="mobile-menu" type="button">MENÜ</button>
+  </div>
+</div>
 
 <div id="start"><div id="panel"><h1>RED MESA</h1><div id="sub">SON ÇIKIŞ · BÖLÜM 01</div><p>Gece yarısı. Issız bir otoyol. Telefon çekmiyor.<br>Uzakta tek bir ışık: Red Mesa Gas & Mart.</p><p>Bu kısa web prototipinde benzinlik çevresini keşfet ve jeneratörü bul.</p><div id="online-controls">
   <div id="online-title">ÇOK OYUNCULU · 4 OYUNCUYA KADAR</div>
@@ -39,7 +71,7 @@
     <button id="join-room">KATIL</button>
   </div>
   <div id="room-status">Arkadaşlarınla oynamak için oda oluştur veya bir oda koduna katıl.</div>
-</div><div id="note">Kulaklık önerilir · Masaüstü tarayıcı için</div></div></div>
+</div><div id="note">Kulaklık önerilir · Masaüstü ve mobil</div></div></div>
 <script type="importmap">
 {
   "imports": {
@@ -229,6 +261,135 @@ const keys = Object.create(null);
 
 let flashlightOn = false;
 let generatorFound = false;
+
+const isTouchDevice = () =>
+  navigator.maxTouchPoints > 0 ||
+  ('ontouchstart' in window) ||
+  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+const mobileControlsElement = document.getElementById('mobile-controls');
+const touchLookArea = document.getElementById('touch-look-area');
+const joystickElement = document.getElementById('mobile-joystick');
+const joystickThumb = document.getElementById('joystick-thumb');
+const mobileMove = new THREE.Vector2();
+let gameActive = false;
+let mobileSprint = false;
+let joystickPointerId = null;
+let lookPointerId = null;
+let lookLastX = 0;
+let lookLastY = 0;
+const TOUCH_LOOK_SENSITIVITY = 0.005;
+
+function resetMobileInput() {
+  mobileMove.set(0,0);
+  mobileSprint = false;
+  joystickPointerId = null;
+  lookPointerId = null;
+  joystickThumb.style.transform = 'translate(-50%,-50%)';
+  document.getElementById('mobile-sprint').classList.remove('pressed');
+}
+function showMobileControls(show) {
+  if (!isTouchDevice()) return;
+  mobileControlsElement.classList.toggle('active',Boolean(show));
+  touchLookArea.style.display = show ? 'block' : 'none';
+  if (!show) resetMobileInput();
+}
+function startGame() {
+  gameActive = true;
+  startScreen.style.display = 'none';
+  if (isTouchDevice()) showMobileControls(true);
+  else controls.lock();
+}
+function finishGenerator() {
+  if (generatorFound) return;
+  generatorFound = true;
+  syncObjective();
+  prompt.textContent = 'JENERATÖRÜN KABLOLARI KESİLMİŞ...';
+  prompt.style.display = 'block';
+  window.setTimeout(() => { prompt.style.display = 'none'; }, 4000);
+}
+function tryInteract() {
+  if (!gameActive || generatorFound) return;
+  const distance = Math.hypot(playerBody.position.x - 29,playerBody.position.z - 13);
+  if (distance < 4) finishGenerator();
+}
+function toggleFlashlight() {
+  flashlightOn = !flashlightOn;
+  flashlight.intensity = flashlightOn ? 45 : 0;
+}
+function applyTouchLook(dx,dy) {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  playerBody.rotation.y -= dx * TOUCH_LOOK_SENSITIVITY;
+  pitchPivot.rotation.x = THREE.MathUtils.clamp(
+    pitchPivot.rotation.x - dy * TOUCH_LOOK_SENSITIVITY,-MAX_PITCH,MAX_PITCH
+  );
+}
+function updateJoystick(event) {
+  const rect=joystickElement.getBoundingClientRect();
+  const cx=rect.left+rect.width/2, cy=rect.top+rect.height/2, radius=48;
+  let dx=event.clientX-cx, dy=event.clientY-cy;
+  const length=Math.hypot(dx,dy);
+  if(length>radius){dx=dx/length*radius;dy=dy/length*radius;}
+  joystickThumb.style.transform='translate(calc(-50% + '+dx+'px),calc(-50% + '+dy+'px))';
+  mobileMove.set(dx/radius,dy/radius);
+}
+joystickElement.addEventListener('pointerdown',event=>{
+  if(!gameActive || joystickPointerId!==null)return;
+  event.preventDefault();joystickPointerId=event.pointerId;
+  joystickElement.setPointerCapture(event.pointerId);updateJoystick(event);
+});
+joystickElement.addEventListener('pointermove',event=>{
+  if(event.pointerId!==joystickPointerId)return;
+  event.preventDefault();updateJoystick(event);
+});
+function releaseJoystick(event) {
+  if(event.pointerId!==joystickPointerId)return;
+  joystickPointerId=null;mobileMove.set(0,0);
+  joystickThumb.style.transform='translate(-50%,-50%)';
+}
+joystickElement.addEventListener('pointerup',releaseJoystick);
+joystickElement.addEventListener('pointercancel',releaseJoystick);
+joystickElement.addEventListener('lostpointercapture',()=>{
+  joystickPointerId=null;mobileMove.set(0,0);
+  joystickThumb.style.transform='translate(-50%,-50%)';
+});
+touchLookArea.addEventListener('pointerdown',event=>{
+  if(!gameActive || lookPointerId!==null)return;
+  event.preventDefault();lookPointerId=event.pointerId;
+  lookLastX=event.clientX;lookLastY=event.clientY;
+  touchLookArea.setPointerCapture(event.pointerId);
+});
+touchLookArea.addEventListener('pointermove',event=>{
+  if(event.pointerId!==lookPointerId)return;
+  event.preventDefault();
+  const dx=event.clientX-lookLastX,dy=event.clientY-lookLastY;
+  lookLastX=event.clientX;lookLastY=event.clientY;
+  applyTouchLook(dx,dy);
+});
+function releaseLook(event){if(event.pointerId===lookPointerId)lookPointerId=null;}
+touchLookArea.addEventListener('pointerup',releaseLook);
+touchLookArea.addEventListener('pointercancel',releaseLook);
+touchLookArea.addEventListener('lostpointercapture',()=>{lookPointerId=null;});
+const flashlightButton=document.getElementById('mobile-flashlight');
+flashlightButton.addEventListener('pointerdown',event=>{
+  event.preventDefault();if(!gameActive)return;
+  toggleFlashlight();flashlightButton.classList.toggle('pressed',flashlightOn);
+});
+document.getElementById('mobile-interact').addEventListener('pointerdown',event=>{
+  event.preventDefault();tryInteract();
+});
+const sprintButton=document.getElementById('mobile-sprint');
+function releaseSprint(){mobileSprint=false;sprintButton.classList.remove('pressed');}
+sprintButton.addEventListener('pointerdown',event=>{
+  event.preventDefault();mobileSprint=true;sprintButton.classList.add('pressed');
+});
+sprintButton.addEventListener('pointerup',releaseSprint);
+sprintButton.addEventListener('pointercancel',releaseSprint);
+sprintButton.addEventListener('lostpointercapture',releaseSprint);
+document.getElementById('mobile-menu').addEventListener('pointerdown',event=>{
+  event.preventDefault();gameActive=false;showMobileControls(false);
+  playButton.textContent=online.peer?'OYUNA DÖN':'TEK OYUNCULU OYNA';
+  startScreen.style.display='grid';
+});
 
 // ---------------- RED MESA ONLINE MULTIPLAYER ----------------
 // PeerJS uses a shared signaling service to establish WebRTC data channels.
@@ -437,7 +598,7 @@ function createOnlineRoom() {
   online.playerName=getPlayerName(); online.roomCode=makeRoomCode(); online.isHost=true; online.ready=false;
   roomCodeDisplay.textContent=online.roomCode; netHud.style.display='block';
   setOnlineStatus('Oda oluşturuluyor...');
-  controls.lock();
+  startGame();
   const peer=new window.Peer('rm-'+online.roomCode.toLowerCase(),{debug:1});
   online.peer=peer;
   peer.on('open',()=>{
@@ -462,7 +623,7 @@ function joinOnlineRoom() {
   online.playerName=getPlayerName(); online.roomCode=code; online.isHost=false; online.ready=false;
   roomCodeDisplay.textContent=code; netHud.style.display='block';
   setOnlineStatus('Bağlantı kuruluyor...');
-  controls.lock();
+  startGame();
   const peer=new window.Peer(undefined,{debug:1});
   online.peer=peer;
   peer.on('open',()=>connectAsGuest(peer,code));
@@ -483,7 +644,13 @@ function leaveOnline(unlock=true) {
   netHud.style.display='none';roomCodeDisplay.textContent='------';
   playButton.textContent='TEK OYUNCULU OYNA';
   setOnlineStatus('Arkadaşlarınla oynamak için oda oluştur veya bir oda koduna katıl.');
-  if(unlock) controls.unlock();
+  if(unlock) {
+    if(isTouchDevice()) {
+      gameActive=true;startScreen.style.display='none';showMobileControls(true);
+    } else {
+      gameActive=false;controls.unlock();
+    }
+  }
 }
 document.getElementById('create-room').addEventListener('click',createOnlineRoom);
 document.getElementById('join-room').addEventListener('click',joinOnlineRoom);
@@ -505,7 +672,7 @@ function syncObjective() {
   else sendConnection(online.hostConnection,message);
 }
 function sendOnlineState(now) {
-  if(!online.peer || !online.ready || !controls.isLocked || now-online.lastSend<65)return;
+  if(!online.peer || !online.ready || !gameActive || now-online.lastSend<65)return;
   online.lastSend=now;
   const message={type:'state',player:localPlayerState()};
   if(online.isHost)sendToAllGuests(message);
@@ -523,15 +690,19 @@ function smoothRemotePlayers(delta) {
 }
 // ---------------- END ONLINE MULTIPLAYER ----------------
 
-playButton.addEventListener('click', () => controls.lock());
+playButton.addEventListener('click', () => startGame());
 
 controls.addEventListener('lock', () => {
+  gameActive = true;
   startScreen.style.display = 'none';
 });
 
 controls.addEventListener('unlock', () => {
-  startScreen.style.display = 'grid';
-  if (online.peer) playButton.textContent = 'OYUNA DÖN';
+  if (!isTouchDevice()) {
+    gameActive = false;
+    startScreen.style.display = 'grid';
+    if (online.peer) playButton.textContent = 'OYUNA DÖN';
+  }
   for (const key in keys) keys[key] = false;
 });
 controls.addEventListener('lock', () => {
@@ -539,28 +710,15 @@ controls.addEventListener('lock', () => {
 });
 
 document.addEventListener('keydown', event => {
-  if (!controls.isLocked) return;
+  if (!gameActive && !controls.isLocked) return;
   keys[event.code] = true;
 
   if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(event.code)) {
     event.preventDefault();
   }
 
-  if (event.code === 'KeyF' && !event.repeat) {
-    flashlightOn = !flashlightOn;
-    flashlight.intensity = flashlightOn ? 45 : 0;
-  }
-
-  if (event.code === 'KeyE' && !event.repeat && !generatorFound) {
-    const distance = Math.hypot(playerBody.position.x - 29, playerBody.position.z - 13);
-    if (distance < 4) {
-      generatorFound = true;
-      syncObjective();
-      prompt.textContent = 'JENERATÖRÜN KABLOLARI KESİLMİŞ...';
-      prompt.style.display = 'block';
-      window.setTimeout(() => { prompt.style.display = 'none'; }, 4000);
-    }
-  }
+  if (event.code === 'KeyF' && !event.repeat) toggleFlashlight();
+  if (event.code === 'KeyE' && !event.repeat) tryInteract();
 });
 document.addEventListener('keyup', event => {
   keys[event.code] = false;
@@ -574,10 +732,10 @@ function animate() {
   requestAnimationFrame(animate);
   const delta = Math.min(clock.getDelta(), 0.05);
 
-  if (controls.isLocked) {
-    const speed = (keys.ShiftLeft || keys.ShiftRight) ? 8 : 4.2;
-    const strafe = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
-    const forward = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  if (gameActive || controls.isLocked) {
+    const speed = (keys.ShiftLeft || keys.ShiftRight || mobileSprint) ? 8 : 4.2;
+    const strafe = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + mobileMove.x;
+    const forward = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) - mobileMove.y;
     movePlayer(strafe, forward, speed * delta);
 
     // Keep the player inside the playable area.
@@ -585,6 +743,7 @@ function animate() {
     playerBody.position.z = THREE.MathUtils.clamp(playerBody.position.z, -45, 45);
 
     const nearGenerator = Math.hypot(playerBody.position.x - 29, playerBody.position.z - 13) < 4;
+    document.getElementById('mobile-interact').classList.toggle('pressed',nearGenerator && !generatorFound);
     if (!generatorFound) {
       prompt.textContent = '[ E ] JENERATÖRÜ İNCELE';
       prompt.style.display = nearGenerator ? 'block' : 'none';
