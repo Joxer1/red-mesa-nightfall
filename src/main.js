@@ -88,7 +88,35 @@ for(let i=0;i<dustCount;i++){dustPos[i*3]=(Math.random()-.5)*65;dustPos[i*3+1]=M
 dustGeo.setAttribute('position',new THREE.BufferAttribute(dustPos,3)); const dust=new THREE.Points(dustGeo,new THREE.PointsMaterial({color:0xcbb995,size:.045,transparent:true,opacity:.4}));scene.add(dust);
 const keys=new Set(); addEventListener('keydown',e=>{keys.add(e.key.toLowerCase()); if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase()))e.preventDefault(); if(e.key.toLowerCase()==='e') interact();}); addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 let locked=false,started=false;
-const controls=new PointerLockControls(camera,renderer.domElement);
+const canvas = renderer.domElement;
+const controls = new PointerLockControls(camera, canvas);
+// Keep the lock lifecycle, but apply rotation only once per rendered frame.
+controls.enabled = false;
+const pendingLook = new THREE.Vector2();
+let ignoreNextMouse = true;
+function resetLook() {
+  pendingLook.set(0, 0);
+  ignoreNextMouse = true;
+}
+function queueLook(dx, dy, gain) {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) > 160) return;
+  pendingLook.x += dx * gain;
+  pendingLook.y += dy * gain;
+}
+function applyLook(dt) {
+  pendingLook.clampLength(0, Math.min(0.09, dt * 6));
+  camera.rotation.y -= pendingLook.x;
+  camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x - pendingLook.y, -1.48, 1.48);
+  pendingLook.set(0, 0);
+}
+document.addEventListener('mousemove', event => {
+  if (!locked || document.pointerLockElement !== canvas) return;
+  if (ignoreNextMouse) { ignoreNextMouse = false; return; }
+  queueLook(event.movementX, event.movementY, 0.002 * controls.pointerSpeed);
+});
+window.addEventListener('blur', () => { resetLook(); keys.clear(); });
+document.querySelector('#build-version').textContent = 'SÜRÜM 0.3.1 · FARE KONTROLÜ';
 const sensitivityInput=document.querySelector('#look-sensitivity'),sensitivityValue=document.querySelector('#sensitivity-value');
 const savedSensitivity=Number(localStorage.getItem('redMesaMouseSensitivity'));
 controls.pointerSpeed=Number.isFinite(savedSensitivity)&&savedSensitivity>=0.2&&savedSensitivity<=1.4?savedSensitivity:0.6;
@@ -97,15 +125,41 @@ sensitivityInput.addEventListener('input',()=>{controls.pointerSpeed=Number(sens
 const settingsButton=document.querySelector('#settings-button'),settingsPanel=document.querySelector('#settings-panel');
 settingsButton.addEventListener('click',()=>{settingsPanel.classList.toggle('hidden');if(!settingsPanel.classList.contains('hidden'))controls.unlock();});
 document.querySelector('#settings-close').addEventListener('click',()=>settingsPanel.classList.add('hidden'));
-controls.addEventListener('lock',()=>{locked=true;});
-controls.addEventListener('unlock',()=>{locked=false;});
+controls.addEventListener('lock',()=>{locked=true;resetLook();});
+controls.addEventListener('unlock',()=>{locked=false;resetLook();keys.clear();});
 const startBtn=document.querySelector('#start-screen');
-startBtn.addEventListener('click',()=>{started=true;startBtn.classList.add('gone');controls.lock();});
-renderer.domElement.addEventListener('click',()=>{if(started&&!locked&&innerWidth>760)controls.lock();});
-let dragging=false,lastX=0,lastY=0;
-renderer.domElement.addEventListener('touchstart',e=>{if(e.touches.length){dragging=true;lastX=e.touches[0].clientX;lastY=e.touches[0].clientY;}},{passive:true});
-renderer.domElement.addEventListener('touchmove',e=>{if(dragging&&e.touches.length){const t=e.touches[0];camera.rotation.y-=(t.clientX-lastX)*.0035;camera.rotation.x=THREE.MathUtils.clamp(camera.rotation.x-(t.clientY-lastY)*.0035,-1.1,1.1);lastX=t.clientX;lastY=t.clientY;}},{passive:true});
-renderer.domElement.addEventListener('touchend',()=>dragging=false);
+async function captureMouse() {
+  if (document.pointerLockElement === canvas) return;
+  try {
+    await canvas.requestPointerLock({ unadjustedMovement: true });
+  } catch (error) {
+    if (error.name === 'NotSupportedError') {
+      try { await canvas.requestPointerLock(); return; } catch {}
+    }
+    document.querySelector('#hint').textContent = 'Bakmak için sol tuşa basılı tutup sürükle';
+  }
+}
+startBtn.addEventListener('click', event => {
+  started = true;
+  startBtn.classList.add('gone');
+  if (event.pointerType !== 'touch' && matchMedia('(any-pointer:fine)').matches) captureMouse();
+});
+let dragId = null, lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', event => {
+  if (!started || locked || dragId !== null || event.button !== 0) return;
+  dragId = event.pointerId;
+  lastX = event.clientX;
+  lastY = event.clientY;
+  canvas.setPointerCapture(dragId);
+  if (event.pointerType === 'mouse') captureMouse();
+});
+canvas.addEventListener('pointermove', event => {
+  if (locked || event.pointerId !== dragId) return;
+  queueLook(event.clientX-lastX, event.clientY-lastY, event.pointerType === 'touch' ? 0.0035 : 0.002 * controls.pointerSpeed);
+  lastX = event.clientX;
+  lastY = event.clientY;
+});
+canvas.addEventListener('lostpointercapture', () => { dragId = null; });
 document.querySelectorAll('[data-key]').forEach(b=>{const k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys.add(k)});for(const n of ['pointerup','pointercancel','pointerleave'])b.addEventListener(n,()=>keys.delete(k));});
 document.querySelector('#mobile-use').addEventListener('pointerdown',e=>{e.preventDefault();interact();});
 const interaction=document.querySelector('#interaction'), actionText=interaction.querySelector('span'), objective=document.querySelector('#objective'), message=document.querySelector('#message');
@@ -128,7 +182,7 @@ function interact(){if(!started)return;if(near==='cashier'){showMessage('Kasiyer
 function showMessage(t){message.textContent=t;message.classList.remove('hidden');clearTimeout(showMessage.timer);showMessage.timer=setTimeout(()=>message.classList.add('hidden'),6500);}
 const interactables=[{name:'cashier',label:'Kasiyerle konuş',p:new THREE.Vector3(-18,0,-9.1),r:2.6},{name:'pump',label:'Pompayı incele',p:new THREE.Vector3(-10,0,-7),r:2.1},{name:'door',label:'Dükkân kapısını aç',p:new THREE.Vector3(-18,0,-6.8),r:2.2},{name:'sign',label:'Tabelayı incele',p:new THREE.Vector3(-29,0,-8),r:2.5}];
 const clock=new THREE.Clock();
-function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);applyLook(dt);
  let f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));let s=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
  if(f||s){const len=Math.hypot(f,s);f/=len;s/=len;const speed=keys.has('shift')?5:3.2;const playerYaw=camera.rotation.y;const forward=new THREE.Vector3(-Math.sin(playerYaw),0,-Math.cos(playerYaw));const right=new THREE.Vector3(Math.cos(playerYaw),0,-Math.sin(playerYaw));camera.position.addScaledVector(forward,f*speed*dt);camera.position.addScaledVector(right,s*speed*dt);camera.position.x=THREE.MathUtils.clamp(camera.position.x,-43,43);camera.position.z=THREE.MathUtils.clamp(camera.position.z,-52,52);}
  const walking=Boolean(f||s);const bob=walking?Math.sin(clock.elapsedTime*(keys.has('shift')?17:12))*.045:0;camera.position.y=1.62+bob;
