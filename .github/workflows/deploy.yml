@@ -50,7 +50,7 @@ jobs:
           from pathlib import Path
           import re
           source = Path("son-cikis/index.html").read_text(encoding="utf-8")
-          match = re.search(r'<script type="module">\\s*(.*?)\\s*</script>', source, re.S)
+          match = re.search(r'<script type="module">\s*(.*?)\s*</script>', source, re.S)
           if not match:
               raise SystemExit("RED MESA module script not found")
           required = ["createOnlineRoom", "joinOnlineRoom", "sendOnlineState", "syncObjective", "peerjs@1.5.5"]
