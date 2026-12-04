@@ -1187,6 +1187,7 @@ function placeCarriedBoxOnShelf(shelf){
   const usableWidth=width-margin*2;
   const targetX=surface.minX+margin+usableWidth*(column+0.5)/3;
   const targetZ=(surface.minZ+surface.maxZ)*0.5;
+  product.parent?.remove(product);
   product.userData.displayYaw=(slot%3-1)*0.10;
   fitProductOnSurface(
     product,targetX,surface.y,targetZ,
@@ -1194,7 +1195,6 @@ function placeCarriedBoxOnShelf(shelf){
     Math.min(depth*0.72,0.28),
     kind==='product-bottle'?0.40:0.31
   );
-  product.parent?.remove(product);
   shelf.instance.add(product);
   product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
   shelf.generatedProducts.push(product);
@@ -1273,9 +1273,26 @@ async function loadPolyMollyScene() {
         minX:-165,maxX:165
       }) && collisionBoxes.push(trafficVehicles[trafficVehicles.length-1].collider);
       if(item.part==='shelf-unit'){
+        const shelfBounds=getLocalBoundsOfRoot(instance);
+        const shelfInverse=instance.matrixWorld.clone().invert();
         instance.traverse(node=>{
           const name=String(node.name||'');
-          if(/(^stock$|stock.?items?|built.?in.?products?|shelf.?goods|merchandise)/i.test(name))node.visible=false;
+          if(/(^stock$|stock.?items?|built.?in.?products?|shelf.?goods|merchandise)/i.test(name)){
+            node.visible=false;return;
+          }
+          if(!node.isMesh)return;
+          const localMeshBounds=new THREE.Box3().setFromObject(node).applyMatrix4(shelfInverse);
+          const size=localMeshBounds.getSize(new THREE.Vector3());
+          const maxDimension=Math.max(size.x,size.y,size.z);
+          const minDimension=Math.min(size.x,size.y,size.z);
+          const materials=Array.isArray(node.material)?node.material:[node.material];
+          const saturated=materials.some(material=>{
+            if(!material?.color)return false;
+            const c=material.color;
+            return Math.max(c.r,c.g,c.b)-Math.min(c.r,c.g,c.b)>0.16;
+          });
+          const aboveBase=localMeshBounds.getCenter(new THREE.Vector3()).y>shelfBounds.min.y+0.12;
+          if(aboveBase && saturated && maxDimension<0.48 && minDimension>0.035)node.visible=false;
         });
         shelfInteractionPoints.push({id:item.id,x:transform.position.x,z:transform.position.z,instance,filled:false,rotation:transform.rotation,generatedProducts:[],displaySurfaces:null});
       }
