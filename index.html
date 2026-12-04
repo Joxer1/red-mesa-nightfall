@@ -12,6 +12,13 @@
       <div class="brand">RED MESA <span>GECE VARDİYASI</span></div>
       <div class="objective"><span class="dot"></span><span id="objective">İstasyona ulaş</span></div>
       <div class="hint" id="hint">WASD hareket · Fare bakış · E etkileşim</div>
+      <button id="settings-button" class="settings-button">AYARLAR</button>
+      <section id="settings-panel" class="settings-panel hidden">
+        <header><div><b>OYUN AYARLARI</b><span id="build-version">SÜRÜM 0.3.0 · FPS FARE KONTROLÜ</span></div><button id="settings-close" aria-label="Kapat">×</button></header>
+        <label for="look-sensitivity">Fare hassasiyeti <output id="sensitivity-value">0.6×</output></label>
+        <input id="look-sensitivity" type="range" min="0.2" max="1.4" step="0.1" value="0.6">
+        <p>Fare kilidi oyun başlarken etkinleşir. ESC ile bırakıp tekrar oyun alanına tıklayarak kilitleyebilirsin.</p>
+      </section>
       <button id="inspect-button" class="inspect-button" disabled>GÜL'Ü İNCELE</button>
       <section id="inspect-panel" class="inspect-panel hidden">
         <header><div><b>KARAKTER ARŞİVİ</b><span>GÜL · OYUNCU KARAKTERİ</span></div><button id="inspect-close" aria-label="Kapat">×</button></header>
