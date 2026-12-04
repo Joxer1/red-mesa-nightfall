@@ -1699,8 +1699,7 @@ function showOrderCard(){
       customer.state='leaving';customer.pathIndex=0;
       customer.path=customer.exitPath;setCharacterAnimation(customer.instance,'walk');
       clearCheckoutOrderProducts();
-      document.getElementById('checkout-terminal').style.display='none';
-      closeShiftPanel();shiftState.order=null;
+      closeShiftPanel();shiftState.order=null;updateCheckoutTerminal(true);
     }}
   ]);
 }
@@ -1727,46 +1726,49 @@ function replyToOddCustomer(reply){
 function openCashRegister(){
   if(shiftState.stage!=='checkout' || !shiftState.order)return;
   if((shiftState.order.scanned||0)<(shiftState.order.scanItems?.length||0)){
-    interactionToastText='Önce barkod okuyucuyla bütün ürünleri okut.';
+    interactionToastText='Önce her ürünü nişan alıp sol tıklayarak barkoddan geçir.';
     interactionToastUntil=performance.now()+2200;return;
   }
-  shiftState.panelMode='register';
-  if(!isTouchDevice() && controls.isLocked)controls.unlock();
   shiftState.changeGiven=0;
-  renderCashRegister();
+  if(checkoutTerminal3D)checkoutTerminal3D.errorText='';
+  updateCheckoutTerminal(true);
 }
 function renderCashRegister(errorText){
-  const order=shiftState.order;
-  if(!order)return;
-  document.getElementById('terminal-error').textContent=errorText||'';
-  updateCheckoutTerminal();
+  if(!shiftState.order)return;
+  if(checkoutTerminal3D)checkoutTerminal3D.errorText=errorText||'';
+  updateCheckoutTerminal(true);
 }
 function addChange(value){
-  if(shiftState.panelMode!=='register' || !shiftState.order)return;
+  const order=shiftState.order;
+  if(shiftState.stage!=='checkout' || !order || (order.scanned||0)<(order.scanItems?.length||0))return;
   shiftState.changeGiven+=value;
-  renderCashRegister();
+  if(checkoutTerminal3D)checkoutTerminal3D.errorText='';
+  updateCheckoutTerminal(true);
 }
 
 function confirmCashPayment(){
-  if(!shiftState.order || shiftState.panelMode!=='register')return;
-  if((shiftState.order.scanned||0)<(shiftState.order.scanItems?.length||0)){
-    renderCashRegister('Önce kasadaki tüm ürünleri okutmalısın.');return;
+  const order=shiftState.order;
+  if(shiftState.stage!=='checkout' || !order)return;
+  if((order.scanned||0)<(order.scanItems?.length||0)){
+    if(checkoutTerminal3D)checkoutTerminal3D.errorText='ÖNCE BÜTÜN ÜRÜNLERİ OKUT';
+    updateCheckoutTerminal(true);return;
   }
-  if(shiftState.changeGiven!==shiftState.order.change){
-    renderCashRegister('HATALI PARA ÜSTÜ! Tutarı düzeltip yeniden dene.');
-    return;
+  if(shiftState.changeGiven!==order.change){
+    if(checkoutTerminal3D)checkoutTerminal3D.errorText='HATALI PARA ÜSTÜ · TUTARI DÜZELT';
+    updateCheckoutTerminal(true);return;
   }
   const customer=shiftState.customer;
   clearCheckoutOrderProducts();
-  shiftState.cash+=shiftState.order.total;
-  shiftState.stock=Math.max(0,shiftState.stock-shiftState.order.units);
+  shiftState.cash+=order.total;
+  shiftState.stock=Math.max(0,shiftState.stock-order.units);
   shiftState.served++;
   shiftState.order=null;
   shiftState.stage=shiftState.stock<4?'restock':'ready';
-  if(shiftState.stage==='restock' && shiftState.boxCount===0 && !shiftState.carryingBox && !shiftState.carryingCrate)shiftState.nextShipmentAt=performance.now()+4200;
+  if(shiftState.stage==='restock' && shiftState.boxCount===0 && !shiftState.carryingBox && !shiftState.carryingCrate)
+    shiftState.nextShipmentAt=performance.now()+4200;
   shiftState.panelMode='';
-  document.getElementById('checkout-terminal').style.display='none';
-  closeShiftPanel();updateShiftHud();
+  if(checkoutTerminal3D)checkoutTerminal3D.errorText='';
+  closeShiftPanel();updateShiftHud();updateCheckoutTerminal(true);
   interactionToastText='Ödeme tamamlandı. Doğru para üstü! +'+formatCash(customer?.order?.total||0);
   interactionToastUntil=performance.now()+2600;
   if(customer){
@@ -1775,19 +1777,7 @@ function confirmCashPayment(){
   }
   shiftState.nextCustomerAt=performance.now()+3300;
 }
-function bindCheckoutTerminal(){
-  const terminal=document.getElementById('checkout-terminal');
-  if(!terminal || terminal.dataset.bound==='yes')return;
-  terminal.dataset.bound='yes';
-  terminal.querySelectorAll('[data-cash]').forEach(button=>{
-    button.addEventListener('click',()=>addChange(Number(button.dataset.cash)));
-  });
-  document.getElementById('terminal-reset').addEventListener('click',()=>{
-    shiftState.changeGiven=0;renderCashRegister();
-  });
-  document.getElementById('terminal-pay').addEventListener('click',confirmCashPayment);
-}
-bindCheckoutTerminal();
+
 function handleShiftPanelKey(event){
   if(!shiftState.panelMode)return false;
   if((shiftState.panelMode==='dialogue'||shiftState.panelMode==='order') && event.code==='Enter'){const first=shiftPanelActions.querySelector('button');if(first)first.click();return true;}
