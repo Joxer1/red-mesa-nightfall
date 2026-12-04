@@ -217,6 +217,9 @@ function onMouseMove(event) {
   );
 }
 document.addEventListener('mousemove', onMouseMove, { passive: true });
+renderer.domElement.addEventListener('click',()=>{
+  if(gameActive && !shiftState.panelMode && !isTouchDevice() && !controls.isLocked)controls.lock();
+});
 
 function movePlayer(strafe, forward, distance) {
   // Keep diagonal movement at the same speed as straight movement.
@@ -540,8 +543,10 @@ function getDoorDistance(){return distanceTo(storeDoor.position);}
 function getCashierDistance(){return distanceTo(cashierPosition);}
 function getGeneratorDistance(){return distanceTo(generatorPosition);}
 function nearestShelf() {
-  let nearest=null,best=2.45;
+  let nearest=null,best=2.8;
   for(const shelf of shelfInteractionPoints) {
+    const canRefill=!shelf.filled || (shiftState.stage==='restock' && shiftState.stock<4);
+    if(!canRefill)continue;
     const distance=Math.hypot(playerBody.position.x-shelf.x,playerBody.position.z-shelf.z);
     if(distance<best){best=distance;nearest=shelf;}
   }
@@ -551,23 +556,27 @@ function currentInteractionPrompt() {
   if(performance.now()<interactionToastUntil)return interactionToastText;
   if(shiftState.panelMode)return '';
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
-     distanceTo(shiftState.customer.instance.position)<4.6)return '[ E ] MÜŞTERİYLE KONUŞ';
+     distanceTo(shiftState.customer.instance.position)<4.0)return '[ E ] MÜŞTERİYLE KONUŞ';
   if(shiftState.stage==='checkout' && shiftState.registerPoint &&
-     distanceTo(shiftState.registerPoint)<2.8)return '[ E ] KASAYI AÇ · PARA ÜSTÜNÜ VER';
+     distanceTo(shiftState.registerPoint)<3.0)return '[ E ] KASAYI AÇ · PARA ÜSTÜNÜ VER';
+  if(!shiftState.carryingBox && shiftState.boxCount>0 && stockSupplyPosition &&
+     distanceTo(stockSupplyPosition)<2.6)return '[ E ] DEPO KOLİSİNİ AL';
   const shelf=nearestShelf();
-  if(shelf && (shiftState.stage==='restock' || shiftState.stock<4))return '[ E ] RAFA ÜRÜN YERLEŞTİR';
-  if(getDoorDistance()<2.4)return storeDoor.open?'[ E ] MARKET KAPISINI KAPAT':'[ E ] MARKET KAPISINI AÇ';
+  if(shelf && shiftState.carryingBox)return '[ E ] KOLİYİ AÇ · ÜRÜNLERİ RAFA DİZ';
+  if(getDoorDistance()<2.6)return storeDoor.open?'[ E ] MARKET KAPISINI KAPAT':'[ E ] MARKET KAPISINI AÇ';
   return '';
 }
 function interactWithWorld() {
   if(!gameActive || shiftState.panelMode)return;
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
-     distanceTo(shiftState.customer.instance.position)<4.6){openCustomerConversation();return;}
+     distanceTo(shiftState.customer.instance.position)<4.0){openCustomerConversation();return;}
   if(shiftState.stage==='checkout' && shiftState.registerPoint &&
-     distanceTo(shiftState.registerPoint)<2.8){openCashRegister();return;}
+     distanceTo(shiftState.registerPoint)<3.0){openCashRegister();return;}
+  if(!shiftState.carryingBox && shiftState.boxCount>0 && stockSupplyPosition &&
+     distanceTo(stockSupplyPosition)<2.6){pickUpStockBox();return;}
   const shelf=nearestShelf();
-  if(shelf && (shiftState.stage==='restock' || shiftState.stock<4)){restockShelf(shelf);return;}
-  if(getDoorDistance()<2.4){toggleShopDoor();return;}
+  if(shelf && shiftState.carryingBox){restockShelf(shelf);return;}
+  if(getDoorDistance()<2.6){toggleShopDoor();return;}
 }
 function applyStoreDoorCollision() {
   if(!storeDoor.blocker)return;
@@ -670,6 +679,7 @@ function updateThirdPersonCamera(delta){
 function createStockSupply(models){
   if(stockSupplyGroup)worldMapRoot.remove(stockSupplyGroup);
   stockSupplyGroup=new THREE.Group();stockSupplyGroup.name='Visible restock cartons';worldMapRoot.add(stockSupplyGroup);
+  stockSupplyGroup.position.copy(stockSupplyPosition||new THREE.Vector3());
   stockSupplyMeshes=[];
   const source=models.get('product-box');if(!source || !stockSupplyPosition)return;
   const placements=[[0,0,0],[0.64,0,0],[0.32,0.92,0]];
@@ -703,6 +713,7 @@ function placeProductsOnShelf(shelf){
     product.scale.setScalar(scale);product.position.set(-0.78+slot*0.52,levels[level],slot%2===0?-0.19:0.19);
     product.rotation.y=(slot%2)*Math.PI/2;
     product.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});shelf.instance.add(product);
+    if(!shelf.generatedProducts)shelf.generatedProducts=[];shelf.generatedProducts.push(product);
   }
 }
 function placeCarriedBoxOnShelf(){
@@ -959,11 +970,13 @@ function updateShiftHud(){
   document.getElementById('shift-cash').textContent=formatCash(shiftState.cash);
   document.getElementById('shift-stock').textContent=shiftState.stock+' ürün';
   document.getElementById('shift-served').textContent=shiftState.served+' müşteri';
-  let task='Görev: Rafları doldur ('+shiftState.restockedShelves.size+'/3)';
+  document.getElementById('shift-boxes').textContent=shiftState.boxCount+' kutu'+(shiftState.carryingBox?' · 1 elde':'');
+  let task='Görev: Depodan kutu al ('+shiftState.restockedShelves.size+'/3 raf)';
+  if(shiftState.carryingBox)task='Görev: Elindeki kutuyla boş bir reyonu doldur';
   if(shiftState.stage==='ready')task='Görev: İlk müşteriyi bekle';
   if(shiftState.stage==='customer')task='Görev: Müşterinin siparişini al';
-  if(shiftState.stage==='checkout')task='Görev: Kasada para üstünü hazırla';
-  if(shiftState.stage==='restock' && shiftState.restockedShelves.size>=3)task='Görev: Stoğu yenile';
+  if(shiftState.stage==='checkout')task='Görev: Kasada doğru para üstünü ver';
+  if(shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0)task='Görev: Yeni ürün kolisi bekleniyor';
   document.getElementById('shift-task').textContent=task;
 }
 function closeShiftPanel(){
@@ -989,17 +1002,18 @@ function showShiftPanel(mode,title,copy,actions,hint){
   for(const key in keys)keys[key]=false;
 }
 function restockShelf(shelf){
-  if(shiftState.restockedShelves.size<3 && shiftState.restockedShelves.has(shelf.id)){
-    interactionToastText='Bu reyonu zaten doldurdun. Diğer rafları da yerleştir.';
-    interactionToastUntil=performance.now()+2000;return;
-  }
-  if(shiftState.restockedShelves.size<3)shiftState.restockedShelves.add(shelf.id);
+  if(!shiftState.carryingBox){interactionToastText='Önce depodan ürün kolisini al.';interactionToastUntil=performance.now()+1800;return;}
+  const refill=shelf.filled;
+  if(refill && !(shiftState.stage==='restock' && shiftState.stock<4)){interactionToastText='Bu reyon zaten dolu.';interactionToastUntil=performance.now()+1600;return;}
+  if(refill){for(const product of shelf.generatedProducts||[])shelf.instance.remove(product);shelf.generatedProducts=[];}
+  placeProductsOnShelf(shelf);shelf.filled=true;
+  if(!shiftState.restockedShelves.has(shelf.id))shiftState.restockedShelves.add(shelf.id);
   shiftState.stock=Math.min(30,shiftState.stock+5);
-  if(shiftState.restockedShelves.size>=3)shiftState.stage='ready';
+  placeCarriedBoxOnShelf();createStockSupply(activeModels);
+  if(shiftState.restockedShelves.size>=3 && shiftState.stock>=4)shiftState.stage='ready';
   else shiftState.stage='restock';
   updateShiftHud();
-  interactionToastText='Rafa 5 ürün yerleştirildi · Stok: '+shiftState.stock;
-  interactionToastUntil=performance.now()+1900;
+  interactionToastText='Koli açıldı. Ürünleri rafa dizdin · +5 ürün';interactionToastUntil=performance.now()+2100;
   if(shiftState.stage==='ready' && !shiftState.customer)shiftState.nextCustomerAt=performance.now()+1400;
 }
 const oddCustomerIds=['detective','trucker','grandma','grandpa','camper','mechanic-f'];
@@ -1098,6 +1112,7 @@ function confirmCashPayment(){
   shiftState.served++;
   shiftState.order=null;
   shiftState.stage=shiftState.stock<4?'restock':'ready';
+  if(shiftState.stage==='restock' && shiftState.boxCount===0 && !shiftState.carryingBox)shiftState.nextShipmentAt=performance.now()+4200;
   closeShiftPanel();updateShiftHud();
   interactionToastText='Ödeme tamamlandı. Doğru para üstü! +'+formatCash(customer?.order?.total||0);
   interactionToastUntil=performance.now()+2600;
@@ -1134,22 +1149,19 @@ function addCustomerCharacter(){
   const choices=isOdd?oddCustomerIds:regularCustomerIds;
   let characterId=choices[Math.floor(Math.random()*choices.length)];
   if(!activeCharacters.has(characterId))characterId='office-worker';
-  const gltf=activeCharacters.get(characterId);
-  if(!gltf)return;
-  const start=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,6.7));
+  const gltf=activeCharacters.get(characterId);if(!gltf)return;
+  const start=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,6.75));
   const entry=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,4.45));
-  const bend=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(1.8,0,2.4));
-  const queue=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(3.8,0,0.8));
-  const exit1=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(1.8,0,2.4));
-  const exit2=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,4.45));
-  const exit3=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,6.7));
+  const aisle=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0.8,0,1.45));
+  const queue=shiftState.customerStand||rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(2.35,0,-1.6));
+  const exitPath=[aisle,entry,start];
   const person=addCharacterInstance(gltf,{id:'shift-customer-'+(++shiftState.customerSequence),position:[start.x,0.15,start.z],rotY:180},'walk',characterId);
   storeDoor.open=true;storeDoor.target=1;
   const nameMap={'office-worker':'Ofis çalışanı','student':'Öğrenci','barista':'Kahve tutkunu','receptionist':'Müşteri','schoolboy':'Genç müşteri','schoolgirl':'Genç müşteri','camper-f':'Yolcu','gas-attendant':'Yolcu','detective':'Dedektif','trucker':'Kamyon şoförü','grandma':'Yaşlı kadın','grandpa':'Yaşlı adam','camper':'Yolcu','mechanic-f':'Tamirci'};
   shiftState.customer={
     instance:person,characterId,name:nameMap[characterId]||'Müşteri',isOdd,
-    state:'arriving',path:[entry,bend,queue],exitPath:[queue,exit1,exit2,exit3],
-    pathIndex:0,speed:1.25,order:makeCustomerOrder(),collider:person.userData.collider||null
+    state:'arriving',path:[entry,aisle,queue],exitPath:[queue,...exitPath],
+    pathIndex:0,speed:1.25,order:makeCustomerOrder(),collider:person.userData.collider||null,queueYaw:Math.PI/2
   };
   shiftState.stage='customer';updateShiftHud();
 }
@@ -1161,6 +1173,7 @@ function removeShiftCustomer(){
     if(index>=0)collisionBoxes.splice(index,1);
   }
   worldMapRoot.remove(customer.instance);
+  storeDoor.open=false;storeDoor.target=0;
   shiftState.customer=null;
   shiftState.nextCustomerAt=performance.now()+2800;
   if(shiftState.stock<4)shiftState.stage='restock';
@@ -1169,6 +1182,10 @@ function removeShiftCustomer(){
 }
 function updateShiftSimulation(delta){
   const customer=shiftState.customer;
+  if(!customer && shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 && shiftState.nextShipmentAt>0 && performance.now()>=shiftState.nextShipmentAt){
+    shiftState.boxCount=3;shiftState.nextShipmentAt=0;createStockSupply(activeModels);
+    interactionToastText='Tedarik kolisi geldi. Depodan yeni kutu alabilirsin.';interactionToastUntil=performance.now()+2600;
+  }
   if(customer && (customer.state==='arriving'||customer.state==='leaving')){
     const target=customer.path[customer.pathIndex];
     if(target){
@@ -1178,7 +1195,7 @@ function updateShiftSimulation(delta){
         customer.pathIndex++;
         if(customer.pathIndex>=customer.path.length){
           if(customer.state==='arriving'){
-            customer.state='waiting';setCharacterAnimation(customer.instance,'idle');
+            customer.state='waiting';customer.instance.rotation.y=customer.queueYaw;setCharacterAnimation(customer.instance,'idle');
             interactionToastText=customer.isOdd?'İçeri tuhaf bir müşteri girdi.':'Bir müşteri sipariş vermek için bekliyor.';
             interactionToastUntil=performance.now()+2400;
           }else removeShiftCustomer();
@@ -1627,13 +1644,14 @@ controls.addEventListener('lock', () => {
 
 controls.addEventListener('unlock', () => {
   if(shiftState.panelMode){gameActive=true;return;}
-  if (!isTouchDevice()) {
-    gameActive = false;
-    startScreen.style.display = 'grid';
-    shiftHudElement.style.display='none';closeShiftPanel();
-    if (online.peer) playButton.textContent = 'OYUNA DÖN';
+  if(pauseMenuRequested){
+    pauseMenuRequested=false;gameActive=false;
+    startScreen.style.display='grid';shiftHudElement.style.display='none';
+    if(online.peer)playButton.textContent='OYUNA DÖN';
+  }else if(!isTouchDevice()){
+    gameActive=true;startScreen.style.display='none';shiftHudElement.style.display='block';
   }
-  for (const key in keys) keys[key] = false;
+  for(const key in keys)keys[key]=false;
 });
 controls.addEventListener('lock', () => {
   if (online.peer) playButton.textContent = 'OYUN DEVAM EDİYOR';
@@ -1642,14 +1660,22 @@ controls.addEventListener('lock', () => {
 document.addEventListener('keydown', event => {
   if (!gameActive && !controls.isLocked) return;
   if(handleShiftPanelKey(event)){event.preventDefault();return;}
-  keys[event.code] = true;
-
-  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(event.code)) {
+  if(event.code==='Escape' && !event.repeat){
     event.preventDefault();
+    if(isTouchDevice()){
+      gameActive=false;shiftHudElement.style.display='none';closeShiftPanel();
+      startScreen.style.display='grid';showMobileControls(false);
+    }else if(controls.isLocked){
+      pauseMenuRequested=true;controls.unlock();
+    }else{
+      gameActive=false;shiftHudElement.style.display='none';startScreen.style.display='grid';
+    }
+    return;
   }
-
-  if (event.code === 'KeyF' && !event.repeat) toggleFlashlight();
-  if (event.code === 'KeyE' && !event.repeat) tryInteract();
+  keys[event.code]=true;
+  if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight'].includes(event.code))event.preventDefault();
+  if(event.code==='KeyF' && !event.repeat)toggleFlashlight();
+  if(event.code==='KeyE' && !event.repeat)tryInteract();
 });
 document.addEventListener('keyup', event => {
   keys[event.code] = false;
@@ -1672,12 +1698,6 @@ function updatePlayerRig(delta,moving,sprinting) {
   if(!playerRig.loaded || !playerRig.mixer)return;
   setPlayerAnimation(moving?(sprinting?'run':'walk'):'idle');
   playerRig.mixer.update(delta);
-  if(playerRig.head) {
-    playerRig.model.updateMatrixWorld(true);
-    const headWorld=playerRig.head.getWorldPosition(new THREE.Vector3());
-    const local=playerBody.worldToLocal(headWorld);
-    pitchPivot.position.set(local.x,local.y+0.06,local.z);
-  }
 }
 function animate() {
   requestAnimationFrame(animate);
@@ -1709,6 +1729,12 @@ function animate() {
   updateWalkingAgents(delta);
   updateTraffic(delta);
   if(gameActive)updateShiftSimulation(delta);
+  updateThirdPersonCamera(delta);
+  if(!gameActive && characterPreviewRenderer && characterPreviewScene){
+    if(characterPreviewMixer)characterPreviewMixer.update(delta);
+    if(characterPreviewModel)characterPreviewModel.rotation.y+=delta*0.12;
+    characterPreviewRenderer.render(characterPreviewScene,characterPreviewCamera);
+  }
   for(const entry of animatedMixers)entry.mixer.update(delta);
   sendOnlineState(performance.now());
   smoothRemotePlayers(delta);
