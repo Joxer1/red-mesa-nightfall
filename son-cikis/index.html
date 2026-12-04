@@ -375,8 +375,10 @@ addBox(mapRoot,-188,0.08,88,82,0.42,50,concreteMat,'Station foundation');
 addSolidBox(mapRoot,-221,7.1,88,1.0,13.0,35,wallMat,'Shop west wall');
 addSolidBox(mapRoot,-155,7.1,88,1.0,13.0,35,wallMat,'Shop east wall');
 addSolidBox(mapRoot,-188,7.1,105,66,13.0,1.0,wallMat,'Shop rear wall');
-addSolidBox(mapRoot,-206,7.1,70.5,31,13.0,1.0,wallMat,'Front wall left');
-addSolidBox(mapRoot,-170,7.1,70.5,31,13.0,1.0,wallMat,'Front wall right');
+addSolidBox(mapRoot,-218.5,7.1,70.5,6,13.0,1.0,wallMat,'Front wall left pier');
+addSolidBox(mapRoot,-193.5,7.1,70.5,4,13.0,1.0,wallMat,'Front wall left door jamb');
+addSolidBox(mapRoot,-182.5,7.1,70.5,4,13.0,1.0,wallMat,'Front wall right door jamb');
+addSolidBox(mapRoot,-157.5,7.1,70.5,6,13.0,1.0,wallMat,'Front wall right pier');
 addSolidBox(mapRoot,-188,12.0,70.5,7.0,3.0,1.0,wallMat,'Front wall lintel');
 addBox(mapRoot,-188,14.15,88,70,0.75,38,roofMat,'Flat roof');
 addBox(mapRoot,-188,0.34,88,64,0.12,32,tileMat,'Interior tiled floor');
@@ -386,8 +388,8 @@ for(const x of [-214,-207,-199,-177,-169,-162]) {
   addBox(mapRoot,x,7.2,70.34,0.16,11.3,0.25,darkMetalMat);
   addBox(mapRoot,x,7.2,70.18,6.7,0.12,0.08,trimMat);
 }
-addBox(mapRoot,-201.5,7.1,70.44,13,10.4,0.16,glassMat);
-addBox(mapRoot,-174,7.1,70.44,13,10.4,0.16,glassMat);
+addSolidBox(mapRoot,-205.5,7.1,70.44,20,10.4,0.16,glassMat,'Storefront glass left');
+addSolidBox(mapRoot,-170.5,7.1,70.44,20,10.4,0.16,glassMat,'Storefront glass right');
 addBox(mapRoot,-188,13.9,70.0,68,0.55,1.2,trimMat);
 addSign(mapRoot,'RED MESA  /  MARKET',-188,17.1,69.7,25,4.2);
 
@@ -452,6 +454,22 @@ function createFuelPump(x,z) {
   addSolidBox(mapRoot,x+1.2,1.8,z-0.83,0.35,3.6,0.35,darkMetalMat,'Pump bollard');
 }
 createFuelPump(-214,53);createFuelPump(-188,53);createFuelPump(-162,53);
+
+// Objective generator, placed outside the shop by the service yard.
+const generatorGroup=new THREE.Group();
+generatorGroup.name='Objective generator';
+generatorGroup.position.copy(GENERATOR_POSITION).divideScalar(MAP_SCALE);
+mapRoot.add(generatorGroup);
+addSolidBox(generatorGroup,0,1.35,0,7.2,2.7,4.2,darkMetalMat,'Generator casing');
+addBox(generatorGroup,0,2.95,0,6.2,0.32,3.5,rustMat);
+for(let x=-2.4;x<=2.41;x+=1.6)addBox(generatorGroup,x,1.4,-2.13,0.22,1.9,0.12,trimMat);
+addCylinder(generatorGroup,2.2,2.15,1.55,0.75,0.75,0.42,darkMetalMat,16).rotation.x=Math.PI/2;
+addCylinder(generatorGroup,-2.15,2.12,1.55,0.54,0.54,0.42,rustMat,16).rotation.x=Math.PI/2;
+addBox(generatorGroup,0,3.3,0,0.9,0.38,0.7,redLampMat);
+const genLight=new THREE.PointLight(0xff3928,6,10,2);
+genLight.position.set(0,4.1,0);generatorGroup.add(genLight);
+addBox(generatorGroup,0,0.42,0,8.6,0.45,5.4,concreteMat);
+registerMapCollider(-145,103,8.6,5.4);
 
 // Yard clutter, barrels, crates and barriers all block player movement.
 function createBarrel(x,z,colorMat=rustMat) {
@@ -686,7 +704,12 @@ function loadSingleStoreModel(url,x,z,rotation,height,fallback,width,depth) {
 loadSingleStoreModel('./assets/cc0/refrigerated-display.glb',-39.16,22.25,Math.PI,2.06,fridgeFallback,2.55,0.92);
 loadSingleStoreModel('./assets/cc0/checkout-counter.glb',-36.52,19.12,Math.PI,1.29,counterFallback,3.12,2.32);
 loadSingleStoreModel('./assets/cc0/cozy-villager-shopkeeper.glb',-36.65,20.9,Math.PI,1.76,cashierFallback,0.62,0.62);
-loadSingleStoreModel('./assets/cc0/vending-machine-snack.glb',-35.15,22.0,Math.PI,1.84,freezerGroup,0.98,0.88);
+const vendingFallback=new THREE.Group();vendingFallback.position.set(-159.8,0,100);vendingFallback.scale.y=5.8;mapRoot.add(vendingFallback);
+addSolidBox(vendingFallback,0,0.92,0,4.4,1.84,3.8,darkMetalMat,'Snack vending machine collision');
+addBox(vendingFallback,0,0.96,-1.96,3.5,1.48,0.08,glassMat);
+for(let row=0;row<4;row++)for(let col=0;col<3;col++)
+  addBox(vendingFallback,-1.15+col*1.1,0.5+row*0.34,-2.02,0.62,0.25,0.16,snackMats[(row+col)%snackMats.length]);
+loadSingleStoreModel('./assets/cc0/vending-machine-snack.glb',-35.15,22.0,Math.PI,1.84,vendingFallback,0.98,0.88);
 
 function getDoorDistance() {
   const doorWorldX=doorCenterX*MAP_SCALE,doorWorldZ=doorZ*MAP_SCALE;
