@@ -60,6 +60,38 @@ jobs:
           Path("/tmp/red-mesa-son-cikis.mjs").write_text(match.group(1), encoding="utf-8")
           PY
           node --check /tmp/red-mesa-son-cikis.mjs
+      - name: Download CC0 convenience-store GLB models
+        run: |
+          set -euo pipefail
+          mkdir -p web/son-cikis/assets/cc0
+          curl --fail --location --retry 3 --retry-all-errors https://grab3d.com/dl/grocery-shelf/grocery-shelf.glb -o web/son-cikis/assets/cc0/grocery-shelf.glb
+          curl --fail --location --retry 3 --retry-all-errors https://grab3d.com/dl/refrigerated-display/refrigerated-display.glb -o web/son-cikis/assets/cc0/refrigerated-display.glb
+          curl --fail --location --retry 3 --retry-all-errors https://grab3d.com/dl/checkout-counter/checkout-counter.glb -o web/son-cikis/assets/cc0/checkout-counter.glb
+          curl --fail --location --retry 3 --retry-all-errors https://grab3d.com/dl/cozy-villager-shopkeeper/cozy-villager-shopkeeper.glb -o web/son-cikis/assets/cc0/cozy-villager-shopkeeper.glb
+          curl --fail --location --retry 3 --retry-all-errors https://grab3d.com/dl/vending-machine-snack/vending-machine-snack.glb -o web/son-cikis/assets/cc0/vending-machine-snack.glb
+          cat > web/son-cikis/assets/cc0/SOURCES.txt <<'EOF'
+          CC0 1.0 assets downloaded for RED MESA: SON CIKIS
+          Source library: Grab3D (https://grab3d.com/developers/)
+          All models below are listed as CC0 1.0, including commercial use, modification and redistribution.
+          grocery-shelf.glb - https://grab3d.com/models/furniture/grocery-shelf/
+          refrigerated-display.glb - https://grab3d.com/models/furniture/refrigerated-display/
+          checkout-counter.glb - https://grab3d.com/models/furniture/checkout-counter/
+          cozy-villager-shopkeeper.glb - https://grab3d.com/models/characters/cozy-villager-shopkeeper/
+          vending-machine-snack.glb - https://grab3d.com/models/city/vending-machine-snack/
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          folder = Path("web/son-cikis/assets/cc0")
+          files = sorted(folder.glob("*.glb"))
+          if len(files) != 5:
+              raise SystemExit(f"Expected 5 CC0 GLB files, received {len(files)}")
+          for path in files:
+              with path.open("rb") as asset:
+                  header = asset.read(4)
+              if header != b"glTF" or path.stat().st_size < 50000:
+                  raise SystemExit(f"Invalid or incomplete GLB download: {path}")
+              print(f"Verified {path.name}: {path.stat().st_size:,} bytes")
+          PY
       - name: Publish RED MESA SON CIKIS web prototype
         run: |
           mkdir -p web/son-cikis/assets
