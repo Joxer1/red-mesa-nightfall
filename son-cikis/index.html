@@ -1537,6 +1537,7 @@ function updateCheckoutTerminal(){
   const hasCheckout=Boolean(shiftState.stage==='checkout' && order);
   const nearRegister=Boolean(shiftState.registerPoint && distanceTo(shiftState.registerPoint)<3.6);
   terminal.style.display=hasCheckout && (nearRegister || shiftState.panelMode==='register')?'block':'none';
+  if(terminal.style.display==='block' && !isTouchDevice() && controls.isLocked)controls.unlock();
   if(!hasCheckout)return;
   document.getElementById('terminal-order-name').textContent='SİPARİŞ · '+(shiftState.customer?.name||'Müşteri');
   document.getElementById('terminal-status').textContent=(order.scanned||0)>=(order.scanItems?.length||0)?'ÜRÜNLER OKUTULDU':'BARKOD BEKLENİYOR';
