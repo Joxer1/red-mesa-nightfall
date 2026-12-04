@@ -84,6 +84,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 
 const scene = new THREE.Scene();
@@ -97,10 +98,15 @@ camera.up.set(0, 1, 0);
 // playerBody handles horizontal yaw and world movement;
 // pitchPivot handles vertical look; the camera stays attached to that pivot.
 const playerBody = new THREE.Object3D();
-const MAP_SCALE = 0.22;
-const SPAWN_POSITION = new THREE.Vector3(-188 * MAP_SCALE, 0, 47.5 * MAP_SCALE);
-const SPAWN_YAW = Math.PI;
-const GENERATOR_POSITION = new THREE.Vector3(-145 * MAP_SCALE, 0, 103 * MAP_SCALE);
+const MAP_SCALE = 1.0;
+const SPAWN_POSITION = new THREE.Vector3(0, 0, 8);
+let SPAWN_YAW = 0;
+let GENERATOR_POSITION = new THREE.Vector3(0,0,0);
+let generatorWorldPosition = null;
+let shopDoorWorldPosition = null;
+let cashierWorldPosition = null;
+let playBounds = {minX:-60,maxX:60,minZ:-60,maxZ:60};
+let mapReady = false;
 playerBody.position.copy(SPAWN_POSITION);
 playerBody.rotation.y = SPAWN_YAW;
 scene.add(playerBody);
@@ -210,10 +216,10 @@ moon.position.set(-25, 40, -20);
 scene.add(moon);
 
 const warm = new THREE.PointLight(0xffa65a, 34, 28, 2);
-warm.position.set(-188 * MAP_SCALE, 5.5, 53 * MAP_SCALE);
+warm.position.set(0,5,0);
 scene.add(warm);
 const storeLight = new THREE.PointLight(0xffd29a, 22, 18, 2);
-storeLight.position.set(-188 * MAP_SCALE, 3.8, 75 * MAP_SCALE);
+storeLight.position.set(0,3,0);
 scene.add(storeLight);
 
 const flashlight = new THREE.SpotLight(0xffe7c2, 0, 30, Math.PI / 8, 0.35, 1.4);
@@ -226,23 +232,38 @@ camera.add(flashlight.target);
 
 const note = document.getElementById('note');
 
-// Map geometry is authored in Roblox export coordinates, then scaled to meters.
-// 1.0 world unit equals 1 meter after MAP_SCALE is applied.
-const collisionBoxes = [];
-const PLAYER_RADIUS = 0.30;
-function registerMapCollider(x,z,width,depth) {
-  const box={x:x*MAP_SCALE,z:z*MAP_SCALE,halfX:width*MAP_SCALE/2,halfZ:depth*MAP_SCALE/2};
-  collisionBoxes.push(box);
-  return box;
-}
-function updateMapCollider(box,x,z,width,depth) {
-  box.x=x*MAP_SCALE; box.z=z*MAP_SCALE;
-  box.halfX=width*MAP_SCALE/2; box.halfZ=depth*MAP_SCALE/2;
-}
-function registerWorldCollider(x,z,width,depth) {
-  const box={x,z,halfX:width/2,halfZ:depth/2};
-  collisionBoxes.push(box);
-  return box;
+// Every visible environment object is loaded from a free, licensed, real-scale
+// Poly Molly GLB file. No scene meshes are procedurally modelled in this build.
+const collisionBoxes=[];
+const PLAYER_RADIUS=0.29;
+const PLAYER_HEIGHT=1.76;
+const worldMapRoot=new THREE.Group();
+worldMapRoot.name='Poly Molly gas station scene';
+scene.add(worldMapRoot);
+
+function registerColliderAt(position,rotation,collider) {
+  if(!collider || collider.type!=='box' || !collider.center || !collider.size) return;
+  const label=String(collider.name||'').toLowerCase();
+  if(/floor|ground|walk_top|road_surface|marking|deck|base_floor/.test(label)) return;
+  const y0=collider.center.y-collider.size.y/2;
+  const y1=collider.center.y+collider.size.y/2;
+  if(y1<0.16 || y0>PLAYER_HEIGHT+0.25) return;
+  const c=Math.cos(rotation),s=Math.sin(rotation);
+  const lx=collider.center.x,lz=collider.center.z;
+  const cx=position.x+lx*c+lz*s;
+  const cz=position.z-lx*s+lz*c;
+  const halfX=(Math.abs(c)*collider.size.x+Math.abs(s)*collider.size.z)/2;
+  const halfZ=(Math.abs(s)*collider.size.x+Math.abs(c)*collider.size.z)/2;
+  // Leave the automatic store front doorway open; the glass panels themselves
+  // are animated as the player interacts with them.
+  if(label==='front' && collider.__part==='convenience-store') {
+    const doorHalf=1.25;
+    const sideHalf=Math.max(0.35,(halfX-doorHalf)/2);
+    collisionBoxes.push({x:cx-(doorHalf+sideHalf),z:cz,halfX:sideHalf,halfZ});
+    collisionBoxes.push({x:cx+(doorHalf+sideHalf),z:cz,halfX:sideHalf,halfZ});
+    return;
+  }
+  collisionBoxes.push({x:cx,z:cz,halfX,halfZ});
 }
 function isBlockedAt(x,z) {
   for(const box of collisionBoxes) {
@@ -253,7 +274,6 @@ function isBlockedAt(x,z) {
 }
 function pushOutOfColliders(startX,startZ) {
   let x=startX,z=startZ;
-  // Depenetrate even if the player starts a frame inside an obstacle.
   for(let pass=0;pass<8;pass++) {
     let changed=false;
     for(const box of collisionBoxes) {
@@ -261,21 +281,18 @@ function pushOutOfColliders(startX,startZ) {
       const closestZ=THREE.MathUtils.clamp(z,box.z-box.halfZ,box.z+box.halfZ);
       let dx=x-closestX,dz=z-closestZ;
       let distance=Math.hypot(dx,dz);
-      if(distance>=PLAYER_RADIUS)continue;
+      if(distance>=PLAYER_RADIUS) continue;
       if(distance<1e-5) {
-        // The centre is inside the rectangle: leave through its nearest side.
         const exits=[
-          {distance:x-(box.x-box.halfX),x:box.x-box.halfX-PLAYER_RADIUS-0.012,z},
-          {distance:(box.x+box.halfX)-x,x:box.x+box.halfX+PLAYER_RADIUS+0.012,z},
-          {distance:z-(box.z-box.halfZ),x,z:box.z-box.halfZ-PLAYER_RADIUS-0.012},
-          {distance:(box.z+box.halfZ)-z,x,z:box.z+box.halfZ+PLAYER_RADIUS+0.012}
-        ];
-        exits.sort((a,b)=>a.distance-b.distance);
+          {d:x-(box.x-box.halfX),x:box.x-box.halfX-PLAYER_RADIUS-0.015,z},
+          {d:(box.x+box.halfX)-x,x:box.x+box.halfX+PLAYER_RADIUS+0.015,z},
+          {d:z-(box.z-box.halfZ),x,z:box.z-box.halfZ-PLAYER_RADIUS-0.015},
+          {d:(box.z+box.halfZ)-z,x,z:box.z+box.halfZ+PLAYER_RADIUS+0.015}
+        ].sort((a,b)=>a.d-b.d);
         x=exits[0].x;z=exits[0].z;
       } else {
-        const push=(PLAYER_RADIUS-distance)+0.012;
-        x+=(dx/distance)*push;
-        z+=(dz/distance)*push;
+        const push=PLAYER_RADIUS-distance+0.015;
+        x+=dx/distance*push;z+=dz/distance*push;
       }
       changed=true;
     }
@@ -285,503 +302,285 @@ function pushOutOfColliders(startX,startZ) {
 }
 function resolvePlayerCollision(previousX,previousZ) {
   const desiredX=playerBody.position.x,desiredZ=playerBody.position.z;
-  // Resolve each axis separately so the player can slide along walls.
-  let position=pushOutOfColliders(desiredX,previousZ);
-  position=pushOutOfColliders(position.x,desiredZ);
-  playerBody.position.set(position.x,playerBody.position.y,position.z);
+  let p=pushOutOfColliders(desiredX,previousZ);
+  p=pushOutOfColliders(p.x,desiredZ);
+  playerBody.position.set(p.x,playerBody.position.y,p.z);
 }
-function addSolidBox(parent,x,y,z,width,height,depth,material,name) {
-  const mesh=addBox(parent,x,y,z,width,height,depth,material,name);
-  parent.updateWorldMatrix(true,false);
-  const center=new THREE.Vector3(x,y,z).applyMatrix4(parent.matrixWorld);
-  const axisX=new THREE.Vector3(1,0,0).transformDirection(parent.matrixWorld);
-  const axisZ=new THREE.Vector3(0,0,1).transformDirection(parent.matrixWorld);
-  const scaleX=new THREE.Vector3(1,0,0).applyMatrix4(parent.matrixWorld).distanceTo(new THREE.Vector3(0,0,0).applyMatrix4(parent.matrixWorld));
-  const scaleZ=new THREE.Vector3(0,0,1).applyMatrix4(parent.matrixWorld).distanceTo(new THREE.Vector3(0,0,0).applyMatrix4(parent.matrixWorld));
-  collisionBoxes.push({
-    x:center.x,z:center.z,
-    halfX:(Math.abs(axisX.x)*width*scaleX+Math.abs(axisZ.x)*depth*scaleZ)/2,
-    halfZ:(Math.abs(axisX.z)*width*scaleX+Math.abs(axisZ.z)*depth*scaleZ)/2
-  });
-  return mesh;
+const storeDoor={open:false,progress:0,target:0,panels:[],position:new THREE.Vector3(),yaw:0};
+const animatedMixers=[];
+const playerRig={model:null,mixer:null,actions:{},head:null,currentAction:null,loaded:false};
+let cashierPosition=null;
+let storePosition=null;
+let storeRotation=0;
+let generatorPosition=null;
+let sceneBounds={minX:Infinity,maxX:-Infinity,minZ:Infinity,maxZ:-Infinity};
+const polyLoader=new GLTFLoader();
+
+function rotateLocalPoint(position,rotation,local) {
+  const c=Math.cos(rotation),s=Math.sin(rotation);
+  return new THREE.Vector3(
+    position.x+local.x*c+local.z*s,
+    position.y+local.y,
+    position.z-local.x*s+local.z*c
+  );
 }
-function seededRandom(seed) {
-  let value=seed>>>0;
-  return function(){value=(value*1664525+1013904223)>>>0;return value/4294967296;};
+function cloneCharacter(gltf) {
+  return SkeletonUtils.clone(gltf.scene);
 }
-function makeNoiseTexture(baseColor,fleckColor,count,seed,size=512) {
-  const canvas=document.createElement('canvas');
-  canvas.width=canvas.height=size;
-  const ctx=canvas.getContext('2d');
-  ctx.fillStyle=baseColor;ctx.fillRect(0,0,size,size);
-  const random=seededRandom(seed);
-  for(let i=0;i<count;i++) {
-    const radius=0.35+random()*2.4;
-    ctx.globalAlpha=0.07+random()*0.24;ctx.fillStyle=fleckColor;
-    ctx.beginPath();ctx.arc(random()*size,random()*size,radius,0,Math.PI*2);ctx.fill();
+function chooseClip(animations,wanted) {
+  const normalized=String(wanted||'idle').toLowerCase();
+  const exact=animations.find(a=>a.name.toLowerCase()===normalized);
+  if(exact)return exact;
+  return animations.find(a=>a.name.toLowerCase().includes(normalized)) ||
+         animations.find(a=>a.name.toLowerCase().includes('idle')) ||
+         animations[0] || null;
+}
+function startCharacterAnimation(instance,gltf,clipName,fade=0.22) {
+  if(!gltf.animations || !gltf.animations.length)return null;
+  const mixer=new THREE.AnimationMixer(instance);
+  const clip=chooseClip(gltf.animations,clipName);
+  if(!clip)return null;
+  const action=mixer.clipAction(clip);
+  action.play();
+  animatedMixers.push({mixer,instance,clipName:String(clipName||'idle').toLowerCase(),actions:null,current:action});
+  return mixer;
+}
+function placeModel(instance,item) {
+  const pos=item.position||[0,0,0];
+  const rotation=THREE.MathUtils.degToRad(Number(item.rotY||0));
+  instance.position.set(pos[0],pos[1]||0,pos[2]);
+  instance.rotation.set(0,rotation,0);
+  worldMapRoot.add(instance);
+  sceneBounds.minX=Math.min(sceneBounds.minX,pos[0]-6);
+  sceneBounds.maxX=Math.max(sceneBounds.maxX,pos[0]+6);
+  sceneBounds.minZ=Math.min(sceneBounds.minZ,pos[2]-6);
+  sceneBounds.maxZ=Math.max(sceneBounds.maxZ,pos[2]+6);
+  return {position:new THREE.Vector3(pos[0],pos[1]||0,pos[2]),rotation};
+}
+function addModelColliders(item,manifestEntry,transform) {
+  if(!manifestEntry || !Array.isArray(manifestEntry.colliders))return;
+  for(const raw of manifestEntry.colliders) {
+    const collider={...raw,__part:item.part};
+    registerColliderAt(transform.position,transform.rotation,collider);
   }
-  ctx.globalAlpha=1;
-  const texture=new THREE.CanvasTexture(canvas);
-  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
-  texture.colorSpace=THREE.SRGBColorSpace;
-  texture.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
-  return texture;
 }
-const mapRoot=new THREE.Group();
-mapRoot.name='RED MESA · fully collidable station map';
-mapRoot.scale.setScalar(MAP_SCALE);
-scene.add(mapRoot);
-
-const sandTexture=makeNoiseTexture('#75634a','#c0a477',12500,19);
-const asphaltTexture=makeNoiseTexture('#24282a','#8a8172',9000,27);
-const concreteTexture=makeNoiseTexture('#77746b','#c5bca7',5200,39);
-const rustTexture=makeNoiseTexture('#713c29','#d08a4e',3100,47);
-const woodTexture=makeNoiseTexture('#63432d','#b18a5d',2400,59);
-const tileTexture=makeNoiseTexture('#b4afa2','#e2ddce',2400,73);
-sandTexture.repeat.set(30,18);asphaltTexture.repeat.set(110,4);concreteTexture.repeat.set(8,5);tileTexture.repeat.set(8,4);rustTexture.repeat.set(2,2);woodTexture.repeat.set(2,2);
-const sandMat=new THREE.MeshStandardMaterial({map:sandTexture,color:0xc5a879,roughness:1});
-const asphaltMat=new THREE.MeshStandardMaterial({map:asphaltTexture,color:0xb5b1a8,roughness:0.96});
-const concreteMat=new THREE.MeshStandardMaterial({map:concreteTexture,color:0xd0c6ad,roughness:1});
-const tileMat=new THREE.MeshStandardMaterial({map:tileTexture,color:0xd6d0c1,roughness:0.88});
-const wallMat=new THREE.MeshStandardMaterial({color:0xc3b69c,roughness:0.94});
-const innerWallMat=new THREE.MeshStandardMaterial({color:0xd2c7b2,roughness:0.95});
-const roofMat=new THREE.MeshStandardMaterial({color:0x343638,roughness:0.9});
-const canopyMat=new THREE.MeshStandardMaterial({color:0x873f2d,roughness:0.82,metalness:0.12});
-const trimMat=new THREE.MeshStandardMaterial({color:0xd5ad70,roughness:0.82});
-const darkMetalMat=new THREE.MeshStandardMaterial({color:0x292d2d,roughness:0.7,metalness:0.45});
-const rustMat=new THREE.MeshStandardMaterial({map:rustTexture,color:0xc18456,roughness:0.92,metalness:0.15});
-const woodMat=new THREE.MeshStandardMaterial({map:woodTexture,color:0xc59a66,roughness:1});
-const glassMat=new THREE.MeshStandardMaterial({color:0x68808a,roughness:0.18,metalness:0.12,transparent:true,opacity:0.36});
-const yellowMat=new THREE.MeshStandardMaterial({color:0xe4b649,roughness:0.85});
-const whiteMat=new THREE.MeshStandardMaterial({color:0xd8d1be,roughness:0.9});
-const rockMat=new THREE.MeshStandardMaterial({color:0x554a3c,roughness:1,flatShading:true});
-const greenMat=new THREE.MeshStandardMaterial({color:0x394238,roughness:1});
-const redLampMat=new THREE.MeshStandardMaterial({color:0xff392b,emissive:0x9e130b,emissiveIntensity:1.2});
-const shelfMetal=new THREE.MeshStandardMaterial({color:0x59635f,roughness:0.68,metalness:0.35});
-const shelfPaint=new THREE.MeshStandardMaterial({color:0xd8ddd2,roughness:0.78});
-const snackMats=[
-  new THREE.MeshStandardMaterial({color:0xc73825,roughness:0.55,metalness:0.05}),
-  new THREE.MeshStandardMaterial({color:0xe3b52d,roughness:0.62}),
-  new THREE.MeshStandardMaterial({color:0x2d7891,roughness:0.55}),
-  new THREE.MeshStandardMaterial({color:0x6c9b49,roughness:0.68}),
-  new THREE.MeshStandardMaterial({color:0x6b3b85,roughness:0.58}),
-  new THREE.MeshStandardMaterial({color:0xc77a35,roughness:0.62})
-];
-
-function addBox(parent,x,y,z,width,height,depth,material,name) {
-  const mesh=new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),material);
-  mesh.position.set(x,y,z);
-  if(name)mesh.name=name;
-  mesh.castShadow=true;mesh.receiveShadow=true;
-  parent.add(mesh);return mesh;
+function addCharacterInstance(gltf,item,clipName,characterId) {
+  const instance=cloneCharacter(gltf);
+  const transform=placeModel(instance,item);
+  instance.traverse(node=>{
+    if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
+  });
+  const mixer=startCharacterAnimation(instance,gltf,clipName);
+  const entry=window.__polyManifest?.characters?.[characterId];
+  if(entry) addModelColliders(item,entry,transform);
+  return instance;
 }
-function addCylinder(parent,x,y,z,radiusTop,radiusBottom,height,material,radial=12) {
-  const mesh=new THREE.Mesh(new THREE.CylinderGeometry(radiusTop,radiusBottom,height,radial),material);
-  mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;
+function findDoorPanels(storeObject) {
+  const candidates=[];
+  storeObject.traverse(node=>{
+    if(node.isMesh && /door|sliding|panel/i.test(node.name||'')) candidates.push(node);
+  });
+  return candidates.map((node,index)=>({
+    node,
+    base:node.position.clone(),
+    direction:node.position.x<0?-1:node.position.x>0?1:(index%2===0?-1:1)
+  }));
 }
-function addSign(parent,text,x,y,z,width,height) {
-  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=256;
-  const ctx=canvas.getContext('2d');
-  ctx.fillStyle='#191b1b';ctx.fillRect(0,0,1024,256);
-  ctx.strokeStyle='#d2a66d';ctx.lineWidth=12;ctx.strokeRect(12,12,1000,232);
-  ctx.fillStyle='#d6a46b';ctx.font='bold 112px Georgia,serif';
-  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,512,132);
-  const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
-  const sign=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshStandardMaterial({map:tex,emissive:0x25170d,emissiveIntensity:0.55,roughness:0.7}));
-  sign.position.set(x,y,z);parent.add(sign);return sign;
-}
-
-// Open desert floor and the main highway.
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(560,340),sandMat);
-ground.rotation.x=-Math.PI/2;ground.position.set(-71.9,-0.16,-7.9);
-ground.receiveShadow=true;ground.name='Desert terrain';mapRoot.add(ground);
-addBox(mapRoot,-39.6,0.025,-4,540,0.32,20,asphaltMat,'Main highway');
-for(let x=-300;x<240;x+=22)addBox(mapRoot,x,0.205,-4,2.5,0.035,0.28,yellowMat);
-addBox(mapRoot,-39.6,0.205,-13.55,540,0.035,0.22,whiteMat);
-addBox(mapRoot,-39.6,0.205,5.55,540,0.035,0.22,whiteMat);
-addBox(mapRoot,-188,0.04,37,112,0.28,48,concreteMat,'Station forecourt');
-
-// Realistic, walkable shop interior: dimensions are approximately 14.7 × 7.7 m.
-// The shell is built from separate walls so the player can enter through the doorway.
-const SHOP={left:-221.5,right:-154.5,front:70.5,back:105.5};
-addBox(mapRoot,-188,0.08,88,82,0.42,50,concreteMat,'Station foundation');
-addSolidBox(mapRoot,-221,7.1,88,1.0,13.0,35,wallMat,'Shop west wall');
-addSolidBox(mapRoot,-155,7.1,88,1.0,13.0,35,wallMat,'Shop east wall');
-addSolidBox(mapRoot,-188,7.1,105,66,13.0,1.0,wallMat,'Shop rear wall');
-addSolidBox(mapRoot,-218.5,7.1,70.5,6,13.0,1.0,wallMat,'Front wall left pier');
-addSolidBox(mapRoot,-193.5,7.1,70.5,4,13.0,1.0,wallMat,'Front wall left door jamb');
-addSolidBox(mapRoot,-182.5,7.1,70.5,4,13.0,1.0,wallMat,'Front wall right door jamb');
-addSolidBox(mapRoot,-157.5,7.1,70.5,6,13.0,1.0,wallMat,'Front wall right pier');
-addSolidBox(mapRoot,-188,12.0,70.5,7.0,3.0,1.0,wallMat,'Front wall lintel');
-addBox(mapRoot,-188,14.15,88,70,0.75,38,roofMat,'Flat roof');
-addBox(mapRoot,-188,0.34,88,64,0.12,32,tileMat,'Interior tiled floor');
-
-// Storefront glass windows, dark mullions, trim and illuminated fascia.
-for(const x of [-214,-207,-199,-177,-169,-162]) {
-  addBox(mapRoot,x,7.2,70.34,0.16,11.3,0.25,darkMetalMat);
-  addBox(mapRoot,x,7.2,70.18,6.7,0.12,0.08,trimMat);
-}
-addSolidBox(mapRoot,-205.5,7.1,70.44,20,10.4,0.16,glassMat,'Storefront glass left');
-addSolidBox(mapRoot,-170.5,7.1,70.44,20,10.4,0.16,glassMat,'Storefront glass right');
-addBox(mapRoot,-188,13.9,70.0,68,0.55,1.2,trimMat);
-addSign(mapRoot,'RED MESA  /  MARKET',-188,17.1,69.7,25,4.2);
-
-// Automatic sliding glass entrance. Two physical panels slide into the side frames.
-const doorState={open:false,progress:0,target:0,left:null,right:null,leftCollider:null,rightCollider:null};
-let interactionToastText='';
-let interactionToastUntil=0;
-const doorCenterX=-188,doorZ=70.0,doorPanelWidth=3.5,doorPanelHeight=10.4,doorClosedLeft=-189.65,doorClosedRight=-186.35;
-function makeDoorPanel(x,name) {
-  const group=new THREE.Group();group.position.set(x,0,doorZ);group.name=name;mapRoot.add(group);
-  addBox(group,0,5.55,0,doorPanelWidth,doorPanelHeight,0.28,glassMat);
-  addBox(group,-doorPanelWidth/2+0.12,5.55,0,0.16,doorPanelHeight,0.42,darkMetalMat);
-  addBox(group,doorPanelWidth/2-0.12,5.55,0,0.16,doorPanelHeight,0.42,darkMetalMat);
-  addBox(group,0,10.72,0,doorPanelWidth,0.18,0.42,trimMat);
-  return group;
-}
-doorState.left=makeDoorPanel(doorClosedLeft,'Sliding door left');
-doorState.right=makeDoorPanel(doorClosedRight,'Sliding door right');
-doorState.leftCollider=registerMapCollider(doorClosedLeft,doorZ,doorPanelWidth,0.48);
-doorState.rightCollider=registerMapCollider(doorClosedRight,doorZ,doorPanelWidth,0.48);
-addBox(mapRoot,-192.2,5.6,70.0,0.22,11.1,0.55,darkMetalMat);
-addBox(mapRoot,-183.8,5.6,70.0,0.22,11.1,0.55,darkMetalMat);
 function updateSlidingDoor(delta) {
-  const blend=1-Math.exp(-delta*4.8);
-  doorState.progress+=(doorState.target-doorState.progress)*blend;
-  const offset=3.0*doorState.progress;
-  doorState.left.position.x=doorClosedLeft-offset;
-  doorState.right.position.x=doorClosedRight+offset;
-  updateMapCollider(doorState.leftCollider,doorState.left.position.x,doorZ,doorPanelWidth,0.48);
-  updateMapCollider(doorState.rightCollider,doorState.right.position.x,doorZ,doorPanelWidth,0.48);
+  const blend=1-Math.exp(-delta*5.5);
+  storeDoor.progress+=(storeDoor.target-storeDoor.progress)*blend;
+  for(const panel of storeDoor.panels) {
+    panel.node.position.x=panel.base.x+panel.direction*1.35*storeDoor.progress;
+  }
 }
 function toggleShopDoor() {
-  doorState.open=!doorState.open;
-  doorState.target=doorState.open?1:0;
-}
-
-// Interior ceiling panels and warm shop lighting.
-addBox(mapRoot,-188,13.1,88,64,0.35,32,roofMat,'Ceiling');
-for(const x of [-212,-198,-184,-170,-160]) {
-  for(const z of [78,94]) {
-    const panel=addBox(mapRoot,x,13.0,z,5.5,0.08,2.0,new THREE.MeshStandardMaterial({color:0xffe4b0,emissive:0xffd18a,emissiveIntensity:0.75}));
-    const light=new THREE.PointLight(0xffd6a0,4,7,2);
-    light.position.set(x*MAP_SCALE,2.75,z*MAP_SCALE);scene.add(light);
+  if(!storeDoor.panels.length) {
+    interactionToastText='KAPI MODELİNDE HAREKETLİ PANEL BULUNAMADI';
+    interactionToastUntil=performance.now()+2400;
+    return;
   }
+  storeDoor.open=!storeDoor.open;
+  storeDoor.target=storeDoor.open?1:0;
 }
-
-// Fuel canopy, supports, pumps and physical bollards.
-addBox(mapRoot,-188,12.1,53,88,1.35,25,canopyMat,'Fuel canopy');
-addBox(mapRoot,-188,11.36,53,88,0.22,25,trimMat);
-for(const x of [-228,-188,-148]) {
-  for(const z of [43,63]) {
-    addSolidBox(mapRoot,x,5.7,z,1.05,11.4,1.05,trimMat,'Canopy support');
-    addSolidBox(mapRoot,x,0.3,z,2.4,0.5,2.4,darkMetalMat,'Pillar base');
-  }
+function distanceTo(point) {
+  return point?Math.hypot(playerBody.position.x-point.x,playerBody.position.z-point.z):Infinity;
 }
-addBox(mapRoot,-188,12.95,53,88,0.28,1.2,trimMat);
-function createFuelPump(x,z) {
-  addSolidBox(mapRoot,x,3.55,z,2.45,7.1,1.65,whiteMat,'Fuel pump');
-  addBox(mapRoot,x,5.55,z-0.04,1.6,0.72,0.09,darkMetalMat);
-  addBox(mapRoot,x,5.55,z-0.105,1.28,0.42,0.04,glassMat);
-  addBox(mapRoot,x-0.5,3.3,z-0.86,0.25,0.6,0.08,yellowMat);
-  const hose=new THREE.Mesh(new THREE.TorusGeometry(0.57,0.075,7,18,Math.PI*1.25),darkMetalMat);
-  hose.position.set(x+1.12,1.72,z-0.15);hose.rotation.z=Math.PI/2;mapRoot.add(hose);
-  addSolidBox(mapRoot,x+1.2,1.8,z-0.83,0.35,3.6,0.35,darkMetalMat,'Pump bollard');
-}
-createFuelPump(-214,53);createFuelPump(-188,53);createFuelPump(-162,53);
-
-// Objective generator, placed outside the shop by the service yard.
-const generatorGroup=new THREE.Group();
-generatorGroup.name='Objective generator';
-generatorGroup.position.copy(GENERATOR_POSITION).divideScalar(MAP_SCALE);
-mapRoot.add(generatorGroup);
-addSolidBox(generatorGroup,0,1.35,0,7.2,2.7,4.2,darkMetalMat,'Generator casing');
-addBox(generatorGroup,0,2.95,0,6.2,0.32,3.5,rustMat);
-for(let x=-2.4;x<=2.41;x+=1.6)addBox(generatorGroup,x,1.4,-2.13,0.22,1.9,0.12,trimMat);
-addCylinder(generatorGroup,2.2,2.15,1.55,0.75,0.75,0.42,darkMetalMat,16).rotation.x=Math.PI/2;
-addCylinder(generatorGroup,-2.15,2.12,1.55,0.54,0.54,0.42,rustMat,16).rotation.x=Math.PI/2;
-addBox(generatorGroup,0,3.3,0,0.9,0.38,0.7,redLampMat);
-const genLight=new THREE.PointLight(0xff3928,6,10,2);
-genLight.position.set(0,4.1,0);generatorGroup.add(genLight);
-addBox(generatorGroup,0,0.42,0,8.6,0.45,5.4,concreteMat);
-// Generator casing collider is registered by addSolidBox above.
-
-// Yard clutter, barrels, crates and barriers all block player movement.
-function createBarrel(x,z,colorMat=rustMat) {
-  addCylinder(mapRoot,x,2.05,z,1.05,1.05,4.0,colorMat,14);
-  addCylinder(mapRoot,x,4.0,z,1.04,1.04,0.12,darkMetalMat,14);
-  addCylinder(mapRoot,x,0.12,z,1.04,1.04,0.12,darkMetalMat,14);
-  for(const y of [1.0,3.1]) {
-    const band=new THREE.Mesh(new THREE.TorusGeometry(1.06,0.07,6,18),darkMetalMat);
-    band.position.set(x,y,z);band.rotation.x=Math.PI/2;mapRoot.add(band);
-  }
-  registerMapCollider(x,z,2.1,2.1);
-}
-function createCrate(x,y,z,size=3) {
-  addSolidBox(mapRoot,x,y+size/2,z,size,size,size,woodMat,'Wooden crate');
-  for(let i=-1;i<=1;i++)addBox(mapRoot,x+i*size/3,y+size/2,z-size/2-0.035,0.16,size,0.08,darkMetalMat);
-}
-const barrelPositions=[[-247,80],[-240,93],[-231,84],[-220,102],[-211,111],[-202,105],[-194,116],[-181,106],[-170,98],[-157,108],[-149,91]];
-barrelPositions.forEach((p,i)=>createBarrel(p[0],p[1],i%3===0?greenMat:rustMat));
-createCrate(-238,0,90,4);createCrate(-226,0,115,3.2);createCrate(-205,0,124,3.5);createCrate(-165,0,118,3.2);
-addSolidBox(mapRoot,-246,2,111,9,4,6,darkMetalMat,'Junk metal bin');
-addBox(mapRoot,-246,4.1,111,9.4,0.32,6.4,rustMat);
-function createBarrier(x,z,rotation=0) {
-  const group=new THREE.Group();group.position.set(x,0,z);group.rotation.y=rotation;mapRoot.add(group);
-  addSolidBox(group,0,3.4,0,8,6.8,2,concreteMat,'Road barrier');
-  for(let i=-3;i<=3;i+=2) {
-    const stripe=addBox(group,i,3.45,-1.03,0.72,6.4,0.08,yellowMat);stripe.rotation.z=-0.35;
-  }
-}
-createBarrier(-254,66,0.08);createBarrier(-134,120,-0.15);createBarrier(-207,132,Math.PI/2);
-
-// Service yard details and natural desert dressing.
-addSolidBox(mapRoot,-222,5,88,0.3,9,6,darkMetalMat,'Service door frame');
-addBox(mapRoot,-221.7,5,88,0.16,8,5.4,greenMat);
-const random=seededRandom(2026);
-for(let i=0;i<82;i++) {
-  const x=-300+random()*480,z=-164+random()*312;
-  const nearRoad=Math.abs(z+4)<15,nearShop=x>-250&&x<-125&&z>27&&z<139,nearSpawn=Math.hypot(x+188,z-63)<15;
-  if(nearRoad||nearShop||nearSpawn)continue;
-  const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(1,0),rockMat);
-  const size=0.8+random()*2.4;
-  rock.position.set(x,0.1+size*0.22,z);rock.scale.set(size*1.4,size*0.58,size);
-  rock.rotation.set(random()*0.4,random()*Math.PI,random()*0.3);mapRoot.add(rock);
-}
-for(let i=0;i<46;i++) {
-  const x=-300+random()*480,z=-164+random()*312;
-  if(Math.abs(z+4)<13||(x>-250&&x<-125&&z>27&&z<139))continue;
-  const shrub=new THREE.Group();shrub.position.set(x,0,z);
-  for(let j=0;j<4;j++) {
-    const branch=addCylinder(shrub,0,0.45+j*0.06,0,0.055,0.12,1.25,greenMat,5);
-    branch.rotation.z=(random()-0.5)*1.1;branch.rotation.x=(random()-0.5)*0.8;
-  }
-  mapRoot.add(shrub);
-}
-
-// Procedural fallback fixtures are visible until their external CC0 GLB replacement loads.
-function createFallbackShelf(localX,localZ) {
-  const group=new THREE.Group();group.position.set(localX,0,localZ);group.scale.set(1.08,4.5,1.08);mapRoot.add(group);
-  addSolidBox(group,0,0.98,0,5.3,1.96,4.4,shelfPaint,'Shelf base collision');
-  addBox(group,0,0.08,0,5.4,0.16,4.5,shelfMetal);
-  addBox(group,0,1.85,0,5.3,0.16,4.4,shelfMetal);
-  for(const x of [-2.45,2.45]) {
-    addSolidBox(group,x,1.05,0,0.18,2.1,4.4,shelfMetal,'Shelf upright');
-    for(const y of [0.52,0.94,1.36,1.77])addBox(group,x*0.85,y,0,0.3,0.07,4.25,trimMat);
-  }
-  for(const side of [-1,1]) {
-    for(const y of [0.5,0.91,1.32,1.73]) {
-      addBox(group,0,y,side*1.48,4.7,0.08,1.25,shelfPaint);
-      for(let n=0;n<7;n++) {
-        const productX=-1.9+n*0.62;
-        const productY=y+0.24;
-        const mat=snackMats[(n+Math.round(y*3)+(side>0?2:0))%snackMats.length];
-        const product=addBox(group,productX,productY,side*1.46,0.34,0.42,0.26,mat,'Packaged snack');
-        product.rotation.y=(n%2?0.06:-0.06);
-      }
-    }
-  }
-  for(let z=-1.55;z<=1.56;z+=1.55) {
-    for(let x=-1.7;x<=1.71;x+=1.1) {
-      const bottle=addCylinder(group,x,1.65,z,0.12,0.14,0.46,snackMats[(Math.round(x*10)+Math.round(z*10)+7)%snackMats.length],8);
-      bottle.position.y=1.68;
-    }
-  }
-  return group;
-}
-const shelfFallbacks=[
-  {x:-211.5,z:84.0,rot:0},{x:-211.5,z:92.0,rot:0},
-  {x:-198.0,z:84.0,rot:0},{x:-198.0,z:92.0,rot:0}
-].map(p=>({ ...p, group:createFallbackShelf(p.x,p.z) }));
-
-function createFallbackFridge() {
-  const group=new THREE.Group();group.position.set(-177,0,99);group.scale.set(1,4.5,1);mapRoot.add(group);
-  addSolidBox(group,0,1.03,0,11.4,2.06,4.0,darkMetalMat,'Refrigerator collision');
-  addBox(group,0,1.02,0,11.1,1.9,3.7,new THREE.MeshStandardMaterial({color:0x647780,roughness:0.26,metalness:0.35}));
-  addBox(group,0,1.05,-2.02,10.5,1.8,0.08,glassMat);
-  for(let x=-4.3;x<=4.31;x+=2.15) {
-    addBox(group,x,1.0,-2.1,0.08,1.8,0.08,darkMetalMat);
-    for(let y=0.42;y<=1.66;y+=0.42) {
-      addBox(group,x*0.92,y,-1.65,1.9,0.05,0.7,whiteMat);
-      for(let n=0;n<3;n++)addCylinder(group,x*0.92-0.5+n*0.48,y+0.16,-1.65,0.09,0.1,0.31,snackMats[(n+Math.round(y*10))%snackMats.length],8);
-    }
-  }
-  const glow=new THREE.PointLight(0x94d9ff,2.1,4,2);glow.position.set(0,1.4,-1.3);group.add(glow);
-  return group;
-}
-const fridgeFallback=createFallbackFridge();
-
-function createFallbackCounter() {
-  const group=new THREE.Group();group.position.set(-166,0,88);group.scale.set(1,3,1);mapRoot.add(group);
-  addSolidBox(group,0,0.62,0,14,1.24,4.2,darkMetalMat,'Checkout counter collision');
-  addBox(group,0,1.28,0,14.4,0.12,4.5,woodMat);
-  addBox(group,1.0,1.42,-0.1,2.5,0.16,2.2,shelfPaint);
-  addBox(group,2.8,1.88,-0.3,1.0,0.72,0.12,darkMetalMat);
-  addBox(group,2.8,1.9,-0.37,0.84,0.52,0.04,new THREE.MeshStandardMaterial({color:0x182e35,emissive:0x12242b,emissiveIntensity:0.35}));
-  addBox(group,0.8,1.43,0.7,0.42,0.12,0.7,redLampMat);
-  addBox(group,-3.8,1.38,-0.2,3.0,0.1,1.5,shelfPaint);
-  for(let i=0;i<4;i++)addBox(group,-5.4+i*0.72,1.58,-0.2,0.46,0.38,0.4,snackMats[i%snackMats.length]);
-  return group;
-}
-const counterFallback=createFallbackCounter();
-
-function createCashierFallback() {
-  const group=new THREE.Group();group.position.set(-166,0,95);group.scale.setScalar(3);mapRoot.add(group);
-  const shirt=new THREE.MeshStandardMaterial({color:0xe0d7c6,roughness:0.9});
-  const apron=new THREE.MeshStandardMaterial({color:0x3b6a55,roughness:0.95});
-  const skin=new THREE.MeshStandardMaterial({color:0xb98261,roughness:0.92});
-  const pants=new THREE.MeshStandardMaterial({color:0x272d32,roughness:0.95});
-  const hair=new THREE.MeshStandardMaterial({color:0x28201c,roughness:1});
-  addCylinder(group,0,0.9,0,0.26,0.31,0.95,pants,8);
-  addCylinder(group,0,1.38,0,0.36,0.4,0.72,shirt,8);
-  addBox(group,0,1.28,-0.19,0.46,0.78,0.12,apron);
-  for(const side of [-1,1]) {
-    const arm=addCylinder(group,side*0.42,1.38,0,0.12,0.15,0.78,shirt,8);
-    arm.rotation.z=side*-0.16;
-    addCylinder(group,side*0.46,0.95,0,0.095,0.11,0.22,skin,8);
-    addCylinder(group,side*0.15,0.3,0,0.12,0.14,0.58,pants,8);
-    addBox(group,side*0.15,0.06,-0.04,0.3,0.12,0.48,darkMetalMat);
-  }
-  addCylinder(group,0,1.98,0,0.22,0.24,0.42,skin,10);
-  const head=new THREE.Mesh(new THREE.SphereGeometry(0.23,12,10),skin);head.position.set(0,2.2,0);group.add(head);
-  const hairCap=new THREE.Mesh(new THREE.SphereGeometry(0.235,10,8,0,Math.PI*2,0,Math.PI*0.62),hair);hairCap.position.set(0,2.25,0);group.add(hairCap);
-  for(const ex of [-0.08,0.08]) {
-    const eye=new THREE.Mesh(new THREE.SphereGeometry(0.022,6,6),darkMetalMat);eye.position.set(ex,2.21,-0.21);group.add(eye);
-  }
-  const badge=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.12,0.03),yellowMat);badge.position.set(0.16,1.52,-0.23);group.add(badge);
-  addSign(group,'KASİYER',0,2.68,0,0.95,0.25);
-  return group;
-}
-const cashierFallback=createCashierFallback();
-registerMapCollider(-166,95,2.8,2.8);
-
-// Cold drinks, snacks and store props on the wall and near the checkout.
-const freezerGroup=new THREE.Group();freezerGroup.position.set(-158.5,0,88);freezerGroup.scale.y=5.8;mapRoot.add(freezerGroup);
-addSolidBox(freezerGroup,0,0.72,0,4.4,1.44,4.0,whiteMat,'Ice cream freezer collision');
-addBox(freezerGroup,0,1.5,0,4.5,0.1,4.1,glassMat);
-addBox(freezerGroup,0,0.9,-2.05,4.0,0.85,0.08,glassMat);
-for(let x=-1.5;x<=1.51;x+=1.0)addBox(freezerGroup,x,1.0,-1.72,0.58,0.8,0.5,snackMats[(x+5)%snackMats.length|0]);
-const hotFood=new THREE.Group();hotFood.position.set(-157,0,97);hotFood.scale.y=3;mapRoot.add(hotFood);
-addSolidBox(hotFood,0,1.0,0,4.0,2.0,3.4,darkMetalMat,'Hot food warmer');
-for(let i=-1;i<=1;i++) {
-  const roller=addCylinder(hotFood,i*1.1,1.4,-1.8,0.1,0.1,3.2,trimMat,10);roller.rotation.x=Math.PI/2;
-  addCylinder(hotFood,i*1.1,1.47,0,0.24,0.24,0.36,snackMats[i+1],12).rotation.x=Math.PI/2;
-}
-addBox(hotFood,0,2.0,0,4.1,0.12,3.5,glassMat);
-
-// CC0 marketplace models downloaded by the deployment workflow.
-// Fallback geometry remains visible when a remote asset cannot be loaded.
-const storeGLTFLoader=new GLTFLoader();
-const storeModelLoadState={loaded:0,failed:0,total:5};
-function noteStoreAssetResult(success) {
-  if(success)storeModelLoadState.loaded=storeModelLoadState.loaded+1;
-  else storeModelLoadState.failed=storeModelLoadState.failed+1;
-  if(storeModelLoadState.loaded+storeModelLoadState.failed>=storeModelLoadState.total) {
-    note.textContent='Market hazır · '+storeModelLoadState.loaded+'/'+storeModelLoadState.total+' CC0 modeli yüklendi'+(storeModelLoadState.failed?' · yedek modeller kullanılıyor':'');
-  }
-}
-function addCC0Model(url,position,rotation,expectedHeight,onReady,onError) {
-  storeGLTFLoader.load(url,gltf=>{
-    const model=gltf.scene;
-    model.position.set(position.x,0,position.z);
-    model.rotation.y=rotation||0;
-    model.updateMatrixWorld(true);
-    const bounds=new THREE.Box3().setFromObject(model);
-    const size=bounds.getSize(new THREE.Vector3());
-    if(expectedHeight && size.y>0) model.scale.multiplyScalar(expectedHeight/size.y);
-    model.position.y=0;
-    model.traverse(node=>{
-      if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
-    });
-    scene.add(model);
-    noteStoreAssetResult(true);
-    if(onReady)onReady(model);
-  },undefined,error=>{
-    noteStoreAssetResult(false);
-    console.warn('CC0 market modeli yüklenemedi:',url,error);
-    if(onError)onError(error);
-    if(storeModelLoadState.loaded+storeModelLoadState.failed>=storeModelLoadState.total) {
-      note.textContent='Market hazır · yerel yedek modeller aktif';
-    }
-  });
-}
-function attachModelCollider(x,z,width,depth) { registerWorldCollider(x,z,width,depth); }
-const storeAssets=[
-  {file:'grocery-shelf.glb',url:'./assets/cc0/grocery-shelf.glb',x:-46.53,z:18.48,rot:0,height:2.0,fallback:shelfFallbacks[0].group,w:1.3,d:1.1,local:shelfFallbacks[0]},
-  {file:'grocery-shelf.glb',url:'./assets/cc0/grocery-shelf.glb',x:-46.53,z:20.28,rot:0,height:2.0,fallback:shelfFallbacks[1].group,w:1.3,d:1.1,local:shelfFallbacks[1]},
-  {file:'grocery-shelf.glb',url:'./assets/cc0/grocery-shelf.glb',x:-43.56,z:18.48,rot:0,height:2.0,fallback:shelfFallbacks[2].group,w:1.3,d:1.1,local:shelfFallbacks[2]},
-  {file:'grocery-shelf.glb',url:'./assets/cc0/grocery-shelf.glb',x:-43.56,z:20.28,rot:0,height:2.0,fallback:shelfFallbacks[3].group,w:1.3,d:1.1,local:shelfFallbacks[3]}
-];
-// Load a shelf GLB once, clone it for repeated aisle modules.
-storeGLTFLoader.load('./assets/cc0/grocery-shelf.glb',gltf=>{
-  const base=gltf.scene;
-  const bounds=new THREE.Box3().setFromObject(base);
-  const size=bounds.getSize(new THREE.Vector3());
-  const scale=2.0/Math.max(size.y,0.001);
-  for(const item of storeAssets) {
-    const model=base.clone(true);model.scale.setScalar(scale);
-    model.position.set(item.x,0,item.z);model.rotation.y=item.rot;
-    model.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
-    scene.add(model);item.fallback.visible=false;
-    attachModelCollider(item.x,item.z,1.32,1.08);
-  }
-  noteStoreAssetResult(true);
-},undefined,error=>{
-  noteStoreAssetResult(false);
-  console.warn('CC0 grocery shelf modeli yüklenemedi:',error);
-});
-function loadSingleStoreModel(url,x,z,rotation,height,fallback,width,depth) {
-  storeGLTFLoader.load(url,gltf=>{
-    const model=gltf.scene;model.updateMatrixWorld(true);
-    const bounds=new THREE.Box3().setFromObject(model);
-    const size=bounds.getSize(new THREE.Vector3());
-    if(size.y>0)model.scale.multiplyScalar(height/size.y);
-    model.position.set(x,0,z);model.rotation.y=rotation;
-    model.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
-    scene.add(model);fallback.visible=false;
-    attachModelCollider(x,z,width,depth);
-    noteStoreAssetResult(true);
-  },undefined,error=>{noteStoreAssetResult(false);console.warn('CC0 market modeli yüklenemedi:',url,error);});
-}
-loadSingleStoreModel('./assets/cc0/refrigerated-display.glb',-39.16,22.25,Math.PI,2.06,fridgeFallback,2.55,0.92);
-loadSingleStoreModel('./assets/cc0/checkout-counter.glb',-36.52,19.12,Math.PI,1.29,counterFallback,3.12,2.32);
-loadSingleStoreModel('./assets/cc0/cozy-villager-shopkeeper.glb',-36.65,20.9,Math.PI,1.76,cashierFallback,0.62,0.62);
-const vendingFallback=new THREE.Group();vendingFallback.position.set(-159.8,0,100);vendingFallback.scale.y=4.55;mapRoot.add(vendingFallback);
-addSolidBox(vendingFallback,0,0.92,0,4.4,1.84,3.8,darkMetalMat,'Snack vending machine collision');
-addBox(vendingFallback,0,0.96,-1.96,3.5,1.48,0.08,glassMat);
-for(let row=0;row<4;row++)for(let col=0;col<3;col++)
-  addBox(vendingFallback,-1.15+col*1.1,0.5+row*0.34,-2.02,0.62,0.25,0.16,snackMats[(row+col)%snackMats.length]);
-loadSingleStoreModel('./assets/cc0/vending-machine-snack.glb',-35.15,22.0,Math.PI,1.84,vendingFallback,0.98,0.88);
-
-function getDoorDistance() {
-  const doorWorldX=doorCenterX*MAP_SCALE,doorWorldZ=doorZ*MAP_SCALE;
-  return Math.hypot(playerBody.position.x-doorWorldX,playerBody.position.z-doorWorldZ);
-}
-function getGeneratorDistance() {
-  return Math.hypot(playerBody.position.x-GENERATOR_POSITION.x,playerBody.position.z-GENERATOR_POSITION.z);
-}
-function getCashierDistance() {
-  const x=-36.65,z=20.9;
-  return Math.hypot(playerBody.position.x-x,playerBody.position.z-z);
-}
+function getDoorDistance(){return distanceTo(storeDoor.position);}
+function getCashierDistance(){return distanceTo(cashierPosition);}
+function getGeneratorDistance(){return distanceTo(generatorPosition);}
 function currentInteractionPrompt() {
   if(performance.now()<interactionToastUntil)return interactionToastText;
-  const doorDistance=getDoorDistance(),generatorDistance=getGeneratorDistance(),cashierDistance=getCashierDistance();
-  if(doorDistance<2.25)return doorState.open?'[ E ] MARKET KAPISINI KAPAT':'[ E ] MARKET KAPISINI AÇ';
-  if(!generatorFound && generatorDistance<2.6)return '[ E ] JENERATÖRÜ İNCELE';
-  if(cashierDistance<2.2)return '[ E ] KASİYERLE KONUŞ';
+  if(getDoorDistance()<2.25)return storeDoor.open?'[ E ] MARKET KAPISINI KAPAT':'[ E ] MARKET KAPISINI AÇ';
+  if(generatorPosition && !generatorFound && getGeneratorDistance()<2.6)return '[ E ] JENERATÖRÜ İNCELE';
+  if(cashierPosition && getCashierDistance()<2.2)return '[ E ] KASİYERLE KONUŞ';
   return '';
 }
 function interactWithWorld() {
   if(!gameActive)return;
   if(getDoorDistance()<2.25){toggleShopDoor();return;}
-  if(!generatorFound && getGeneratorDistance()<2.6){finishGenerator();return;}
-  if(getCashierDistance()<2.2){
+  if(generatorPosition && !generatorFound && getGeneratorDistance()<2.6){finishGenerator();return;}
+  if(cashierPosition && getCashierDistance()<2.2) {
     interactionToastText='KASİYER: Hoş geldin. Dikkat et, dışarıda hava pek iyi değil.';
     interactionToastUntil=performance.now()+4200;
   }
 }
-note.textContent='Market kuruluyor · CC0 raflar, kasa ve soğutucular yükleniyor';
+function applyStoreDoorCollision() {
+  // Door panels are real model meshes; keep a narrow moving physical volume
+  // while closed and remove it completely when the two leaves slide aside.
+  storeDoor.panels.forEach((panel,index)=>{
+    const position=panel.node.getWorldPosition(new THREE.Vector3());
+    if(!panel.collider) {
+      panel.collider={x:position.x,z:position.z,halfX:0.55,halfZ:0.10};
+      collisionBoxes.push(panel.collider);
+    }
+    panel.collider.x=position.x+panel.direction*0.55;
+    panel.collider.z=position.z;
+    panel.collider.halfX=storeDoor.open?0.01:0.55;
+    panel.collider.halfZ=0.10;
+  });
+}
+async function loadPolyMollyScene() {
+  try {
+    const [manifestResponse,layoutResponse]=await Promise.all([
+      fetch('./assets/polymolly/manifest.json',{cache:'no-cache'}),
+      fetch('./assets/polymolly/gas-station-diner.json',{cache:'no-cache'})
+    ]);
+    if(!manifestResponse.ok || !layoutResponse.ok)throw new Error('Poly Molly sahne dosyaları bulunamadı');
+    const manifest=await manifestResponse.json();
+    const layout=await layoutResponse.json();
+    window.__polyManifest=manifest;
+    const partEntries=Object.entries(manifest.parts||{});
+    const characterEntries=Object.entries(manifest.characters||{});
+    const modelPromises=partEntries.map(async([id,entry])=>{
+      try {
+        const gltf=await polyLoader.loadAsync('./assets/polymolly/'+entry.file);
+        return [id,gltf];
+      } catch(error) {
+        console.warn('Low-poly model yüklenemedi:',id,error);
+        return [id,null];
+      }
+    });
+    const characterPromises=characterEntries.map(async([id,entry])=>{
+      try {
+        const gltf=await polyLoader.loadAsync('./assets/polymolly/'+entry.file);
+        return [id,gltf];
+      } catch(error) {
+        console.warn('Rigged character yüklenemedi:',id,error);
+        return [id,null];
+      }
+    });
+    const [modelPairs,characterPairs]=await Promise.all([
+      Promise.all(modelPromises),Promise.all(characterPromises)
+    ]);
+    const models=new Map(modelPairs.filter(x=>x[1]));
+    const characters=new Map(characterPairs.filter(x=>x[1]));
+
+    const itemById=new Map((layout.items||[]).map(item=>[item.id,item]));
+    const castByReplacement=new Map();
+    for(const cast of layout.cast||[]) if(cast.replaces)castByReplacement.set(cast.replaces,cast);
+
+    let placed=0,missing=0;
+    for(const item of layout.items||[]) {
+      if(castByReplacement.has(item.id))continue;
+      if(item.part==='human')continue;
+      const gltf=models.get(item.part);
+      const entry=manifest.parts?.[item.part];
+      if(!gltf || !entry){missing++;continue;}
+      const instance=gltf.scene.clone(true);
+      const transform=placeModel(instance,item);
+      instance.traverse(node=>{
+        if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
+      });
+      addModelColliders(item,entry,transform);
+      if(item.part==='convenience-store') {
+        storePosition=transform.position.clone();
+        storeRotation=transform.rotation;
+        storeDoor.position.copy(rotateLocalPoint(transform.position,transform.rotation,new THREE.Vector3(0,0,4.65)));
+        storeDoor.yaw=transform.rotation;
+        storeDoor.panels=findDoorPanels(instance);
+      }
+      if(/generator/i.test(item.part) || /generator/i.test(item.id)) {
+        generatorPosition=transform.position.clone();
+      }
+      if(item.part==='fuel-canopy') {
+        const light=new THREE.PointLight(0xffc27c,24,22,2);
+        light.position.set(transform.position.x,transform.position.y+5.0,transform.position.z);
+        scene.add(light);
+      }
+      placed++;
+    }
+
+    let characterCount=0;
+    for(const cast of layout.cast||[]) {
+      const item=cast.replaces?itemById.get(cast.replaces):null;
+      const charId=(cast.replaces==='cashier' && characters.has('cashier'))?'cashier':cast.char;
+      const gltf=characters.get(charId);
+      if(!gltf)continue;
+      const placement={
+        id:cast.replaces||cast.id,
+        position:cast.position || item?.position || [0,0,0],
+        rotY:cast.rotY ?? item?.rotY ?? 0
+      };
+      const character=addCharacterInstance(gltf,placement,cast.clip==='walk'?'walk':cast.clip==='run'?'run':'idle',charId);
+      if(cast.replaces==='cashier') {
+        cashierPosition=character.position.clone();
+      }
+      characterCount++;
+    }
+
+    // Player view is driven by a genuine rigged walk/run/idle skeleton instead
+    // of artificial camera-shake. The body mesh is hidden to retain first-person view.
+    const playerCharacter=characters.get('camper') || characters.get('gas-attendant');
+    if(playerCharacter) {
+      const avatar=cloneCharacter(playerCharacter);
+      avatar.traverse(node=>{
+        if(node.isSkinnedMesh)node.visible=false;
+        if(node.isBone && /head/i.test(node.name))playerRig.head=node;
+      });
+      playerBody.add(avatar);
+      playerRig.model=avatar;
+      playerRig.mixer=new THREE.AnimationMixer(avatar);
+      for(const clip of playerCharacter.animations) {
+        const key=clip.name.toLowerCase();
+        if(key.includes('walk'))playerRig.actions.walk=playerRig.mixer.clipAction(clip);
+        else if(key.includes('run'))playerRig.actions.run=playerRig.mixer.clipAction(clip);
+        else if(key.includes('idle'))playerRig.actions.idle=playerRig.mixer.clipAction(clip);
+      }
+      playerRig.loaded=Object.keys(playerRig.actions).length>0;
+      if(playerRig.actions.idle){playerRig.currentAction=playerRig.actions.idle;playerRig.currentAction.play();}
+    }
+
+    // Spawn just outside the real entrance, oriented toward the glass doors.
+    if(storePosition) {
+      const spawn=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,7.2));
+      SPAWN_POSITION.copy(spawn);SPAWN_YAW=storeRotation;
+    } else {
+      SPAWN_POSITION.set(0,0,5);SPAWN_YAW=0;
+    }
+    playerBody.position.copy(SPAWN_POSITION);
+    playerBody.rotation.y=SPAWN_YAW;
+    pitchPivot.position.set(0,1.68,0);
+
+    playBounds={
+      minX:sceneBounds.minX-5,maxX:sceneBounds.maxX+5,
+      minZ:sceneBounds.minZ-5,maxZ:sceneBounds.maxZ+5
+    };
+    if(!Number.isFinite(playBounds.minX))playBounds={minX:-60,maxX:60,minZ:-60,maxZ:60};
+
+    const mapCentre=new THREE.Vector3(
+      (playBounds.minX+playBounds.maxX)/2,0,(playBounds.minZ+playBounds.maxZ)/2
+    );
+    warm.position.set(mapCentre.x,5,mapCentre.z);
+    storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
+    note.textContent='Low-poly sahne hazır · '+placed+' model yerleştirildi · '+characterCount+' rigli karakter';
+    mapReady=true;
+  } catch(error) {
+    console.error('Low-poly harita yüklenemedi:',error);
+    note.textContent='Harita yüklenemedi · sayfayı yenile';
+    mapReady=false;
+  }
+}
+loadPolyMollyScene();
 
 // Çöl yıldızları
 const starGeometry = new THREE.BufferGeometry();
@@ -835,6 +634,7 @@ function showMobileControls(show) {
   if (!show) resetMobileInput();
 }
 function startGame() {
+  if(!mapReady){note.textContent='Low-poly modeller yükleniyor, birazdan tekrar başlat';return;}
   gameActive = true;
   startScreen.style.display = 'none';
   if (isTouchDevice()) showMobileControls(true);
@@ -1267,14 +1067,30 @@ window.addEventListener('blur', () => {
   for (const key in keys) keys[key] = false;
 });
 
-const clock = new THREE.Clock();
-let walkBobTime=0;
-let walkBobAmount=0;
-let lastMoveDistance=0;
+const clock=new THREE.Clock();
+function setPlayerAnimation(name) {
+  const next=playerRig.actions[name];
+  if(!next || playerRig.currentAction===next)return;
+  next.reset();
+  next.fadeIn(0.18);
+  next.play();
+  if(playerRig.currentAction)playerRig.currentAction.fadeOut(0.18);
+  playerRig.currentAction=next;
+}
+function updatePlayerRig(delta,moving,sprinting) {
+  if(!playerRig.loaded || !playerRig.mixer)return;
+  setPlayerAnimation(moving?(sprinting?'run':'walk'):'idle');
+  playerRig.mixer.update(delta);
+  if(playerRig.head) {
+    playerRig.model.updateMatrixWorld(true);
+    const headWorld=playerRig.head.getWorldPosition(new THREE.Vector3());
+    const local=playerBody.worldToLocal(headWorld);
+    pitchPivot.position.set(local.x,local.y+0.06,local.z);
+  }
+}
 function animate() {
   requestAnimationFrame(animate);
   const delta=Math.min(clock.getDelta(),0.05);
-  lastMoveDistance=0;
 
   if(gameActive || controls.isLocked) {
     const sprinting=Boolean(keys.ShiftLeft||keys.ShiftRight||mobileSprint);
@@ -1283,31 +1099,23 @@ function animate() {
     const forward=(keys.KeyW?1:0)-(keys.KeyS?1:0)-mobileMove.y;
     const previousX=playerBody.position.x,previousZ=playerBody.position.z;
     movePlayer(strafe,forward,speed*delta);
-    playerBody.position.x=THREE.MathUtils.clamp(playerBody.position.x,-69,50);
-    playerBody.position.z=THREE.MathUtils.clamp(playerBody.position.z,-40,38);
+    playerBody.position.x=THREE.MathUtils.clamp(playerBody.position.x,playBounds.minX,playBounds.maxX);
+    playerBody.position.z=THREE.MathUtils.clamp(playerBody.position.z,playBounds.minZ,playBounds.maxZ);
     resolvePlayerCollision(previousX,previousZ);
-
-    lastMoveDistance=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ);
-    const walking=lastMoveDistance>0.0005;
-    const bobTarget=walking?(sprinting?0.055:0.034):0;
-    walkBobAmount+=(bobTarget-walkBobAmount)*(1-Math.exp(-delta*12));
-    if(walking)walkBobTime+=delta*(sprinting?13.5:10.5);
-    camera.position.y=Math.sin(walkBobTime*2)*walkBobAmount;
-    camera.position.x=Math.cos(walkBobTime)*walkBobAmount*0.22;
-    camera.rotation.z=Math.sin(walkBobTime)*walkBobAmount*0.18;
+    const moved=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ)>0.0005;
+    updatePlayerRig(delta,moved,sprinting);
 
     const interactionText=currentInteractionPrompt();
     document.getElementById('mobile-interact').classList.toggle('pressed',Boolean(interactionText));
     prompt.textContent=interactionText;
     prompt.style.display=interactionText?'block':'none';
     updateSlidingDoor(delta);
+    applyStoreDoorCollision();
   } else {
-    walkBobAmount*=Math.exp(-delta*12);
-    camera.position.y=Math.sin(walkBobTime*2)*walkBobAmount;
-    camera.position.x=Math.cos(walkBobTime)*walkBobAmount*0.22;
-    camera.rotation.z=Math.sin(walkBobTime)*walkBobAmount*0.18;
+    updatePlayerRig(delta,false,false);
   }
 
+  for(const entry of animatedMixers)entry.mixer.update(delta);
   sendOnlineState(performance.now());
   smoothRemotePlayers(delta);
   renderer.render(scene,camera);
