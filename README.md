@@ -25,3 +25,6 @@ godot --headless --path godot --export-release Web
 `main` pushes import assets, run FPS regression checks, export a single-threaded Compatibility/WebGL2 build, then deploy GitHub Pages. Settings/menu show the Godot build identifier; `/build.txt` contains the deployed commit SHA. The web export intentionally disables PWA/service worker caching.
 
 Source assets are in `public/assets` and `tools`; converted GLBs are in `godot/assets`. Character generator scripts and original user assets are retained.
+
+## FPS input update (Godot 1.0.1)
+The active controller owns body yaw, PitchPivot pitch and camera bob. Desktop and web both use Godot's unscaled `screen_relative` events with input accumulation disabled. There is no second DOM mouse listener or per-frame delta buffer. The default sensitivity is 0.002 radians/pixel; saved user sensitivity is preserved. Capture discards the first nonzero motion event, unlocked input does not rotate the player, and losing application focus opens the menu. WASD uses yaw only and normalizes diagonal movement. Test the deployed build with real mouse input after updating, including ESC/resume and Alt-Tab.

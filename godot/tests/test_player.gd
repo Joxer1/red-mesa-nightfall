@@ -32,6 +32,31 @@ func run() -> void:
 	event.screen_relative = Vector2(100,100)
 	player._unhandled_input(event)
 	check(player.pitch == before, "Menus must not rotate camera")
+	check(player.camera.get_parent() == player.head and player.head.get_parent() == player, "Camera must inherit pitch and body yaw")
+	player.yaw = 0.0
+	player.pitch = 0.0
+	player.apply_look(Vector2.ZERO)
+	player.enabled = true
+	player.consume_mouse_motion(Vector2(20000, -20000), true)
+	check(player.yaw == 0.0 and player.pitch == 0.0, "Capture transition must not teleport view")
+	player.consume_mouse_motion(Vector2(10, -20), true)
+	check(is_equal_approx(player.yaw, -0.02) and is_equal_approx(player.pitch, 0.04), "One mouse event must apply once at 0.002 sensitivity")
+	var saved_yaw: float = player.yaw
+	player.consume_mouse_motion(Vector2(1000, 1000), false)
+	check(player.yaw == saved_yaw, "Unlocked mouse must never turn player")
+	player.consume_mouse_motion(Vector2(1000, 1000), true)
+	check(player.yaw == saved_yaw, "Recapture must discard transition motion")
+	player.release()
+	check(player.yaw == saved_yaw, "Release must preserve heading")
+	player.apply_look(Vector2(INF, 0))
+	check(player.yaw == saved_yaw, "Non-finite motion must not poison rotation")
+	player.yaw = PI / 2
+	player.pitch = 0.8
+	player.apply_look(Vector2.ZERO)
+	var forward: Vector3 = player.movement_direction(Vector2(0, -1))
+	check(forward.is_equal_approx(Vector3(-1, 0, 0)), "W must follow body yaw without vertical motion")
+	check(is_equal_approx(player.movement_direction(Vector2(1, -1)).length(), 1.0), "Diagonal movement must have unit speed")
+	check((-player.camera.global_basis.z).normalized().dot(forward) > 0, "Camera and W must face the same horizontal direction")
 	print("FPS regression checks: ", "PASS" if failures == 0 else "FAIL")
 	player.queue_free()
 	quit(failures)
