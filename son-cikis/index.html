@@ -260,7 +260,17 @@ function resolvePlayerCollision(previousX,previousZ) {
 }
 function addSolidBox(parent,x,y,z,width,height,depth,material,name) {
   const mesh=addBox(parent,x,y,z,width,height,depth,material,name);
-  registerMapCollider(x,z,width,depth);
+  parent.updateMatrixWorld(true);
+  const center=new THREE.Vector3(x,y,z).applyMatrix4(parent.matrixWorld);
+  const axisX=new THREE.Vector3(1,0,0).transformDirection(parent.matrixWorld);
+  const axisZ=new THREE.Vector3(0,0,1).transformDirection(parent.matrixWorld);
+  const scaleX=new THREE.Vector3(1,0,0).applyMatrix4(parent.matrixWorld).distanceTo(new THREE.Vector3(0,0,0).applyMatrix4(parent.matrixWorld));
+  const scaleZ=new THREE.Vector3(0,0,1).applyMatrix4(parent.matrixWorld).distanceTo(new THREE.Vector3(0,0,0).applyMatrix4(parent.matrixWorld));
+  collisionBoxes.push({
+    x:center.x,z:center.z,
+    halfX:(Math.abs(axisX.x)*width*scaleX+Math.abs(axisZ.x)*depth*scaleZ)/2,
+    halfZ:(Math.abs(axisX.z)*width*scaleX+Math.abs(axisZ.z)*depth*scaleZ)/2
+  });
   return mesh;
 }
 function seededRandom(seed) {
@@ -352,16 +362,16 @@ function addSign(parent,text,x,y,z,width,height) {
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(560,340),sandMat);
 ground.rotation.x=-Math.PI/2;ground.position.set(-71.9,-0.16,-7.9);
 ground.receiveShadow=true;ground.name='Desert terrain';mapRoot.add(ground);
-addSolidBox(mapRoot,-39.6,0.025,-4,540,0.32,20,asphaltMat,'Main highway');
+addBox(mapRoot,-39.6,0.025,-4,540,0.32,20,asphaltMat,'Main highway');
 for(let x=-300;x<240;x+=22)addBox(mapRoot,x,0.205,-4,2.5,0.035,0.28,yellowMat);
 addBox(mapRoot,-39.6,0.205,-13.55,540,0.035,0.22,whiteMat);
 addBox(mapRoot,-39.6,0.205,5.55,540,0.035,0.22,whiteMat);
-addSolidBox(mapRoot,-188,0.04,37,112,0.28,48,concreteMat,'Station forecourt');
+addBox(mapRoot,-188,0.04,37,112,0.28,48,concreteMat,'Station forecourt');
 
 // Realistic, walkable shop interior: dimensions are approximately 14.7 × 7.7 m.
 // The shell is built from separate walls so the player can enter through the doorway.
 const SHOP={left:-221.5,right:-154.5,front:70.5,back:105.5};
-addSolidBox(mapRoot,-188,0.08,88,82,0.42,50,concreteMat,'Station foundation');
+addBox(mapRoot,-188,0.08,88,82,0.42,50,concreteMat,'Station foundation');
 addSolidBox(mapRoot,-221,7.1,88,1.0,13.0,35,wallMat,'Shop west wall');
 addSolidBox(mapRoot,-155,7.1,88,1.0,13.0,35,wallMat,'Shop east wall');
 addSolidBox(mapRoot,-188,7.1,105,66,13.0,1.0,wallMat,'Shop rear wall');
@@ -413,7 +423,7 @@ function toggleShopDoor() {
 }
 
 // Interior ceiling panels and warm shop lighting.
-addSolidBox(mapRoot,-188,13.1,88,64,0.35,32,roofMat,'Ceiling collision');
+addBox(mapRoot,-188,13.1,88,64,0.35,32,roofMat,'Ceiling');
 for(const x of [-212,-198,-184,-170,-160]) {
   for(const z of [78,94]) {
     const panel=addBox(mapRoot,x,13.0,z,5.5,0.08,2.0,new THREE.MeshStandardMaterial({color:0xffe4b0,emissive:0xffd18a,emissiveIntensity:0.75}));
@@ -423,7 +433,7 @@ for(const x of [-212,-198,-184,-170,-160]) {
 }
 
 // Fuel canopy, supports, pumps and physical bollards.
-addSolidBox(mapRoot,-188,12.1,53,88,1.35,25,canopyMat,'Fuel canopy');
+addBox(mapRoot,-188,12.1,53,88,1.35,25,canopyMat,'Fuel canopy');
 addBox(mapRoot,-188,11.36,53,88,0.22,25,trimMat);
 for(const x of [-228,-188,-148]) {
   for(const z of [43,63]) {
@@ -590,6 +600,7 @@ function createCashierFallback() {
   return group;
 }
 const cashierFallback=createCashierFallback();
+registerMapCollider(-166,95,2.8,2.8);
 
 // Cold drinks, snacks and store props on the wall and near the checkout.
 const freezerGroup=new THREE.Group();freezerGroup.position.set(-158.5,0,88);mapRoot.add(freezerGroup);
