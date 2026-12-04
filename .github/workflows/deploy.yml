@@ -60,123 +60,112 @@ jobs:
           Path("/tmp/red-mesa-son-cikis.mjs").write_text(match.group(1), encoding="utf-8")
           PY
           node --check /tmp/red-mesa-son-cikis.mjs
-      - name: Download CC0 convenience-store GLB models
+      - name: Build free Poly Molly gas-station scene and rigged characters
         run: |
           set -euo pipefail
-          mkdir -p web/son-cikis/assets/cc0
-          curl --fail --location --retry 3 --retry-all-errors https://grab3d.com/dl/grocery-shelf/grocery-shelf.glb -o web/son-cikis/assets/cc0/grocery-shelf.glb
-          curl --fail --location --retry 3 --retry-all-errors https://grab3d.com/dl/refrigerated-display/refrigerated-display.glb -o web/son-cikis/assets/cc0/refrigerated-display.glb
-          curl --fail --location --retry 3 --retry-all-errors https://grab3d.com/dl/checkout-counter/checkout-counter.glb -o web/son-cikis/assets/cc0/checkout-counter.glb
-          curl --fail --location --retry 3 --retry-all-errors https://grab3d.com/dl/cozy-villager-shopkeeper/cozy-villager-shopkeeper.glb -o web/son-cikis/assets/cc0/cozy-villager-shopkeeper.glb
-          curl --fail --location --retry 3 --retry-all-errors https://grab3d.com/dl/vending-machine-snack/vending-machine-snack.glb -o web/son-cikis/assets/cc0/vending-machine-snack.glb
-          cat > web/son-cikis/assets/cc0/SOURCES.txt <<'EOF'
-          CC0 1.0 assets downloaded for RED MESA: SON CIKIS
-          Source library: Grab3D (https://grab3d.com/developers/)
-          All models below are listed as CC0 1.0, including commercial use, modification and redistribution.
-          grocery-shelf.glb - https://grab3d.com/models/furniture/grocery-shelf/
-          refrigerated-display.glb - https://grab3d.com/models/furniture/refrigerated-display/
-          checkout-counter.glb - https://grab3d.com/models/furniture/checkout-counter/
-          cozy-villager-shopkeeper.glb - https://grab3d.com/models/characters/cozy-villager-shopkeeper/
-          vending-machine-snack.glb - https://grab3d.com/models/city/vending-machine-snack/
-          EOF
+          mkdir -p web/son-cikis/assets/polymolly/models web/son-cikis/assets/polymolly/characters
           python3 - <<'PY'
+          import json, time, urllib.request, urllib.error
           from pathlib import Path
-          folder = Path("web/son-cikis/assets/cc0")
-          files = sorted(folder.glob("*.glb"))
-          if len(files) != 5:
-              raise SystemExit(f"Expected 5 CC0 GLB files, received {len(files)}")
-          for path in files:
-              with path.open("rb") as asset:
-                  header = asset.read(4)
-              if header != b"glTF" or path.stat().st_size < 50000:
-                  raise SystemExit(f"Invalid or incomplete GLB download: {path}")
-              print(f"Verified {path.name}: {path.stat().st_size:,} bytes")
-          PY
-      - name: Inspect Poly Molly free asset tools
-        run: |
-          python3 - <<'PY'
-          import json, urllib.request, urllib.error
-          headers={
+
+          ROOT=Path("web/son-cikis/assets/polymolly")
+          MODELS=ROOT/"models"
+          CHARS=ROOT/"characters"
+          HEADERS={
               "Content-Type":"application/json",
               "Accept":"application/json, text/event-stream",
-              "User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              "User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
               "Origin":"https://polymolly.dev",
               "Referer":"https://polymolly.dev/agents"
           }
-          def rpc(method,params,request_id):
-              body=json.dumps({"jsonrpc":"2.0","id":request_id,"method":method,"params":params}).encode()
-              req=urllib.request.Request("https://polymolly.dev/mcp",data=body,headers=headers)
-              try:
-                  with urllib.request.urlopen(req,timeout=45) as response:
-                      raw=response.read().decode("utf-8")
-                      print("HTTP",response.status,"TYPE",response.headers.get("content-type"))
-              except urllib.error.HTTPError as e:
-                  print("HTTP ERROR",e.code,e.reason,e.read().decode("utf-8","replace")[:2000])
-                  raise
+          def rpc(method,params,rid):
+              body=json.dumps({"jsonrpc":"2.0","id":rid,"method":method,"params":params}).encode()
+              req=urllib.request.Request("https://polymolly.dev/mcp",data=body,headers=HEADERS)
+              with urllib.request.urlopen(req,timeout=90) as response:
+                  raw=response.read().decode("utf-8")
               if raw.startswith("data:"):
                   raw=next(line[5:].strip() for line in raw.splitlines() if line.startswith("data:"))
-              return json.loads(raw)
-          init=rpc("initialize",{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"red-mesa","version":"1.0"}},1)
-          print("MCP INITIALIZED",json.dumps(init)[:1000])
-          result=rpc("tools/list",{},2)
-          print("TOOLS",json.dumps(result,ensure_ascii=False))
-          def call_tool(name,args,request_id):
-              return rpc("tools/call",{"name":name,"arguments":args},request_id)
-          kits=call_tool("list_kits",{},3)
-          print("KITS",json.dumps(kits,ensure_ascii=False))
-          chars=call_tool("list_characters",{},4)
-          print("CHARACTERS",json.dumps(chars,ensure_ascii=False))
-          def unpack_tool_result(value):
-              return json.loads(value["result"]["content"][0]["text"])
-          gas_kit=unpack_tool_result(call_tool("get_kit",{"id":"gas-station-diner"},5))
-          market_kit=unpack_tool_result(call_tool("get_kit",{"id":"supermarket"},6))
-          gas_scene=unpack_tool_result(call_tool("get_scene",{"kitId":"gas-station-diner"},7))
-          market_scene=unpack_tool_result(call_tool("get_scene",{"kitId":"supermarket"},8))
-          cashier=call_tool("build_character",{"id":"cashier","clips":["idle","walk","run","wave"],"format":"glb"},9)
-          print("GAS KIT SUMMARY",json.dumps({"id":gas_kit.get("id"),"keys":list(gas_kit.keys()),"parts":gas_kit.get("parts"),"scene":{k:gas_kit.get(k) for k in ["sampleScene","sample","layout"]}},ensure_ascii=False))
-          print("MARKET KIT SUMMARY",json.dumps({"id":market_kit.get("id"),"keys":list(market_kit.keys()),"parts":market_kit.get("parts")},ensure_ascii=False))
-          print("GAS SCENE SUMMARY",json.dumps({"keys":list(gas_scene.keys()),"sample":gas_scene},ensure_ascii=False)[:12000])
-          print("MARKET SCENE SUMMARY",json.dumps({"keys":list(market_scene.keys()),"sample":market_scene},ensure_ascii=False)[:8000])
-          print("CASHIER BUILD",json.dumps(cashier,ensure_ascii=False)[:5000])
-          import urllib.request
-          for kit_id in ["gas-station-diner","supermarket"]:
-              url=f"https://polymolly.dev/api/mcp/scenes/{kit_id}.json"
-              req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0","Origin":"https://polymolly.dev","Referer":"https://polymolly.dev/agents"})
-              with urllib.request.urlopen(req,timeout=45) as response:
-                  scene_doc=json.loads(response.read().decode("utf-8"))
-              print("LAYOUT",kit_id,json.dumps({"keys":list(scene_doc.keys()),"items":len(scene_doc.get("items",[])),"first":scene_doc.get("items",[])[:3],"cast_count":len(scene_doc.get("cast",[])),"cast_first":scene_doc.get("cast",[])[:5]},ensure_ascii=False)[:16000])
-          for asset_id in ["fuel-canopy","convenience-store","store-entrance","store-wall","store-floor","gondola-run","glass-door-freezer","checkout-lane","safety-bollard"]:
-              details=unpack_tool_result(call_tool("get_asset",{"id":asset_id},20+len(asset_id)))
-              print("ASSET",asset_id,json.dumps({"tier":details.get("tier"),"size_m":details.get("size_m"),"colliders":details.get("colliders"),"keys":list(details.keys())},ensure_ascii=False)[:3500])
-          for asset_id in ["convenience-store","gondola-run","glass-door-freezer","checkout-lane","store-entrance"]:
-              built=call_tool("build_asset",{"id":asset_id,"format":"glb"},40+len(asset_id))
-              print("BUILD",asset_id,json.dumps(built,ensure_ascii=False)[:3500])
-
-
-
-          PY
-      - name: Inspect sample gas station and supermarket layouts
-        run: |
-          python3 - <<'PY'
-          import json, urllib.request
-          headers={"Content-Type":"application/json","Accept":"application/json, text/event-stream","User-Agent":"Mozilla/5.0","Origin":"https://polymolly.dev","Referer":"https://polymolly.dev/agents"}
-          def rpc(method,params,request_id):
-              body=json.dumps({"jsonrpc":"2.0","id":request_id,"method":method,"params":params}).encode()
-              req=urllib.request.Request("https://polymolly.dev/mcp",data=body,headers=headers)
-              with urllib.request.urlopen(req,timeout=60) as r: raw=r.read().decode()
-              return json.loads(raw)
+              data=json.loads(raw)
+              if "error" in data: raise RuntimeError(data["error"])
+              return data
           def tool(name,args,rid):
-              res=rpc("tools/call",{"name":name,"arguments":args},rid)
-              return json.loads(res["result"]["content"][0]["text"])
-          for kit in ["gas-station-diner","supermarket"]:
-              meta=tool("get_scene",{"kitId":kit},10 if kit=="gas-station-diner" else 11)
-              req=urllib.request.Request(meta["layout_url"],headers={"User-Agent":"Mozilla/5.0","Referer":"https://polymolly.dev/pack/"+kit})
-              with urllib.request.urlopen(req,timeout=60) as r: layout=json.loads(r.read().decode())
-              from collections import Counter
-              count=Counter(x["part"] for x in layout.get("items",[]))
-              print("SCENE",kit,"TOTAL",len(layout.get("items",[])),"UNIQUE",len(count),"PARTS",json.dumps(count.most_common(),ensure_ascii=False))
-              print("SCENE CAST",kit,json.dumps(layout.get("cast",[]),ensure_ascii=False)[:5000])
-              print("SCENE ITEM SAMPLE",kit,json.dumps(layout.get("items",[])[:8],ensure_ascii=False))
+              data=rpc("tools/call",{"name":name,"arguments":args},rid)
+              if data.get("result",{}).get("isError"): raise RuntimeError(data["result"])
+              content=data["result"].get("content",[])
+              text=next((item.get("text","") for item in content if item.get("type")=="text"),"")
+              try: parsed=json.loads(text) if text else {}
+              except Exception: parsed={}
+              return parsed, data["result"].get("structuredContent",{})
+          def download(url,path):
+              req=urllib.request.Request(url,headers={"User-Agent":HEADERS["User-Agent"],"Referer":"https://polymolly.dev/"})
+              with urllib.request.urlopen(req,timeout=120) as response:
+                  data=response.read()
+              if len(data)<1000 or data[:4]!=b"glTF":
+                  raise RuntimeError(f"Invalid GLB: {path} ({len(data)} bytes)")
+              path.write_bytes(data)
+              return len(data)
+
+          rpc("initialize",{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"red-mesa-build","version":"1.0"}},1)
+          scene_info,_=tool("get_scene",{"kitId":"gas-station-diner"},2)
+          layout_url=scene_info["layout_url"]
+          req=urllib.request.Request(layout_url,headers={"User-Agent":HEADERS["User-Agent"],"Referer":"https://polymolly.dev/pack/gas-station-diner"})
+          with urllib.request.urlopen(req,timeout=90) as response:
+              layout=json.loads(response.read().decode("utf-8"))
+          (ROOT/"gas-station-diner.json").write_text(json.dumps(layout,separators=(",",":")),encoding="utf-8")
+
+          items=layout.get("items",[])
+          cast=layout.get("cast",[])
+          part_ids=sorted({x.get("part") for x in items if x.get("part") and x.get("part")!="human"})
+          char_ids=sorted({x.get("char") for x in cast if x.get("char")})
+          # Replace the scene's generic cashier proxy with a dedicated fully rigged cashier.
+          if "cashier" not in char_ids: char_ids.append("cashier")
+          print(f"Scene has {len(items)} props, {len(part_ids)} unique low-poly assets, {len(cast)} character placements, {len(char_ids)} rigged character types")
+
+          manifest={"kit":"gas-station-diner","license":"Poly Molly Free License","license_url":"https://polymolly.dev/license","layout":"gas-station-diner.json","parts":{},"characters":{}}
+          request_id=10
+          failed=[]
+          for index,asset_id in enumerate(part_ids,1):
+              request_id+=1
+              try:
+                  built,_=tool("build_asset",{"id":asset_id,"format":"glb"},request_id)
+                  url=built.get("url")
+                  if not url: raise RuntimeError(f"No GLB URL: {built}")
+                  size=download(url,MODELS/f"{asset_id}.glb")
+                  manifest["parts"][asset_id]={"file":f"models/{asset_id}.glb","bytes":size,"displayName":built.get("displayName",asset_id),"size_m":built.get("size_m"),"colliders":built.get("colliders",[]),"sockets":built.get("sockets",[]),"tier":built.get("tier","free")}
+                  print(f"[{index}/{len(part_ids)}] MODEL OK {asset_id}: {size:,} bytes",flush=True)
+              except Exception as exc:
+                  failed.append(("model",asset_id,str(exc)))
+                  print(f"[{index}/{len(part_ids)}] MODEL FAILED {asset_id}: {exc}",flush=True)
+              time.sleep(3.2)
+          for index,char_id in enumerate(char_ids,1):
+              request_id+=1
+              try:
+                  built,_=tool("build_character",{"id":char_id,"clips":["idle","walk","run","wave"],"format":"glb"},request_id)
+                  url=built.get("url")
+                  if not url: raise RuntimeError(f"No rigged GLB URL: {built}")
+                  size=download(url,CHARS/f"{char_id}.glb")
+                  manifest["characters"][char_id]={"file":f"characters/{char_id}.glb","bytes":size,"displayName":built.get("displayName",char_id),"size_m":built.get("size_m"),"rig":built.get("rig"),"colliders":built.get("colliders",[]),"licence":built.get("licence")}
+                  print(f"[{index}/{len(char_ids)}] CHARACTER OK {char_id}: {size:,} bytes; clips={built.get('rig',{}).get('clips',[])}",flush=True)
+              except Exception as exc:
+                  failed.append(("character",char_id,str(exc)))
+                  print(f"[{index}/{len(char_ids)}] CHARACTER FAILED {char_id}: {exc}",flush=True)
+              time.sleep(3.2)
+
+          license_text="""POLY MOLLY FREE LICENSE
+          https://polymolly.dev/license
+          All low-poly models, packs, rigged characters and bundled animation clips used by RED MESA: SON CIKIS are licensed for commercial and non-commercial use.
+          Permission includes use, modification, conversion, combination and distribution embedded in the finished game; no attribution is required.
+          Do not resell or redistribute the model files by themselves, upload them to an asset store, train AI on them, or claim authorship of the original assets.
+          Animation clips may include Universal Animation Library motion licensed CC0.
+          """
+          (ROOT/"LICENSE.txt").write_text(license_text,encoding="utf-8")
+          manifest["failed"]=failed
+          (ROOT/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
+          valid_models=list(MODELS.glob("*.glb"))
+          valid_chars=list(CHARS.glob("*.glb"))
+          print(f"FINAL ASSETS: {len(valid_models)}/{len(part_ids)} models, {len(valid_chars)}/{len(char_ids)} characters; scene items={len(items)}")
+          if len(valid_models)<max(1,int(len(part_ids)*0.85)):
+              raise SystemExit("Too many model downloads failed; refusing to publish a broken map.")
           PY
       - name: Publish RED MESA SON CIKIS web prototype
         run: |
