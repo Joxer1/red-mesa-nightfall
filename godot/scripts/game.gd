@@ -1,6 +1,6 @@
 extends Node3D
 
-const BUILD := "GODOT • 1.0.0"
+const BUILD := "GODOT • 1.0.1 · FPS BİRLEŞİK"
 const Player = preload("res://scripts/player.gd")
 const CHARACTERS := ["Mert", "Gül", "Kasiyer", "Kızıl"]
 const MODELS := [preload("res://assets/mert.glb"), preload("res://assets/gul.glb"), preload("res://assets/cashier.glb"), preload("res://assets/kizil.glb")]
@@ -31,7 +31,7 @@ func _ready() -> void:
 	player = Player.new()
 	add_child(player)
 	player.position = Vector3(8, 0.4, 13)
-	player.sensitivity = float(cfg.get_value("controls", "sensitivity", 0.0022))
+	player.sensitivity = float(cfg.get_value("controls", "sensitivity", Player.MOUSE_SENSITIVITY))
 	player.bob_enabled = bool(cfg.get_value("controls", "bob", true))
 	brightness = float(cfg.get_value("video", "brightness", 1.15))
 	pixels = float(cfg.get_value("video", "pixels", 2.0))
@@ -284,6 +284,10 @@ func build_touch(ui: CanvasLayer) -> void:
 	touch_ui.add_child(pause)
 	touch_ui.hide()
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(player) and player.enabled:
+		show_menu()
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_ESCAPE:
@@ -315,4 +319,4 @@ func _process(delta: float) -> void:
 			elif had_mouse_capture:
 				show_menu()
 			elif capture_wait > 1.0 and stage == 0:
-				notice.text = "Fare kilidi açılamadı: sol tuşu basılı tutup sürükle. WASD yürü · ESC menü"
+				notice.text = "Fare kilidi açılamadı. ESC → DEVAM ET ile yeniden dene."
