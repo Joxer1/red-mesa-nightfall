@@ -60,6 +60,32 @@
 #shift-panel-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 #shift-panel-actions button{margin:0;padding:10px 13px;font-size:11px;letter-spacing:1px}
 #shift-panel-hint{margin-top:10px;color:#9c907e;font-size:10px}
+#checkout-terminal{display:none;position:fixed;z-index:14;right:18px;bottom:18px;width:min(360px,calc(100vw - 36px));max-height:min(76vh,620px);overflow:auto;padding:15px;background:linear-gradient(155deg,#17221f,#080d0c 72%);border:1px solid #c79a60;box-shadow:0 16px 46px #000d;color:#f0e4d0;font-family:inherit;pointer-events:auto}
+#checkout-terminal .terminal-top{display:flex;justify-content:space-between;gap:10px;padding-bottom:9px;border-bottom:1px solid #92734d;color:#e8bc80;font-size:12px;font-weight:bold;letter-spacing:2px}
+#terminal-status{font-size:9px;color:#9dc7a2;letter-spacing:1px}
+#terminal-order-name{padding:10px 0 7px;color:#c9b99f;font-size:11px}
+#terminal-items{display:grid;gap:5px;max-height:130px;overflow:auto}
+.terminal-item{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:6px 7px;background:#ffffff08;border:1px solid #ffffff12;font-size:11px}
+.terminal-item.scanned{color:#86b78d;text-decoration:line-through;opacity:.7}
+.terminal-item .terminal-mark{font-size:10px;color:#e3b778}
+.terminal-total,.terminal-line{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid #ffffff18;font-size:10px;letter-spacing:.6px}
+.terminal-total{margin-top:8px;color:#d8c9ae}
+.terminal-total b{font-size:17px;color:#f2c98b}
+.terminal-line b{font-size:12px;color:#f0dfc3}
+.terminal-change b{color:#e4b475}
+#terminal-error{min-height:15px;color:#ff9c84;font-size:10px}
+#terminal-money{display:none;margin-top:8px;padding-top:8px;border-top:1px solid #c39a65}
+#terminal-money.active{display:block}
+.terminal-money-label{margin-bottom:7px;color:#e5bd86;font-size:10px;letter-spacing:1.5px}
+.terminal-money-buttons{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:6px 0}
+#checkout-terminal button{min-height:34px;margin:0;padding:7px 5px;background:#26352f;border:1px solid #92734d;color:#f4e5cc;font:inherit;font-size:10px;font-weight:bold;cursor:pointer;touch-action:manipulation}
+#checkout-terminal button:active{background:#7f5734}
+#checkout-terminal button:disabled{opacity:.38;cursor:not-allowed}
+.terminal-money-buttons:last-child{grid-template-columns:1fr 1.6fr}
+#checkout-terminal .terminal-pay{background:#805a35;border-color:#e1b77c;color:#fff0d5}
+#terminal-hint{margin-top:8px;color:#a99a83;font-size:9px;line-height:1.5}
+@media(max-width:600px){#checkout-terminal{right:8px;bottom:118px;width:min(340px,calc(100vw - 16px));padding:11px;max-height:62vh}}
+@media(max-height:620px){#checkout-terminal{max-height:58vh;bottom:10px}}
 @media(max-width:600px){#shift-hud{top:44px;right:8px;width:205px;padding:8px 10px;font-size:10px}#shift-panel{bottom:16%;padding:14px}#shift-panel h2{font-size:15px}#shift-panel-copy{font-size:12px}#shift-panel-actions button{padding:9px 10px;font-size:10px}}
 </style></head><body><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>E — ETKİLEŞİM<br>1-5 — PARA ÜSTÜ<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><div id="net-hud">
   <div><strong>RED MESA ONLINE</strong></div>
@@ -70,6 +96,32 @@
 </div><div id="overlay"></div>
 <div id="shift-hud"><strong>RED MESA · GECE VARDİYASI</strong><div class="shift-stat"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Depo kutusu</span><b id="shift-boxes">3 kutu</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div><div id="shift-task">Görev: Rafları doldur</div></div>
 <div id="shift-panel"><h2 id="shift-panel-title">MÜŞTERİ</h2><div id="shift-panel-copy"></div><div id="shift-panel-actions"></div><div id="shift-panel-hint">Seçim yapmak için düğmelere tıkla veya klavyeyi kullan.</div></div>
+<div id="checkout-terminal" aria-label="Dokunmatik kasa ekranı">
+  <div class="terminal-top"><span>RED MESA POS</span><span id="terminal-status">BEKLEMEDE</span></div>
+  <div id="terminal-order-name">Müşteri siparişi bekleniyor</div>
+  <div id="terminal-items"></div>
+  <div class="terminal-total"><span>OKUTULAN ARA TOPLAM</span><b id="terminal-subtotal">₺0</b></div>
+  <div class="terminal-line"><span>SİPARİŞ TOPLAMI</span><b id="terminal-total">₺0</b></div>
+  <div class="terminal-line"><span>MÜŞTERİNİN VERDİĞİ</span><b id="terminal-paid">₺0</b></div>
+  <div class="terminal-line terminal-change"><span>PARA ÜSTÜ</span><b id="terminal-change">₺0</b></div>
+  <div id="terminal-error"></div>
+  <div id="terminal-money">
+    <div class="terminal-money-label">PARA ÜSTÜ HAZIRLA</div>
+    <div class="terminal-money-buttons">
+      <button type="button" data-cash="1">+1 ₺</button>
+      <button type="button" data-cash="5">+5 ₺</button>
+      <button type="button" data-cash="10">+10 ₺</button>
+      <button type="button" data-cash="20">+20 ₺</button>
+      <button type="button" data-cash="50">+50 ₺</button>
+    </div>
+    <div class="terminal-line"><span>ÇEKMECEYE KOYULAN</span><b id="terminal-given">₺0</b></div>
+    <div class="terminal-money-buttons">
+      <button type="button" id="terminal-reset">SIFIRLA</button>
+      <button type="button" id="terminal-pay" class="terminal-pay" disabled>PARA ÜSTÜNÜ VER</button>
+    </div>
+  </div>
+  <div id="terminal-hint">Ürünleri barkod okuyucuyla tek tek okut.</div>
+</div>
 
 <div id="touch-look-area" aria-label="Kamerayı döndürmek için sürükle"></div>
 <div id="mobile-controls">
@@ -370,7 +422,7 @@ const playerRig={model:null,mixer:null,actions:{},head:null,handBone:null,curren
 
 // First-person arms are camera-space meshes: this prevents the camera from ever
 // entering the avatar's head/torso while keeping a visible hand grip for carried items.
-const firstPersonHands={root:new THREE.Group(),leftAnchor:new THREE.Group(),rightAnchor:new THREE.Group(),sleeveMaterial:null,skinMaterial:null};
+const firstPersonHands={root:new THREE.Group(),leftAnchor:new THREE.Group(),rightAnchor:new THREE.Group(),sleeveMaterial:null,skinMaterial:null,scannerRoot:null,scannerBeam:null,scanPulseUntil:0};
 firstPersonHands.root.name='First-person hands';
 camera.add(firstPersonHands.root);
 function initializeFirstPersonHands(){
@@ -404,6 +456,27 @@ function initializeFirstPersonHands(){
   addHand(firstPersonHands.leftAnchor);
   addHand(firstPersonHands.rightAnchor);
   firstPersonHands.root.visible=true;
+  const scanner=new THREE.Group();scanner.name='Handheld barcode scanner';
+  const dark=new THREE.MeshStandardMaterial({color:0x202725,roughness:0.72,metalness:0.18,flatShading:true});
+  const rubber=new THREE.MeshStandardMaterial({color:0x090d0c,roughness:1,flatShading:true});
+  const red=new THREE.MeshStandardMaterial({color:0xbf3029,emissive:0x72100c,emissiveIntensity:1.5,roughness:0.5});
+  const body=new THREE.Mesh(new THREE.BoxGeometry(0.15,0.13,0.24),dark);
+  body.position.set(0,0.035,-0.045);body.castShadow=true;scanner.add(body);
+  const handle=new THREE.Mesh(new THREE.BoxGeometry(0.105,0.19,0.105),rubber);
+  handle.position.set(0,-0.105,0.035);handle.rotation.x=-0.18;handle.castShadow=true;scanner.add(handle);
+  const trigger=new THREE.Mesh(new THREE.BoxGeometry(0.055,0.025,0.075),red);
+  trigger.position.set(0,-0.02,-0.01);scanner.add(trigger);
+  const lens=new THREE.Mesh(new THREE.BoxGeometry(0.105,0.045,0.018),red);
+  lens.position.set(0,0.04,-0.171);scanner.add(lens);
+  const display=new THREE.Mesh(new THREE.BoxGeometry(0.085,0.035,0.012),new THREE.MeshStandardMaterial({color:0x84b5a0,emissive:0x193a2b,emissiveIntensity:0.6}));
+  display.position.set(0,0.105,-0.035);scanner.add(display);
+  scanner.position.set(0.39,-0.34,-0.82);
+  scanner.rotation.set(-0.12,-0.20,0.04);
+  camera.add(scanner);
+  firstPersonHands.scannerRoot=scanner;
+  const beam=new THREE.Mesh(new THREE.CylinderGeometry(0.006,0.018,0.9,6),new THREE.MeshBasicMaterial({color:0xff3b32,transparent:true,opacity:0.55}));
+  beam.rotation.x=Math.PI/2;beam.position.set(0,0.045,-0.64);scanner.add(beam);
+  firstPersonHands.scannerBeam=beam;beam.visible=false;scanner.visible=false;
 }
 initializeFirstPersonHands();
 let cashierPosition=null;
@@ -619,8 +692,8 @@ function currentInteractionPrompt() {
      distanceTo(shiftState.registerPoint)<3.0){
     const order=shiftState.order;
     if(order && (order.scanned||0)<(order.scanItems?.length||0))
-      return '[ E ] ÜRÜNÜ BARKODDAN GEÇİR ('+(order.scanned||0)+'/'+order.scanItems.length+')';
-    return '[ E ] KASAYI AÇ · PARA ÜSTÜNÜ VER';
+      return '[ E ] BARKOD OKUYUCUYLA ÜRÜNÜ TARA ('+(order.scanned||0)+'/'+order.scanItems.length+')';
+    return '[ E ] DOKUNMATİK KASA EKRANINI AÇ';
   }
   if(shiftState.carryingBox){
     const shelf=nearestShelf();
@@ -1068,6 +1141,7 @@ async function loadPolyMollyScene() {
       if(!ACTIVE_SCENE_PARTS.has(item.part))continue;
       // The coffee station was floating on the wall behind the checkout; omit this prop from the playable scene.
       if(item.part==='coffee-station')continue;
+      if(['product-box','product-bottle','product-bag'].includes(item.part) || /^(product|counter-product)-/i.test(item.id||''))continue;
       if(item.part==='ground-marking' && !(/^road-line-\\d+$/.test(item.id)||item.id==='arrow-in'||item.id==='arrow-out'))continue;
       if(item.part==='potted-plant' && item.id!=='store-plant')continue;
       if(castByReplacement.has(item.id))continue;
@@ -1381,12 +1455,12 @@ const oddQuestions=[
   'Bu markette gece vardiyasında hiç kimse tek başına çalışmıyor, değil mi?'
 ];
 const orderCatalog=[
-  {items:['2 × Soğuk su','1 × Sandviç'],total:68,units:3},
-  {items:['1 × Kahve','1 × Çikolata'],total:47,units:2},
-  {items:['2 × Enerji içeceği','1 × Cips'],total:86,units:3},
-  {items:['1 × Bisküvi','2 × Soda'],total:59,units:3},
-  {items:['1 × Süt','1 × Ekmek','1 × Çikolata'],total:74,units:3},
-  {items:['3 × Soğuk su','1 × Sakız'],total:53,units:4}
+  {items:['2 × Soğuk su','1 × Sandviç'],itemPrices:[15,38],total:68,units:3},
+  {items:['1 × Kahve','1 × Çikolata'],itemPrices:[27,20],total:47,units:2},
+  {items:['2 × Enerji içeceği','1 × Cips'],itemPrices:[28,30],total:86,units:3},
+  {items:['1 × Bisküvi','2 × Soda'],itemPrices:[25,17],total:59,units:3},
+  {items:['1 × Süt','1 × Ekmek','1 × Çikolata'],itemPrices:[20,25,29],total:74,units:3},
+  {items:['3 × Soğuk su','1 × Sakız'],itemPrices:[15,8],total:53,units:4}
 ];
 function clearCheckoutOrderProducts(){
   if(checkoutOrderGroup){
@@ -1404,18 +1478,20 @@ function spawnCheckoutOrderProducts(order){
   clearCheckoutOrderProducts();
   order.scanItems=[];
   order.scanned=0;
+  order.scannedTotal=0;
   if(!checkoutPosition)return;
   checkoutOrderGroup=new THREE.Group();
   checkoutOrderGroup.name='Customer order on checkout counter';
   checkoutOrderGroup.position.set(checkoutPosition.x,checkoutTopY+0.035,checkoutPosition.z);
   checkoutOrderGroup.rotation.y=checkoutRotation;
   worldMapRoot.add(checkoutOrderGroup);
-  let slot=0;
+  let slot=0,lineIndex=0;
   for(const line of order.items){
     const match=String(line).match(/^\\s*(\\d+)\\s*[×x]\\s*(.+)$/i);
     const count=match?Number(match[1]):1;
     const label=match?match[2]:String(line);
     const kind=getProductKindForOrderItem(label);
+    const price=Number(order.itemPrices?.[lineIndex]||0);
     for(let i=0;i<count;i++){
       const source=activeModels?.get(kind);
       let product;
@@ -1427,10 +1503,12 @@ function spawnCheckoutOrderProducts(order){
       product.rotation.y=(slot%2)*0.22;
       product.traverse?.(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
       checkoutOrderGroup.add(product);
-      order.scanItems.push({label,kind,mesh:product});
+      order.scanItems.push({label,kind,price,mesh:product,barcode:'RM-'+String(slot+1).padStart(4,'0')});
       slot++;
     }
+    lineIndex++;
   }
+  updateCheckoutTerminal();
 }
 function scanNextCheckoutProduct(){
   const order=shiftState.order;
@@ -1440,19 +1518,55 @@ function scanNextCheckoutProduct(){
   if(!item)return;
   item.mesh.parent?.remove(item.mesh);
   order.scanned=index+1;
+  order.scannedTotal=(order.scannedTotal||0)+item.price;
+  firstPersonHands.scanPulseUntil=performance.now()+280;
+  if(firstPersonHands.scannerBeam)firstPersonHands.scannerBeam.visible=true;
+  renderCashRegister();
   updateShiftHud();
+  interactionToastText='BİP · '+item.label+' · '+formatCash(item.price)+' okutuldu';
+  interactionToastUntil=performance.now()+1300;
   if(order.scanned>=order.scanItems.length){
-    interactionToastText='Bütün ürünler okutuldu. E ile kasayı açıp para üstünü hazırla.';
-    interactionToastUntil=performance.now()+2600;
-  }else{
-    interactionToastText='Okutuldu: '+item.label+' · sıradaki ürünü tara ('+order.scanned+'/'+order.scanItems.length+')';
-    interactionToastUntil=performance.now()+1800;
+    interactionToastText='Tüm ürünler okutuldu. Kasa ekranından para üstünü hazırla.';
+    interactionToastUntil=performance.now()+2500;
   }
 }
+function updateCheckoutTerminal(){
+  const terminal=document.getElementById('checkout-terminal');
+  if(!terminal)return;
+  const order=shiftState.order;
+  const hasCheckout=Boolean(shiftState.stage==='checkout' && order);
+  const nearRegister=Boolean(shiftState.registerPoint && distanceTo(shiftState.registerPoint)<3.6);
+  terminal.style.display=hasCheckout && (nearRegister || shiftState.panelMode==='register')?'block':'none';
+  if(!hasCheckout)return;
+  document.getElementById('terminal-order-name').textContent='SİPARİŞ · '+(shiftState.customer?.name||'Müşteri');
+  document.getElementById('terminal-status').textContent=(order.scanned||0)>=(order.scanItems?.length||0)?'ÜRÜNLER OKUTULDU':'BARKOD BEKLENİYOR';
+  const items=document.getElementById('terminal-items');
+  items.replaceChildren();
+  for(let i=0;i<(order.scanItems||[]).length;i++){
+    const item=order.scanItems[i],row=document.createElement('div');
+    row.className='terminal-item'+(i<(order.scanned||0)?' scanned':'');
+    const name=document.createElement('span');name.textContent=item.label;
+    const price=document.createElement('b');price.textContent=formatCash(item.price);
+    const mark=document.createElement('span');mark.className='terminal-mark';mark.textContent=i<(order.scanned||0)?'✓ OKUTULDU':i===(order.scanned||0)?'TARA':'BEKLİYOR';
+    row.append(name,price,mark);items.appendChild(row);
+  }
+  document.getElementById('terminal-subtotal').textContent=formatCash(order.scannedTotal||0);
+  document.getElementById('terminal-total').textContent=formatCash(order.total);
+  document.getElementById('terminal-paid').textContent=formatCash(order.paid);
+  document.getElementById('terminal-change').textContent=formatCash(order.change);
+  document.getElementById('terminal-given').textContent=formatCash(shiftState.changeGiven||0);
+  const scanned=(order.scanned||0)>=(order.scanItems?.length||0);
+  document.getElementById('terminal-money').classList.toggle('active',scanned);
+  document.getElementById('terminal-pay').disabled=!scanned || (shiftState.changeGiven||0)!==order.change;
+  document.getElementById('terminal-hint').textContent=scanned
+    ?'Dokunmatik banknot tuşlarıyla gereken para üstünü hazırla ve müşteriye ver.'
+    :'Elindeki barkod okuyucuyu ürünlere doğrultup E tuşuyla tek tek okut.';
+}
+
 function makeCustomerOrder(){
   const source=orderCatalog[Math.floor(Math.random()*orderCatalog.length)];
   const paid=[50,100,200].find(value=>value>=source.total)||200;
-  return {items:source.items.slice(),total:source.total,paid,change:paid-source.total,units:source.units};
+  return {items:source.items.slice(),itemPrices:source.itemPrices.slice(),total:source.total,paid,change:paid-source.total,units:source.units};
 }
 function showOrderCard(){
   const customer=shiftState.customer;
@@ -1474,6 +1588,7 @@ function showOrderCard(){
       customer.state='leaving';customer.pathIndex=0;
       customer.path=customer.exitPath;setCharacterAnimation(customer.instance,'walk');
       clearCheckoutOrderProducts();
+      document.getElementById('checkout-terminal').style.display='none';
       closeShiftPanel();shiftState.order=null;
     }}
   ]);
@@ -1501,27 +1616,26 @@ function replyToOddCustomer(reply){
 function openCashRegister(){
   if(shiftState.stage!=='checkout' || !shiftState.order)return;
   if((shiftState.order.scanned||0)<(shiftState.order.scanItems?.length||0)){
-    interactionToastText='Önce kasanın üstündeki bütün ürünleri barkoddan geçir.';
+    interactionToastText='Önce barkod okuyucuyla bütün ürünleri okut.';
     interactionToastUntil=performance.now()+2200;return;
   }
+  shiftState.panelMode='register';
+  if(!isTouchDevice() && controls.isLocked)controls.unlock();
   shiftState.changeGiven=0;
   renderCashRegister();
 }
 function renderCashRegister(errorText){
   const order=shiftState.order;
   if(!order)return;
-  const copy='SİPARİŞ: '+order.items.join(' · ')+'\nTARANAN ÜRÜN: '+(order.scanned||0)+' / '+(order.scanItems?.length||0)+'\nTUTAR: '+formatCash(order.total)+'\nMÜŞTERİNİN VERDİĞİ: '+formatCash(order.paid)+'\nGEREKEN PARA ÜSTÜ: '+formatCash(order.change)+'\n\nÇEKMECEYE KOYDUĞUN: '+formatCash(shiftState.changeGiven)+(errorText?'\n\n'+errorText:'');
-  const denominations=[1,5,10,20,50];
-  const actions=denominations.map((value,index)=>({label:(index+1)+' · +'+value+' TL',run:()=>addChange(value)}));
-  actions.push({label:'SIFIRLA',run:()=>{shiftState.changeGiven=0;renderCashRegister();}});
-  actions.push({label:'PARA ÜSTÜNÜ VER',run:confirmCashPayment});
-  showShiftPanel('register','KASA · PARA ÜSTÜ',copy,actions,'1-5 tuşları para ekler · ENTER müşteriye verir · BACKSPACE sıfırlar.');
+  document.getElementById('terminal-error').textContent=errorText||'';
+  updateCheckoutTerminal();
 }
 function addChange(value){
-  if(shiftState.panelMode!=='register')return;
+  if(shiftState.panelMode!=='register' || !shiftState.order)return;
   shiftState.changeGiven+=value;
   renderCashRegister();
 }
+
 function confirmCashPayment(){
   if(!shiftState.order || shiftState.panelMode!=='register')return;
   if((shiftState.order.scanned||0)<(shiftState.order.scanItems?.length||0)){
@@ -1539,6 +1653,8 @@ function confirmCashPayment(){
   shiftState.order=null;
   shiftState.stage=shiftState.stock<4?'restock':'ready';
   if(shiftState.stage==='restock' && shiftState.boxCount===0 && !shiftState.carryingBox && !shiftState.carryingCrate)shiftState.nextShipmentAt=performance.now()+4200;
+  shiftState.panelMode='';
+  document.getElementById('checkout-terminal').style.display='none';
   closeShiftPanel();updateShiftHud();
   interactionToastText='Ödeme tamamlandı. Doğru para üstü! +'+formatCash(customer?.order?.total||0);
   interactionToastUntil=performance.now()+2600;
@@ -1548,6 +1664,19 @@ function confirmCashPayment(){
   }
   shiftState.nextCustomerAt=performance.now()+3300;
 }
+function bindCheckoutTerminal(){
+  const terminal=document.getElementById('checkout-terminal');
+  if(!terminal || terminal.dataset.bound==='yes')return;
+  terminal.dataset.bound='yes';
+  terminal.querySelectorAll('[data-cash]').forEach(button=>{
+    button.addEventListener('click',()=>addChange(Number(button.dataset.cash)));
+  });
+  document.getElementById('terminal-reset').addEventListener('click',()=>{
+    shiftState.changeGiven=0;renderCashRegister();
+  });
+  document.getElementById('terminal-pay').addEventListener('click',confirmCashPayment);
+}
+bindCheckoutTerminal();
 function handleShiftPanelKey(event){
   if(!shiftState.panelMode)return false;
   if((shiftState.panelMode==='dialogue'||shiftState.panelMode==='order') && event.code==='Enter'){const first=shiftPanelActions.querySelector('button');if(first)first.click();return true;}
@@ -2156,6 +2285,14 @@ function animate() {
   updateTraffic(delta);
   if(gameActive)updateShiftSimulation(delta);
   updateTrashTosses(delta);
+  updateCheckoutTerminal();
+  if(firstPersonHands.scannerRoot){
+    const scannerActive=Boolean(gameActive && shiftState.stage==='checkout' && shiftState.order &&
+      (shiftState.order.scanned||0)<(shiftState.order.scanItems?.length||0));
+    firstPersonHands.scannerRoot.visible=scannerActive;
+    if(firstPersonHands.scannerBeam)
+      firstPersonHands.scannerBeam.visible=scannerActive && performance.now()<firstPersonHands.scanPulseUntil;
+  }
   updateFirstPersonCamera();
   if(!gameActive && characterPreviewRenderer && characterPreviewScene){
     if(characterPreviewMixer)characterPreviewMixer.update(delta);
