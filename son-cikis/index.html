@@ -209,10 +209,10 @@ moon.position.set(-25, 40, -20);
 scene.add(moon);
 
 const warm = new THREE.PointLight(0xffa65a, 34, 28, 2);
-warm.position.set(8, 5, 2);
+warm.position.set(-188 * MAP_SCALE, 5.5, 53 * MAP_SCALE);
 scene.add(warm);
 const storeLight = new THREE.PointLight(0xffd29a, 22, 18, 2);
-storeLight.position.set(18, 3, -5);
+storeLight.position.set(-188 * MAP_SCALE, 3.8, 75 * MAP_SCALE);
 scene.add(storeLight);
 
 const flashlight = new THREE.SpotLight(0xffe7c2, 0, 30, Math.PI / 8, 0.35, 1.4);
