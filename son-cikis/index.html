@@ -311,13 +311,15 @@ function createRemotePlayer(state) {
   head.position.y=1.53;
   const backpack=new THREE.Mesh(new THREE.BoxGeometry(.42,.52,.2),new THREE.MeshStandardMaterial({color:0x292b2c,roughness:1,flatShading:true}));
   backpack.position.set(0,.98,.27);
-  group.add(coat,head,backpack,makeNameSprite(state.name));
+  const remoteLamp=new THREE.PointLight(0xffe7c2,0,6,2);
+  remoteLamp.position.set(0,1.48,-.28);
+  group.add(coat,head,backpack,makeNameSprite(state.name),remoteLamp);
   scene.add(group);
   const remote={
     id:state.id,name:state.name||'Gezgin',group,head,
     target:new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0),
     targetYaw:Number(state.yaw)||0,targetPitch:Number(state.pitch)||0,
-    flashlightOn:Boolean(state.flashlight),lastSeen:performance.now()
+    flashlightOn:Boolean(state.flashlight),remoteLamp,lastSeen:performance.now()
   };
   group.position.copy(remote.target);
   online.remotePlayers.set(state.id,remote);
@@ -367,6 +369,11 @@ function hostHandleMessage(connection,message) {
   } else if(message.type==='state' && message.player && message.player.id===connection.peer) {
     updateRemotePlayer(message.player);
     sendToAllGuests({type:'state',player:message.player});
+  } else if(message.type==='objective' && message.name==='generator') {
+    generatorFound=true;
+    prompt.textContent='JENERATÖRÜN KABLOLARI KESİLMİŞ...';
+    prompt.style.display='block';
+    sendToAllGuests(message);
   } else if(message.type==='leave') {
     removeRemotePlayer(connection.peer);
     sendToAllGuests({type:'player-left',id:connection.peer},connection.peer);
@@ -395,6 +402,10 @@ function handleGuestMessage(message) {
     updateRemotePlayer(message.player);
   } else if(message.type==='player-left') {
     removeRemotePlayer(message.id);
+  } else if(message.type==='objective' && message.name==='generator') {
+    generatorFound=true;
+    prompt.textContent='JENERATÖRÜN KABLOLARI KESİLMİŞ...';
+    prompt.style.display='block';
   } else if(message.type==='room-full') {
     setOnlineStatus('Bu oda dolu. Başka bir oda kodu dene.');
     leaveOnline(false);
@@ -487,6 +498,12 @@ window.addEventListener('beforeunload',()=>{
   sendToAllGuests({type:'player-left',id:online.peer?online.peer.id:''});
   if(online.peer)online.peer.destroy();
 });
+function syncObjective() {
+  if(!online.peer || !online.ready)return;
+  const message={type:'objective',name:'generator',complete:true};
+  if(online.isHost)sendToAllGuests(message);
+  else sendConnection(online.hostConnection,message);
+}
 function sendOnlineState(now) {
   if(!online.peer || !online.ready || !controls.isLocked || now-online.lastSend<65)return;
   online.lastSend=now;
@@ -501,6 +518,7 @@ function smoothRemotePlayers(delta) {
     const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
     remote.group.rotation.y+=yawDelta*blend;
     remote.head.rotation.x+=(remote.targetPitch-remote.head.rotation.x)*blend;
+    remote.remoteLamp.intensity=remote.flashlightOn?2.2:0;
   }
 }
 // ---------------- END ONLINE MULTIPLAYER ----------------
@@ -537,6 +555,7 @@ document.addEventListener('keydown', event => {
     const distance = Math.hypot(playerBody.position.x - 29, playerBody.position.z - 13);
     if (distance < 4) {
       generatorFound = true;
+      syncObjective();
       prompt.textContent = 'JENERATÖRÜN KABLOLARI KESİLMİŞ...';
       prompt.style.display = 'block';
       window.setTimeout(() => { prompt.style.display = 'none'; }, 4000);
