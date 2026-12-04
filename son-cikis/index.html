@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>RED MESA: SON ÇIKIŞ</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08090b;color:#e8dfce;font-family:Consolas,monospace}canvas{display:block}#overlay{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 35%,#050607b8 100%)}#title{position:fixed;top:20px;left:24px;letter-spacing:4px;font-size:18px;color:#c6a16d;text-shadow:0 2px 8px #000}#hud{position:fixed;left:24px;bottom:22px;font-size:12px;line-height:1.8;color:#ddd2be;text-shadow:0 2px 5px #000}#prompt{position:fixed;bottom:22%;left:50%;transform:translateX(-50%);font-size:14px;background:#090b0ddd;border:1px solid #8c6a42;padding:10px 16px;display:none}#cross{position:fixed;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#e8dfceaa;box-shadow:0 0 4px #000;transform:translate(-50%,-50%)}#start{position:fixed;inset:0;background:linear-gradient(#07090bd9,#07090bf2),radial-gradient(ellipse at 50% 60%,#49331e,#08090b 65%);display:grid;place-items:center;pointer-events:auto;z-index:5}#panel{width:min(560px,90vw);border:1px solid #80613d;background:#0b0d0eeF;padding:34px;box-shadow:0 20px 80px #000;text-align:center}h1{font-size:clamp(30px,7vw,54px);letter-spacing:7px;color:#c18b55;margin:0 0 8px}#sub{letter-spacing:4px;color:#9b8a72;font-size:12px;margin-bottom:26px}p{color:#c6bba9;line-height:1.6;font-size:13px}button{pointer-events:auto;border:1px solid #a57a4c;background:#8b4d2d;color:#fff1df;padding:13px 26px;font:inherit;letter-spacing:2px;cursor:pointer;margin-top:15px}button:hover{background:#a65c35}#note{font-size:11px;color:#817766;margin-top:18px}
+
+</style></head><body><div id="title">RED MESA <span style="color:#77634e">/</span> SON ÇIKIŞ</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>F — EL FENERİ<br>E — ETKİLEŞİM<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><div id="overlay"></div>
+
+<div id="start"><div id="panel"><h1>RED MESA</h1><div id="sub">SON ÇIKIŞ · BÖLÜM 01</div><p>Gece yarısı. Issız bir otoyol. Telefon çekmiyor.<br>Uzakta tek bir ışık: Red Mesa Gas & Mart.</p><p>Bu kısa web prototipinde benzinlik çevresini keşfet ve jeneratörü bul.</p><button id="play">OYUNA BAŞLA</button><div id="note">Kulaklık önerilir · Masaüstü tarayıcı için</div></div></div>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x11151a);
+scene.fog = new THREE.FogExp2(0x11151a, 0.012);
+
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 220);
+camera.up.set(0, 1, 0);
+
+// FPS camera rig (the same yaw/pitch hierarchy used by first-person games):
+// playerBody handles horizontal yaw and world movement;
+// pitchPivot handles vertical look; the camera stays attached to that pivot.
+const playerBody = new THREE.Object3D();
+playerBody.position.set(7, 0, 13);
+scene.add(playerBody);
+
+const pitchPivot = new THREE.Object3D();
+pitchPivot.position.set(0, 1.7, 0);
+playerBody.add(pitchPivot);
+pitchPivot.add(camera);
+camera.position.set(0, 0, 0);
+camera.rotation.set(0, 0, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+// Pointer Lock FPS input: raw mouse deltas are read once per event.
+// Horizontal rotation belongs to the player; vertical rotation belongs to the camera pivot.
+const controls = new EventTarget();
+controls.isLocked = false;
+const MOUSE_SENSITIVITY = 0.002; // Three.js PointerLockControls default scale
+const MAX_PITCH = THREE.MathUtils.degToRad(89);
+
+controls.lock = () => {
+  if (document.pointerLockElement === renderer.domElement) return;
+  try {
+    // Prefer unadjusted input (no OS mouse acceleration) when the browser supports it.
+    const request = renderer.domElement.requestPointerLock({ unadjustedMovement: true });
+    if (request && typeof request.catch === 'function') {
+      request.catch(error => {
+        // Some browsers reject the options object; retry standard Pointer Lock once.
+        if (error && (error.name === 'NotSupportedError' || error.name === 'TypeError')) {
+          try {
+            const fallback = renderer.domElement.requestPointerLock();
+            if (fallback && typeof fallback.catch === 'function') fallback.catch(() => {});
+          } catch (fallbackError) {
+            console.warn('Fare kilidi başlatılamadı:', fallbackError);
+          }
+        } else {
+          console.warn('Fare kilidi başlatılamadı:', error);
+        }
+      });
+    }
+  } catch (error) {
+    // Synchronous TypeError fallback for browsers without options support.
+    try {
+      const fallback = renderer.domElement.requestPointerLock();
+      if (fallback && typeof fallback.catch === 'function') fallback.catch(() => {});
+    } catch (fallbackError) {
+      console.warn('Fare kilidi başlatılamadı:', fallbackError || error);
+    }
+  }
+};
+
+controls.unlock = () => {
+  if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+};
+
+function onPointerLockChange() {
+  controls.isLocked = document.pointerLockElement === renderer.domElement;
+  controls.dispatchEvent(new Event(controls.isLocked ? 'lock' : 'unlock'));
+}
+document.addEventListener('pointerlockchange', onPointerLockChange);
+document.addEventListener('pointerlockerror', () => {
+  console.warn('Fare kilidi açılamadı. Oyuna tekrar tıklayarak dene.');
+});
+
+function onMouseMove(event) {
+  if (!controls.isLocked) return;
+
+  const movementX = Number.isFinite(event.movementX) ? event.movementX : 0;
+  const movementY = Number.isFinite(event.movementY) ? event.movementY : 0;
+
+  // Deliberately do not multiply by deltaTime: movementX/Y are already per-event deltas.
+  playerBody.rotation.y -= movementX * MOUSE_SENSITIVITY;
+  pitchPivot.rotation.x -= movementY * MOUSE_SENSITIVITY;
+  pitchPivot.rotation.x = THREE.MathUtils.clamp(
+    pitchPivot.rotation.x,
+    -MAX_PITCH,
+    MAX_PITCH
+  );
+}
+document.addEventListener('mousemove', onMouseMove, { passive: true });
+
+function movePlayer(strafe, forward, distance) {
+  // Keep diagonal movement at the same speed as straight movement.
+  const length = Math.hypot(strafe, forward);
+  if (length === 0) return;
+  strafe /= length;
+  forward /= length;
+
+  const yaw = playerBody.rotation.y;
+  const sin = Math.sin(yaw);
+  const cos = Math.cos(yaw);
+
+  // Local right = (cos, 0, -sin), local forward = (-sin, 0, -cos).
+  playerBody.position.x += (strafe * cos - forward * sin) * distance;
+  playerBody.position.z += (-strafe * sin - forward * cos) * distance;
+}
+
+scene.add(new THREE.HemisphereLight(0x8293aa, 0x4a3020, 1.0));
+const moon = new THREE.DirectionalLight(0x9aabc8, 1.1);
+moon.position.set(-25, 40, -20);
+scene.add(moon);
+
+const warm = new THREE.PointLight(0xffa65a, 34, 28, 2);
+warm.position.set(8, 5, 2);
+scene.add(warm);
+const storeLight = new THREE.PointLight(0xffd29a, 22, 18, 2);
+storeLight.position.set(18, 3, -5);
+scene.add(storeLight);
+
+const flashlight = new THREE.SpotLight(0xffe7c2, 0, 30, Math.PI / 8, 0.35, 1.4);
+camera.add(flashlight);
+flashlight.position.set(0, 0, 0);
+flashlight.target.position.set(0, 0, -1);
+camera.add(flashlight.target);
+
+const note = document.getElementById('note');
+const loader = new OBJLoader();
+loader.load(
+  './assets/RED_MESA_GAS_STATION_ENVIRONMENT.obj',
+  obj => {
+    obj.rotation.x = -Math.PI / 2;
+    obj.traverse(child => {
+      if (child.isMesh) {
+        child.material = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 1,
+          metalness: 0
+        });
+        child.frustumCulled = true;
+      }
+    });
+    scene.add(obj);
+    note.textContent = 'Ortam yüklendi · WASD ile keşfet';
+  },
+  undefined,
+  error => {
+    console.error('Ortam modeli yüklenemedi:', error);
+    note.textContent = 'Model yüklenemedi. assets klasörünü kontrol et.';
+  }
+);
+
+// Çöl yıldızları
+const starGeometry = new THREE.BufferGeometry();
+const starPositions = [];
+for (let i = 0; i < 500; i++) {
+  starPositions.push((Math.random() - 0.5) * 180, 12 + Math.random() * 60, (Math.random() - 0.5) * 180);
+}
+starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+scene.add(new THREE.Points(
+  starGeometry,
+  new THREE.PointsMaterial({ color: 0xb8b5aa, size: 0.12, transparent: true, opacity: 0.65 })
+));
+
+const startScreen = document.getElementById('start');
+const prompt = document.getElementById('prompt');
+const keys = Object.create(null);
+
+
+let flashlightOn = false;
+let generatorFound = false;
+
+document.getElementById('play').addEventListener('click', () => controls.lock());
+
+controls.addEventListener('lock', () => {
+  startScreen.style.display = 'none';
+});
+
+controls.addEventListener('unlock', () => {
+  startScreen.style.display = 'grid';
+  for (const key in keys) keys[key] = false;
+});
+
+document.addEventListener('keydown', event => {
+  if (!controls.isLocked) return;
+  keys[event.code] = true;
+
+  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(event.code)) {
+    event.preventDefault();
+  }
+
+  if (event.code === 'KeyF' && !event.repeat) {
+    flashlightOn = !flashlightOn;
+    flashlight.intensity = flashlightOn ? 45 : 0;
+  }
+
+  if (event.code === 'KeyE' && !event.repeat && !generatorFound) {
+    const distance = Math.hypot(playerBody.position.x - 29, playerBody.position.z - 13);
+    if (distance < 4) {
+      generatorFound = true;
+      prompt.textContent = 'JENERATÖRÜN KABLOLARI KESİLMİŞ...';
+      prompt.style.display = 'block';
+      window.setTimeout(() => { prompt.style.display = 'none'; }, 4000);
+    }
+  }
+});
+document.addEventListener('keyup', event => {
+  keys[event.code] = false;
+});
+window.addEventListener('blur', () => {
+  for (const key in keys) keys[key] = false;
+});
+
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const delta = Math.min(clock.getDelta(), 0.05);
+
+  if (controls.isLocked) {
+    const speed = (keys.ShiftLeft || keys.ShiftRight) ? 8 : 4.2;
+    const strafe = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    const forward = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+    movePlayer(strafe, forward, speed * delta);
+
+    // Keep the player inside the playable area.
+    playerBody.position.x = THREE.MathUtils.clamp(playerBody.position.x, -45, 45);
+    playerBody.position.z = THREE.MathUtils.clamp(playerBody.position.z, -45, 45);
+
+    const nearGenerator = Math.hypot(playerBody.position.x - 29, playerBody.position.z - 13) < 4;
+    if (!generatorFound) {
+      prompt.textContent = '[ E ] JENERATÖRÜ İNCELE';
+      prompt.style.display = nearGenerator ? 'block' : 'none';
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script></body></html>
