@@ -470,9 +470,9 @@ function initializeFirstPersonHands(){
   lens.position.set(0,0.04,-0.171);scanner.add(lens);
   const display=new THREE.Mesh(new THREE.BoxGeometry(0.085,0.035,0.012),new THREE.MeshStandardMaterial({color:0x84b5a0,emissive:0x193a2b,emissiveIntensity:0.6}));
   display.position.set(0,0.105,-0.035);scanner.add(display);
-  scanner.position.set(0.39,-0.34,-0.82);
+  scanner.position.set(0.06,0.07,-0.14);
   scanner.rotation.set(-0.12,-0.20,0.04);
-  camera.add(scanner);
+  firstPersonHands.rightAnchor.add(scanner);
   firstPersonHands.scannerRoot=scanner;
   const beam=new THREE.Mesh(new THREE.CylinderGeometry(0.006,0.018,0.9,6),new THREE.MeshBasicMaterial({color:0xff3b32,transparent:true,opacity:0.55}));
   beam.rotation.x=Math.PI/2;beam.position.set(0,0.045,-0.64);scanner.add(beam);
@@ -1487,7 +1487,7 @@ function spawnCheckoutOrderProducts(order){
   worldMapRoot.add(checkoutOrderGroup);
   let slot=0,lineIndex=0;
   for(const line of order.items){
-    const match=String(line).match(/^\\s*(\\d+)\\s*[×x]\\s*(.+)$/i);
+    const match=String(line).match(/^\s*(\d+)\s*[×x]\s*(.+)$/i);
     const count=match?Number(match[1]):1;
     const label=match?match[2]:String(line);
     const kind=getProductKindForOrderItem(label);
@@ -1556,7 +1556,7 @@ function updateCheckoutTerminal(){
   document.getElementById('terminal-change').textContent=formatCash(order.change);
   document.getElementById('terminal-given').textContent=formatCash(shiftState.changeGiven||0);
   const scanned=(order.scanned||0)>=(order.scanItems?.length||0);
-  document.getElementById('terminal-money').classList.toggle('active',scanned);
+  document.getElementById('terminal-money').classList.toggle('active',scanned && shiftState.panelMode==='register');
   document.getElementById('terminal-pay').disabled=!scanned || (shiftState.changeGiven||0)!==order.change;
   document.getElementById('terminal-hint').textContent=scanned
     ?'Dokunmatik banknot tuşlarıyla gereken para üstünü hazırla ve müşteriye ver.'
