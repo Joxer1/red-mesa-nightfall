@@ -83,11 +83,11 @@
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script type="module">
 import * as THREE from 'three';
-import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x11151a);
-scene.fog = new THREE.FogExp2(0x11151a, 0.012);
+scene.fog = new THREE.FogExp2(0x11151a, 0.0065);
 
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 220);
 camera.up.set(0, 1, 0);
@@ -96,7 +96,12 @@ camera.up.set(0, 1, 0);
 // playerBody handles horizontal yaw and world movement;
 // pitchPivot handles vertical look; the camera stays attached to that pivot.
 const playerBody = new THREE.Object3D();
-playerBody.position.set(7, 0, 13);
+const MAP_SCALE = 0.22;
+const SPAWN_POSITION = new THREE.Vector3(0, 0, 43 * MAP_SCALE);
+const SPAWN_YAW = 1.82;
+const GENERATOR_POSITION = new THREE.Vector3(-145 * MAP_SCALE, 0, 103 * MAP_SCALE);
+playerBody.position.copy(SPAWN_POSITION);
+playerBody.rotation.y = SPAWN_YAW;
 scene.add(playerBody);
 
 const pitchPivot = new THREE.Object3D();
@@ -216,31 +221,248 @@ flashlight.position.set(0, 0, 0);
 flashlight.target.position.set(0, 0, -1);
 camera.add(flashlight.target);
 
+
 const note = document.getElementById('note');
-const loader = new OBJLoader();
-loader.load(
-  './assets/RED_MESA_GAS_STATION_ENVIRONMENT.obj',
-  obj => {
-    obj.rotation.x = -Math.PI / 2;
-    obj.traverse(child => {
-      if (child.isMesh) {
-        child.material = new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: 1,
-          metalness: 0
-        });
-        child.frustumCulled = true;
-      }
-    });
-    scene.add(obj);
-    note.textContent = 'Ortam yüklendi · WASD ile keşfet';
-  },
-  undefined,
-  error => {
-    console.error('Ortam modeli yüklenemedi:', error);
-    note.textContent = 'Model yüklenemedi. assets klasörünü kontrol et.';
+
+// Roblox dışa aktarımındaki yol, benzinlik, spawn ve hurda alanı yerleşimi
+// korunarak; dışa aktarılamayan üçüncü taraf dokular özgün malzemelerle yenilendi.
+function seededRandom(seed) {
+  let value = seed >>> 0;
+  return function() {
+    value = (value * 1664525 + 1013904223) >>> 0;
+    return value / 4294967296;
+  };
+}
+function makeNoiseTexture(baseColor, fleckColor, count, seed, size = 512) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = baseColor;
+  ctx.fillRect(0,0,size,size);
+  const random = seededRandom(seed);
+  for(let i=0;i<count;i++) {
+    const radius=0.35+random()*2.4;
+    ctx.globalAlpha=0.07+random()*0.24;
+    ctx.fillStyle=fleckColor;
+    ctx.beginPath();
+    ctx.arc(random()*size,random()*size,radius,0,Math.PI*2);
+    ctx.fill();
   }
-);
+  ctx.globalAlpha=1;
+  const texture=new THREE.CanvasTexture(canvas);
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+  return texture;
+}
+const mapRoot=new THREE.Group();
+mapRoot.name='RED MESA · Roblox map layout';
+mapRoot.scale.setScalar(MAP_SCALE);
+scene.add(mapRoot);
+
+const sandTexture=makeNoiseTexture('#75634a','#c0a477',12500,19);
+const asphaltTexture=makeNoiseTexture('#24282a','#8a8172',9000,27);
+const concreteTexture=makeNoiseTexture('#77746b','#c5bca7',5200,39);
+const rustTexture=makeNoiseTexture('#713c29','#d08a4e',3100,47);
+const woodTexture=makeNoiseTexture('#63432d','#b18a5d',2400,59);
+const sandMat=new THREE.MeshStandardMaterial({map:sandTexture,color:0xc5a879,roughness:1});
+const asphaltMat=new THREE.MeshStandardMaterial({map:asphaltTexture,color:0xb5b1a8,roughness:0.96});
+const concreteMat=new THREE.MeshStandardMaterial({map:concreteTexture,color:0xd0c6ad,roughness:1});
+const wallMat=new THREE.MeshStandardMaterial({color:0xc3b69c,roughness:0.94});
+const roofMat=new THREE.MeshStandardMaterial({color:0x343638,roughness:0.9});
+const canopyMat=new THREE.MeshStandardMaterial({color:0x873f2d,roughness:0.82,metalness:0.12});
+const trimMat=new THREE.MeshStandardMaterial({color:0xd5ad70,roughness:0.82});
+const darkMetalMat=new THREE.MeshStandardMaterial({color:0x292d2d,roughness:0.7,metalness:0.45});
+const rustMat=new THREE.MeshStandardMaterial({map:rustTexture,color:0xc18456,roughness:0.92,metalness:0.15});
+const woodMat=new THREE.MeshStandardMaterial({map:woodTexture,color:0xc59a66,roughness:1});
+const glassMat=new THREE.MeshStandardMaterial({color:0x243943,roughness:0.23,metalness:0.18,transparent:true,opacity:0.82});
+const yellowMat=new THREE.MeshStandardMaterial({color:0xe4b649,roughness:0.85});
+const whiteMat=new THREE.MeshStandardMaterial({color:0xd8d1be,roughness:0.9});
+const rockMat=new THREE.MeshStandardMaterial({color:0x554a3c,roughness:1,flatShading:true});
+const greenMat=new THREE.MeshStandardMaterial({color:0x394238,roughness:1});
+const redLampMat=new THREE.MeshStandardMaterial({color:0xff392b,emissive:0x9e130b,emissiveIntensity:1.2});
+
+function addBox(parent,x,y,z,width,height,depth,material,name) {
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),material);
+  mesh.position.set(x,y,z);
+  if(name) mesh.name=name;
+  mesh.castShadow=true;
+  mesh.receiveShadow=true;
+  parent.add(mesh);
+  return mesh;
+}
+function addCylinder(parent,x,y,z,radiusTop,radiusBottom,height,material,radial=12) {
+  const mesh=new THREE.Mesh(new THREE.CylinderGeometry(radiusTop,radiusBottom,height,radial),material);
+  mesh.position.set(x,y,z);
+  mesh.castShadow=true;
+  mesh.receiveShadow=true;
+  parent.add(mesh);
+  return mesh;
+}
+function addSign(parent,text,x,y,z,width,height) {
+  const canvas=document.createElement('canvas');
+  canvas.width=1024; canvas.height=256;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#191b1b'; ctx.fillRect(0,0,1024,256);
+  ctx.strokeStyle='#d2a66d'; ctx.lineWidth=12; ctx.strokeRect(12,12,1000,232);
+  ctx.fillStyle='#d6a46b'; ctx.font='bold 112px Georgia,serif';
+  ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(text,512,132);
+  const tex=new THREE.CanvasTexture(canvas); tex.colorSpace=THREE.SRGBColorSpace;
+  const sign=new THREE.Mesh(new THREE.PlaneGeometry(width,height),
+    new THREE.MeshStandardMaterial({map:tex,emissive:0x25170d,emissiveIntensity:0.55,roughness:0.7}));
+  sign.position.set(x,y,z);
+  parent.add(sign);
+  return sign;
+}
+
+// Ana arazi, asfalt yol ve istasyon önündeki geniş park alanı.
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(560,340),sandMat);
+ground.rotation.x=-Math.PI/2;
+ground.position.set(-71.9,-0.16,-7.9);
+ground.receiveShadow=true;
+ground.name='Desert terrain';
+mapRoot.add(ground);
+addBox(mapRoot,-39.6,0.025,-4,540,0.32,20,asphaltMat,'Main highway');
+for(let x=-300;x<240;x+=22) addBox(mapRoot,x,0.205,-4,2.5,0.035,0.28,yellowMat);
+addBox(mapRoot,-39.6,0.205,-13.55,540,0.035,0.22,whiteMat);
+addBox(mapRoot,-39.6,0.205,5.55,540,0.035,0.22,whiteMat);
+addBox(mapRoot,-188,0.04,37,112,0.28,48,concreteMat,'Station forecourt');
+for(let i=0;i<11;i++) addBox(mapRoot,-236+i*9,0.205,29,0.42,0.035,15,whiteMat);
+
+// Benzinlik ana binası ve ön cephesi.
+addBox(mapRoot,-188,0.08,88,82,0.42,50,concreteMat,'Station foundation');
+addBox(mapRoot,-188,7.1,88,67,14,35,wallMat,'Main gas station building');
+addBox(mapRoot,-188,14.25,88,70,0.9,38,roofMat,'Flat roof');
+addBox(mapRoot,-188,14.85,69.8,69,0.38,1.5,trimMat);
+addBox(mapRoot,-188,14.85,106.2,69,0.38,1.5,trimMat);
+addBox(mapRoot,-221.5,14.85,88,1.5,0.38,37,trimMat);
+addBox(mapRoot,-154.5,14.85,88,1.5,0.38,37,trimMat);
+addBox(mapRoot,-188,7.6,70.35,37,6.2,0.28,glassMat);
+addBox(mapRoot,-188,4.8,70.08,5.1,9.2,0.32,darkMetalMat);
+addBox(mapRoot,-188,4.8,69.88,4.2,8.2,0.12,glassMat);
+addBox(mapRoot,-207.5,7.6,70.05,0.35,6.5,0.55,trimMat);
+addBox(mapRoot,-168.5,7.6,70.05,0.35,6.5,0.55,trimMat);
+addBox(mapRoot,-188,11.1,69.95,40,0.38,0.55,trimMat);
+addSign(mapRoot,'RED MESA  /  FUEL',-188,17.9,69.4,22,5.5);
+
+// Kırmızı gölgelik, kolonlar ve yakıt pompaları.
+addBox(mapRoot,-188,12.1,53,88,1.35,25,canopyMat,'Fuel canopy');
+addBox(mapRoot,-188,11.36,53,88,0.22,25,trimMat);
+for(const x of [-228,-188,-148]) {
+  for(const z of [43,63]) {
+    addBox(mapRoot,x,5.7,z,1.05,11.4,1.05,trimMat);
+    addBox(mapRoot,x,0.3,z,2.4,0.5,2.4,darkMetalMat);
+  }
+}
+addBox(mapRoot,-188,12.95,53,88,0.28,1.2,trimMat);
+function createFuelPump(x,z) {
+  addBox(mapRoot,x,1.55,z,2.45,2.9,1.65,whiteMat);
+  addBox(mapRoot,x,3.12,z-0.04,1.6,0.72,0.09,darkMetalMat);
+  addBox(mapRoot,x,3.12,z-0.105,1.28,0.42,0.04,glassMat);
+  addBox(mapRoot,x-0.5,1.65,z-0.86,0.25,0.6,0.08,yellowMat);
+  const hose=new THREE.Mesh(new THREE.TorusGeometry(0.57,0.075,7,18,Math.PI*1.25),darkMetalMat);
+  hose.position.set(x+1.12,1.72,z-0.15); hose.rotation.z=Math.PI/2; mapRoot.add(hose);
+  addBox(mapRoot,x+1.2,1.12,z-0.83,0.16,0.7,0.16,darkMetalMat);
+}
+createFuelPump(-214,53);
+createFuelPump(-188,53);
+createFuelPump(-162,53);
+
+// Işık direkleri ve servis kapısı.
+for(const x of [-231,-145]) {
+  addCylinder(mapRoot,x,7,34,0.18,0.22,14,darkMetalMat,8);
+  addBox(mapRoot,x,14,34,3.2,0.18,0.7,darkMetalMat);
+  const lamp=new THREE.PointLight(0xffc27c,18,24,2);
+  lamp.position.set(x,13.5,34); mapRoot.add(lamp);
+}
+addBox(mapRoot,-222,5,88,0.3,9,6,darkMetalMat);
+addBox(mapRoot,-221.7,5,88,0.16,8,5.4,greenMat);
+
+// Jeneratör: oyuncunun bulacağı ana hedef.
+const generatorGroup=new THREE.Group();
+generatorGroup.name='Objective generator';
+generatorGroup.position.copy(GENERATOR_POSITION).divideScalar(MAP_SCALE);
+mapRoot.add(generatorGroup);
+addBox(generatorGroup,0,1.35,0,7.2,2.7,4.2,darkMetalMat);
+addBox(generatorGroup,0,2.95,0,6.2,0.32,3.5,rustMat);
+for(let x=-2.4;x<=2.41;x+=1.6) addBox(generatorGroup,x,1.4,-2.13,0.22,1.9,0.12,trimMat);
+addCylinder(generatorGroup,2.2,2.15,1.55,0.75,0.75,0.42,darkMetalMat,16).rotation.x=Math.PI/2;
+addCylinder(generatorGroup,-2.15,2.12,1.55,0.54,0.54,0.42,rustMat,16).rotation.x=Math.PI/2;
+addBox(generatorGroup,0,3.3,0,0.9,0.38,0.7,redLampMat);
+const genLight=new THREE.PointLight(0xff3928,6,10,2);
+genLight.position.set(0,4.1,0); generatorGroup.add(genLight);
+addBox(generatorGroup,0,0.42,0,8.6,0.45,5.4,concreteMat);
+
+// Hurda alanı: varil, tahta sandık, atık kutusu ve yol bariyerleri.
+function createBarrel(x,z,colorMat=rustMat) {
+  addCylinder(mapRoot,x,1.45,z,1.05,1.05,2.9,colorMat,14);
+  addCylinder(mapRoot,x,2.92,z,1.04,1.04,0.12,darkMetalMat,14);
+  addCylinder(mapRoot,x,0.12,z,1.04,1.04,0.12,darkMetalMat,14);
+  for(const y of [0.72,2.1]) {
+    const band=new THREE.Mesh(new THREE.TorusGeometry(1.06,0.07,6,18),darkMetalMat);
+    band.position.set(x,y,z); band.rotation.x=Math.PI/2; mapRoot.add(band);
+  }
+}
+function createCrate(x,y,z,size=3) {
+  addBox(mapRoot,x,y+size/2,z,size,size,size,woodMat);
+  for(let i=-1;i<=1;i++) addBox(mapRoot,x+i*size/3,y+size/2,z-size/2-0.035,0.16,size,0.08,darkMetalMat);
+}
+const barrelPositions=[[-247,80],[-240,93],[-231,84],[-220,102],[-211,111],[-202,105],[-194,116],[-181,106],[-170,98],[-157,108],[-149,91]];
+barrelPositions.forEach((p,i)=>createBarrel(p[0],p[1],i%3===0?greenMat:rustMat));
+createCrate(-238,0,90,4);
+createCrate(-226,0,115,3.2);
+createCrate(-205,0,124,3.5);
+createCrate(-165,0,118,3.2);
+addBox(mapRoot,-246,2.0,111,9,4,6,darkMetalMat,'Junk metal bin');
+addBox(mapRoot,-246,4.1,111,9.4,0.32,6.4,rustMat);
+addBox(mapRoot,-218,1.2,70,12,2.4,2.2,greenMat);
+addBox(mapRoot,-218,2.48,70,12.3,0.28,2.5,darkMetalMat);
+addBox(mapRoot,-181,1.0,132,9,2,3,concreteMat);
+addBox(mapRoot,-181,2.08,132,9.4,0.2,3.4,trimMat);
+
+// Çizgili yol bariyerleri.
+function createBarrier(x,z,rotation=0) {
+  const group=new THREE.Group(); group.position.set(x,0,z); group.rotation.y=rotation; mapRoot.add(group);
+  addBox(group,0,0.8,0,8,1.6,2,concreteMat);
+  for(let i=-3;i<=3;i+=2) {
+    const stripe=addBox(group,i,0.84,-1.03,0.72,1.35,0.08,yellowMat);
+    stripe.rotation.z=-0.35;
+  }
+}
+createBarrier(-254,66,0.08);
+createBarrier(-134,120,-0.15);
+createBarrier(-207,132,Math.PI/2);
+
+// Kuru araziye dağılmış kayalar ve çalılar; yol ve istasyon alanı açık bırakılır.
+const random=seededRandom(2026);
+for(let i=0;i<82;i++) {
+  const x=-300+random()*480;
+  const z=-164+random()*312;
+  const nearRoad=Math.abs(z+4)<15;
+  const nearShop=x>-250&&x<-125&&z>27&&z<139;
+  const nearSpawn=Math.hypot(x,z-43)<15;
+  if(nearRoad||nearShop||nearSpawn) continue;
+  const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(1,0),rockMat);
+  const size=0.8+random()*2.4;
+  rock.position.set(x,0.1+size*0.22,z);
+  rock.scale.set(size*1.4,size*0.58,size);
+  rock.rotation.set(random()*0.4,random()*Math.PI,random()*0.3);
+  mapRoot.add(rock);
+}
+for(let i=0;i<46;i++) {
+  const x=-300+random()*480;
+  const z=-164+random()*312;
+  if(Math.abs(z+4)<13 || (x>-250&&x<-125&&z>27&&z<139)) continue;
+  const shrub=new THREE.Group();
+  shrub.position.set(x,0,z);
+  for(let j=0;j<4;j++) {
+    const branch=addCylinder(shrub,0,0.45+j*0.06,0,0.055,0.12,1.25,greenMat,5);
+    branch.rotation.z=(random()-0.5)*1.1;
+    branch.rotation.x=(random()-0.5)*0.8;
+  }
+  mapRoot.add(shrub);
+}
+note.textContent='Harita hazır · Roblox yerleşimi ve özgün dokular yüklendi';
 
 // Çöl yıldızları
 const starGeometry = new THREE.BufferGeometry();
@@ -309,7 +531,7 @@ function finishGenerator() {
 }
 function tryInteract() {
   if (!gameActive || generatorFound) return;
-  const distance = Math.hypot(playerBody.position.x - 29,playerBody.position.z - 13);
+  const distance = Math.hypot(playerBody.position.x - GENERATOR_POSITION.x,playerBody.position.z - GENERATOR_POSITION.z);
   if (distance < 4) finishGenerator();
 }
 function toggleFlashlight() {
@@ -522,7 +744,7 @@ function hostHandleMessage(connection,message) {
       sendConnection(connection,{type:'room-full'}); connection.close(); return;
     }
     const initial=message.player||{};
-    const player={id:connection.peer,name:String(initial.name||'Gezgin').slice(0,16),x:0,y:0,z:0,yaw:0,pitch:0,flashlight:false};
+    const player={id:connection.peer,name:String(initial.name||'Gezgin').slice(0,16),x:SPAWN_POSITION.x,y:SPAWN_POSITION.y,z:SPAWN_POSITION.z,yaw:SPAWN_YAW,pitch:0,flashlight:false};
     updateRemotePlayer(player);
     sendConnection(connection,{type:'welcome',host:localPlayerState(),players:snapshotAllPlayers()});
     sendToAllGuests({type:'player-joined',player},connection.peer);
@@ -739,10 +961,10 @@ function animate() {
     movePlayer(strafe, forward, speed * delta);
 
     // Keep the player inside the playable area.
-    playerBody.position.x = THREE.MathUtils.clamp(playerBody.position.x, -45, 45);
-    playerBody.position.z = THREE.MathUtils.clamp(playerBody.position.z, -45, 45);
+    playerBody.position.x = THREE.MathUtils.clamp(playerBody.position.x, -69, 50);
+    playerBody.position.z = THREE.MathUtils.clamp(playerBody.position.z, -40, 38);
 
-    const nearGenerator = Math.hypot(playerBody.position.x - 29, playerBody.position.z - 13) < 4;
+    const nearGenerator = Math.hypot(playerBody.position.x - GENERATOR_POSITION.x, playerBody.position.z - GENERATOR_POSITION.z) < 4;
     document.getElementById('mobile-interact').classList.toggle('pressed',nearGenerator && !generatorFound);
     if (!generatorFound) {
       prompt.textContent = '[ E ] JENERATÖRÜ İNCELE';
