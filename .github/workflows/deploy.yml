@@ -246,6 +246,26 @@ jobs:
       - name: Publish RED MESA SON CIKIS web prototype
         run: |
           mkdir -p web/son-cikis/assets
+          mkdir -p web/son-cikis/assets/sfx/kenney-rpg-audio
+          SFX_BASE="https://raw.githubusercontent.com/rowink/CC0-Sounds-Web/main/public/sounds/kenney_rpgaudio/Audio"
+          for sound in \
+            footstep00 footstep01 footstep02 footstep03 footstep04 footstep05 footstep06 footstep07 footstep08 footstep09 \
+            doorOpen_1 doorOpen_2 doorClose_1 doorClose_2 \
+            cloth1 cloth2 clothBelt clothBelt2 bookOpen bookPlace1 bookPlace2 \
+            handleCoins handleCoins2 metalClick metalLatch
+          do
+            curl --fail --location --retry 3 --silent --show-error \
+              "$SFX_BASE/$sound.ogg" \
+              -o "web/son-cikis/assets/sfx/kenney-rpg-audio/$sound.ogg"
+            test -s "web/son-cikis/assets/sfx/kenney-rpg-audio/$sound.ogg"
+          done
+          cat > web/son-cikis/assets/sfx/kenney-rpg-audio/LICENSE.txt <<'EOF'
+          Kenney RPG Audio — Kenney
+          License: Creative Commons CC0 1.0 Universal
+          Official source: https://kenney.nl/assets/rpg-audio
+          License text: https://creativecommons.org/publicdomain/zero/1.0/
+          The downloaded OGG files are bundled with RED MESA as game sound effects.
+          EOF
           cp son-cikis/index.html web/son-cikis/index.html
           test -f web/son-cikis/assets/polymolly/manifest.json
           test -f web/son-cikis/assets/polymolly/gas-station-diner.json
