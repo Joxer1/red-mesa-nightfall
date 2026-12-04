@@ -98,7 +98,7 @@ camera.up.set(0, 1, 0);
 // pitchPivot handles vertical look; the camera stays attached to that pivot.
 const playerBody = new THREE.Object3D();
 const MAP_SCALE = 0.22;
-const SPAWN_POSITION = new THREE.Vector3(-188 * MAP_SCALE, 0, 63 * MAP_SCALE);
+const SPAWN_POSITION = new THREE.Vector3(-188 * MAP_SCALE, 0, 47.5 * MAP_SCALE);
 const SPAWN_YAW = Math.PI;
 const GENERATOR_POSITION = new THREE.Vector3(-145 * MAP_SCALE, 0, 103 * MAP_SCALE);
 playerBody.position.copy(SPAWN_POSITION);
@@ -251,12 +251,44 @@ function isBlockedAt(x,z) {
   }
   return false;
 }
+function pushOutOfColliders(startX,startZ) {
+  let x=startX,z=startZ;
+  // Depenetrate even if the player starts a frame inside an obstacle.
+  for(let pass=0;pass<8;pass++) {
+    let changed=false;
+    for(const box of collisionBoxes) {
+      const closestX=THREE.MathUtils.clamp(x,box.x-box.halfX,box.x+box.halfX);
+      const closestZ=THREE.MathUtils.clamp(z,box.z-box.halfZ,box.z+box.halfZ);
+      let dx=x-closestX,dz=z-closestZ;
+      let distance=Math.hypot(dx,dz);
+      if(distance>=PLAYER_RADIUS)continue;
+      if(distance<1e-5) {
+        // The centre is inside the rectangle: leave through its nearest side.
+        const exits=[
+          {distance:x-(box.x-box.halfX),x:box.x-box.halfX-PLAYER_RADIUS-0.012,z},
+          {distance:(box.x+box.halfX)-x,x:box.x+box.halfX+PLAYER_RADIUS+0.012,z},
+          {distance:z-(box.z-box.halfZ),x,z:box.z-box.halfZ-PLAYER_RADIUS-0.012},
+          {distance:(box.z+box.halfZ)-z,x,z:box.z+box.halfZ+PLAYER_RADIUS+0.012}
+        ];
+        exits.sort((a,b)=>a.distance-b.distance);
+        x=exits[0].x;z=exits[0].z;
+      } else {
+        const push=(PLAYER_RADIUS-distance)+0.012;
+        x+=(dx/distance)*push;
+        z+=(dz/distance)*push;
+      }
+      changed=true;
+    }
+    if(!changed)break;
+  }
+  return {x,z};
+}
 function resolvePlayerCollision(previousX,previousZ) {
-  const desiredX=playerBody.position.x, desiredZ=playerBody.position.z;
-  playerBody.position.x=previousX;
-  playerBody.position.z=previousZ;
-  if(!isBlockedAt(desiredX,previousZ)) playerBody.position.x=desiredX;
-  if(!isBlockedAt(playerBody.position.x,desiredZ)) playerBody.position.z=desiredZ;
+  const desiredX=playerBody.position.x,desiredZ=playerBody.position.z;
+  // Resolve each axis separately so the player can slide along walls.
+  let position=pushOutOfColliders(desiredX,previousZ);
+  position=pushOutOfColliders(position.x,desiredZ);
+  playerBody.position.set(position.x,playerBody.position.y,position.z);
 }
 function addSolidBox(parent,x,y,z,width,height,depth,material,name) {
   const mesh=addBox(parent,x,y,z,width,height,depth,material,name);
@@ -1236,30 +1268,49 @@ window.addEventListener('blur', () => {
 });
 
 const clock = new THREE.Clock();
+let walkBobTime=0;
+let walkBobAmount=0;
+let lastMoveDistance=0;
 function animate() {
   requestAnimationFrame(animate);
-  const delta = Math.min(clock.getDelta(), 0.05);
+  const delta=Math.min(clock.getDelta(),0.05);
+  lastMoveDistance=0;
 
-  if (gameActive || controls.isLocked) {
-    const speed = (keys.ShiftLeft || keys.ShiftRight || mobileSprint) ? 8 : 4.2;
-    const strafe = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + mobileMove.x;
-    const forward = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) - mobileMove.y;
+  if(gameActive || controls.isLocked) {
+    const sprinting=Boolean(keys.ShiftLeft||keys.ShiftRight||mobileSprint);
+    const speed=sprinting?8:4.2;
+    const strafe=(keys.KeyD?1:0)-(keys.KeyA?1:0)+mobileMove.x;
+    const forward=(keys.KeyW?1:0)-(keys.KeyS?1:0)-mobileMove.y;
     const previousX=playerBody.position.x,previousZ=playerBody.position.z;
     movePlayer(strafe,forward,speed*delta);
     playerBody.position.x=THREE.MathUtils.clamp(playerBody.position.x,-69,50);
     playerBody.position.z=THREE.MathUtils.clamp(playerBody.position.z,-40,38);
     resolvePlayerCollision(previousX,previousZ);
 
+    lastMoveDistance=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ);
+    const walking=lastMoveDistance>0.0005;
+    const bobTarget=walking?(sprinting?0.055:0.034):0;
+    walkBobAmount+=(bobTarget-walkBobAmount)*(1-Math.exp(-delta*12));
+    if(walking)walkBobTime+=delta*(sprinting?13.5:10.5);
+    camera.position.y=Math.sin(walkBobTime*2)*walkBobAmount;
+    camera.position.x=Math.cos(walkBobTime)*walkBobAmount*0.22;
+    camera.rotation.z=Math.sin(walkBobTime)*walkBobAmount*0.18;
+
     const interactionText=currentInteractionPrompt();
     document.getElementById('mobile-interact').classList.toggle('pressed',Boolean(interactionText));
     prompt.textContent=interactionText;
     prompt.style.display=interactionText?'block':'none';
     updateSlidingDoor(delta);
+  } else {
+    walkBobAmount*=Math.exp(-delta*12);
+    camera.position.y=Math.sin(walkBobTime*2)*walkBobAmount;
+    camera.position.x=Math.cos(walkBobTime)*walkBobAmount*0.22;
+    camera.rotation.z=Math.sin(walkBobTime)*walkBobAmount*0.18;
   }
 
   sendOnlineState(performance.now());
   smoothRemotePlayers(delta);
-  renderer.render(scene, camera);
+  renderer.render(scene,camera);
 }
 animate();
 
