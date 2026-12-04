@@ -2906,7 +2906,7 @@ function animate() {
     }else footstepDistance=0;
     updatePlayerRig(delta,moved,sprinting);
 
-    const interactionText=currentInteractionPrompt();
+    const interactionText=posZoomActive?'[ ESC ] POS YAKIN GÖRÜNÜMÜNDEN ÇIK':currentInteractionPrompt();
     document.getElementById('mobile-interact').classList.toggle('pressed',Boolean(interactionText));
     prompt.textContent=interactionText;
     prompt.style.display=interactionText?'block':'none';
