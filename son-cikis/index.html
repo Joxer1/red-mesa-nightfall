@@ -572,7 +572,7 @@ function removeLegacyCheckoutHardware(root,topSurface){
     const center=localBox.getCenter(new THREE.Vector3());
     const sitsOnCounter=localBox.min.y>=topSurface.y-0.025;
     const namedDevice=/(cash.?register|register.?unit|old.?pos|legacy.?pos|monitor|display|terminal|barcode.?scanner|scanner.?unit|checkout.?device|cash.?machine)/i.test(name);
-    const compactHardware=sitsOnCounter && center.y>topSurface.y+0.085 && size.x<1.35 && size.z<0.95 && size.y>0.08;
+    const compactHardware=localBox.min.y>=topSurface.y-0.12 && center.y>topSurface.y+0.085 && size.x<1.8 && size.z<1.15 && size.y>0.08;
     if(namedDevice || compactHardware)node.visible=false;
   });
 }
@@ -611,7 +611,7 @@ function fitProductOnSurface(product,targetX,targetY,targetZ,maxWidth,maxDepth,m
   product.updateMatrixWorld(true);
   const fittedBounds=new THREE.Box3().setFromObject(product);
   const center=fittedBounds.getCenter(new THREE.Vector3());
-  product.position.set(targetX-center.x,targetY-fittedBounds.min.y+0.012,targetZ-center.z);
+  product.position.set(targetX-center.x,targetY-fittedBounds.min.y+0.004,targetZ-center.z);
   product.updateMatrixWorld(true);
 }
 function placeModel(instance,item) {
@@ -1687,7 +1687,7 @@ function createCheckoutShoppingBag(){
   const bagX=surface.minX+bagWidth*0.62;
   const bagZ=checkoutCashierSide*(depth*0.5-bagDepth*0.58);
   const root=new THREE.Group();root.name='Kraft cardboard shopping bag';
-  root.position.copy(rotateLocalPoint(checkoutPosition,checkoutRotation,new THREE.Vector3(bagX,surface.y+0.018,bagZ)));
+  root.position.copy(rotateLocalPoint(checkoutPosition,checkoutRotation,new THREE.Vector3(bagX,surface.y+0.004,bagZ)));
   root.rotation.y=checkoutRotation;worldMapRoot.add(root);
   const kraft=new THREE.MeshStandardMaterial({color:0xb47b48,roughness:1,flatShading:true});
   const folded=new THREE.MeshStandardMaterial({color:0x956038,roughness:1,flatShading:true});
@@ -1724,7 +1724,7 @@ function putScannedProductIntoBag(item){
   const x=(column-0.5)*0.17,z=(row-0.5)*0.115;
   item.mesh.parent?.remove(item.mesh);
   item.mesh.userData.displayYaw=(slot%2)*0.18;
-  fitProductOnSurface(item.mesh,x,0.035,z,0.17,0.12,0.29);
+  fitProductOnSurface(item.mesh,x,0.024,z,0.17,0.12,0.29);
   checkoutBagGroup.add(item.mesh);
   item.mesh.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
   return true;
@@ -1765,7 +1765,7 @@ function spawnCheckoutOrderProducts(order){
   const cellWidth=trayWidth/columns;
   const cellDepth=Math.min(0.22,usableDepth/Math.max(1,rows));
   const centerZ=(surface.minZ+surface.maxZ)*0.5;
-  const surfaceY=surface.y+0.028;
+  const surfaceY=surface.y+0.004;
   let slot=0,lineIndex=0;
   for(const line of order.items){
     const match=String(line).match(/^\s*(\d+)\s*[×x]\s*(.+)$/i);
