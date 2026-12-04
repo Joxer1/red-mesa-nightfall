@@ -51,7 +51,7 @@
 #shift-panel-actions button{margin:0;padding:10px 13px;font-size:11px;letter-spacing:1px}
 #shift-panel-hint{margin-top:10px;color:#9c907e;font-size:10px}
 @media(max-width:600px){#shift-hud{top:44px;right:8px;width:205px;padding:8px 10px;font-size:10px}#shift-panel{bottom:16%;padding:14px}#shift-panel h2{font-size:15px}#shift-panel-copy{font-size:12px}#shift-panel-actions button{padding:9px 10px;font-size:10px}}
-</style></head><body><div id="title">RED MESA <span style="color:#77634e">/</span> SON ÇIKIŞ</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>E — ETKİLEŞİM<br>1-5 — PARA ÜSTÜ<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><div id="net-hud">
+</style></head><body><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>E — ETKİLEŞİM<br>1-5 — PARA ÜSTÜ<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><div id="net-hud">
   <div><strong>RED MESA ONLINE</strong></div>
   <div id="net-hud-line">Bağlantı hazırlanıyor...</div>
   <div>ODA: <span id="room-code-display">------</span></div>
@@ -798,9 +798,11 @@ function closeShiftPanel(){
   shiftState.panelMode='';
   shiftPanelElement.style.display='none';
   shiftPanelActions.replaceChildren();
+  if(gameActive && !isTouchDevice() && !controls.isLocked)controls.lock();
 }
 function showShiftPanel(mode,title,copy,actions,hint){
   shiftState.panelMode=mode;
+  if(!isTouchDevice() && controls.isLocked)controls.unlock();
   shiftPanelTitle.textContent=title;
   shiftPanelCopy.textContent=copy;
   shiftPanelHint.textContent=hint||'Seçim için düğmeye tıkla veya klavye kısayolunu kullan.';
@@ -1450,6 +1452,7 @@ controls.addEventListener('lock', () => {
 });
 
 controls.addEventListener('unlock', () => {
+  if(shiftState.panelMode){gameActive=true;return;}
   if (!isTouchDevice()) {
     gameActive = false;
     startScreen.style.display = 'grid';
