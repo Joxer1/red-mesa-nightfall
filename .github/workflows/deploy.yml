@@ -116,53 +116,115 @@ jobs:
           items=layout.get("items",[])
           cast=layout.get("cast",[])
           part_ids=sorted({x.get("part") for x in items if x.get("part") and x.get("part")!="human"})
-          generator_search,_=tool("search_assets",{"query":"generator","tier":"free","limit":12},3)
-          generator_assets=generator_search.get("assets",generator_search.get("results",[]))
-          if not generator_assets and isinstance(generator_search.get("items"),list): generator_assets=generator_search["items"]
-          print("GENERATOR CATALOG",json.dumps(generator_assets,ensure_ascii=False)[:8000])
-          generator_pick=next((a for a in generator_assets if "generator" in str(a.get("id","")).lower()),None)
-          if generator_pick:
-              generator_id=generator_pick["id"]
-              part_ids=sorted(set(part_ids+[generator_id]))
-          else:
-              generator_id=None
           char_ids=sorted({x.get("char") for x in cast if x.get("char")})
-          # Replace the scene's generic cashier proxy with a dedicated fully rigged cashier.
           if "cashier" not in char_ids: char_ids.append("cashier")
-          print(f"Scene has {len(items)} props, {len(part_ids)} unique low-poly assets, {len(cast)} character placements, {len(char_ids)} rigged character types")
-
-          manifest={"kit":"gas-station-diner","license":"Poly Molly Free License","license_url":"https://polymolly.dev/license","layout":"gas-station-diner.json","parts":{},"characters":{}}
-          manifest["generator_asset_id"]=generator_id
+          published_base="https://joxer1.github.io/red-mesa-nightfall/son-cikis/assets/polymolly/"
+          old_manifest={}
+          try:
+              req=urllib.request.Request(published_base+"manifest.json",headers={"User-Agent":HEADERS["User-Agent"]})
+              with urllib.request.urlopen(req,timeout=35) as response:
+                  old_manifest=json.loads(response.read().decode("utf-8"))
+              print("Reusing last published asset library",len(old_manifest.get("parts",{})),"models",len(old_manifest.get("characters",{})),"characters")
+          except Exception as exc:
+              print("Published asset cache unavailable; assets will be built again:",exc)
+          manifest={"kit":"gas-station-diner","license":"Poly Molly Free License","license_url":"https://polymolly.dev/license","layout":"gas-station-diner.json","parts":{},"characters":{},"generator_asset_id":None}
           request_id=10
           failed=[]
+
+          def reuse_assets(source, destination, source_base, label):
+              if not source: return False
+              try:
+                  url=source_base+source["file"]
+                  size=download(url,destination)
+                  return size
+              except Exception as exc:
+                  print("CACHE MISS",label,exc)
+                  return False
+
+          # Reuse all already-verified licensed GLBs from the previous deployment;
+          # only missing files are rebuilt. This keeps map iteration fast.
           for index,asset_id in enumerate(part_ids,1):
+              old=old_manifest.get("parts",{}).get(asset_id)
+              file_name=f"models/{asset_id}.glb"
+              cached=reuse_assets(old,MODELS/f"{asset_id}.glb",published_base,asset_id)
+              if cached:
+                  entry=dict(old);entry["file"]=file_name;entry["bytes"]=cached
+                  manifest["parts"][asset_id]=entry
+                  print(f"[{index}/{len(part_ids)}] MODEL CACHE {asset_id}: {cached:,} bytes",flush=True)
+                  continue
               request_id+=1
               try:
                   built,_=tool("build_asset",{"id":asset_id,"format":"glb"},request_id)
                   url=built.get("url")
                   if not url: raise RuntimeError(f"No GLB URL: {built}")
                   size=download(url,MODELS/f"{asset_id}.glb")
-                  manifest["parts"][asset_id]={"file":f"models/{asset_id}.glb","bytes":size,"displayName":built.get("displayName",asset_id),"size_m":built.get("size_m"),"colliders":built.get("colliders",[]),"sockets":built.get("sockets",[]),"tier":built.get("tier","free")}
-                  print(f"[{index}/{len(part_ids)}] MODEL OK {asset_id}: {size:,} bytes",flush=True)
+                  manifest["parts"][asset_id]={"file":file_name,"bytes":size,"displayName":built.get("displayName",asset_id),"size_m":built.get("size_m"),"colliders":built.get("colliders",[]),"sockets":built.get("sockets",[]),"tier":built.get("tier","free")}
+                  print(f"[{index}/{len(part_ids)}] MODEL BUILD {asset_id}: {size:,} bytes",flush=True)
               except Exception as exc:
                   failed.append(("model",asset_id,str(exc)))
                   print(f"[{index}/{len(part_ids)}] MODEL FAILED {asset_id}: {exc}",flush=True)
-              time.sleep(3.2)
+
           for index,char_id in enumerate(char_ids,1):
+              old=old_manifest.get("characters",{}).get(char_id)
+              file_name=f"characters/{char_id}.glb"
+              cached=reuse_assets(old,CHARS/f"{char_id}.glb",published_base,char_id)
+              if cached:
+                  entry=dict(old);entry["file"]=file_name;entry["bytes"]=cached
+                  manifest["characters"][char_id]=entry
+                  print(f"[{index}/{len(char_ids)}] CHARACTER CACHE {char_id}: {cached:,} bytes",flush=True)
+                  continue
               request_id+=1
               try:
                   built,_=tool("build_character",{"id":char_id,"clips":["idle","walk","run","wave"],"format":"glb"},request_id)
                   url=built.get("url")
                   if not url: raise RuntimeError(f"No rigged GLB URL: {built}")
                   size=download(url,CHARS/f"{char_id}.glb")
-                  manifest["characters"][char_id]={"file":f"characters/{char_id}.glb","bytes":size,"displayName":built.get("displayName",char_id),"size_m":built.get("size_m"),"rig":built.get("rig"),"colliders":built.get("colliders",[]),"licence":built.get("licence")}
-                  print(f"[{index}/{len(char_ids)}] CHARACTER OK {char_id}: {size:,} bytes; clips={built.get('rig',{}).get('clips',[])}",flush=True)
+                  manifest["characters"][char_id]={"file":file_name,"bytes":size,"displayName":built.get("displayName",char_id),"size_m":built.get("size_m"),"rig":built.get("rig"),"colliders":built.get("colliders",[]),"licence":built.get("licence")}
+                  print(f"[{index}/{len(char_ids)}] CHARACTER BUILD {char_id}: {size:,} bytes",flush=True)
               except Exception as exc:
                   failed.append(("character",char_id,str(exc)))
                   print(f"[{index}/{len(char_ids)}] CHARACTER FAILED {char_id}: {exc}",flush=True)
-              time.sleep(3.2)
 
-          license_text="""POLY MOLLY FREE LICENSE
+          # Rebuild the most important environment assets using the exact dimensions
+          # and settings authored in the sample scene. The old default recipes were
+          # tiny (e.g. road 6x2 m and ground 2x2 m), which left large visual gaps.
+          def first_item(part, predicate=lambda x: True):
+              return next(x for x in items if x.get("part")==part and predicate(x))
+          variants=[
+              ("road-tile","road-tile",first_item("road-tile")),
+              ("ground-tile","ground-tile",first_item("ground-tile",lambda x:x.get("params",{}).get("surface")=="gravel")),
+              ("ground-tile-grass","ground-tile",first_item("ground-tile",lambda x:x.get("params",{}).get("surface")=="grass")),
+              ("kerb","kerb",first_item("kerb")),
+              ("shelf-unit","shelf-unit",first_item("shelf-unit")),
+              ("convenience-store","convenience-store",first_item("convenience-store")),
+              ("diner-building","diner-building",first_item("diner-building")),
+              ("fuel-canopy","fuel-canopy",first_item("fuel-canopy")),
+              ("fridge-cooler","fridge-cooler",first_item("fridge-cooler")),
+              ("car-wash","car-wash",first_item("car-wash"))
+          ]
+          for variant_key,asset_id,item in variants:
+              request_id+=1
+              try:
+                  params=item.get("params",{})
+                  built,_=tool("build_asset",{"id":asset_id,"params":params,"format":"glb"},request_id)
+                  url=built.get("url")
+                  if not url: raise RuntimeError(f"No parameterized GLB URL: {built}")
+                  file_name=f"models/{variant_key}.glb"
+                  size=download(url,MODELS/f"{variant_key}.glb")
+                  manifest["parts"][variant_key]={
+                      "file":file_name,"bytes":size,"displayName":built.get("displayName",variant_key),
+                      "size_m":built.get("size_m"),"colliders":built.get("colliders",[]),
+                      "sockets":built.get("sockets",[]),"params":params,"source_part":asset_id,
+                      "tier":"free"
+                  }
+                  print(f"PARAMETERIZED MODEL OK {variant_key}: {size:,} bytes · {built.get('size_m')}",flush=True)
+              except Exception as exc:
+                  failed.append(("variant",variant_key,str(exc)))
+                  print(f"PARAMETERIZED MODEL FAILED {variant_key}: {exc}",flush=True)
+                  # Preserve a usable file path to the base model if the variant build fails.
+                  if variant_key=="ground-tile-grass" and "ground-tile" in manifest["parts"]:
+                      manifest["parts"][variant_key]=dict(manifest["parts"]["ground-tile"])
+                    license_text="""POLY MOLLY FREE LICENSE
           https://polymolly.dev/license
           All low-poly models, packs, rigged characters and bundled animation clips used by RED MESA: SON CIKIS are licensed for commercial and non-commercial use.
           Permission includes use, modification, conversion, combination and distribution embedded in the finished game; no attribution is required.
