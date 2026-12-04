@@ -1252,53 +1252,62 @@ function createStaffRoom(models,manifest){
 function createOpenStockCarton(){
   const carton=new THREE.Group();
   carton.name='Open cardboard restock carton';
-  const cardboard=new THREE.MeshStandardMaterial({color:0x9b6940,roughness:1,flatShading:true});
-  const inner=new THREE.MeshStandardMaterial({color:0x4a3020,roughness:1,flatShading:true});
+  const cardboard=new THREE.MeshStandardMaterial({color:0xa87443,roughness:1,flatShading:true});
+  const inner=new THREE.MeshStandardMaterial({color:0x6a482f,roughness:1,flatShading:true,side:THREE.DoubleSide});
+  const liner=new THREE.MeshStandardMaterial({color:0x49301f,roughness:1,flatShading:true,side:THREE.DoubleSide});
   const addPanel=(w,h,d,x,y,z,material=cardboard)=>{
     const panel=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
     panel.position.set(x,y,z);panel.castShadow=true;panel.receiveShadow=true;carton.add(panel);
     return panel;
   };
-  addPanel(0.92,0.09,0.72,0,0.045,0,inner);
-  addPanel(0.92,0.34,0.07,0,0.245,-0.325);
-  addPanel(0.92,0.34,0.07,0,0.245,0.325);
-  addPanel(0.07,0.34,0.58,-0.425,0.245,0);
-  addPanel(0.07,0.34,0.58,0.425,0.245,0);
-  const flapA=addPanel(0.92,0.035,0.22,0,0.39,-0.44);
-  const flapB=addPanel(0.92,0.035,0.22,0,0.39,0.44);
+  // A thicker dark bottom sits above the floor/pallet, so the carton interior cannot show through.
+  addPanel(0.92,0.12,0.72,0,0.06,0,inner);
+  addPanel(0.86,0.018,0.66,0,0.123,0,liner);
+  addPanel(0.92,0.36,0.07,0,0.30,-0.325);
+  addPanel(0.92,0.36,0.07,0,0.30,0.325);
+  addPanel(0.07,0.36,0.58,-0.425,0.30,0);
+  addPanel(0.07,0.36,0.58,0.425,0.30,0);
+  const flapA=addPanel(0.92,0.035,0.22,0,0.49,-0.44);
+  const flapB=addPanel(0.92,0.035,0.22,0,0.49,0.44);
   flapA.rotation.x=-0.18;flapB.rotation.x=0.18;
+  carton.userData.innerFloorY=0.132;
   return carton;
 }
 function createStockSupply(models){
   if(stockSupplyGroup)worldMapRoot.remove(stockSupplyGroup);
-  stockSupplyGroup=new THREE.Group();stockSupplyGroup.name='Movable open stock cartons';worldMapRoot.add(stockSupplyGroup);
+  stockSupplyGroup=new THREE.Group();stockSupplyGroup.name='Staff room delivery cartons';worldMapRoot.add(stockSupplyGroup);
   stockSupplyGroup.position.copy(stockSupplyPosition||new THREE.Vector3());
-  stockSupplyGroup.rotation.y=storeRotation;
+  stockSupplyGroup.rotation.y=staffRoomRotation||storeRotation;
   stockSupplyMeshes=[];stockSupplyCrates=[];
   if(!stockSupplyPosition)return;
-  const cratePlacements=[[0,0,0],[1.18,0,0],[0.58,0,1.02]];
+  const cratePlacements=[[-1.02,0,0],[0,0,0],[1.02,0,0]];
   const productKinds=['product-bottle','product-bag','product-box','product-bottle','product-box','product-bag'];
-  const itemSlots=[[-0.25,0.22,-0.17],[0,0.22,-0.17],[0.25,0.22,-0.17],[-0.25,0.22,0.16],[0,0.22,0.16],[0.25,0.22,0.16]];
+  const itemSlots=[[-0.25,-0.17],[0,-0.17],[0.25,-0.17],[-0.25,0.16],[0,0.16],[0.25,0.16]];
   for(let i=0;i<shiftState.boxCount;i++){
     const crateRoot=new THREE.Group();crateRoot.name='Movable open stock carton '+(i+1);
-    crateRoot.position.set(...cratePlacements[i%cratePlacements.length]);
+    crateRoot.position.set(cratePlacements[i][0],0,cratePlacements[i][2]);
     crateRoot.add(createOpenStockCarton());
     const items=[];
     for(let slot=0;slot<productKinds.length;slot++){
       const kind=productKinds[slot],source=models?.get(kind);
       if(!source)continue;
       const product=source.scene.clone(true);
-      product.scale.setScalar(kind==='product-box'?0.78:0.72);
-      product.position.set(...itemSlots[slot]);
+      product.scale.setScalar(kind==='product-box'?0.70:0.64);
+      product.position.set(itemSlots[slot][0],0,itemSlots[slot][1]);
       product.rotation.y=(slot%3)*0.22;
-      product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
       crateRoot.add(product);
+      product.updateMatrixWorld(true);
+      const bounds=new THREE.Box3().setFromObject(product);
+      // Raise the model until its lowest point rests just above the carton liner.
+      product.position.y+=0.145-bounds.min.y;
+      product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
       items.push({kind,mesh:product});
     }
     stockSupplyGroup.add(crateRoot);
     stockSupplyCrates.push({root:crateRoot,items});
     stockSupplyMeshes.push(crateRoot);
   }
+  updateStaffStockMonitor(true);
 }
 function nearestStockCrate(maxDistance=2.7){
   let nearest=null,best=maxDistance;
@@ -1689,19 +1698,11 @@ async function loadPolyMollyScene() {
     makePlayerAvatar(characters,selectedCharacterId,selectedOutfitColor);
 
     if(storePosition){
-      if(shelfInteractionPoints.length){
-        const shelfCentre=shelfInteractionPoints.reduce((sum,shelf)=>{
-          sum.x+=shelf.x;sum.z+=shelf.z;return sum;
-        },{x:0,z:0});
-        shelfCentre.x/=shelfInteractionPoints.length;
-        shelfCentre.z/=shelfInteractionPoints.length;
-        const registerX=checkoutPosition?.x??storePosition.x;
-        const registerZ=checkoutPosition?.z??storePosition.z;
-        const awayX=shelfCentre.x-registerX,awayZ=shelfCentre.z-registerZ;
-        const length=Math.hypot(awayX,awayZ)||1;
-        stockSupplyPosition=new THREE.Vector3(shelfCentre.x+awayX/length*1.15,0.03,shelfCentre.z+awayZ/length*1.15);
+      createStaffRoom(models,manifest);
+      if(staffStockCratePosition){
+        stockSupplyPosition=staffStockCratePosition.clone();
       }else{
-        stockSupplyPosition=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(-3.4,0.03,0.6));
+        stockSupplyPosition=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(-3.4,0.175,-0.5));
       }
       createStockSupply(models);
       if(trashPoints.length===0){
