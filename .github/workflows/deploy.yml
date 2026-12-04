@@ -227,6 +227,27 @@ jobs:
                   # Preserve a usable file path to the base model if the variant build fails.
                   if variant_key=="ground-tile-grass" and "ground-tile" in manifest["parts"]:
                       manifest["parts"][variant_key]=dict(manifest["parts"]["ground-tile"])
+          # Add a matching low-poly staff-room shell from the Corner Shop pack.
+          # The open front joins the existing rear service door; the shell is placed at runtime
+          # from the convenience-store model's measured back-wall bounds.
+          request_id+=1
+          try:
+              built,_=tool("build_asset",{"id":"shop-shell","format":"glb"},request_id)
+              url=built.get("url")
+              if not url: raise RuntimeError(f"No staff-room GLB URL: {built}")
+              file_name="models/staff-room-shell.glb"
+              size=download(url,MODELS/"staff-room-shell.glb")
+              manifest["parts"]["staff-room-shell"]={
+                  "file":file_name,"bytes":size,"displayName":built.get("displayName","Staff Room Shell"),
+                  "size_m":built.get("size_m"),"colliders":built.get("colliders",[]),
+                  "sockets":built.get("sockets",[]),"tier":built.get("tier","free"),
+                  "source_part":"shop-shell","purpose":"integrated staff and stock room"
+              }
+              print(f"STAFF ROOM SHELL OK: {size:,} bytes · {built.get('size_m')}",flush=True)
+          except Exception as exc:
+              failed.append(("staff-room","shop-shell",str(exc)))
+              print(f"STAFF ROOM SHELL FAILED: {exc}",flush=True)
+
           license_text="""POLY MOLLY FREE LICENSE
           https://polymolly.dev/license
           All low-poly models, packs, rigged characters and bundled animation clips used by RED MESA: SON CIKIS are licensed for commercial and non-commercial use.
@@ -247,7 +268,9 @@ jobs:
         run: |
           mkdir -p web/son-cikis/assets
           mkdir -p web/son-cikis/assets/sfx/kenney-rpg-audio
-          SFX_BASE="https://raw.githubusercontent.com/rowink/CC0-Sounds-Web/main/public/sounds/kenney_rpgaudio/Audio"
+          SFX_BASE="https://raw.githubusercontent.com/rowink/CC0-Sounds-Web/main/public/sounds"
+          mkdir -p web/son-cikis/assets/sfx/cc0
+          # Kenney RPG audio (CC0)
           for sound in \
             footstep00 footstep01 footstep02 footstep03 footstep04 footstep05 footstep06 footstep07 footstep08 footstep09 \
             doorOpen_1 doorOpen_2 doorClose_1 doorClose_2 \
@@ -255,16 +278,64 @@ jobs:
             handleCoins handleCoins2 metalClick metalLatch
           do
             curl --fail --location --retry 3 --silent --show-error \
-              "$SFX_BASE/$sound.ogg" \
+              "$SFX_BASE/kenney_rpgaudio/Audio/$sound.ogg" \
               -o "web/son-cikis/assets/sfx/kenney-rpg-audio/$sound.ogg"
             test -s "web/son-cikis/assets/sfx/kenney-rpg-audio/$sound.ogg"
           done
+          # Separate CC0 recordings: concrete walking, running, barcode beep, UI clicks,
+          # automatic sliding-door motor, light switch and cardboard handling.
+          while IFS='|' read -r dest source
+          do
+            [ -n "$dest" ] || continue
+            curl --fail --location --retry 3 --silent --show-error \
+              "$SFX_BASE/$source" \
+              -o "web/son-cikis/assets/sfx/cc0/$dest"
+            test -s "web/son-cikis/assets/sfx/cc0/$dest"
+          done <<'SOUND_FILES'
+          walk_concrete_01.ogg|kenney_impactsounds/Audio/footstep_concrete_000.ogg
+          walk_concrete_02.ogg|kenney_impactsounds/Audio/footstep_concrete_001.ogg
+          walk_concrete_03.ogg|kenney_impactsounds/Audio/footstep_concrete_002.ogg
+          walk_concrete_04.ogg|kenney_impactsounds/Audio/footstep_concrete_003.ogg
+          walk_concrete_05.ogg|kenney_impactsounds/Audio/footstep_concrete_004.ogg
+          run_gravel_01.wav|Essentials_Series_NOX_SOUND/Footsteps_Essentials_NOX_SOUND/Footsteps_Gravel/Footsteps_Gravel_Run/Footsteps_Gravel_Run_01.wav
+          run_gravel_02.wav|Essentials_Series_NOX_SOUND/Footsteps_Essentials_NOX_SOUND/Footsteps_Gravel/Footsteps_Gravel_Run/Footsteps_Gravel_Run_02.wav
+          run_gravel_03.wav|Essentials_Series_NOX_SOUND/Footsteps_Essentials_NOX_SOUND/Footsteps_Gravel/Footsteps_Gravel_Run/Footsteps_Gravel_Run_03.wav
+          run_gravel_04.wav|Essentials_Series_NOX_SOUND/Footsteps_Essentials_NOX_SOUND/Footsteps_Gravel/Footsteps_Gravel_Run/Footsteps_Gravel_Run_04.wav
+          run_gravel_05.wav|Essentials_Series_NOX_SOUND/Footsteps_Essentials_NOX_SOUND/Footsteps_Gravel/Footsteps_Gravel_Run/Footsteps_Gravel_Run_05.wav
+          run_gravel_06.wav|Essentials_Series_NOX_SOUND/Footsteps_Essentials_NOX_SOUND/Footsteps_Gravel/Footsteps_Gravel_Run/Footsteps_Gravel_Run_06.wav
+          run_gravel_07.wav|Essentials_Series_NOX_SOUND/Footsteps_Essentials_NOX_SOUND/Footsteps_Gravel/Footsteps_Gravel_Run/Footsteps_Gravel_Run_07.wav
+          run_gravel_08.wav|Essentials_Series_NOX_SOUND/Footsteps_Essentials_NOX_SOUND/Footsteps_Gravel/Footsteps_Gravel_Run/Footsteps_Gravel_Run_08.wav
+          run_gravel_09.wav|Essentials_Series_NOX_SOUND/Footsteps_Essentials_NOX_SOUND/Footsteps_Gravel/Footsteps_Gravel_Run/Footsteps_Gravel_Run_09.wav
+          run_gravel_10.wav|Essentials_Series_NOX_SOUND/Footsteps_Essentials_NOX_SOUND/Footsteps_Gravel/Footsteps_Gravel_Run/Footsteps_Gravel_Run_10.wav
+          scan_beep_01.ogg|50-CC0-retro-synth-SFX/synth_beep_01.ogg
+          scan_beep_02.ogg|50-CC0-retro-synth-SFX/synth_beep_02.ogg
+          scan_beep_03.ogg|50-CC0-retro-synth-SFX/synth_beep_03.ogg
+          ui_click_01.ogg|kenney_uiaudio/Audio/click1.ogg
+          ui_click_02.ogg|kenney_uiaudio/Audio/click2.ogg
+          ui_click_03.ogg|kenney_uiaudio/Audio/click3.ogg
+          switch_01.ogg|100-CC0-SFX/switch_01.ogg
+          switch_02.ogg|100-CC0-SFX/switch_02.ogg
+          slide_start_01.ogg|warfork-cc0/sounds/movers/door_start.ogg
+          slide_start_02.ogg|warfork-cc0/sounds/movers/door_start2.ogg
+          slide_stop.ogg|warfork-cc0/sounds/movers/door_stop.ogg
+          paper_01.ogg|100-CC0-SFX/paper_01.ogg
+          paper_02.ogg|100-CC0-SFX/paper_02.ogg
+          paper_03.ogg|100-CC0-SFX/paper_03.ogg
+          metal_button_01.ogg|100-CC0-SFX/metal_01.ogg
+          metal_button_02.ogg|100-CC0-SFX/metal_02.ogg
+          SOUND_FILES
           cat > web/son-cikis/assets/sfx/kenney-rpg-audio/LICENSE.txt <<'EOF'
           Kenney RPG Audio — Kenney
           License: Creative Commons CC0 1.0 Universal
           Official source: https://kenney.nl/assets/rpg-audio
           License text: https://creativecommons.org/publicdomain/zero/1.0/
-          The downloaded OGG files are bundled with RED MESA as game sound effects.
+          EOF
+          cat > web/son-cikis/assets/sfx/cc0/LICENSE.txt <<'EOF'
+          CC0 SOUND EFFECTS
+          All audio files in the upstream collection are dedicated to the public domain under CC0 1.0.
+          Source repository: https://github.com/rowink/CC0-Sounds-Web
+          License text: https://creativecommons.org/publicdomain/zero/1.0/
+          The sounds are bundled here as game effects.
           EOF
           cp son-cikis/index.html web/son-cikis/index.html
           test -f web/son-cikis/assets/polymolly/manifest.json
