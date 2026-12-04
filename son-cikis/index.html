@@ -242,20 +242,29 @@ worldMapRoot.name='Poly Molly gas station scene';
 scene.add(worldMapRoot);
 
 function registerColliderAt(position,rotation,collider) {
-  if(!collider || collider.type!=='box' || !collider.center || !collider.size) return;
+  if(!collider || !collider.center)return;
   const label=String(collider.name||'').toLowerCase();
-  if(/floor|ground|walk_top|road_surface|marking|deck|base_floor/.test(label)) return;
-  const y0=collider.center.y-collider.size.y/2;
-  const y1=collider.center.y+collider.size.y/2;
-  if(y1<0.16 || y0>PLAYER_HEIGHT+0.25) return;
-  const c=Math.cos(rotation),s=Math.sin(rotation);
+  if(/floor|ground|walk_top|road_surface|marking|deck|base_floor/.test(label))return;
+  let size=collider.size;
+  if(collider.type==='capsule') {
+    const r=Number(collider.radius||0.25);
+    const h=Number(collider.height||1.7);
+    size={x:r*2,y:h,z:r*2};
+  }
+  if(collider.type==='sphere') {
+    const r=Number(collider.radius||0.25);
+    size={x:r*2,y:r*2,z:r*2};
+  }
+  if(!size)return;
+  const y0=collider.center.y-size.y/2;
+  const y1=collider.center.y+size.y/2;
+  if(y1<0.16 || y0>PLAYER_HEIGHT+0.25)return;
+  const c=Math.cos(rotation),ss=Math.sin(rotation);
   const lx=collider.center.x,lz=collider.center.z;
-  const cx=position.x+lx*c+lz*s;
-  const cz=position.z-lx*s+lz*c;
-  const halfX=(Math.abs(c)*collider.size.x+Math.abs(s)*collider.size.z)/2;
-  const halfZ=(Math.abs(s)*collider.size.x+Math.abs(c)*collider.size.z)/2;
-  // Leave the automatic store front doorway open; the glass panels themselves
-  // are animated as the player interacts with them.
+  const cx=position.x+lx*c+lz*ss;
+  const cz=position.z-lx*ss+lz*c;
+  const halfX=(Math.abs(c)*size.x+Math.abs(ss)*size.z)/2;
+  const halfZ=(Math.abs(ss)*size.x+Math.abs(c)*size.z)/2;
   if(label==='front' && collider.__part==='convenience-store') {
     const doorHalf=1.25;
     const sideHalf=Math.max(0.35,(halfX-doorHalf)/2);
@@ -554,6 +563,22 @@ async function loadPolyMollyScene() {
     if(storePosition) {
       const spawn=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,7.2));
       SPAWN_POSITION.copy(spawn);SPAWN_YAW=storeRotation;
+      const generatorAssetId=manifest.generator_asset_id;
+      const generatorModel=generatorAssetId?models.get(generatorAssetId):null;
+      const generatorEntry=generatorAssetId?manifest.parts?.[generatorAssetId]:null;
+      if(generatorModel && generatorEntry) {
+        const generatorPlacement={
+          id:'objective-generator',
+          position:rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(-8.5,0,-5)).toArray(),
+          rotY:THREE.MathUtils.radToDeg(storeRotation)
+        };
+        const genObject=generatorModel.scene.clone(true);
+        const genTransform=placeModel(genObject,generatorPlacement);
+        genObject.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+        addModelColliders({part:generatorAssetId},generatorEntry,genTransform);
+        generatorPosition=genTransform.position.clone();
+        note.textContent='Jeneratör modeli de yüklendi';
+      }
     } else {
       SPAWN_POSITION.set(0,0,5);SPAWN_YAW=0;
     }
