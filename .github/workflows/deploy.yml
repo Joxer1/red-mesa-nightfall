@@ -116,12 +116,23 @@ jobs:
           items=layout.get("items",[])
           cast=layout.get("cast",[])
           part_ids=sorted({x.get("part") for x in items if x.get("part") and x.get("part")!="human"})
+          generator_search,_=tool("search_assets",{"query":"generator","tier":"free","limit":12},3)
+          generator_assets=generator_search.get("assets",generator_search.get("results",[]))
+          if not generator_assets and isinstance(generator_search.get("items"),list): generator_assets=generator_search["items"]
+          print("GENERATOR CATALOG",json.dumps(generator_assets,ensure_ascii=False)[:8000])
+          generator_pick=next((a for a in generator_assets if "generator" in str(a.get("id","")).lower()),None)
+          if generator_pick:
+              generator_id=generator_pick["id"]
+              part_ids=sorted(set(part_ids+[generator_id]))
+          else:
+              generator_id=None
           char_ids=sorted({x.get("char") for x in cast if x.get("char")})
           # Replace the scene's generic cashier proxy with a dedicated fully rigged cashier.
           if "cashier" not in char_ids: char_ids.append("cashier")
           print(f"Scene has {len(items)} props, {len(part_ids)} unique low-poly assets, {len(cast)} character placements, {len(char_ids)} rigged character types")
 
           manifest={"kit":"gas-station-diner","license":"Poly Molly Free License","license_url":"https://polymolly.dev/license","layout":"gas-station-diner.json","parts":{},"characters":{}}
+          manifest["generator_asset_id"]=generator_id
           request_id=10
           failed=[]
           for index,asset_id in enumerate(part_ids,1):
@@ -171,9 +182,20 @@ jobs:
         run: |
           mkdir -p web/son-cikis/assets
           cp son-cikis/index.html web/son-cikis/index.html
-          cp public/assets/mesa.obj web/son-cikis/assets/RED_MESA_GAS_STATION_ENVIRONMENT.obj
-          cp public/assets/cashier.obj web/son-cikis/assets/DESERT_GAS_CASHIER.obj
-          cp public/assets/gul.obj web/son-cikis/assets/NOVA_HEROINE.obj
+          test -f web/son-cikis/assets/polymolly/manifest.json
+          test -f web/son-cikis/assets/polymolly/gas-station-diner.json
+          test -f web/son-cikis/assets/polymolly/LICENSE.txt
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("web/son-cikis/assets/polymolly")
+          manifest=json.loads((root/"manifest.json").read_text())
+          models=list((root/"models").glob("*.glb"))
+          characters=list((root/"characters").glob("*.glb"))
+          print(f"Publishing {len(models)} low-poly models and {len(characters)} rigged characters")
+          if len(models)<40 or not (root/"characters"/"cashier.glb").exists():
+              raise SystemExit("Required low-poly environment or cashier model is missing")
+          PY
       - uses: actions/upload-pages-artifact@v4
         with:
           path: web
