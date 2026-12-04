@@ -10,7 +10,8 @@ var bob_time := 0.0
 var head: Node3D
 var camera: Camera3D
 var flashlight: SpotLight3D
-var skip_first_motion := true
+var _web_mouse_callback: JavaScriptObject
+var _web_document: JavaScriptObject
 const PITCH_LIMIT := deg_to_rad(85.0)
 
 func _ready() -> void:
@@ -39,8 +40,15 @@ func _ready() -> void:
 	flashlight.spot_attenuation = 0.65
 	camera.add_child(flashlight)
 
+	# Web export: listen to the browser's raw Pointer Lock mouse events.
+	# This bypasses Godot's HTML5 InputEventMouseMotion stream, which can
+	# occasionally report large, spurious deltas in browser builds.
+	if OS.has_feature("web"):
+		_web_mouse_callback = JavaScriptBridge.create_callback(_on_web_mouse_move)
+		_web_document = JavaScriptBridge.get_interface("document")
+		_web_document.addEventListener("mousemove", _web_mouse_callback)
+
 func capture() -> void:
-	skip_first_motion = true
 	enabled = true
 	if not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -61,16 +69,32 @@ func apply_look(motion: Vector2) -> void:
 	rotation.y = yaw
 	head.rotation.x = pitch
 
+func _on_web_mouse_move(args: Array) -> void:
+	if not enabled or args.is_empty():
+		return
+	var event: JavaScriptObject = args[0]
+	var browser_locked: bool = _web_document.pointerLockElement != null
+	var left_button_down: bool = (int(event.buttons) & 1) != 0
+	if not browser_locked and not left_button_down:
+		return
+	# Read the browser's native Pointer Lock deltas, not Godot's translated
+	# HTML5 InputEventMouseMotion values.
+	var dx := float(event.movementX)
+	var dy := float(event.movementY)
+	apply_look(Vector2(dx, dy))
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not enabled:
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		if skip_first_motion:
-			skip_first_motion = false
+	if event is InputEventMouseMotion:
+		# Browser builds use the raw DOM listener above to avoid corrupted
+		# HTML5 mouse-motion deltas. Native desktop builds use Godot input.
+		if OS.has_feature("web"):
 			return
-		apply_look(event.screen_relative)
-	elif event is InputEventMouseMotion and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		apply_look(event.screen_relative)
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			apply_look(event.screen_relative)
+		elif Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			apply_look(event.screen_relative)
 	elif event is InputEventScreenDrag and event.position.x > get_viewport().get_visible_rect().size.x * 0.45:
 		apply_look(event.screen_relative * 1.8)
 	elif event is InputEventKey and event.pressed and not event.echo:
