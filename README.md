@@ -28,3 +28,6 @@ Source assets are in `public/assets` and `tools`; converted GLBs are in `godot/a
 
 ## FPS input update (Godot 1.0.1)
 The active controller owns body yaw, PitchPivot pitch and camera bob. Desktop and web both use Godot's unscaled `screen_relative` events with input accumulation disabled. There is no second DOM mouse listener or per-frame delta buffer. The default sensitivity is 0.002 radians/pixel; saved user sensitivity is preserved. Capture discards the first nonzero motion event, unlocked input does not rotate the player, and losing application focus opens the menu. WASD uses yaw only and normalizes diagonal movement. Test the deployed build with real mouse input after updating, including ESC/resume and Alt-Tab.
+
+## Mouse spike protection (Godot 1.0.2)
+Captured mouse events exceeding 256 pixels on either axis or 45 degrees at the current sensitivity are discarded as outliers. Ordinary events retain their exact deltas; rejected motion is never buffered or replayed. This mitigates occasional large pointer-lock deltas, not a confirmed diagnosis of a specific browser/device bug. Very fast real motion delivered in a single oversized event can also be discarded. The settings menu reports the number of rejected events to help verify this on the affected computer. Sustained turning across yaw wrap remains unrestricted.

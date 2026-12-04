@@ -1,6 +1,6 @@
 extends Node3D
 
-const BUILD := "GODOT • 1.0.1 · FPS BİRLEŞİK"
+const BUILD := "GODOT • 1.0.2 · FARE SIÇRAMA KORUMASI"
 const Player = preload("res://scripts/player.gd")
 const CHARACTERS := ["Mert", "Gül", "Kasiyer", "Kızıl"]
 const MODELS := [preload("res://assets/mert.glb"), preload("res://assets/gul.glb"), preload("res://assets/cashier.glb"), preload("res://assets/kizil.glb")]
@@ -226,6 +226,7 @@ func show_settings() -> void:
 	clear_menu()
 	box.add_child(label("AYARLAR", 30))
 	box.add_child(label(BUILD + "  ·  Godot FPS kontrolü", 14))
+	box.add_child(label("Engellenen ani fare verisi: %d" % player.rejected_mouse_events, 14))
 	slider_row("Fare hassasiyeti", 0.0005, 0.006, 0.0001, player.sensitivity, func(v): player.sensitivity = v; save_settings())
 	slider_row("Parlaklık", 0.7, 2.0, 0.05, brightness, func(v): brightness = v; retro.set_shader_parameter("brightness", v); save_settings())
 	slider_row("Retro piksel boyutu", 1, 4, 1, pixels, func(v): pixels = v; retro.set_shader_parameter("pixel_size", v); save_settings())
