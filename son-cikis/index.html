@@ -358,8 +358,11 @@ let checkoutRotation=0;
 let checkoutTopY=1.05;
 let checkoutCounterRoot=null;
 let checkoutCounterLocalBounds=null;
+let checkoutCounterTopSurface=null;
 let checkoutCashierSide=1;
 let checkoutOrderGroup=null;
+let checkoutBagGroup=null;
+let checkoutBagItemCount=0;
 let checkoutTerminal3D=null;
 const checkoutRaycaster=new THREE.Raycaster();
 const checkoutPointerNdc=new THREE.Vector2(0,0);
@@ -491,19 +494,89 @@ function setCharacterAnimation(instance,clipName) {
 }
 function getLocalBoundsOfRoot(root){
   root.updateWorldMatrix(true,true);
-  const worldBounds=new THREE.Box3().setFromObject(root);
   const inverse=root.matrixWorld.clone().invert();
   const localBounds=new THREE.Box3().makeEmpty();
-  for(let i=0;i<8;i++){
-    const point=new THREE.Vector3(
-      (i&1)?worldBounds.max.x:worldBounds.min.x,
-      (i&2)?worldBounds.max.y:worldBounds.min.y,
-      (i&4)?worldBounds.max.z:worldBounds.min.z
-    ).applyMatrix4(inverse);
-    localBounds.expandByPoint(point);
-  }
+  root.traverse(node=>{
+    if(!node.isMesh || !node.geometry)return;
+    if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();
+    const box=node.geometry.boundingBox;
+    if(!box)return;
+    const toRoot=inverse.clone().multiply(node.matrixWorld);
+    for(let i=0;i<8;i++){
+      const point=new THREE.Vector3(
+        (i&1)?box.max.x:box.min.x,
+        (i&2)?box.max.y:box.min.y,
+        (i&4)?box.max.z:box.min.z
+      ).applyMatrix4(toRoot);
+      localBounds.expandByPoint(point);
+    }
+  });
   return localBounds;
 }
+function findCounterTopSurface(root,localBounds){
+  root.updateWorldMatrix(true,true);
+  const inverse=root.matrixWorld.clone().invert();
+  const buckets=new Map();
+  root.traverse(mesh=>{
+    if(!mesh.isMesh || !mesh.visible || !mesh.geometry?.attributes?.position)return;
+    const positions=mesh.geometry.attributes.position;
+    const indices=mesh.geometry.index;
+    const toRoot=inverse.clone().multiply(mesh.matrixWorld);
+    const triangleCount=indices?indices.count/3:positions.count/3;
+    for(let tri=0;tri<triangleCount;tri++){
+      const ia=indices?indices.getX(tri*3):tri*3;
+      const ib=indices?indices.getX(tri*3+1):tri*3+1;
+      const ic=indices?indices.getX(tri*3+2):tri*3+2;
+      const a=new THREE.Vector3().fromBufferAttribute(positions,ia).applyMatrix4(toRoot);
+      const b=new THREE.Vector3().fromBufferAttribute(positions,ib).applyMatrix4(toRoot);
+      const c=new THREE.Vector3().fromBufferAttribute(positions,ic).applyMatrix4(toRoot);
+      const normal=b.clone().sub(a).cross(c.clone().sub(a));
+      const length=normal.length(),area=length*0.5;
+      if(area<0.002 || normal.y/Math.max(length,0.000001)<0.90)continue;
+      const y=(a.y+b.y+c.y)/3,key=Math.round(y*100);
+      let item=buckets.get(key);
+      if(!item){
+        item={y:0,weight:0,area:0,minX:Infinity,maxX:-Infinity,minZ:Infinity,maxZ:-Infinity};
+        buckets.set(key,item);
+      }
+      item.y+=y*area;item.weight+=area;item.area+=area;
+      for(const p of [a,b,c]){
+        item.minX=Math.min(item.minX,p.x);item.maxX=Math.max(item.maxX,p.x);
+        item.minZ=Math.min(item.minZ,p.z);item.maxZ=Math.max(item.maxZ,p.z);
+      }
+    }
+  });
+  const candidates=[...buckets.values()].map(item=>({...item,y:item.y/Math.max(item.weight,0.0001)}))
+    .filter(item=>{
+      const width=item.maxX-item.minX,depth=item.maxZ-item.minZ;
+      return item.area>0.22 && width>0.95 && depth>0.42 &&
+        item.y>localBounds.min.y+(localBounds.max.y-localBounds.min.y)*0.42;
+    })
+    .sort((a,b)=>b.y-a.y || b.area-a.area);
+  if(candidates.length)return candidates[0];
+  return {y:localBounds.max.y-0.035,minX:localBounds.min.x+0.08,maxX:localBounds.max.x-0.08,minZ:localBounds.min.z+0.08,maxZ:localBounds.max.z-0.08,area:0};
+}
+function removeLegacyCheckoutHardware(root,topSurface){
+  root.updateWorldMatrix(true,true);
+  const inverse=root.matrixWorld.clone().invert();
+  root.traverse(node=>{
+    if(!node.isMesh || !node.visible || !node.geometry)return;
+    const name=String(node.name||'').toLowerCase();
+    if(/countertop|counter.?top|work.?surface|wood.?top|top.?board/i.test(name))return;
+    if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();
+    const box=node.geometry.boundingBox;
+    if(!box)return;
+    const toRoot=inverse.clone().multiply(node.matrixWorld);
+    const localBox=box.clone().applyMatrix4(toRoot);
+    const size=localBox.getSize(new THREE.Vector3());
+    const center=localBox.getCenter(new THREE.Vector3());
+    const sitsOnCounter=localBox.min.y>=topSurface.y-0.025;
+    const namedDevice=/(cash.?register|register.?unit|old.?pos|legacy.?pos|monitor|display|terminal|barcode.?scanner|scanner.?unit|checkout.?device|cash.?machine)/i.test(name);
+    const compactHardware=sitsOnCounter && center.y>topSurface.y+0.085 && size.x<1.35 && size.z<0.95 && size.y>0.08;
+    if(namedDevice || compactHardware)node.visible=false;
+  });
+}
+
 function hideCheckoutScanPadMeshes(root,localBounds){
   root.updateWorldMatrix(true,true);
   const inverse=root.matrixWorld.clone().invert();
@@ -662,7 +735,7 @@ function updateSlidingDoor(delta) {
 function toggleShopDoor() {
   storeDoor.open=!storeDoor.open;
   storeDoor.target=storeDoor.open?1:0;
-  playGameSound('door');
+  playGameSound(storeDoor.open?'doorOpen':'doorClose');
 }
 function distanceTo(point) {
   return point?Math.hypot(playerBody.position.x-point.x,playerBody.position.z-point.z):Infinity;
@@ -1301,10 +1374,11 @@ async function loadPolyMollyScene() {
       if(item.part==='checkout-counter'){
         checkoutPosition=transform.position.clone();checkoutRotation=transform.rotation;
         checkoutCounterRoot=instance;
-        const counterBounds=new THREE.Box3().setFromObject(instance);
-        checkoutTopY=Math.max(transform.position.y+0.72,counterBounds.max.y-0.42);
         checkoutCounterLocalBounds=getLocalBoundsOfRoot(instance);
         hideCheckoutScanPadMeshes(instance,checkoutCounterLocalBounds);
+        checkoutCounterTopSurface=findCounterTopSurface(instance,checkoutCounterLocalBounds);
+        removeLegacyCheckoutHardware(instance,checkoutCounterTopSurface);
+        checkoutTopY=transform.position.y+checkoutCounterTopSurface.y;
       }
       if(item.part==='convenience-store') {
         storePosition=transform.position.clone();
@@ -1596,11 +1670,76 @@ const orderCatalog=[
   {items:['1 × Süt','1 × Ekmek','1 × Çikolata'],itemPrices:[20,25,29],total:74,units:3},
   {items:['3 × Soğuk su','1 × Sakız'],itemPrices:[15,8],total:53,units:4}
 ];
+function clearCheckoutOrderItems(){
+  if(checkoutOrderGroup){checkoutOrderGroup.parent?.remove(checkoutOrderGroup);checkoutOrderGroup=null;}
+}
 function clearCheckoutOrderProducts(){
-  if(checkoutOrderGroup){
-    checkoutOrderGroup.parent?.remove(checkoutOrderGroup);
-    checkoutOrderGroup=null;
+  clearCheckoutOrderItems();
+  if(checkoutBagGroup){checkoutBagGroup.parent?.remove(checkoutBagGroup);checkoutBagGroup=null;}
+  checkoutBagItemCount=0;
+}
+function createCheckoutShoppingBag(){
+  if(checkoutBagGroup){checkoutBagGroup.parent?.remove(checkoutBagGroup);checkoutBagGroup=null;}
+  if(!checkoutPosition || !checkoutCounterTopSurface)return;
+  const surface=checkoutCounterTopSurface;
+  const bagWidth=0.46,bagDepth=0.34,bagHeight=0.40,wall=0.025;
+  const depth=surface.maxZ-surface.minZ;
+  const bagX=surface.minX+bagWidth*0.62;
+  const bagZ=checkoutCashierSide*(depth*0.5-bagDepth*0.58);
+  const root=new THREE.Group();root.name='Kraft cardboard shopping bag';
+  root.position.copy(rotateLocalPoint(checkoutPosition,checkoutRotation,new THREE.Vector3(bagX,surface.y+0.018,bagZ)));
+  root.rotation.y=checkoutRotation;worldMapRoot.add(root);
+  const kraft=new THREE.MeshStandardMaterial({color:0xb47b48,roughness:1,flatShading:true});
+  const folded=new THREE.MeshStandardMaterial({color:0x956038,roughness:1,flatShading:true});
+  const inside=new THREE.MeshStandardMaterial({color:0x64452f,roughness:1,flatShading:true,side:THREE.DoubleSide});
+  const addPanel=(geometry,material,x,y,z)=>{
+    const mesh=new THREE.Mesh(geometry,material);
+    mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);return mesh;
+  };
+  addPanel(new THREE.BoxGeometry(bagWidth,wall,bagDepth),folded,0,wall*0.5,0);
+  const liner=addPanel(new THREE.PlaneGeometry(bagWidth-wall*2,bagDepth-wall*2),inside,0,wall+0.002,0);
+  liner.rotation.x=-Math.PI/2;
+  addPanel(new THREE.BoxGeometry(bagWidth,bagHeight,wall),kraft,0,bagHeight*0.5,bagDepth*0.5-wall*0.5);
+  addPanel(new THREE.BoxGeometry(bagWidth,bagHeight,wall),kraft,0,bagHeight*0.5,-bagDepth*0.5+wall*0.5);
+  addPanel(new THREE.BoxGeometry(wall,bagHeight,bagDepth),kraft,bagWidth*0.5-wall*0.5,bagHeight*0.5,0);
+  addPanel(new THREE.BoxGeometry(wall,bagHeight,bagDepth),kraft,-bagWidth*0.5+wall*0.5,bagHeight*0.5,0);
+  addPanel(new THREE.BoxGeometry(bagWidth,0.018,0.035),folded,0,bagHeight-0.012,bagDepth*0.5-0.025);
+  addPanel(new THREE.BoxGeometry(bagWidth,0.018,0.035),folded,0,bagHeight-0.012,-bagDepth*0.5+0.025);
+  const handleMaterial=new THREE.MeshStandardMaterial({color:0x6e4a30,roughness:1});
+  for(const x of [-0.12,0.12]){
+    const curve=new THREE.CatmullRomCurve3([
+      new THREE.Vector3(x,bagHeight-0.01,-0.075),new THREE.Vector3(x,bagHeight+0.11,-0.03),
+      new THREE.Vector3(x,bagHeight+0.12,0.03),new THREE.Vector3(x,bagHeight-0.01,0.075)
+    ]);
+    const handle=new THREE.Mesh(new THREE.TubeGeometry(curve,12,0.009,5,false),handleMaterial);
+    handle.castShadow=true;root.add(handle);
   }
+  root.userData.bagHeight=bagHeight;root.userData.bagWidth=bagWidth;root.userData.bagDepth=bagDepth;
+  checkoutBagGroup=root;checkoutBagItemCount=0;return root;
+}
+function putScannedProductIntoBag(item){
+  if(!checkoutBagGroup || !item?.mesh)return false;
+  const slot=checkoutBagItemCount++;
+  const column=slot%2,row=Math.floor(slot/2);
+  const x=(column-0.5)*0.17,z=(row-0.5)*0.115;
+  item.mesh.parent?.remove(item.mesh);
+  item.mesh.userData.displayYaw=(slot%2)*0.18;
+  fitProductOnSurface(item.mesh,x,0.035,z,0.17,0.12,0.29);
+  checkoutBagGroup.add(item.mesh);
+  item.mesh.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+  return true;
+}
+function deliverCheckoutBagToCustomer(customer){
+  if(!checkoutBagGroup || !customer?.instance)return false;
+  const bag=checkoutBagGroup;bag.parent?.remove(bag);
+  let rightHand=null;
+  customer.instance.traverse(node=>{
+    if(!rightHand && node.isBone && /(right.?hand|hand.?r|r.?hand)/i.test(node.name||''))rightHand=node;
+  });
+  if(rightHand){rightHand.add(bag);bag.position.set(0,-0.04,0.06);}
+  else{customer.instance.add(bag);bag.position.set(0.38,0.72,0.10);}
+  bag.rotation.set(0,0,0);bag.scale.setScalar(1);bag.userData.carriedByCustomer=true;
+  checkoutBagGroup=null;checkoutBagItemCount=0;playGameSound('bag');return true;
 }
 function getProductKindForOrderItem(label){
   const value=String(label||'').toLocaleLowerCase('tr-TR');
@@ -1609,50 +1748,43 @@ function getProductKindForOrderItem(label){
   return 'product-box';
 }
 function spawnCheckoutOrderProducts(order){
-  clearCheckoutOrderProducts();
-  order.scanItems=[];
-  order.scanned=0;
-  order.scannedTotal=0;
+  clearCheckoutOrderProducts();order.scanItems=[];order.scanned=0;order.scannedTotal=0;
   if(!checkoutPosition)return;
-  checkoutOrderGroup=new THREE.Group();
-  checkoutOrderGroup.name='Customer order on checkout counter';
-  checkoutOrderGroup.position.copy(checkoutPosition);
-  checkoutOrderGroup.rotation.y=checkoutRotation;
-  worldMapRoot.add(checkoutOrderGroup);
-  const bounds=checkoutCounterLocalBounds||new THREE.Box3(new THREE.Vector3(-1,0,-0.45),new THREE.Vector3(1,1,0.45));
-  const depth=bounds.max.z-bounds.min.z;
-  const areaMinX=bounds.min.x+0.18;
-  const areaMaxX=Math.max(areaMinX+0.55,bounds.max.x-0.95);
-  const trayWidth=Math.max(0.55,areaMaxX-areaMinX);
+  const surface=checkoutCounterTopSurface||{y:checkoutTopY-checkoutPosition.y,minX:-1,maxX:1,minZ:-0.45,maxZ:0.45};
+  createCheckoutShoppingBag();
+  checkoutOrderGroup=new THREE.Group();checkoutOrderGroup.name='Customer order products on counter';
+  checkoutOrderGroup.position.copy(checkoutPosition);checkoutOrderGroup.rotation.y=checkoutRotation;worldMapRoot.add(checkoutOrderGroup);
+  const depth=surface.maxZ-surface.minZ;
+  const bagWidth=checkoutBagGroup?.userData.bagWidth||0.46;
+  const areaMinX=surface.minX+bagWidth+0.34;
+  const areaMaxX=surface.maxX-0.78;
+  const trayWidth=Math.max(0.48,areaMaxX-areaMinX);
   const columns=Math.min(3,Math.max(1,order.units||order.items.length));
-  const rowSpacing=Math.min(0.28,Math.max(0.18,depth*0.26));
-  const frontOffset=Math.max(0.16,depth*0.5-0.22);
-  const surfaceY=checkoutTopY-checkoutPosition.y+0.025;
+  const usableDepth=Math.max(0.25,depth-0.38);
+  const rows=Math.ceil((order.units||order.items.length)/columns);
+  const cellWidth=trayWidth/columns;
+  const cellDepth=Math.min(0.22,usableDepth/Math.max(1,rows));
+  const centerZ=(surface.minZ+surface.maxZ)*0.5;
+  const surfaceY=surface.y+0.028;
   let slot=0,lineIndex=0;
   for(const line of order.items){
     const match=String(line).match(/^\s*(\d+)\s*[×x]\s*(.+)$/i);
-    const count=match?Number(match[1]):1;
-    const label=match?match[2]:String(line);
-    const kind=getProductKindForOrderItem(label);
-    const price=Number(order.itemPrices?.[lineIndex]||0);
+    const count=match?Number(match[1]):1,label=match?match[2]:String(line);
+    const kind=getProductKindForOrderItem(label),price=Number(order.itemPrices?.[lineIndex]||0);
     for(let i=0;i<count;i++){
       const source=activeModels?.get(kind);
-      let product;
-      if(source)product=source.scene.clone(true);
-      else product=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.24,0.20),new THREE.MeshStandardMaterial({color:0xa94b38,roughness:1,flatShading:true}));
-      product.traverse?.(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
-      const column=slot%columns;
-      const row=Math.floor(slot/columns);
-      const cellWidth=trayWidth/columns;
-      const targetX=areaMinX+cellWidth*(column+0.5);
-      const targetZ=checkoutCashierSide*(frontOffset-row*rowSpacing);
-      product.userData.displayYaw=(slot%2)*0.14;
-      fitProductOnSurface(
-        product,targetX,surfaceY,targetZ,
-        Math.min(cellWidth*0.72,0.34),
-        Math.min(depth*0.22,0.27),
-        kind==='product-bottle'?0.40:0.30
+      let product=source?source.scene.clone(true):new THREE.Mesh(
+        new THREE.BoxGeometry(0.22,0.24,0.20),
+        new THREE.MeshStandardMaterial({color:0xa94b38,roughness:1,flatShading:true})
       );
+      product.traverse?.(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+      const column=slot%columns,row=Math.floor(slot/columns);
+      const targetX=areaMinX+cellWidth*(column+0.5);
+      const targetZ=centerZ+(row-(rows-1)*0.5)*cellDepth;
+      product.userData.displayYaw=(slot%2)*0.14;
+      fitProductOnSurface(product,targetX,surfaceY,targetZ,
+        Math.min(cellWidth*0.76,0.34),Math.min(cellDepth*0.74,0.22),
+        kind==='product-bottle'?0.36:0.28);
       checkoutOrderGroup.add(product);
       order.scanItems.push({label,kind,price,mesh:product,barcode:'RM-'+String(slot+1).padStart(4,'0'),scanned:false});
       slot++;
@@ -1665,7 +1797,7 @@ function spawnCheckoutOrderProducts(order){
 function scanCheckoutProduct(item){
   const order=shiftState.order;
   if(!order || !item || item.scanned || !item.mesh?.parent)return false;
-  item.mesh.parent.remove(item.mesh);
+  if(!putScannedProductIntoBag(item))return false;
   item.scanned=true;
   order.scanned=order.scanItems.filter(entry=>entry.scanned).length;
   order.scannedTotal=(order.scannedTotal||0)+item.price;
@@ -1703,11 +1835,11 @@ function createPhysicalCheckoutTerminal(){
   localPlayer.applyAxisAngle(new THREE.Vector3(0,1,0),-checkoutRotation);
   const side=localPlayer.z>=0?1:-1;
   checkoutCashierSide=side;
-  const bounds=checkoutCounterLocalBounds||new THREE.Box3(new THREE.Vector3(-1,0,-0.45),new THREE.Vector3(1,1,0.45));
-  const halfDepth=(bounds.max.z-bounds.min.z)*0.5;
-  const monitorX=THREE.MathUtils.clamp(bounds.max.x-0.48,bounds.min.x+0.42,bounds.max.x-0.25);
-  const monitorZ=-side*Math.max(0.12,halfDepth-0.18);
-  const mount=rotateLocalPoint(checkoutPosition,checkoutRotation,new THREE.Vector3(monitorX,checkoutTopY-checkoutPosition.y,monitorZ));
+  const surface=checkoutCounterTopSurface||{y:checkoutTopY-checkoutPosition.y,minX:-1,maxX:1,minZ:-0.45,maxZ:0.45};
+  const halfDepth=(surface.maxZ-surface.minZ)*0.5;
+  const monitorX=THREE.MathUtils.clamp(surface.maxX-0.52,surface.minX+0.48,surface.maxX-0.28);
+  const monitorZ=-side*Math.max(0.15,halfDepth-0.22);
+  const mount=rotateLocalPoint(checkoutPosition,checkoutRotation,new THREE.Vector3(monitorX,surface.y+0.006,monitorZ));
   root.position.copy(mount);
   root.rotation.y=checkoutRotation+(side<0?Math.PI:0);
 
@@ -1987,7 +2119,8 @@ function confirmCashPayment(){
     updateCheckoutTerminal(true);return;
   }
   const customer=shiftState.customer;
-  clearCheckoutOrderProducts();
+  clearCheckoutOrderItems();
+  deliverCheckoutBagToCustomer(customer);
   shiftState.cash+=order.total;
   shiftState.stock=Math.max(0,shiftState.stock-order.units);
   shiftState.served++;
@@ -2573,69 +2706,51 @@ window.addEventListener('blur', () => {
 });
 
 const clock=new THREE.Clock();
-let gameAudioContext=null;
-let ambientAudioNodes=null;
-let footstepDistance=0;
-let viewBobTime=0;
-let viewBobStrength=0;
+let gameSoundPools={};
+const lastGameSoundIndex={};
+const GAME_SOUND_FILES={
+  footstep:['footstep00','footstep01','footstep02','footstep03','footstep04','footstep05','footstep06','footstep07','footstep08','footstep09'],
+  pickup:['cloth1','cloth2','metalClick'],
+  place:['bookPlace1','bookPlace2'],
+  trash:['clothBelt','clothBelt2'],
+  scan:['metalClick','metalLatch'],
+  button:['metalClick'],
+  cash:['handleCoins','handleCoins2'],
+  doorOpen:['doorOpen_1','doorOpen_2'],
+  doorClose:['doorClose_1','doorClose_2'],
+  switch:['metalClick'],
+  accept:['bookOpen','bookPlace1'],
+  deny:['metalLatch'],
+  bag:['cloth1','cloth2','clothBelt']
+};
+const GAME_SOUND_VOLUME={
+  footstep:0.34,pickup:0.48,place:0.50,trash:0.55,scan:0.48,
+  button:0.34,cash:0.60,doorOpen:0.48,doorClose:0.48,
+  switch:0.32,accept:0.48,deny:0.40,bag:0.48
+};
 function ensureGameAudio(){
-  const AudioContextClass=window.AudioContext||window.webkitAudioContext;
-  if(!AudioContextClass)return;
-  if(!gameAudioContext)gameAudioContext=new AudioContextClass();
-  if(gameAudioContext.state==='suspended')gameAudioContext.resume().catch(()=>{});
-  if(!ambientAudioNodes){
-    const ctx=gameAudioContext;
-    const hum=ctx.createOscillator(),humGain=ctx.createGain();
-    hum.type='sine';hum.frequency.value=54;humGain.gain.value=0.004;
-    hum.connect(humGain);humGain.connect(ctx.destination);hum.start();
-    const highHum=ctx.createOscillator(),highGain=ctx.createGain();
-    highHum.type='triangle';highHum.frequency.value=108;highGain.gain.value=0.0011;
-    highHum.connect(highGain);highGain.connect(ctx.destination);highHum.start();
-    ambientAudioNodes={hum,humGain,highHum,highGain};
+  if(!window.Audio)return;
+  for(const [event,names] of Object.entries(GAME_SOUND_FILES)){
+    if(gameSoundPools[event])continue;
+    gameSoundPools[event]=names.map(name=>{
+      const audio=new Audio(new URL('./assets/sfx/kenney-rpg-audio/'+name+'.ogg',window.location.href).href);
+      audio.preload='auto';audio.volume=GAME_SOUND_VOLUME[event]||0.45;return audio;
+    });
   }
-}
-function playTone(frequency,endFrequency,duration,volume,type='sine',delay=0){
-  if(!gameAudioContext)return;
-  const ctx=gameAudioContext,now=ctx.currentTime+delay;
-  const osc=ctx.createOscillator(),gain=ctx.createGain();
-  osc.type=type;osc.frequency.setValueAtTime(frequency,now);
-  if(endFrequency)osc.frequency.exponentialRampToValueAtTime(Math.max(20,endFrequency),now+duration);
-  gain.gain.setValueAtTime(0.0001,now);
-  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002,volume),now+Math.min(0.012,duration*0.3));
-  gain.gain.exponentialRampToValueAtTime(0.0001,now+duration);
-  osc.connect(gain);gain.connect(ctx.destination);
-  osc.start(now);osc.stop(now+duration+0.02);
-}
-function playNoise(duration,volume,filterFrequency=900){
-  if(!gameAudioContext)return;
-  const ctx=gameAudioContext;
-  const length=Math.max(1,Math.floor(ctx.sampleRate*duration));
-  const buffer=ctx.createBuffer(1,length,ctx.sampleRate);
-  const data=buffer.getChannelData(0);
-  for(let i=0;i<length;i++)data[i]=(Math.random()*2-1)*(1-i/length);
-  const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
-  source.buffer=buffer;filter.type='lowpass';filter.frequency.value=filterFrequency;
-  gain.gain.setValueAtTime(volume,ctx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.0001,ctx.currentTime+duration);
-  source.connect(filter);filter.connect(gain);gain.connect(ctx.destination);source.start();
 }
 function playGameSound(name){
-  if(!gameAudioContext)return;
-  if(gameAudioContext.state==='suspended')gameAudioContext.resume().catch(()=>{});
-  switch(name){
-    case 'footstep':playNoise(0.075,0.035,420);playTone(105,58,0.09,0.035,'triangle');break;
-    case 'pickup':playTone(390,610,0.12,0.035,'triangle');playTone(650,820,0.08,0.018,'sine',0.08);break;
-    case 'place':playNoise(0.10,0.05,260);playTone(145,78,0.12,0.045,'triangle');break;
-    case 'trash':playNoise(0.24,0.07,360);playTone(170,55,0.20,0.045,'square');break;
-    case 'scan':playTone(880,1050,0.07,0.04,'sine');playTone(1320,980,0.08,0.025,'sine',0.075);break;
-    case 'button':playTone(520,420,0.055,0.025,'square');break;
-    case 'cash':playTone(740,880,0.10,0.035,'sine');playTone(980,1180,0.15,0.04,'sine',0.08);break;
-    case 'door':playTone(78,132,0.38,0.035,'sawtooth');playNoise(0.22,0.018,500);break;
-    case 'switch':playTone(290,170,0.07,0.025,'square');break;
-    case 'accept':playTone(520,690,0.11,0.035,'sine');break;
-    case 'deny':playTone(210,135,0.18,0.03,'triangle');break;
-  }
+  const pool=gameSoundPools[name];
+  if(!pool?.length)return;
+  let index=pool.length===1?0:Math.floor(Math.random()*pool.length);
+  if(pool.length>1 && index===lastGameSoundIndex[name])index=(index+1)%pool.length;
+  lastGameSoundIndex[name]=index;
+  const audio=pool[index];
+  try{
+    audio.pause();audio.currentTime=0;audio.volume=GAME_SOUND_VOLUME[name]||0.45;
+    const playback=audio.play();if(playback?.catch)playback.catch(()=>{});
+  }catch(error){/* Audio is optional; missing files never stop gameplay. */}
 }
+
 function setPlayerAnimation(name) {
   const next=playerRig.actions[name];
   if(!next || playerRig.currentAction===next)return;
@@ -2670,7 +2785,7 @@ function animate() {
     frameMoving=moved;frameSprinting=sprinting;
     if(moved){
       footstepDistance+=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ);
-      const stepLength=sprinting?0.58:0.78;
+      const stepLength=sprinting?0.86:1.12;
       if(footstepDistance>=stepLength){footstepDistance%=stepLength;playGameSound('footstep');}
     }else footstepDistance=0;
     updatePlayerRig(delta,moved,sprinting);
