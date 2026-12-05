@@ -3439,7 +3439,8 @@ function updateFirstPersonInventoryAnimation(delta){
     }else if(shelf && shiftState.carryingCrate && !shiftState.carryingBox &&
              playerRig.carriedCrateData?.items.length){
       hands.queuedE--;pickUpStockBox();
-    }else if(!shelf){
+    }else{
+      // Do not carry stale repeat presses into a later carton or shift.
       hands.queuedE=0;
     }
   }
