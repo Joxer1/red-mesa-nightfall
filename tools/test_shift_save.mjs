@@ -64,3 +64,14 @@ test('only parked host or solo sessions without transient interactions are safe'
     assert.equal(shiftSaveBlocker({...ready,[flag]:true}),reason);
   }
 });
+
+test('a bought guard dog survives reload and legacy saves without a dog stay readable',()=>{
+  const saved=state();
+  assert.equal(Object.hasOwn(cleanShiftSave(saved).world,'guardDog'),false);
+  saved.world.guardDog=true;
+  const s=storage();
+  assert.equal(writeShiftSave(s,saved,null).status,'ok');
+  assert.equal(readShiftSave(s).data.world.guardDog,true);
+  saved.world.guardDog='true';
+  assert.equal(cleanShiftSave(saved),null);
+});

@@ -324,7 +324,8 @@ import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './po
 import {createFirstPersonHand} from './first-person-hand.mjs?v=1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH,normalizeShelfLayout,shelfLayoutAction} from './shop-shelves.mjs?v=1';
-import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker} from './shift-save.mjs?v=1';
+import {GUARD_DOG_COST,GUARD_DOG_REACH,createGuardDogState,buyGuardDog,commandGuardDog,releaseGuardDogFollower,stepGuardDog,snapshotGuardDog,createGuardDogVisual} from './guard-dog.mjs?v=1';
+import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker} from './shift-save.mjs?v=guard-dog1';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 
@@ -1427,6 +1428,8 @@ function currentInteractionPrompt() {
   if(stockPrompt)return stockPrompt;
   const theftPrompt=thiefInteractionPrompt();
   if(theftPrompt)return theftPrompt;
+  const petPrompt=guardDogPrompt();
+  if(petPrompt)return petPrompt;
   if(pendingTruckCargo&&performance.now()<pendingTruckCargo.until)return 'KOLİ ALINIYOR…';
   if(!shiftState.carryingCrate&&!shiftState.carryingBox&&!thiefCarryLocal()&&
      !staffMonitorZoomActive&&!posZoomActive&&nearestTruckCargo(playerBody.position))
@@ -1479,7 +1482,7 @@ function currentInteractionPrompt() {
 }
 function interactWithWorld() {
   if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch)return;
-  if(tryPlayerCarFuel()||useTruckCargo()||useThiefInteraction()||tryRedCarInteraction())return;
+  if(tryPlayerCarFuel()||useTruckCargo()||useThiefInteraction()||tryRedCarInteraction()||useGuardDog())return;
   if(!staffMonitorZoomActive&&!posZoomActive&&useCartonAtShelfOrBin())return;
   if(!shiftState.carryingBox && !shiftState.carryingCrate && forecourt?.prompt(playerBody.position)){
     if(isOnlineGuest())sendSharedAction('fuel-start',{id:forecourt.saleId});
@@ -2462,6 +2465,150 @@ function drawSupplyIcon(ctx,kind,x,y,color){
   }
   ctx.restore();
 }
+// One shop-owned guard dog. The host moves it; guests only animate snapshots.
+let guardDog=createGuardDogState({x:0,z:0}), guardDogVisual=null, guardDogAsset=null, guardDogLoadStarted=false;
+const DOG_NOTICES={
+  bought:'Bekçi köpeği alındı. Girişte nöbet tutuyor.',
+  owned:'Bu vardiyanın zaten bekçi köpeği var.',
+  funds:'Bekçi köpeği için yeterli bakiye yok.',
+  monitor:'Satın almak için depo bilgisayarının başına geç.',
+  pet:'Köpek kuyruğunu sallıyor.',
+  follow:'Köpek seni takip ediyor.',
+  guard:'Köpek girişte nöbete dönüyor.',
+  busy:'Köpek şu anda hırsızı durdurmaya çalışıyor.',
+  far:'Köpeğin yanına yaklaş.',
+  absent:'Bu vardiyanın bekçi köpeği yok.',
+  invalid:'Köpek işlemi şu anda yapılamıyor.'
+};
+function guardDogId(){return online.peer?.id||'local';}
+function guardDogHome(){
+  if(!storePosition)return {x:0,z:0,yaw:0};
+  const point=thiefWorld(-1.18,5.87);
+  return {x:point.x,z:point.z,yaw:storeRotation};
+}
+function primeGuardDog(){
+  if(guardDogLoadStarted)return;
+  guardDogLoadStarted=true;
+  polyLoader.load('./assets/dog/guard-dog.glb',asset=>{guardDogAsset=asset;},undefined,()=>{});
+}
+function showGuardDogResult(status,monitor=false){
+  const text=DOG_NOTICES[status]||DOG_NOTICES.invalid;
+  if(monitor)showStaffSupplyNotice(text);
+  else{
+    interactionToastText=text;
+    interactionToastUntil=performance.now()+1800;
+  }
+}
+function purchaseGuardDog(peerId=null){
+  if(!storePosition)return 'invalid';
+  if(peerId?online.monitorLocks.depot!==peerId:!staffMonitorZoomActive)return 'monitor';
+  const result=buyGuardDog(guardDog,shiftState.cash,guardDogHome());
+  if(result.status==='bought'){
+    shiftState.cash=result.cash;
+    primeGuardDog();
+    playGameSound('order');
+    updateShiftHud();updateStaffStockMonitor(true);
+  }
+  return result.status;
+}
+function requestGuardDogPurchase(){
+  if(isOnlineGuest()){
+    if(!sendSharedAction('guard-dog',{verb:'buy'}))showGuardDogResult('invalid',true);
+  }else if(!online.peer||online.isHost)showGuardDogResult(purchaseGuardDog(),true);
+}
+function guardDogNearPlayer(){
+  return guardDog.owned&&!staffMonitorZoomActive&&!posZoomActive&&redCarSeat()<0&&
+    !shiftState.carryingCrate&&!shiftState.carryingBox&&!thiefCarryLocal()&&
+    Math.hypot(playerBody.position.x-guardDog.x,playerBody.position.z-guardDog.z)<=GUARD_DOG_REACH;
+}
+function guardDogPrompt(){
+  if(!guardDogNearPlayer())return '';
+  const active=['chase','pounce'].includes(guardDog.mode);
+  return active?'KÖPEK HIRSIZI TAKİP EDİYOR':(isTouchDevice()?'[ KULLAN ] ':'[ E ] ')+
+    'BEKÇİ KÖPEĞİ · '+(guardDog.command==='follow'?'TAKİP EDİYOR':'NÖBETTE');
+}
+function useGuardDog(){
+  if(!guardDogNearPlayer())return false;
+  if(['chase','pounce'].includes(guardDog.mode))return false;
+  const request=verb=>{
+    closeShiftPanel();
+    if(isOnlineGuest()){
+      sendOnlineState(performance.now(),true);
+      if(!sendSharedAction('guard-dog',{verb}))showGuardDogResult('invalid');
+    }else if(!online.peer||online.isHost){
+      showGuardDogResult(commandGuardDog(guardDog,verb,guardDogId(),playerBody.position));
+      if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+    }
+  };
+  showShiftPanel('guard-dog','BEKÇİ KÖPEĞİ',
+    (guardDog.command==='follow'?'Şu anda bir oyuncuyu takip ediyor.':'Girişte nöbet tutuyor.')+
+    '\nYalnızca çalıntı ürünle kapıya gelen hırsıza müdahale eder.',[
+      {label:'SEV',run:()=>request('pet')},
+      {label:'BENİ TAKİP ET',run:()=>request('follow')},
+      {label:'GİRİŞİ KORU',run:()=>request('guard')},
+      {label:'KAPAT',run:closeShiftPanel}
+    ],isTouchDevice()?'Bir komut seç.':'Bir komut seç veya ESC ile kapat.');
+  return true;
+}
+function updateGuardDogSharedAction(peerId,payload){
+  const verb=String(payload?.verb||'');
+  if(verb==='buy')return purchaseGuardDog(peerId);
+  const actor=online.remotePlayers.get(peerId);
+  if(!actor||actor.seated||actor.carryingCrate||actor.carryingProduct||
+      (forecourt?.redCar.seatOf(peerId)??-1)>=0)return 'invalid';
+  return commandGuardDog(guardDog,verb,peerId,actor.target);
+}
+function guardDogBlock(x,z){
+  if(x<playBounds.minX||x>playBounds.maxX||z<playBounds.minZ||z>playBounds.maxZ)return true;
+  return collisionBoxes.some(box=>Math.abs(box.x-x)<box.halfX+.18&&Math.abs(box.z-z)<box.halfZ+.18);
+}
+function guardDogPortal(leader){
+  if(!leader)return null;
+  const c=Math.cos(storeRotation),s=Math.sin(storeRotation), cross=(x,z)=>
+    (x-storePosition.x)*s+(z-storePosition.z)*c;
+  const dz=cross(guardDog.x,guardDog.z),tz=cross(leader.x,leader.z);
+  const outside=z=>z>4.45;
+  if(tz>12||dz>12){if(dz>12&&tz>12)return leader;}
+  if(outside(dz)===outside(tz))return leader;
+  const door=thiefWorld(0,outside(dz)?3.55:5.45);
+  return {x:door.x,z:door.z,standoff:.08};
+}
+function guardDogKnockout(npc,now,serial){
+  if(!npc||npc!==marketThief||stolenItem?.phase!=='stolen'||stolenItem.serial!==serial||
+    !['escaping','waiting-exit'].includes(npc.phase))return false;
+  const hit=npc.instance.getWorldPosition(new THREE.Vector3());
+  if(!thiefDrop(hit,now))return false;
+  npc.stunBegan=now;npc.stunUntil=now+THEFT_STUN_MS;
+  thiefMode(npc,'idle');thiefSetPhase(npc,'collapsed',now);
+  thiefNotice('Bekçi köpeği hırsızı durdurdu! Çalınan ürün yerde. Polis geliyor.');
+  return true;
+}
+function tickMarketGuardDog(delta,now){
+  if(!guardDog.owned||!storePosition)return;
+  const home=guardDogHome(),exit=thiefWorld(0,4.55),npc=marketThief;
+  const canChase=npc&&stolenItem?.phase==='stolen'&&['escaping','waiting-exit'].includes(npc.phase);
+  const target=canChase?{x:npc.instance.position.x,z:npc.instance.position.z,stolen:true,serial:stolenItem.serial}:null;
+  const followId=guardDog.leader;
+  const leader=followId===guardDogId()?playerBody.position:online.remotePlayers.get(followId)?.target;
+  const next=stepGuardDog(guardDog,{
+    dt:delta,home:guardDogPortal(home),leader:guardDogPortal(leader),target,exit,
+    blocked:guardDogBlock,clearLine:(from,to)=>!punchLineBlocked(from.x,from.z,to.x,to.z,collisionBoxes,null)
+  });
+  if(next&&guardDogKnockout(npc,now,next.serial)&&online.isHost)
+    sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+}
+function syncGuardDog(data){
+  if(!data?.owned){
+    if(guardDog.owned)guardDog=createGuardDogState(guardDogHome());
+    return;
+  }
+  Object.assign(guardDog,data);
+  primeGuardDog();
+}
+function renderMarketGuardDog(delta){
+  if(guardDog.owned&&!guardDogVisual)guardDogVisual=createGuardDogVisual(THREE,{root:worldMapRoot,cloneSkinned:src=>SkeletonUtils.clone(src)});
+  guardDogVisual?.update(guardDog,delta,guardDogAsset,Boolean(online.peer&&!online.isHost));
+}
 function drawStaffStockMonitor(){
   const m=staffRoomMonitor;if(!m)return;
   if(m.notice && m.noticeUntil>0 && performance.now()>=m.noticeUntil){m.notice='';m.noticeUntil=0;}
@@ -2471,7 +2618,7 @@ function drawStaffStockMonitor(){
     shiftState.cash,shiftState.boxCount,staffStockDeliveryPending,
     staffStockPendingKinds.length,staffStockDeliveryAt>0,
     staffSupplyCart.bottle,staffSupplyCart.bag,staffSupplyCart.box,
-    m.tab,shopShelfLayout.available,shopShelfLayout.installed.length,
+    m.tab,shopShelfLayout.available,shopShelfLayout.installed.length,guardDog.owned,
     m.notice,m.cursorInside?Math.round(m.cursorX):'out',m.cursorInside?Math.round(m.cursorY):'out'
   ].join('|');
   if(signature===m.lastSignature)return;
@@ -2496,15 +2643,32 @@ function drawStaffStockMonitor(){
   ctx.fillStyle='#e9dfca';ctx.font='bold 22px monospace';ctx.textAlign='right';
   ctx.fillText('BAKİYE  '+formatCash(shiftState.cash),990,91);ctx.textAlign='left';
   ctx.fillStyle='#35493d';ctx.fillRect(0,155,1024,42);
-  for(const [i,tab] of ['products','shelves'].entries()){
+  for(const [i,tab] of ['products','shelves','security'].entries()){
     const button={x:24+i*185,y:158,w:171,h:37,action:'tab',id:tab};
     ctx.fillStyle=m.tab===tab?'#786047':'#26392f';ctx.fillRect(button.x,button.y,button.w,button.h);
     ctx.fillStyle='#f0d5aa';ctx.font='bold 19px monospace';
-    ctx.fillText(tab==='products'?'ÜRÜNLER':'RAFLAR',button.x+18,184);
+    ctx.fillText(tab==='products'?'ÜRÜNLER':tab==='shelves'?'RAFLAR':'GÜVENLİK',button.x+18,184);
     m.buttonRects.push(button);
   }
   m.buttonRects.push(close);
-  if(m.tab==='shelves'){
+  if(m.tab==='security'){
+    ctx.fillStyle='#fffaf0';ctx.fillRect(24,220,976,289);
+    ctx.fillStyle='#35493d';ctx.font='bold 33px monospace';ctx.fillText('BEKÇİ KÖPEĞİ',52,277);
+    ctx.font='20px monospace';
+    ctx.fillText('Girişte nöbet tutar, yalnızca çalıntı ürünle kaçan hırsıza müdahale eder.',52,335);
+    ctx.fillText('Yanına gidip E / KULLAN ile sev veya komut ver.',52,380);
+    ctx.fillText('Nöbet ve takip modu vardır. Marketi veya müşterileri rahatsız etmez.',52,426);
+    ctx.fillStyle='#ece2ce';ctx.fillRect(698,448,267,39);
+    ctx.fillStyle='#35493d';ctx.font='bold 17px monospace';
+    ctx.fillText(guardDog.owned?'NÖBETÇİ VAR':'BİR ADET / VARDİYA',718,474);
+    const button={x:24,y:601,w:976,h:112,action:'guard-dog-buy'};
+    ctx.fillStyle=guardDog.owned?'#536057':'#244b38';ctx.fillRect(button.x,button.y,button.w,button.h);
+    ctx.strokeStyle='#c79b63';ctx.lineWidth=2;ctx.strokeRect(button.x,button.y,button.w,button.h);
+    ctx.fillStyle='#f5e4c4';ctx.font='bold 25px monospace';ctx.textAlign='center';
+    ctx.fillText(guardDog.owned?'ALINDI · BEKÇİ KÖPEĞİ':'BEKÇİ KÖPEĞİ AL · '+formatCash(GUARD_DOG_COST),512,665);
+    ctx.textAlign='left';
+    if(!guardDog.owned)m.buttonRects.push(button);
+  }else if(m.tab==='shelves'){
     ctx.fillStyle='#fffaf0';ctx.fillRect(24,220,976,289);
     ctx.fillStyle='#35493d';ctx.font='bold 33px monospace';ctx.fillText('MARKET RAFI',52,278);
     ctx.font='bold 25px monospace';ctx.fillText('DEPODA: '+shopShelfLayout.available+'    KURULU: '+shopShelfLayout.installed.length,52,328);
@@ -2525,7 +2689,7 @@ function drawStaffStockMonitor(){
       m.buttonRects.push(button);
     }
   }else{
-  ctx.fillStyle='#b4b09f';ctx.font='17px monospace';ctx.fillText('TESLİMAT: PERSONEL ODASI  ·  6 ADET / KOLİ',420,183);
+  ctx.fillStyle='#b4b09f';ctx.font='15px monospace';ctx.fillText('TESLİMAT: PERSONEL ODASI · 6 / KOLİ',592,183);
   // Product cards
   const cards=[
     {product:STAFF_SUPPLY_PRODUCTS[0],x:24},
@@ -2629,7 +2793,7 @@ function findPhysicalMonitorButton(rectangles,x,y,slop=0){
   if(exact||slop<=0)return exact;
   let nearest,min=slop;
   for(const rect of rectangles){
-    if(rect.action==='order'||rect.action==='pay')continue;
+    if(rect.action==='order'||rect.action==='pay'||rect.action==='guard-dog-buy')continue;
     const d=Math.hypot(Math.max(rect.x-x,0,x-rect.x-rect.w),Math.max(rect.y-y,0,y-rect.y-rect.h));
     if(d<min){min=d;nearest=rect;}
   }
@@ -2644,6 +2808,7 @@ function touchStaffStockMonitor(hit){
   if(button.action==='tab'){
     monitor.tab=button.id;monitor.notice='';updateStaffStockMonitor(true);return true;
   }
+  if(button.action==='guard-dog-buy'){requestGuardDogPurchase();return true;}
   if(button.action==='shelf-buy'||button.action==='shelf-sell'){
     playGameSound('button');
     requestShopShelfAction(button.action==='shelf-buy'?'buy':'sell');
@@ -7406,7 +7571,7 @@ function snapshotSharedWorldState(){
     }),
     supplierCart:{...staffSupplyCart},
     shelfLayout:{installed:[...shopShelfLayout.installed],available:shopShelfLayout.available},
-    theft:thiefSnapshot(),
+    theft:thiefSnapshot(),guardDog:snapshotGuardDog(guardDog),
     shelves:shelfInteractionPoints.map(shelf=>({
       id:shelf.id,
       products:(shelf.generatedProducts||[]).map((product,index)=>({
@@ -7510,6 +7675,7 @@ function applySharedWorldState(world){
   syncSharedShelfProducts(world.shelves);
   syncShelfCompletion();
   thiefSync(world.theft);
+  syncGuardDog(world.guardDog);
   staffSupplyCart.bottle=THREE.MathUtils.clamp(Number(world.supplierCart?.bottle)||0,0,3);
   staffSupplyCart.bag=THREE.MathUtils.clamp(Number(world.supplierCart?.bag)||0,0,3);
   staffSupplyCart.box=THREE.MathUtils.clamp(Number(world.supplierCart?.box)||0,0,3);
@@ -8801,7 +8967,7 @@ function removeRemotePlayer(id) {
   const remote=online.remotePlayers.get(id);
   if(!remote)return;
   scene.remove(remote.group);
-  if(online.isHost){releaseThiefCarrier(id,remote.target);recoverUndeliveredTruckGrant(id,remote.target);}
+  if(online.isHost){releaseThiefCarrier(id,remote.target);recoverUndeliveredTruckGrant(id,remote.target);releaseGuardDogFollower(guardDog,id);}
   if(online.isHost&&forecourt&&forecourt.redCar.seatOf(id)>=0){
     forecourt.redCar.remove(id);
     sendToAllGuests({type:'red-car-state',car:forecourt.redCar.snapshot()},id);
@@ -8861,6 +9027,11 @@ function applySharedAction(action,payload={},peerId){
         shiftState.boxCount+=1;
         updateStaffStockMonitor(true);updateShiftHud();
       }
+      break;
+    }
+    case 'guard-dog':{
+      const status=updateGuardDogSharedAction(peerId,payload);
+      sendConnection(online.connections.get(peerId),{type:'guard-dog-result',status,monitor:payload.verb==='buy'});
       break;
     }
     case 'shop-shelf':{
@@ -9028,6 +9199,8 @@ function handleGuestMessage(message) {
   } else if(message.type==='state' || message.type==='player-joined') {
     updateRemotePlayer(message.player);
     if(message.world)applySharedWorldState(message.world);
+  } else if(message.type==='guard-dog-result'){
+    showGuardDogResult(message.status,message.monitor===true);
   } else if(message.type==='shop-shelf-result'){
     showShopShelfResult(message.code,message.monitor===true);
   } else if(message.type==='shelf-place-result'){
@@ -9109,6 +9282,8 @@ function joinOnlineRoom() {
 }
 function leaveOnline(unlock=true) {
   pendingTruckCargo=null;
+  if(online.peer&&!online.isHost)syncGuardDog(null);
+  else if(guardDog.leader)releaseGuardDogFollower(guardDog,guardDog.leader);
   if(isOnlineGuest()){
     thiefRemoveNPC(marketThief);thiefRemoveNPC(marketOfficer);
     marketThief=marketOfficer=stolenItem=null;
@@ -9812,7 +9987,7 @@ function captureGameShiftSave(){
       character:deferredShiftCharacter||selectedCharacterId,color:selectedOutfitColor},
     world:{
       cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
-      shopOpened:customerShopOpened,generatorFound,
+      shopOpened:customerShopOpened,generatorFound,guardDog:guardDog.owned||undefined,
       shelfLayout:base.shelfLayout,shelves:base.shelves,crates:base.stockCrates,
       supplier:base.supplierCart,redCar:{x:car.x,z:car.z,yaw:car.yaw,fuel:car.fuel},
       doors:{store:Boolean(storeDoor.open),staff:Boolean(staffRoomDoor?.open),garage:Boolean(staffGarageDoor?.open)}
@@ -9878,6 +10053,8 @@ function resumeGameShift(asHost=false){
   shiftState.stage=world.stock>=4?'ready':'restock';
   shiftState.nextCustomerAt=performance.now()+3200;
   customerShopOpened=world.shopOpened;generatorFound=world.generatorFound;
+  guardDog=createGuardDogState(guardDogHome());
+  if(world.guardDog){guardDog.owned=true;primeGuardDog();}
   Object.assign(staffSupplyCart,world.supplier);
   const resetDoor=(door,open)=>{if(door){door.open=open;door.progress=door.target=open?1:0;}};
   resetDoor(storeDoor,world.doors.store);updateSlidingDoor(0);applyStoreDoorCollision();
@@ -10366,7 +10543,7 @@ function animate(timestamp=performance.now()) {
   if(gameActive){
     if(!online.peer || online.isHost)forecourt?.tick(delta);
     updateShiftSimulation(delta);
-    if(!online.peer||online.isHost)thiefProcess(delta,now);
+    if(!online.peer||online.isHost){tickMarketGuardDog(delta,now);thiefProcess(delta,now);}
   }
   updateTrashTosses(delta);
   updateCheckoutTerminal();
@@ -10409,6 +10586,7 @@ function animate(timestamp=performance.now()) {
   updateFirstPersonInventoryAnimation(delta);
   updateCustomerStunVisual(shiftState.customer,now);
   thiefVisual(now);
+  renderMarketGuardDog(delta);
   if(!gameActive)renderCharacterPreview(delta);
   marketOfficer?.openOfficer?.restore();
   restoreActorContact(marketThief);

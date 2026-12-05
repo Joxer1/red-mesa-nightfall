@@ -61,6 +61,7 @@ export function cleanShiftSave(raw){
       world:{
         cash:number(w.cash,0,1e12),stock:number(w.stock,0,100000,true),served:number(w.served,0,10000000,true),
         shopOpened:boolean(w.shopOpened),generatorFound:boolean(w.generatorFound),
+        ...(w.guardDog===undefined?{}:{guardDog:boolean(w.guardDog)}),
         shelfLayout:{installed,available:number(l.available,0,80,true)},shelves,crates,
         supplier:{box:number(w.supplier.box,0,3,true),bag:number(w.supplier.bag,0,3,true),
           bottle:number(w.supplier.bottle,0,3,true)},
