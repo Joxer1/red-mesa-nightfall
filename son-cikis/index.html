@@ -301,8 +301,9 @@ function registerColliderAt(position,rotation,collider) {
   const door=collider.__part==='convenience-store'?staffRoomDoorLocal:null;
   if(door && y0<door.center.y+door.height*0.5 && y1>door.center.y-door.height*0.5){
     const axisX=door.axisX;
+    const namedBackWall=/back|rear|service/i.test(label);
     const sameWall=axisX
-      ?Math.abs(collider.center.z-door.wallCoord)<Math.max(0.8,size.z*0.55) && size.x>door.width+0.35
+      ?(namedBackWall || Math.abs(collider.center.z-door.wallCoord)<Math.max(0.8,size.z*0.55)) && size.x>door.width+0.35
       :Math.abs(collider.center.x-door.wallCoord)<Math.max(0.8,size.x*0.55) && size.z>door.width+0.35;
     if(sameWall){
       const centerAlong=axisX?door.center.x:door.center.z;
