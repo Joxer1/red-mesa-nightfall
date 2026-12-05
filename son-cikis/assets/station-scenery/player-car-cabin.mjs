@@ -202,6 +202,12 @@ export function fitCarAvatar(T,asset,cloneResult,anchor,driver){
   }};
 }
 
+// The car points along local +Z, so occupants see the wheel from its
+// negative-Z face. Left-positive steering needs the opposite model rotation.
+export function redCarSteeringWheelAngle(steering){
+  return -Math.max(-1,Math.min(1,Number.isFinite(steering)?steering:0))*1.18;
+}
+
 export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
   const sidePanes=[];
   let usedAuthoredGlass=false;
@@ -384,7 +390,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
         mesh.position.y=y-.57*glassOpen;mesh.visible=glassOpen<.94;
       }
       windowButton.position.y=.937-.006*windowHand;
-      wheel.rotation.z=Math.max(-1,Math.min(1,pose.steering||0))*1.18;
+      wheel.rotation.z=redCarSteeringWheelAngle(pose.steering);
       gaugeNeedles[0].rotation.z=1.88-3.76*Math.min(Math.abs(pose.speed||0)/19,1);
       gaugeNeedles[1].rotation.z=1.56-3.10*Math.min(Math.abs(pose.speed||0)/17+.10,1);
       if(shiftAge>=.17)lever+=((gearStops[pose.gear]??-.20)-lever)*(1-Math.exp(-step*15));

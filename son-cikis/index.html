@@ -618,13 +618,13 @@ import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner} from './c
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=cashier-voice1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=cockpit2';
+import {createForecourt} from './forecourt.js?v=npc-local1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=1';
 import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=cockpit2';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT,
-  remoteStockPose,stockInventoryPhase,MANUAL_DOORS,MANUAL_DOOR_MS,manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,readManualDoorMoves}
-  from './rig-contact.mjs?v=door-pull2';
+  remoteStockPose,stockInventoryPhase,MANUAL_DOORS,MANUAL_DOOR_MS,manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,manualDoorSweepClear,readManualDoorMoves}
+  from './rig-contact.mjs?v=door-edge3';
 import {createPoliceDispatch,createPoliceResponseVisual,policeTransition,POLICE_TIMING} from './police-response.mjs?v=kenney-2';
 import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=staged2';
@@ -643,7 +643,8 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
 import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose} from './station-home.mjs?v=door-cup3';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=1';
-import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=1';
+import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=npc-local1';
+import {createNpcConversations,mountNpcLocalSetting} from './assets/station-scenery/npc-conversation.mjs?v=1';
 import {playNpcDialogue,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=2';
 const npcTextPoint=new THREE.Vector3();
 configureNpcDialogue({
@@ -659,7 +660,9 @@ configureNpcDialogue({
 });
 const npcVoiceSetting=document.getElementById('npc-voice-enabled');
 npcVoiceSetting.value=npcVoiceEnabled()?'on':'off';
-npcVoiceSetting.addEventListener('change',()=>setNpcVoiceEnabled(npcVoiceSetting.value==='on'));
+npcVoiceSetting.addEventListener('change',()=>{
+  if(!setNpcVoiceEnabled(npcVoiceSetting.value==='on'))stopLocalNpcAudio();
+});
 import {createBusHeadLook,stationViewMode,relocateLegacyHomeSave} from './home-camera.mjs';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -1994,11 +1997,13 @@ function interactWithWorld() {
       return;
     }
   }
+  const doorTarget=findStaffDoorInteraction();
+  // A visible lever at hand range wins over nearby cargo/garage proxies.
+  if(doorTarget?.aimed){requestManualDoor(doorTarget.kind);return;}
   if(useCustomerFuel()||tryPlayerCarFuel()||useTruckCargo()||useThiefInteraction()||tryRedCarInteraction()||useGuardDog())return;
   if(!staffMonitorZoomActive&&!posZoomActive&&useCartonAtShelfOrBin())return;
   if(staffMonitorZoomActive)return;
-  if(staffGarageDoor && distanceTo(staffGarageDoor.position)<3.8){toggleStaffGarageDoor();return;}
-  if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5){toggleStaffRoomDoor();return;}
+  if(doorTarget){requestManualDoor(doorTarget.kind);return;}
   if(staffRoomMonitor && distanceTo(staffRoomMonitor.root.position)<3.4){
     if(getStaffMonitorFrontView(3.4))enterStaffMonitorZoom();
     else{
@@ -2346,7 +2351,21 @@ function manualDoorControl(kind){
   door.root.updateWorldMatrix(true,false);
   const normal=new THREE.Vector3(0,0,1).transformDirection(door.root.matrixWorld);
   const signedDepth=position=>(position.x-door.position.x)*normal.x+(position.z-door.position.z)*normal.z;
-  return {position:door.position,open:door.open,normal,
+  let leafAt=null;
+  if(kind==='staff'){
+    // Evaluate the actual asset pivot and leaf length in world space. The
+    // imported door is narrower than its trim/frame bounding box.
+    anchor.parent.updateWorldMatrix(true,false);
+    const hinge=anchor.parent.localToWorld(anchor.position.clone());
+    const span=(door.assembly ? .90 : door.width)*anchor.scale.x;
+    leafAt=progress=>{
+      const phi=door.baseRotation+progress*door.openAngle;
+      const tip=anchor.parent.localToWorld(anchor.position.clone().add(new THREE.Vector3(
+        Math.cos(phi)*span,0,-Math.sin(phi)*span)));
+      return {hinge,tip};
+    };
+  }
+  return {position:door.position,open:door.open,normal,leafAt,
     // Both the shop and the depot are indoor sides of this connecting door.
     insideAt:()=>kind==='staff',
     sideAt:position=>signedDepth(position)>=0?1:-1,
@@ -2358,6 +2377,29 @@ function manualDoorControl(kind){
     handle:side=>anchor.localToWorld(kind==='garage'?new THREE.Vector3(0,0,.08*side):
       door.assembly?new THREE.Vector3(.83,.10,.076*side):
       new THREE.Vector3(door.width-.18,1.02,.091*side))};
+}
+function manualDoorReach(kind,door,position){
+  const side=door.sideAt(position),handle=door.handle(side),atThreshold=door.blocksClosing(position);
+  const pull=door.open&&kind!=='garage'&&(door.insideAt(position)||atThreshold);
+  const handleDistance=Math.hypot(position.x-handle.x,position.z-handle.z);
+  const throughOpening=pull&&Math.hypot(position.x-door.position.x,position.z-door.position.z)<1.17;
+  const reach=kind==='garage'?1.24:throughOpening?1.78:kind==='staff'?1.40:1.24;
+  return {side,handle,atThreshold,pull,handleDistance,reachable:handleDistance<=reach};
+}
+function findStaffDoorInteraction(){
+  if(shiftState.carryingCrate||shiftState.carryingBox||thiefCarryLocal()||forecourt?.holdsNozzle(manualDoorActor())||
+    staffMonitorZoomActive||posZoomActive||redCarSeat()>=0)return null;
+  const eye=camera.getWorldPosition(new THREE.Vector3()),forward=camera.getWorldDirection(new THREE.Vector3());
+  const choices=[];
+  for(const kind of ['staff','garage']){
+    const door=manualDoorControl(kind);
+    if(!door||distanceTo(door.position)>4.5||kind==='garage'&&staffStockDeliveryPending)continue;
+    const reach=manualDoorReach(kind,door,playerBody.position);
+    if(!reach.reachable)continue;
+    const aim=reach.handle.clone().sub(eye).normalize().dot(forward);
+    choices.push({kind,aimed:aim>.81,score:reach.handleDistance-(aim>.81 ? .54 : 0)});
+  }
+  return choices.sort((a,b)=>a.score-b.score)[0]||null;
 }
 function manualDoorForActor(actor,now){
   for(const kind of MANUAL_DOORS){
@@ -2390,17 +2432,17 @@ function beginManualDoor(kind,actor,position){
   if(kind==='garage'&&staffStockDeliveryPending)return 'automatic';
   if(manualDoorMoves[kind]&&manualDoorFrame(kind,now,manualDoorMoves[kind]).t<1||
      manualDoorForActor(actor,now))return 'busy';
-  const side=door.sideAt(position),handle=door.handle(side),closing=door.open;
-  const atThreshold=door.blocksClosing(position);
-  const pull=closing&&kind!=='garage'&&(door.insideAt(position)||atThreshold);
-  const handleDistance=Math.hypot(position.x-handle.x,position.z-handle.z);
-  const throughOpening=pull&&Math.hypot(position.x-door.position.x,position.z-door.position.z)<1.17;
-  if(handleDistance>(throughOpening?1.78:1.24))return kind==='garage'?'switchReach':'reach';
+  const closing=door.open;
+  const {side,atThreshold,pull,reachable}=manualDoorReach(kind,door,position);
+  if(!reachable)return kind==='garage'?'switchReach':'reach';
+  const options=kind==='staff'?{diagonal:true,leafAt:door.leafAt,radius:.29}:undefined;
   const retreat=pull?manualDoorRetreat(position,door.position,door.normal,side,(x,z)=>
-    isBlockedAt(x,z)||x<playBounds.minX||x>playBounds.maxX||z<playBounds.minZ||z>playBounds.maxZ):null;
-  if(closing&&((atThreshold&&!retreat)||
-     (actor!==manualDoorActor()&&door.blocksClosing(playerBody.position))||
-     [...online.remotePlayers.values()].some(player=>player.id!==actor&&door.blocksClosing(player.target))))return 'blocked';
+    isBlockedAt(x,z)||x<playBounds.minX||x>playBounds.maxX||z<playBounds.minZ||z>playBounds.maxZ,options):null;
+  const clearStanding=pos=>!door.blocksClosing(pos)&&manualDoorSweepClear(
+    {x0:pos.x,z0:pos.z,x1:pos.x,z1:pos.z},door.leafAt,.29);
+  if(closing&&((!retreat&&(atThreshold||!clearStanding(position)))||
+     (actor!==manualDoorActor()&&!clearStanding(playerBody.position))||
+     [...online.remotePlayers.values()].some(player=>player.id!==actor&&!clearStanding(player.target))))return 'blocked';
   manualDoorMoves[kind]={id:++manualDoorSequence,actor,side,open:!closing,at:now,heard:false,retreat};
   if(online.isHost)sendOnlineState(now,true);
   return 'ok';
@@ -2504,7 +2546,6 @@ function updateManualDoors(now){
     if(frame.t>=1)delete manualDoorMoves[kind];
   }
 }
-function toggleStaffRoomDoor(){requestManualDoor('staff');}
 function updateStaffRoomDoor(delta){
   if(!staffRoomDoor?.leaf)return;
   const blend=1-Math.exp(-delta*7.0);
@@ -2513,7 +2554,6 @@ function updateStaffRoomDoor(delta){
   staffRoomDoor.leaf.rotation.y=staffRoomDoor.baseRotation+staffRoomDoor.progress*(staffRoomDoor.openAngle||1.658063);
   setStaffRoomDoorCollision(staffRoomDoor.progress<.57);
 }
-function toggleStaffGarageDoor(){requestManualDoor('garage');}
 function updateStaffGarageDoor(delta){
   if(!staffGarageDoor)return;
   const blend=1-Math.exp(-delta*3.4);
@@ -3184,6 +3224,9 @@ function storeCashierNotice(result){
 function changeStoreCashier(verb,peerId=null){
   if(!staffRoomMonitor || !checkoutPosition || (peerId?
     !online.remotePlayers.has(peerId)||online.monitorLocks.depot!==peerId:!staffMonitorZoomActive))return 'monitor';
+  return commitStoreCashier(verb);
+}
+function commitStoreCashier(verb){
   const previous=storeCashierStatus,result=cashierAction(previous,verb,shiftState.cash);
   if(previous===result.status)return result.result;
   storeCashierStatus=result.status;shiftState.cash=result.cash;
@@ -5671,7 +5714,7 @@ async function loadPolyMollyScene() {
     createPhysicalCheckoutTerminal();
     forecourt=createForecourt({
       mobile:MOBILE_GPU_MODE,
-      layout,models,root:worldMapRoot,collisionBoxes,credit:recordSale,handPosition:pumpNozzleGrip,getFuelCharacters:()=>activeCharacters,getPumpWorkers:()=>pumpWorkers,
+      layout,models,root:worldMapRoot,collisionBoxes,credit:recordSale,handPosition:pumpNozzleGrip,getFuelCharacters:()=>activeCharacters,getPumpWorkers:()=>pumpWorkers,pumpWorkerManual:()=>localNpcManualPumps,
       trafficAudio:()=>punchAudioContext,trafficListener:()=>playerBody.position,
       getPlayerCarOccupant:id=>{
         const isLocal=id===redCarId(),remote=online.remotePlayers.get(id);
@@ -9263,6 +9306,7 @@ function renderNpcTalk(now){
     npcTalkPanel.availability(available&&!npcTalkPanel.isOpen()&&Boolean(chooseNpcTalkTarget()));
   }
   if(!gameActive)return;
+  renderLocalNpcCaption(now);
   for(const [target,active] of npcTalkLive){
     const age=now-active.at,entry=active.entry;
     if(age>1450||(!entry.vehicle&&!entry.rig?.parent)){npcTalkLive.delete(target);continue;}
@@ -9277,8 +9321,111 @@ function renderNpcTalk(now){
     entry.head.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(f.pitch,f.yaw,f.roll)));
   }
 }
+let localNpcBridge=null,localNpcSpeaker=null,localNpcSynthesis=null,localNpcManualPumps=false;
+const localNpcCaption=document.createElement('div'),localNpcCaptionPoint=new THREE.Vector3();
+localNpcCaption.id='npc-talk-reaction';localNpcCaption.hidden=true;localNpcCaption.setAttribute('aria-hidden','true');
+document.body.append(localNpcCaption);
+let localNpcLine=null;
+function renderLocalNpcCaption(now){
+  if(!localNpcLine||now>localNpcLine.until){localNpcCaption.hidden=true;localNpcLine=null;return;}
+  const face=getNpcTalkFace(localNpcLine.person,localNpcCaptionPoint);
+  if(!face){localNpcCaption.hidden=true;return;}
+  camera.updateWorldMatrix(true,false);
+  face.y+=.48;face.project(camera);
+  localNpcCaption.hidden=face.z<=-1||face.z>=1||Math.abs(face.x)>.9||Math.abs(face.y)>.84;
+  if(!localNpcCaption.hidden){
+    localNpcCaption.style.left=((face.x*.5+.5)*innerWidth)+'px';
+    localNpcCaption.style.top=((.5-face.y*.5)*innerHeight)+'px';
+  }
+}
+
+function stopLocalNpcAudio(){
+  if(localNpcSpeaker){try{localNpcSpeaker.stop();}catch{}localNpcSpeaker=null;}
+  if(localNpcSynthesis){window.speechSynthesis?.cancel();localNpcSynthesis=null;}
+}
+function localNpcReach(person){
+  const entry=npcTalkEntries().find(e=>e.key===person.key);
+  return npcTalkAvailable()&&entry&&Number.isFinite(npcTalkReach(entry,playerBody.position));
+}
+function offerLocalNpcTask(person,request){
+  if(isOnlineGuest())return {reply:'Bu işi sadece oda sahibi isteyebilir.'};
+  if(!localNpcReach(person))return {reply:'İşi sormak için biraz daha yaklaş.'};
+  if(request.kind==='break'&&person.key==='cashier'){
+    if(storeCashierStatus!=='working'||npcOwnsCheckout()||shiftState.order?.cashierId)
+      return {reply:'Şu an kasayı bırakamam. Önce müşterinin işlemini bitireyim.'};
+    return {task:{kind:'break',target:person.key},reply:'Kasada işlem yok. Mola vermemi istiyorsan evet de.'};
+  }
+  if(request.other)return {reply:'Yalnızca kendi pompamda bekleyen müşteri aracına yakıt verebilirim.'};
+  const pumpId=person.key.slice('pump-worker:'.length), active=forecourt?.voiceWorkerOrder(pumpId);
+  if(!active)return {reply:'Bu pompada yakıt bekleyen bir müşteri yok.'};
+  if(active.busy)return {reply:'Bu sipariş zaten işleme alınmış.'};
+  if(request.unknownAmount||request.litres!==null&&request.litres!==active.litres)
+    return {reply:'Müşteri '+active.litres+' litre istedi. O miktarı söyleyebilir ya da müşteriye bakmamı isteyebilirsin.'};
+  return {task:{kind:'fuel',target:person.key,...active},reply:'Bu pompadaki müşteri '+active.litres+' litre istedi. Doldurmamı istiyorsan evet de.'};
+}
+function applyLocalNpcTask(person,task){
+  if(isOnlineGuest()||task.target!==person.key||!localNpcReach(person))return 'Artık bu işi burada yapamam.';
+  if(task.kind==='break'){
+    if(person.key==='cashier'&&storeCashierStatus==='working'&&!npcOwnsCheckout()&&!shiftState.order?.cashierId&&commitStoreCashier('pause')==='paused')
+      return 'Tamam, molaya çıkıyorum. Depo ekranından beni tekrar çağırabilirsin.';
+    return 'Kasayı şu anda boş bırakamam.';
+  }
+  if(!forecourt?.voiceWorkerServe(task))return 'Sipariş değişti ya da bir başkası ilgileniyor. Tekrar sorabilirsin.';
+  return 'Tamam, '+task.litres+' litre için hortumu alıyorum.';
+}
+const localNpcConversations=createNpcConversations({
+  reply:(role,history,signal)=>localNpcBridge.reply(role,history,signal),
+  offer:offerLocalNpcTask,apply:applyLocalNpcTask
+});
+mountNpcLocalSetting(document.querySelector('#menu-view-settings'),bridge=>{
+  npcTalkPanel.close(false);
+  localNpcBridge=bridge;localNpcConversations.reset();stopLocalNpcAudio();
+},manual=>{localNpcManualPumps=manual;});
+async function speakLocalNpcReply(reply,person,signal){
+  if(!npcVoiceEnabled()||signal.aborted)return;
+  const bridge=localNpcBridge;
+  try{
+    if(!bridge||reply.matchedVoice===false)throw Error('voice not configured');
+    const encoded=await bridge.voice(reply.text,person.label,person.voice,signal);
+    if(!npcVoiceEnabled()||signal.aborted||bridge!==localNpcBridge)return;
+    const ctx=punchAudioContext;
+    if(!ctx?.decodeAudioData)throw Error('audio not ready');
+    const buffer=await ctx.decodeAudioData(encoded);
+    if(!npcVoiceEnabled()||signal.aborted)return;
+    const voice=ctx.createBufferSource();voice.buffer=buffer;voice.connect(ctx.destination);
+    localNpcSpeaker=voice;voice.onended=()=>{if(localNpcSpeaker===voice)localNpcSpeaker=null;};
+    signal.addEventListener('abort',()=>{if(localNpcSpeaker===voice)stopLocalNpcAudio();},{once:true});
+    voice.start();
+  }catch{
+    if(!npcVoiceEnabled()||signal.aborted||!window.speechSynthesis||typeof SpeechSynthesisUtterance!=='function')return;
+    const voice=new SpeechSynthesisUtterance(reply.text);
+    const tr=window.speechSynthesis.getVoices().find(v=>v.lang?.toLowerCase().startsWith('tr')&&v.localService);
+    if(!tr)return;
+    voice.lang='tr-TR';voice.voice=tr;localNpcSynthesis=voice;
+    voice.onend=()=>{if(localNpcSynthesis===voice)localNpcSynthesis=null;};
+    signal.addEventListener('abort',()=>{if(localNpcSynthesis===voice)stopLocalNpcAudio();},{once:true});
+    window.speechSynthesis.speak(voice);
+  }
+}
 const npcTalkPanel=mountNpcTalk({
   chooseTarget:chooseNpcTalkTarget,
+  onListening:stopLocalNpcAudio,
+  onPhrase(person,phrase,signal,display){
+    if(!localNpcBridge)return false;
+    stopLocalNpcAudio();
+    if(!localNpcReach(person)){queueMicrotask(()=>display('Karaktere yaklaş ve yeniden dene.'));return true;}
+    localNpcConversations.turn(person,phrase,signal).then(reply=>{
+      if(!reply||signal.aborted)return;
+      display(reply.text);
+      localNpcCaption.textContent=reply.text;
+      const line={person,until:performance.now()+Math.min(12000,Math.max(4200,reply.text.length*70))};
+      localNpcLine=line;
+      signal.addEventListener('abort',()=>{if(localNpcLine===line){localNpcLine=null;localNpcCaption.hidden=true;}},{once:true});
+      void speakLocalNpcReply(reply,person,signal);
+    }).catch(error=>{if(!signal.aborted)display(error?.message==='Bağlantı kodunu kontrol et.'?
+      'Bağlantı kodunu kontrol et.':'Yerel yardımcı veya Ollama açık değil. Hazır sözleri yine kullanabilirsin.');});
+    return true;
+  },
   canListen:()=>!document.querySelector('#room-chat-widget .rc-mic[aria-pressed="true"]'),
   send(target,intent){
     const data=npcTalkRequest(target,intent);
@@ -9325,7 +9472,7 @@ function publishRoomVoiceRoster(){
   }
 }
 function resetRoomChat(){
-  npcTalkPanel.close(false);npcTalkLive.clear();npcTalkByPlayer.clear();npcTalkByTarget.clear();
+  npcTalkPanel.close(false);localNpcConversations.reset();stopLocalNpcAudio();npcTalkLive.clear();npcTalkByPlayer.clear();npcTalkByTarget.clear();
   roomChat.reset();roomChatThrottle.clear();roomLocalChatThrottle.clear();resetNpcDialogue();
 }
 window.addEventListener('pageshow',event=>{
