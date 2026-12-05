@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {stationRoadPlan,newHighwayState,stepHighway,waitingHighwayDriver,
-  claimHighwayDriver,highwaySnapshot} from '../son-cikis/station-traffic.mjs';
+  claimHighwayDriver,highwaySnapshot,waitingDriverTarget,queueDriverFrame} from '../son-cikis/station-traffic.mjs';
 const input={items:[...Array.from({length:7},(_,i)=>({part:'road-tile',
   position:[10*i-30,-.012,18],params:{length:10,width:8},rotY:90})),
   {id:'road-sedan',position:[-4,0,16]}, {id:'road-pickup',position:[26,0,20]},
@@ -90,4 +90,44 @@ test('blocked traffic cannot teleport through the player car',()=>{
   assert.equal(car.x,before);
   stepHighway(state,road,.25,()=>.5,()=>false);
   assert.ok(car.x<before);
+});
+
+test('only one deterministic driver-side player receives the impatient reaction',()=>{
+  const state=newHighwayState();next(state,11);
+  const visitor=waitingHighwayDriver(state,road);
+  assert.equal(visitor.id%3,1);
+  const near=(id,x=visitor.x,z=visitor.z-1.9)=>({id,x,z});
+  assert.deepEqual(waitingDriverTarget(visitor,[near('wrong-side',visitor.x,visitor.z+1.5),near('b'),near('a')]),
+    near('a'));
+  assert.equal(waitingDriverTarget(visitor,[near('remote',visitor.x-8)]),null);
+  while(visitor.wait<8.1)stepHighway(state,road,.1,()=>.59,()=>false,[near('b'),near('a')]);
+  assert.equal(visitor.reaction.kind,'comic');
+  assert.equal(visitor.reaction.target.id,'a');
+  const packet=highwaySnapshot(state);
+  assert.deepEqual(packet.cars.find(c=>c.id===visitor.id).reaction,visitor.reaction);
+  assert.notEqual(packet.cars.find(c=>c.id===visitor.id).reaction,visitor.reaction);
+  // Head turns, middle finger rises, and only the latter hand strike sounds.
+  state.nextEast=state.nextWest=Infinity;
+  for(let i=0;i<7;i++)stepHighway(state,road,.1,()=>.59,()=>false,[near('a')]);
+  const gesture=queueDriverFrame(visitor.reaction);
+  assert.ok(gesture.look>.9&&gesture.flip>.9&&gesture.hornPress===0);
+  assert.equal(state.horn,null);
+  while(!state.horn)stepHighway(state,road,.025,()=>.59,()=>false,[near('a')]);
+  const honk=queueDriverFrame(visitor.reaction);
+  assert.ok(honk.hornArm>.9&&honk.hornPress>.8&&honk.flip===0);
+  assert.equal(state.horn.id,1);
+  next(state,2);
+  assert.equal(visitor.reaction,null);
+  assert.equal(visitor.comicShown,true);
+});
+
+test('polite queued drivers can honk without making the rude gesture',()=>{
+  const state=newHighwayState();next(state,11);
+  const visitor=waitingHighwayDriver(state,road);
+  state.queue=[3];visitor.id=3;visitor.wait=10.9;
+  const actors=[{id:'near',x:visitor.x,z:visitor.z-1.8}];
+  for(let i=0;i<5;i++)stepHighway(state,road,.1,()=>.59,()=>false,actors);
+  assert.equal(visitor.reaction.kind,'horn');
+  assert.equal(queueDriverFrame(visitor.reaction).flip,0);
+  assert.equal(state.horn.id,1);
 });

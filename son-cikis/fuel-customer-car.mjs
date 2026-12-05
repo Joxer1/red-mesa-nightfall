@@ -62,11 +62,11 @@ function buildFallbackCar(T){
     else for(const part of parts)root.add(new T.Mesh(part,material));
   }
   const colors=[0x547c7a,0x6b7696,0xa48245,0x74465a];
-  return {root,driverGlass,occupant,update(parked,id,time,talking){
+  return {root,driverGlass,occupant,update(parked,id,time,talking,lookYaw){
     paint.color.setHex(colors[Math.max(0,id-1)%colors.length]);
     driverGlass.position.y=1.17-.57*(parked?Math.min(1,time*3.1):0);
     driverGlass.visible=!parked||time<.34;
-    head.rotation.y=parked?-.85+.1*Math.sin(time*2.1):0;
+    head.rotation.y=lookYaw??(parked?-.85+.1*Math.sin(time*2.1):0);
     head.rotation.z=talking?Math.sin(time*5)*.08:0;
   }};
 }
@@ -129,11 +129,36 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
   wheel.position.set(-.40,1.02,.36);wheel.rotation.x=-.42;interior.add(wheel);
   box(-.40,1.018,.365,.24,.035,.028,.16);
   let asset,pane,paneY=0,driver,lastId=-1,lastModel=null,lastChoice=null,paintSource=null,paintMaterial=null,lastPaint=-1;
-  let previous={parked:false,id:0,time:0,talking:false,driverIndex:undefined};
+  let previous={parked:false,id:0,time:0,talking:false,driverIndex:undefined,frame:null};
   const turn=new T.Quaternion(),basis=new T.Quaternion(),axis=new T.Vector3();
   const carRotation=new T.Quaternion(),parentRotation=new T.Quaternion();
   const rootUp=new T.Vector3(0,1,0);
   const target=new T.Vector3(),a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
+  const leftGesture=new T.Group(),wheelContact=new T.Group(),fallbackArm=new T.Group();
+  const gestureColor=new T.MeshStandardMaterial({color:0xc59a80,roughness:.91,flatShading:true,
+    emissive:0x5d3020,emissiveIntensity:.18});
+  const sleeveMaterial=new T.MeshStandardMaterial({color:0x8f654a,roughness:.88,flatShading:true});
+  function gestureBox(parent,label,size,x,y,z,material=gestureColor){
+    const mesh=new T.Mesh(new T.BoxGeometry(...size),material);mesh.name=label;mesh.position.set(x,y,z);parent.add(mesh);
+    return mesh;
+  }
+  leftGesture.name='Waiting driver raised middle finger';
+  gestureBox(leftGesture,'Palm',[.094,.105,.064],0,.035,0);
+  for(let n=0;n<3;n++)gestureBox(leftGesture,'Folded finger',[.029,.039,.076],-.031+n*.031,.094,.004);
+  const finger=gestureBox(leftGesture,'Extended middle finger',[.029,.133,.033],0,.156,0);
+  finger.rotation.z=-.035;
+  gestureBox(leftGesture,'Tucked thumb',[.035,.071,.079],-.05,.048,.016).rotation.z=-.33;
+  wheelContact.name='Driver palm contacts steering wheel horn';
+  gestureBox(wheelContact,'Horn palm',[.125,.06,.105],0,0,0);
+  gestureBox(wheelContact,'Knuckles',[.105,.038,.042],0,-.008,.064);
+  const sleeveGeo=new T.BoxGeometry(.095,1,.10);
+  const armUpper=new T.Mesh(sleeveGeo,sleeveMaterial),armLower=new T.Mesh(sleeveGeo,sleeveMaterial);
+  fallbackArm.add(armUpper,armLower);
+  root.add(leftGesture,wheelContact,fallbackArm);
+  const vertical=new T.Vector3(0,1,0),viewPoint=new T.Vector3(),wrist=new T.Vector3();
+  const handTarget=new T.Vector3(),lowerWrist=new T.Vector3(),kinetic=new T.Vector3();
+  const handLocalDirection=new T.Vector3(),armOrigin=new T.Vector3(),armElbow=new T.Vector3();
+  const hue=[0xc59a80,0xbc8d70,0xa06a4d,0xd0a98c];
   function removeDriver(){if(driver){cabin.remove(driver.rig);driver=null;}}
   function aimBone(joint,child,location,weight=1){
     const pivot=joint.getWorldPosition(a),vectorA=child.getWorldPosition(b).sub(pivot);
@@ -162,13 +187,45 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
       const up=bones[side+'arm'],fore=bones[side+'forearm'],hand=bones[side+'hand'];
       if(!up||!fore||!hand)continue;
       root.localToWorld(target.set(x,1.019,.344));
-      for(let i=0;i<4;i++){aimBone(fore,hand,target,.85);aimBone(up,hand,target,.85);}
+      for(let i=0;i<5;i++){aimBone(fore,hand,target,.85);aimBone(up,hand,target,.85);}
     }
-    return {rig,head:bones.head,rest:bones.head.quaternion.clone()};
+    const arms=['left','right'].map(side=>{
+      const up=bones[side+'arm'],fore=bones[side+'forearm'],hand=bones[side+'hand'];
+      return up&&fore&&hand?{up,fore,hand,rest:[up.quaternion.clone(),fore.quaternion.clone(),hand.quaternion.clone()],
+        posed:false,side:root.worldToLocal(up.getWorldPosition(new T.Vector3())).x}:null;
+    }).filter(Boolean).sort((a,b)=>a.side-b.side);
+    return {rig,head:bones.head,rest:bones.head.quaternion.clone(),arms};
   }
-  function update(parked,id,time,talking,driverIndex){
-    previous={parked,id,time,talking,driverIndex};
-    fallback.update(parked,id,time,talking);
+  function articulate(arm,point,weight){
+    if(!arm||weight<=.001&&!arm.posed)return null;
+    arm.posed=weight>.001;
+    arm.up.quaternion.copy(arm.rest[0]);arm.fore.quaternion.copy(arm.rest[1]);arm.hand.quaternion.copy(arm.rest[2]);
+    arm.up.updateWorldMatrix(true,true);
+    if(weight<=.001)return null;
+    root.localToWorld(target.copy(point));
+    // Iterate from the seated rest pose per frame; the FK chain keeps its
+    // original limb lengths and places the wrist on the window or wheel.
+    for(let i=0;i<10;i++){aimBone(arm.fore,arm.hand,target,.9);aimBone(arm.up,arm.hand,target,.86);}
+    arm.up.quaternion.slerp(arm.rest[0],1-weight);arm.fore.quaternion.slerp(arm.rest[1],1-weight);
+    arm.up.updateWorldMatrix(true,true);
+    return root.worldToLocal(arm.hand.getWorldPosition(wrist));
+  }
+  function fallbackSegment(mesh,from,to){
+    mesh.position.lerpVectors(from,to,.5);
+    handLocalDirection.subVectors(to,from);
+    const len=handLocalDirection.length();
+    if(len>.001)mesh.quaternion.setFromUnitVectors(vertical,handLocalDirection.divideScalar(len));
+    mesh.scale.y=len;
+  }
+  function update(parked,id,time,talking,driverIndex,frame){
+    previous={parked,id,time,talking,driverIndex,frame};
+    let lookYaw=frame?0:undefined;
+    if(parked&&frame?.target&&Number.isFinite(frame.target.x)&&Number.isFinite(frame.target.z)){
+      root.worldToLocal(viewPoint.set(frame.target.x,1.3,frame.target.z));
+      const dx=viewPoint.x+.40,dz=viewPoint.z-.016;
+      lookYaw=Math.max(-1.48,Math.min(-.62,Math.atan2(dx,dz)))*frame.look;
+    }
+    fallback.update(parked,id,time,talking,lookYaw);
     if(!asset&&!root.visible)return;
     if(paintMaterial){
       const shade=Math.max(0,id-1)%sedanPaintColors.length;
@@ -195,9 +252,37 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
       root.getWorldQuaternion(carRotation);
       head.parent.getWorldQuaternion(parentRotation).invert();
       axis.copy(rootUp).applyQuaternion(carRotation).applyQuaternion(parentRotation);
-      turn.setFromAxisAngle(axis,parked?-.95*Math.min(1,Math.max(0,time)*3):0);
+      turn.setFromAxisAngle(axis,lookYaw??(parked?-.95*Math.min(1,Math.max(0,time)*3):0));
       head.quaternion.copy(driver.rest).premultiply(turn);
       if(parked&&talking)head.rotateZ(Math.sin(time*12)*.065);
+    }
+    const flip=parked?(frame?.flip||0):0,hornArm=parked?(frame?.hornArm||0):0;
+    const press=parked?(frame?.hornPress||0):0;
+    leftGesture.visible=flip>.20;
+    wheelContact.visible=hornArm>.36;
+    fallbackArm.visible=!driver&&(leftGesture.visible||wheelContact.visible);
+    wheel.scale.y=1-.05*press;
+    gestureColor.color.setHex(hue[Math.max(0,id-1)%hue.length]);
+    // Upper wrist is slightly inside the open pane so the knuckles remain
+    // readable underneath the roof and don't float outside the door.
+    handTarget.set(-.78,1.23,.26);
+    const raised=articulate(driver?.arms[0],handTarget,flip);
+    if(leftGesture.visible){
+      leftGesture.position.copy(raised||kinetic.set(-.66-.12*flip,1.03+.21*flip,.26));
+      leftGesture.rotation.set(-.11,-Math.PI/2+.13*(lookYaw||0),-.09);
+      leftGesture.scale.setScalar(.82+.18*flip);
+    }
+    lowerWrist.set(-.40,1.040+.11*(1-press),.338-.11*(1-press));
+    const hitting=articulate(driver?.arms[1],lowerWrist,hornArm);
+    if(wheelContact.visible){
+      wheelContact.position.copy(hitting||lowerWrist);
+      wheelContact.rotation.set(-.40,0,0);
+    }
+    if(fallbackArm.visible){
+      const focus=leftGesture.visible?leftGesture.position:wheelContact.position;
+      armOrigin.set(leftGesture.visible?-.52:-.27,1.12,.10);
+      armElbow.copy(armOrigin).lerp(focus,.5).add(kinetic.set(0,-.06,0));
+      fallbackSegment(armUpper,armOrigin,armElbow);fallbackSegment(armLower,armElbow,focus);
     }
   }
   // Loading this small optional sedan does not delay the map or any sale.
@@ -219,7 +304,7 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     // If a GLB or rig failed to load, show the small fallback occupant through
     // the same clear opening, while keeping the selected ID stable.
     cabin.attach(fallback.occupant);
-    update(previous.parked,previous.id,previous.time,previous.talking,previous.driverIndex);
+    update(previous.parked,previous.id,previous.time,previous.talking,previous.driverIndex,previous.frame);
     return true;
   }).catch(()=>false);
   return {root,ready,update,get driverGlass(){return pane||fallback.driverGlass;}};

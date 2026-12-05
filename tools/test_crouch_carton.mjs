@@ -13,5 +13,9 @@ test('remote box follows the crouch blend and keeps a floor clearance during set
 test('first-person and remote carry both use actual carton grip frames, not fixed wrist offsets',()=>{
   assert.match(s,/updateFirstPersonCartonPose\(crate,hands,crateT,brace\)/);
   assert.match(s,/camera\.worldToLocal\(cartonContactGrip\(crate,-1\)\)/);
-  assert.match(s,/setRemoteContactArm\(remote,'left',cartonContactGrip\(remote\.carryCrateVisual,-1\)/);
+  assert.match(s,/setRemoteContactArm\(remote,'left',cartonContactGrip\(carton,-1\)/);
+});
+
+test('remote arms re-establish carton and shelf contact after grounding',()=>{
+  assert.match(s,/applyRemotePlayerPose\(remote\);\s*updateRemoteFootwearGrounding\(remote\);\s*applyRemoteStockContact\(remote,delta\);\s*updateRemoteHeldPropTransforms\(remote\);/);
 });

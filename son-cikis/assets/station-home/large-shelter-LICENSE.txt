@@ -1,0 +1,6 @@
+large-shelter.glb
+Original: Low-poly City - Bus stop, by Innerscene Corp
+Source: https://www.innerscene.com/tools/library/3d-parts/low-poly-city-bus-stop-9362e786
+Download: https://www.innerscene.com/api/library/low-poly-city-bus-stop-9362e786/download
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+Changes: removed the unlettered stop sign and its pole from the visible scene. The shelter canopy, bench, posts, rear screen, and materials come from the original model.
