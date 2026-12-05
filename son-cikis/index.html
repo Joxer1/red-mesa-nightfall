@@ -1974,7 +1974,12 @@ async function loadPolyMollyScene() {
         storeRotation=transform.rotation;
         convenienceStoreRoot=instance;
         convenienceStoreBounds=getLocalBoundsOfRoot(instance);
-        staffRoomDoorLocal=findRearServiceDoor(instance,convenienceStoreBounds);
+        try {
+          staffRoomDoorLocal=findRearServiceDoor(instance,convenienceStoreBounds);
+        } catch(stockroomSocketError) {
+          console.error('Personel odası kapı ölçümü başarısız; ana oyun yüklemesi devam edecek:',stockroomSocketError);
+          staffRoomDoorLocal=null;
+        }
       }
       instance.traverse(node=>{
         if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
@@ -2073,10 +2078,27 @@ async function loadPolyMollyScene() {
     makePlayerAvatar(characters,selectedCharacterId,selectedOutfitColor);
 
     if(storePosition){
-      createStaffRoom(models);
+      // The supplier room is optional world dressing/gameplay support. A fault in its
+      // downloaded submeshes must not prevent the gas-station shift from starting.
+      try {
+        createStaffRoom(models);
+      } catch(stockroomBuildError) {
+        console.error('Personel odası oluşturulamadı; ana oyun yüklemesi devam ediyor:',stockroomBuildError);
+        staffRoomPosition=null;
+        staffRoomMonitor=null;
+        staffRoomDoor=null;
+      }
       if(staffStockCratePosition)stockSupplyPosition=staffStockCratePosition.clone();
-      createStockSupply(models);
-      if(trashPoints.length===0){
+      // Always provide a finite delivery origin, even when the optional room could not be built.
+      if(!stockSupplyPosition) {
+        stockSupplyPosition=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(-4.0,0,-6.0));
+      }
+      try {
+        createStockSupply(models);
+      } catch(stockSupplyError) {
+        console.error('Başlangıç koli yerleşimi atlandı; oyun yüklemesi devam ediyor:',stockSupplyError);
+      }
+      if(trashPoints.length===0 && stockSupplyPosition) {
         const fallbackPosition=stockSupplyPosition.clone().add(new THREE.Vector3(1.65,0,0));
         const bin=new THREE.Group();bin.name='RED MESA carton trash bin';
         const bodyMaterial=new THREE.MeshStandardMaterial({color:0x263832,roughness:1,flatShading:true});
@@ -2166,7 +2188,8 @@ async function loadPolyMollyScene() {
     mapReady=true;
   } catch(error) {
     console.error('Low-poly harita yüklenemedi:',error);
-    note.textContent='Harita yüklenemedi · '+(error?.message||'dosyaları kontrol et');
+    note.textContent='OYUN YÜKLENEMEDİ: '+(error?.message||String(error));
+    roomStatus.textContent='Harita yüklenemedi · tarayıcı konsolunda ayrıntı var';
     mapReady=false;
   }
 }
