@@ -31,5 +31,5 @@ test('world contact target replicates and wrist poses are rebuilt between animat
   assert.match(source,/targetWorld:action\.targetWorld\?\.toArray/);
   assert.match(source,/if\(packet\.contactLocked===true\)remote\.action\.contactLocked=true/);
   assert.match(source,/restoreRemoteMixerPose\(remote\);\s*resetContactRoot\(remote\);/);
-  assert.match(source,/restoreActorContact\(marketOfficer\);\s*for\(const entry of animatedMixers\)entry\.mixer\.update\(delta\);\s*applyThiefContactRigs\(now\);/);
+  assert.match(source,/restoreActorContact\(marketOfficer\);\s*(?:restoreActorContact\(shiftState\.customer\);\s*)?for\(const entry of animatedMixers\)entry\.mixer\.update\(delta\);\s*applyThiefContactRigs\(now\);/);
 });

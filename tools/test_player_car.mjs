@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createRedCar,redCarCollides,redCarExitPosition,redCarSeatPosition} from '../son-cikis/player-car.mjs';
+import {createRedCar,createRedCarLook,RED_CAR_TANK,redCarFuelPump,redCarCollides,redCarExitPosition,redCarSeatPosition} from '../son-cikis/player-car.mjs';
 const start={x:2,z:3,yaw:0};
 const bounds={minX:-20,maxX:20,minZ:-20,maxZ:20};
 const tick=(car,gas=1,steer=0,obstacles=[],steps=120,driver='driver')=>{
@@ -65,4 +65,58 @@ test('exit searches a different door when the nearest one is blocked',()=>{
   assert.ok(candidates[0].x>start.x);
   assert.ok(pos.x<start.x);
   assert.notEqual(pos.x,start.x);
+});
+
+test('fuel is authoritative, burns in forward or reverse, and a dry tank cannot accelerate',()=>{
+  const car=createRedCar(start);car.activate();car.enter('driver',start);
+  const fuel=car.fuel;
+  tick(car,0,0,[],180);
+  assert.equal(car.fuel,fuel,'no idle penalty');
+  tick(car,-1,0,[],90);
+  assert.ok(car.fuel<fuel);
+  const empty={...car.snapshot(),fuel:0,speed:0};
+  car.sync(empty);
+  tick(car,1,0,[],120);
+  assert.equal(car.pose.z,empty.z);
+  assert.equal(car.fuel,0);
+});
+test('a foot player near the flank can refuel; remote settings and filling sync',()=>{
+  const car=createRedCar(start),guest=createRedCar(start);
+  const pump={id:'pump-a1',x:4.65,z:3.45};
+  car.activate();
+  assert.equal(redCarFuelPump(car.pose,pump,[pump]),pump);
+  assert.equal(redCarFuelPump(car.pose,pump,[{...pump,x:2,z:4}]),null,'nose-on park invalid');
+  assert.equal(car.startFuel('guest',{x:50,z:50},[pump]),'pump-far');
+  car.enter('driver',start);
+  assert.equal(car.startFuel('driver',pump,[pump]),'not-ready');
+  tick(car,1,0,[],16);
+  assert.equal(car.startFuel('guest',pump,[pump]),'moving');
+  car.remove('driver');
+  assert.equal(car.startFuel('guest',pump,[pump]),'ok');
+  assert.equal(car.startFuel('stranger',pump,[pump]),'fueling');
+  assert.equal(car.enter('driver',car.pose),'fueling');
+  let previous=car.fuel;
+  for(let i=0;i<360;i++){
+    car.step(1/60,i*16.7,bounds,[]);
+    assert.ok(car.fuel>=previous);
+    previous=car.fuel;
+    guest.sync(JSON.parse(JSON.stringify(car.snapshot())));
+    if(i===12)assert.equal(guest.fueling,'pump-a1');
+  }
+  assert.equal(car.fueling,null);
+  assert.equal(guest.fuel,RED_CAR_TANK);
+  assert.equal(car.startFuel('guest',pump,[pump]),'tank-full');
+});
+test('smoothed local camera inputs do not turn the vehicle and reset for each ride',()=>{
+  const car=createRedCar(start),look=createRedCarLook();
+  const before=car.snapshot();
+  look.move(110,60,.008);
+  assert.deepEqual(look.step(0),{yaw:0,pitch:0});
+  const first=look.step(1/60);
+  assert.ok(first.yaw<0&&first.yaw>-.88&&first.pitch>0&&first.pitch<.48);
+  const next=look.step(.25);
+  assert.ok(next.yaw<first.yaw&&next.pitch>first.pitch);
+  assert.deepEqual(car.snapshot(),before);
+  look.reset();
+  assert.deepEqual(look.step(1),{yaw:0,pitch:0});
 });
