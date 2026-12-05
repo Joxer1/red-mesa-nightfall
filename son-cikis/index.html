@@ -380,7 +380,7 @@ const storeDoor={open:false,progress:0,target:0,panels:[],position:new THREE.Vec
 let interactionToastText='';
 let interactionToastUntil=0;
 const animatedMixers=[];
-const ACTIVE_SCENE_PARTS=new Set(['ground-tile','ground-marking','road-tile','kerb','fuel-canopy','pump-island','fuel-pump','safety-bollard','convenience-store','shelf-unit','checkout-counter','product-box','product-bottle','product-bag','fridge-cooler','shopping-basket','potted-plant','oil-display-rack','waste-bin','trash-station','price-pylon','coffee-station','ice-chest','propane-cage','delivery-pallet']);
+const ACTIVE_SCENE_PARTS=new Set(['ground-tile','ground-marking','road-tile','kerb','fuel-canopy','pump-island','fuel-pump','safety-bollard','convenience-store','shelf-unit','checkout-counter','product-box','product-bottle','product-bag','fridge-cooler','shopping-basket','potted-plant','oil-display-rack','waste-bin','trash-station','price-pylon','coffee-station','ice-chest','propane-cage']);
 const shelfInteractionPoints=[];
 const PRODUCTS_PER_SHELF=6;
 const trashPoints=[];
@@ -2055,7 +2055,7 @@ async function loadPolyMollyScene() {
       characterCount++;
     }
 
-    // Keep the authored gas-station forecourt compact; unused diner and roadside assets remain in the library for later modes.
+    // The authored sample delivery-pallet is intentionally omitted: paid stock cartons are delivered loose into the yellow floor bay.
 
     // The player is a fully visible, selectable rigged Poly Molly character.
     makePlayerAvatar(characters,selectedCharacterId,selectedOutfitColor);
