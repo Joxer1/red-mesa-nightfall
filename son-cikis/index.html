@@ -5631,7 +5631,7 @@ function buildRemoteAvatar(remote,state){
     remote.headLookOffset=new THREE.Quaternion();
     remote.neckLookOffset=new THREE.Quaternion();
     remote.bones={
-      hips:findBone(['hips','pelvis','bip001pelvis','root']),
+      hips:findBone(['hips','pelvis','bip001pelvis']),
       spine:findBone(['spine','spine0','spinebase']),
       spine1:findBone(['spine1','spine01','chest','spinemid']),
       spine2:findBone(['spine2','spine02','upperchest','spineupper']),
@@ -5905,11 +5905,18 @@ function getRemoteFlashlightAimDirections(remote){
   const modelDirection=new THREE.Vector3(Math.sin(yaw)*cp,Math.sin(pitch),Math.cos(yaw)*cp).normalize();
   return {groupDirection,modelDirection};
 }
-function resetRemoteFlashlightArmPose(remote){
+function resetRemoteProceduralPose(remote){
   if(!remote?.bones || !remote.restBones)return;
-  // The arm IK is procedural. Restore the arm chain to the current animation's
-  // base pose before solving it again, so rotations never accumulate frame-to-frame.
-  for(const key of ['leftShoulder','leftArm','leftForeArm','leftHand']){
+  // Reset every joint modified by procedural crouch/seat/flashlight IK
+  // before the GLTF mixer evaluates this frame. This prevents additive poses
+  // from accumulating into a full spin when a clip has no track for a joint.
+  const keys=[
+    'hips','spine','spine1','spine2',
+    'leftUpLeg','rightUpLeg','leftLeg','rightLeg','leftFoot','rightFoot',
+    'leftShoulder','leftArm','leftForeArm','leftHand',
+    'rightShoulder','rightArm','rightForeArm','rightHand'
+  ];
+  for(const key of keys){
     const bone=remote.bones[key],rest=remote.restBones[key];
     if(bone&&rest)bone.quaternion.copy(rest);
   }
@@ -6546,7 +6553,7 @@ function smoothRemotePlayers(delta) {
       remote.neck.quaternion.multiply(remote.neckLookOffset.clone().invert());
     if(remote.head && remote.headLookOffset)
       remote.head.quaternion.multiply(remote.headLookOffset.clone().invert());
-    resetRemoteFlashlightArmPose(remote);
+    resetRemoteProceduralPose(remote);
     remote.group.position.lerp(remote.target,blend);
     const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
     remote.group.rotation.y+=yawDelta*blend;
