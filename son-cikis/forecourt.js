@@ -1,5 +1,6 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
+import {createRedCar,redCarExtent} from './player-car.mjs?v=1';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
@@ -367,7 +368,16 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   root.add(owner,visitor);
   positionOnRoute(owner,drive,1);
   visitor.visible = false;
-  const ownerBlock = {x:bay.x,z:bay.z,halfX:.96,halfZ:2.35};
+  const redCar=createRedCar({x:owner.position.x,z:owner.position.z,yaw:owner.rotation.y});
+  const ownerBlock={x:bay.x,z:bay.z,...redCarExtent(owner.rotation.y)};
+  function updateRedCar(dt,guest,bounds,now){
+    if(intro!=='parked')return;
+    if(!guest)redCar.step(dt,now,bounds,collisionBoxes,ownerBlock);
+    const pose=redCar.render(dt,guest);
+    owner.position.set(pose.x,0,pose.z);
+    owner.rotation.y=pose.yaw;
+    Object.assign(ownerBlock,{x:pose.x,z:pose.z,...redCarExtent(pose.yaw)});
+  }
   const visitorBlock = {x:dock.x,z:dock.z,halfX:2.35,halfZ:.96};
   collisionBoxes.push(ownerBlock);
   const servicePoint = point(dock.x+1.25,dock.z-1.0);
@@ -396,7 +406,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     intro = 'parked'; audio.stop();
     owner.remove(headlights,headlights.target);
     positionOnRoute(owner,drive,1);
-    collisionBoxes.push(ownerBlock);
+    if(!collisionBoxes.includes(ownerBlock))collisionBoxes.push(ownerBlock);
     document.body.classList.remove('driving');
     onPark(point(bay.x-1.72,bay.z+.35));
   }
@@ -482,12 +492,15 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   }
   return {
     get driving() { return intro==='driving'; },
+    get parked() { return intro==='parked'; },
     get camera() { return shot; },
+    redCar,updateRedCar,
     begin() {
       if (intro!=='new') return;
       intro='driving';
       owner.add(headlights,headlights.target);
-      collisionBoxes.splice(collisionBoxes.indexOf(ownerBlock),1);
+      const ownerIndex=collisionBoxes.indexOf(ownerBlock);
+      if(ownerIndex>=0)collisionBoxes.splice(ownerIndex,1);
       document.body.classList.add('driving'); audio.start(); tune(0); updateDrive(0,innerWidth/innerHeight);
     },
     resumeRadio() { if(intro==='driving')audio.resume(); },

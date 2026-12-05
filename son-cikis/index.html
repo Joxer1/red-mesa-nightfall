@@ -106,6 +106,9 @@
   user-select:text;-webkit-user-select:text;-webkit-touch-callout:default
 }
 
+
+.red-car-riding #cross,.mobile-game.red-car-riding :is(#mobile-flashlight,#mobile-crouch){display:none!important}
+.mobile-game.red-car-passenger :is(#mobile-joystick,#mobile-sprint){display:none!important}
 </style>
 <style id="mobile-game-style">
 /* Phone-only overrides. Keep the PC layout and controls independent. */
@@ -257,7 +260,8 @@
 <script type="module" id="red-mesa-main">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import {createForecourt} from './forecourt.js?v=mobile-radio-1';
+import {createForecourt} from './forecourt.js?v=red-car-1';
+import {RED_CAR_SEATS,redCarOffset,redCarSeatPosition,redCarExitPosition} from './player-car.mjs?v=1';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 
@@ -283,6 +287,7 @@ let cashierWorldPosition = null;
 let playBounds = {minX:-60,maxX:60,minZ:-60,maxZ:60};
 let mapReady = false;
 let forecourt = null;
+let lastRedCarSeat=-1, redCarRequestUntil=0, redCarSendAt=0, redCarHudUntil=0, redCarHudText='';
 playerBody.position.copy(SPAWN_POSITION);
 playerBody.rotation.y = SPAWN_YAW;
 scene.add(playerBody);
@@ -418,7 +423,7 @@ document.addEventListener('pointerlockerror', () => {
 });
 
 function onMouseMove(event) {
-  if (!controls.isLocked || forecourt?.driving) return;
+  if (!controls.isLocked || forecourt?.driving || redCarSeat()>=0) return;
 
   const movementX = Number.isFinite(event.movementX) ? event.movementX : 0;
   const movementY = Number.isFinite(event.movementY) ? event.movementY : 0;
@@ -1193,6 +1198,8 @@ function hasActiveCheckoutOrder(){
   );
 }
 function currentInteractionPrompt() {
+  const carPrompt=redCarPrompt();
+  if(carPrompt)return carPrompt;
   if(performance.now()<interactionToastUntil)return interactionToastText;
   if(shiftState.panelMode)return '';
   const fuel=forecourt?.prompt(playerBody.position);
@@ -1235,6 +1242,7 @@ function currentInteractionPrompt() {
 }
 function interactWithWorld() {
   if(!gameActive || forecourt?.driving || shiftState.panelMode)return;
+  if(tryRedCarInteraction())return;
   if(!shiftState.carryingBox && !shiftState.carryingCrate && forecourt?.prompt(playerBody.position)){
     if(isOnlineGuest())sendSharedAction('fuel-start',{id:forecourt.saleId});
     else forecourt.startFuel(forecourt.saleId,playerBody.position);
@@ -4023,6 +4031,7 @@ async function loadPolyMollyScene() {
       layout,models,root:worldMapRoot,collisionBoxes,credit:recordSale,
       notice:text=>{interactionToastText=text;interactionToastUntil=performance.now()+3700;},
       onPark:position=>{
+        if(!online.peer||online.isHost)forecourt.redCar.activate();
         const clear=pushOutOfColliders(position.x,position.z);
         playerBody.position.set(clear.x,0,clear.z);
         playerBody.rotation.y=Math.atan2(clear.x-storeDoor.position.x,clear.z-storeDoor.position.z);
@@ -4882,7 +4891,7 @@ function exitPhysicalPosZoom(relock=true){
 }
 function handleCheckoutWorldPointerDown(event,fromMobileTap=false){
   checkoutPointerHandled=false;
-  if(!gameActive || forecourt?.driving || (!fromMobileTap&&event.button!==0))return;
+  if(!gameActive || forecourt?.driving || redCarSeat()>=0 || (!fromMobileTap&&event.button!==0))return;
   setCheckoutRayFromPointer(event);
   if(staffRoomMonitor?.screen){
     const stockHits=checkoutRaycaster.intersectObject(staffRoomMonitor.screen,false);
@@ -5191,6 +5200,7 @@ function tryInteract() {
   interactWithWorld();
 }
 function toggleFlashlight() {
+  if(redCarSeat()>=0)return;
   if(shiftState.carryingCrate || shiftState.carryingBox){
     interactionToastText='KOLİ TAŞIRKEN EL FENERİ KULLANILAMAZ.';
     interactionToastUntil=performance.now()+1600;
@@ -5376,7 +5386,7 @@ function releaseJoystick(event) {
 for(const name of ['pointerup','pointercancel','lostpointercapture'])joystickElement.addEventListener(name,releaseJoystick);
 
 touchLookArea.addEventListener('pointerdown',event=>{
-  if(!mobileWorldInputReady()||(event.pointerType==='mouse'&&event.button!==0))return;
+  if(!mobileWorldInputReady()||redCarSeat()>=0||(event.pointerType==='mouse'&&event.button!==0))return;
   if(!mobileLookTracker.add(event,performance.now()))return;
   event.preventDefault();
   captureMobilePointer(touchLookArea,event.pointerId);
@@ -5386,7 +5396,7 @@ touchLookArea.addEventListener('pointermove',event=>{
   const delta=mobileLookTracker.move(event);
   if(!delta)return;
   event.preventDefault();
-  if(mobileWorldInputReady()&&!staffMonitorZoomActive&&!posZoomActive)applyTouchLook(delta.dx,delta.dy);
+  if(mobileWorldInputReady()&&!staffMonitorZoomActive&&!posZoomActive&&redCarSeat()<0)applyTouchLook(delta.dx,delta.dy);
 },{passive:false});
 function releaseLook(event){
   const tapped=mobileLookTracker.end(event,performance.now());
@@ -5624,7 +5634,7 @@ function snapshotSharedWorldState(){
   const courierPosition=courier.courier?.position;
   const parcelPosition=courier.parcel?.position;
   return {
-    fuel:forecourt?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
+    fuel:forecourt?.snapshot(),redCar:forecourt?.redCar.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
     stage:shiftState.stage,boxCount:shiftState.boxCount,
     stockCartonKinds:[...(shiftState.stockCartonKinds||[])],
     stockCrates:stockSupplyCrates.map(crate=>{
@@ -5716,6 +5726,7 @@ function removeSharedCustomer(){
 function applySharedWorldState(world){
   if(!world || online.isHost)return;
   forecourt?.sync(world.fuel);
+  forecourt?.redCar.sync(world.redCar);
   shiftState.cash=Number(world.cash)||0;
   shiftState.stock=Number(world.stock)||0;
   shiftState.served=Number(world.served)||0;
@@ -5883,6 +5894,10 @@ function applySharedWorldState(world){
 }
 
 function getLocalOnlineActivity(){
+  if(redCarSeat()>=0){
+    return {activity:'red-car',seated:false,position:playerBody.position,
+      yaw:playerBody.rotation.y,headYaw:0,pitch:0,seatPosition:null,seatYaw:null};
+  }
   if(staffMonitorZoomActive && staffRoomMonitor?.chair){
     // The seated avatar must face the same direction as the seated camera.
     // The chair pivot is not guaranteed to match the monitor-facing direction.
@@ -6889,6 +6904,10 @@ function removeRemotePlayer(id) {
   const remote=online.remotePlayers.get(id);
   if(!remote)return;
   scene.remove(remote.group);
+  if(online.isHost&&forecourt&&forecourt.redCar.seatOf(id)>=0){
+    forecourt.redCar.remove(id);
+    sendToAllGuests({type:'red-car-state',car:forecourt.redCar.snapshot()},id);
+  }
   disposeRemoteAvatar(remote);
   disposeRemoteHeldItem(remote.carryCrateVisual);
   disposeRemoteHeldItem(remote.heldProduct);
@@ -7023,6 +7042,12 @@ function hostHandleMessage(connection,message) {
     // Relay the guest pose only; world snapshots come from the host's tick
     // (or immediately after an authoritative world action).
     sendToAllGuests({type:'state',player:message.player},connection.peer);
+  } else if(message.type==='red-car-use'){
+    const remote=online.remotePlayers.get(connection.peer);
+    if(remote)handleRedCarUse(connection.peer,remote.target,
+      !remote.carryingCrate&&!remote.carryingProduct&&!remote.seated&&remote.activity!=='pos-terminal',connection);
+  } else if(message.type==='red-car-control'){
+    forecourt?.redCar.input(connection.peer,message,performance.now());
   } else if(message.type==='monitor-lock-request'){
     hostHandleMonitorLockRequest(connection.peer,String(message.kind||''));
   } else if(message.type==='monitor-lock-release'){
@@ -7067,6 +7092,13 @@ function handleGuestMessage(message) {
     if(message.world)applySharedWorldState(message.world);
     setOnlineStatus('Odaya bağlandın. Arkadaşların katılabilir!');
     updateRemoteCount();
+  } else if(message.type==='red-car-result'){
+    forecourt?.redCar.sync(message.car);
+    redCarRequestUntil=0;
+    if(message.position)placeOutsideRedCar(message.position);
+    if(message.status!=='ok')showRedCarStatus(message.status);
+  } else if(message.type==='red-car-state'){
+    forecourt?.redCar.sync(message.car);
   } else if(message.type==='monitor-locks'){
     applyMonitorLockSnapshot(message.locks||{});
   } else if(message.type==='monitor-lock-waiting'){
@@ -7102,6 +7134,7 @@ function connectAsGuest(peer,code) {
   connection.on('data',handleGuestMessage);
   connection.on('close',()=>{
     if(online.peer){
+      clearRedCarRoom();
       setOnlineStatus('Oda sahibiyle bağlantı kesildi.');
       for(const id of [...online.remotePlayers.keys()]) removeRemotePlayer(id);
       online.ready=false;
@@ -7111,7 +7144,7 @@ function connectAsGuest(peer,code) {
 }
 function createOnlineRoom() {
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
-  if(online.peer) leaveOnline(false);
+  if(online.peer)leaveOnline(false);else clearRedCarRoom();
   online.playerName=getPlayerName(); online.roomCode=makeRoomCode(); online.isHost=true; online.ready=false;
   roomCodeDisplay.textContent=online.roomCode; netHud.style.display='block';
   setOnlineStatus('Oda oluşturuluyor...');
@@ -7136,7 +7169,7 @@ function joinOnlineRoom() {
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
   const code=document.getElementById('join-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(!/^[A-Z0-9]{6}$/.test(code)){setOnlineStatus('Lütfen 6 karakterli oda kodu gir.');return;}
-  if(online.peer) leaveOnline(false);
+  if(online.peer)leaveOnline(false);else clearRedCarRoom();
   online.playerName=getPlayerName(); online.roomCode=code; online.isHost=false; online.ready=false;
   roomCodeDisplay.textContent=code; netHud.style.display='block';
   setOnlineStatus('Bağlantı kuruluyor...');
@@ -7151,6 +7184,7 @@ function joinOnlineRoom() {
   peer.on('close',()=>setOnlineStatus('Bağlantı kapandı.'));
 }
 function leaveOnline(unlock=true) {
+  clearRedCarRoom();
   if(firstPersonHands.pendingShelfPlacement)
     settleGuestShelfPlacement(firstPersonHands.pendingShelfPlacement.token,false);
   if(online.hostConnection){sendConnection(online.hostConnection,{type:'leave'});online.hostConnection.close();}
@@ -7193,10 +7227,165 @@ function syncObjective() {
   if(online.isHost)sendToAllGuests(message);
   else sendConnection(online.hostConnection,message);
 }
-function sendOnlineState(now) {
+const redCarId=()=>online.peer?.id||'local';
+function redCarSeat(){
+  return forecourt?.parked?forecourt.redCar.seatOf(redCarId()):-1;
+}
+function redCarPrompt(){
+  if(!forecourt?.parked||staffMonitorZoomActive||posZoomActive||shiftState.panelMode)return '';
+  const seat=redCarSeat(),car=forecourt.redCar;
+  if(redCarHudUntil>performance.now())return redCarHudText;
+  if(seat>=0){
+    const filled=car.snapshot().seats.filter(Boolean).length;
+    const tag=RED_CAR_SEATS[seat]+' · '+filled+'/4';
+    if(seat===0){
+      const speed=Math.round(Math.abs(car.pose.speed)*3.6)+' km/sa';
+      return MOBILE_GPU_MODE?tag+' · '+speed+' · Joystick / FREN / İN':
+        '[ WASD ] SÜR · [ BOŞLUK ] FREN · [ E ] İN · '+tag+' · '+speed;
+    }
+    return (MOBILE_GPU_MODE?'İN · ':'[ E ] İN · ')+tag;
+  }
+  if(shiftState.carryingCrate||shiftState.carryingBox||!car.near(playerBody.position))return '';
+  const seats=car.snapshot().seats;
+  if(seats.every(Boolean))return 'KIRMIZI ARABA DOLU · 4/4';
+  if(Math.abs(car.pose.speed)>.75)return 'BİNMEK İÇİN ARACIN DURMASINI BEKLE';
+  return (MOBILE_GPU_MODE?'':'[ E ] ')+(seats[0]?'KIRMIZI ARABAYA YOLCU OL':'KIRMIZI ARABAYA BİN VE SÜR');
+}
+function showRedCarStatus(status){
+  redCarHudText={
+    'not-ready':'ARABA PARK EDİNCE BİNEBİLİRSİN',
+    far:'ARABANIN KAPISINA YAKLAŞ',
+    moving:'ÖNCE ARACIN TAM DURMASINI BEKLE',
+    blocked:'BURADA İNMEK İÇİN YER YOK',
+    full:'KIRMIZI ARABA DOLU · 4/4',
+    busy:'ÖNCE ELİNDEKİ EŞYAYI BIRAK',
+    disconnected:'ODA BAĞLANTISI HENÜZ HAZIR DEĞİL'
+  }[status]||'ARABA ŞU AN KULLANILAMIYOR';
+  redCarHudUntil=performance.now()+1450;
+}
+function redCarExitClear(pos){
+  return pos.x>playBounds.minX+.35&&pos.x<playBounds.maxX-.35&&pos.z>playBounds.minZ+.35&&pos.z<playBounds.maxZ-.35
+    &&!isBlockedAt(pos.x,pos.z);
+}
+function placeOutsideRedCar(pos){
+  if(!Number.isFinite(pos?.x)||!Number.isFinite(pos?.z))return;
+  playerBody.position.set(pos.x,0,pos.z);
+  playerBody.rotation.y=forecourt.redCar.pose.yaw+Math.PI;
+  lookYawPivot.rotation.set(0,0,0);pitchPivot.rotation.set(0,0,0);
+  camera.rotation.set(0,0,0);camera.position.set(0,0,0);
+}
+function handleRedCarUse(id,position,freeHands,connection=null){
+  const car=forecourt?.redCar;
+  if(!car)return;
+  let result;
+  if(car.seatOf(id)>=0)result=car.leave(id,redCarExitClear);
+  else result={status:freeHands?car.enter(id,position):'busy'};
+  const state=car.snapshot();
+  if(connection){
+    sendConnection(connection,{type:'red-car-result',...result,car:state});
+    if(result.status==='ok')sendToAllGuests({type:'red-car-state',car:state},id);
+  }else{
+    if(result.position)placeOutsideRedCar(result.position);
+    if(result.status!=='ok')showRedCarStatus(result.status);
+    else if(online.isHost)sendToAllGuests({type:'red-car-state',car:state});
+  }
+}
+function tryRedCarInteraction(){
+  if(!forecourt?.parked||staffMonitorZoomActive||posZoomActive)return false;
+  const car=forecourt.redCar,seat=redCarSeat();
+  if(seat<0&&(!car.near(playerBody.position)||shiftState.carryingCrate||shiftState.carryingBox))return false;
+  if(online.peer&&!online.isHost){
+    if(!isOnlineGuest()){showRedCarStatus('disconnected');return true;}
+    const now=performance.now();
+    if(now<redCarRequestUntil)return true;
+    redCarRequestUntil=now+650;
+    sendOnlineState(now,true);
+    sendConnection(online.hostConnection,{type:'red-car-use'});
+  }else handleRedCarUse(redCarId(),playerBody.position,true);
+  return true;
+}
+function clearRedCarRoom(){
+  const car=forecourt?.redCar,seat=redCarSeat();
+  if(!car)return;
+  if(seat>=0){
+    const pos=redCarExitPosition(car.shown,seat,redCarExitClear)||redCarOffset(car.shown,0,-3.5);
+    placeOutsideRedCar(pos);
+  }
+  car.clear();
+  redCarRequestUntil=0;
+}
+function readRedCarControls(){
+  if(!gameActive||document.hidden)return {gas:0,steer:0,brake:true};
+  return {
+    gas:Number(Boolean(keys.KeyW||keys.ArrowUp))-Number(Boolean(keys.KeyS||keys.ArrowDown))-mobileMove.y,
+    steer:Number(Boolean(keys.KeyA||keys.ArrowLeft))-Number(Boolean(keys.KeyD||keys.ArrowRight))-mobileMove.x,
+    brake:Boolean(keys.Space||mobileSprint)
+  };
+}
+function updateRedCarSession(delta,now){
+  const car=forecourt.redCar,seat=redCarSeat(),guest=Boolean(online.peer&&!online.isHost);
+  if(!guest&&!car.ready)car.activate();
+  if(seat!==lastRedCarSeat){
+    for(const key in keys)keys[key]=false;
+    resetMobileInput();
+    document.documentElement.classList.toggle('red-car-riding',seat>=0);
+    document.documentElement.classList.toggle('red-car-passenger',seat>0);
+    document.getElementById('mobile-interact').textContent=seat>=0?'İN':'KULLAN';
+    document.getElementById('mobile-sprint').textContent=seat===0?'FREN':'KOŞ';
+    firstPersonHands.root.visible=seat<0;
+    redCarHudUntil=0;
+    if(seat>=0){
+      if(flashlightOn)toggleFlashlightOffForCar();
+    }else{
+      camera.position.set(0,0,0);camera.rotation.set(0,0,0);
+      camera.fov=72;camera.updateProjectionMatrix();
+    }
+    lastRedCarSeat=seat;
+  }
+  if(seat===0){
+    const input=readRedCarControls();
+    if(!guest)car.input(redCarId(),input,now);
+    else if(now-redCarSendAt>=50&&isOnlineGuest()){
+      redCarSendAt=now;
+      sendConnection(online.hostConnection,{type:'red-car-control',...input});
+    }
+  }
+  forecourt.updateRedCar(delta,guest,playBounds,now);
+  if(seat>=0){
+    const p=redCarSeatPosition(car.shown,seat);
+    playerBody.position.set(p.x,0,p.z);
+    playerBody.rotation.y=car.shown.yaw+Math.PI;
+  }
+}
+function toggleFlashlightOffForCar(){
+  flashlightOn=false;
+  const button=document.getElementById('mobile-flashlight');
+  button.classList.remove('pressed');
+  button.textContent='FENER';
+}
+function updateRedCarCamera(){
+  const car=forecourt.redCar.shown;
+  const focus=redCarOffset(car,0,1.6);
+  const chase=redCarOffset(car,0,-6.6);
+  // Pull the chase camera forward if the intended view is behind a wall.
+  let length=1;
+  for(let i=1;i<=14;i++){
+    const t=i/14,x=car.x+(chase.x-car.x)*t,z=car.z+(chase.z-car.z)*t;
+    const y=2.05+(3.9-2.05)*t;
+    if(y<3.5 && collisionBoxes.some(b=>Math.abs(x-b.x)<b.halfX+.16&&Math.abs(z-b.z)<b.halfZ+.16&&
+        Math.hypot(b.x-car.x,b.z-car.z)>1.1)){
+      length=Math.max(.27,(i-1)/14);break;
+    }
+  }
+  const position=new THREE.Vector3(car.x+(chase.x-car.x)*length,2.05+1.85*length,car.z+(chase.z-car.z)*length);
+  const target=new THREE.Vector3(focus.x,1.08,focus.z);
+  const orientation=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(position,target,camera.up));
+  setLockedSeatCameraPose(position,orientation);
+}
+function sendOnlineState(now,force=false) {
   if(!online.peer || !online.ready || !gameActive)return;
   const actionToken=firstPersonHands.networkActionSeq;
-  if(now-online.lastSend<65 && actionToken===online.lastActionSent)return;
+  if(!force && now-online.lastSend<65 && actionToken===online.lastActionSent)return;
   online.lastSend=now;
   online.lastActionSent=actionToken;
   const message={
@@ -7229,6 +7418,8 @@ function updateRemoteHeldPropTransforms(remote){
 function smoothRemotePlayers(delta) {
   const blend=1-Math.exp(-delta*14);
   for(const remote of online.remotePlayers.values()){
+    remote.group.visible=(forecourt?.redCar.seatOf(remote.id)??-1)<0;
+    if(!remote.group.visible)continue;
     // Undo procedural pose and look overlays without overwriting tracks
     // the mixer may leave unchanged this frame.
     restoreRemoteMixerPose(remote);
@@ -7372,6 +7563,12 @@ document.addEventListener('keydown', event => {
   }
   if (!gameActive && !controls.isLocked) return;
   if(!MOBILE_GPU_MODE&&event.code==='KeyH'&&!event.repeat){event.preventDefault();toggleShiftHud();return;}
+  if(redCarSeat()>=0&&event.code!=='Escape'){
+    if(event.code==='KeyE'&&!event.repeat)tryRedCarInteraction();
+    else if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(event.code))
+      keys[event.code]=true;
+    event.preventDefault();return;
+  }
   if(event.code==='Escape' && !event.repeat && staffMonitorZoomActive){
     event.preventDefault();exitStaffMonitorZoom(true);return;
   }
@@ -7576,11 +7773,14 @@ function animate(timestamp=performance.now()) {
       return;
     }
   }
+  const now=performance.now();
+  if(forecourt?.parked)updateRedCarSession(delta,now);
+  const riding=redCarSeat()>=0;
   let frameMoving=false;
   let frameSprinting=false;
 
   if(gameActive || controls.isLocked) {
-    const interfaceLocked=posZoomActive||staffMonitorZoomActive;
+    const interfaceLocked=posZoomActive||staffMonitorZoomActive||riding;
     const wantsCrouch=!interfaceLocked && Boolean(keys.KeyC||keys.ControlLeft||keys.ControlRight||mobileCrouch);
     const crouchTarget=wantsCrouch?1:0;
     crouchBlend+=(crouchTarget-crouchBlend)*(1-Math.exp(-delta*10));
@@ -7649,7 +7849,9 @@ function animate(timestamp=performance.now()) {
     if(firstPersonHands.scannerBeam)
       firstPersonHands.scannerBeam.visible=scannerActive && performance.now()<firstPersonHands.scanPulseUntil;
   }
-  if(staffMonitorZoomActive && staffMonitorZoomView){
+  if(riding){
+    updateRedCarCamera();
+  }else if(staffMonitorZoomActive && staffMonitorZoomView){
     if(staffMonitorSeatTransition){
       const transition=staffMonitorSeatTransition;
       transition.progress=THREE.MathUtils.clamp(
