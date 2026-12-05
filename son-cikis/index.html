@@ -2603,10 +2603,13 @@ function mirrorCourierCarriedParcel(state,delivery){
     return;
   }
   if(!state.parcel){
-    const parcel=createCourierParcel(state.delivered||0,delivery.parcelKind||'product-box');
+    // Reuse the exact parcel that was still sitting in the mirrored truck bed.
+    // Host has already lifted it, so remove the matching local cargo copy first.
+    const parcel=state.truckCargoItems.shift()||createCourierParcel(state.delivered||0,delivery.parcelKind||'product-box');
     applyStaffCourierPose();
     const grip=state.courier.userData?.staffCourierRig?.gripAnchor;
     if(!grip)return;
+    parcel.parent?.remove(parcel);
     grip.add(parcel);
     parcel.position.set(
       Number(delivery.parcelPosition?.x)||0,
@@ -4971,7 +4974,8 @@ function applySharedWorldState(world){
     const hostDelivered=Math.max(0,Number(delivery.delivered)||0);
     state.sharedDeliveredCount=Math.max(0,Number(state.sharedDeliveredCount)||0);
     while(state.sharedDeliveredCount<hostDelivered && state.truckCargoItems.length){
-      state.truckCargoItems.shift();
+      const deliveredParcel=state.truckCargoItems.shift();
+      deliveredParcel?.parent?.remove(deliveredParcel);
       state.sharedDeliveredCount++;
     }
     state.delivered=hostDelivered;
@@ -4980,6 +4984,8 @@ function applySharedWorldState(world){
       if(delivery.truckRotation)state.truck.rotation.set(
         delivery.truckRotation.x,delivery.truckRotation.y,delivery.truckRotation.z
       );
+      state.truck.updateMatrixWorld(true);
+      updateStaffDeliveryTruckCollider();
     }
     if(state.tailgateNode && Number.isFinite(delivery.tailgateProgress)){
       state.tailgateProgress=delivery.tailgateProgress;
