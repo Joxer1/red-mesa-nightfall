@@ -5498,15 +5498,9 @@ function setRemoteBonePose(remote,key,x=0,y=0,z=0,weight=1){
   bone.quaternion.slerp(target,weight);
 }
 function getRemoteFlashlightPoseWeight(remote){
-  const action=remote?.action;
-  if(action?.type==='flashlight-draw'){
-    const t=THREE.MathUtils.clamp(remote.actionProgress||0,0,1);
-    return t*t*(3-2*t);
-  }
-  if(action?.type==='flashlight-stow'){
-    const t=THREE.MathUtils.clamp(remote.actionProgress||0,0,1);
-    return 1-t*t*(3-2*t);
-  }
+  // Keep the arm pose active for the whole draw/stow transition. The hand
+  // target itself moves between the pocket and raised-light positions below.
+  if(remote?.action?.type==='flashlight-draw'||remote?.action?.type==='flashlight-stow')return 1;
   return remote?.flashlightOn?1:0;
 }
 function aimRemoteBoneToward(remote,key,childKey,targetModelDirection,weight=1){
@@ -5533,11 +5527,23 @@ function aimRemoteBoneToward(remote,key,childKey,targetModelDirection,weight=1){
 }
 function applyRemoteFlashlightPose(remote,weight){
   if(weight<=0.001)return;
-  // Lift the left upper arm toward the head/front, then bend the forearm so
-  // the torch reaches eye level. This targets the real animated bone vectors,
-  // not guessed local Euler angles that vary across character rigs.
-  aimRemoteBoneToward(remote,'leftArm','leftForeArm',new THREE.Vector3(0.08,0.64,0.76),weight);
-  aimRemoteBoneToward(remote,'leftForeArm','leftHand',new THREE.Vector3(0.05,0.93,0.36),weight);
+  const action=remote.action;
+  const raw=THREE.MathUtils.clamp(remote.actionProgress||0,0,1);
+  const eased=raw*raw*(3-2*raw);
+  // During draw, move from the jacket pocket to a raised, forward-facing grip.
+  // During stow, reverse the same path so the torch visibly returns to the hip.
+  const grip=action?.type==='flashlight-draw'?eased:
+    action?.type==='flashlight-stow'?1-eased:(remote.flashlightOn?1:0);
+  const pocketUpper=new THREE.Vector3(-0.10,-0.78,0.58);
+  const raisedUpper=new THREE.Vector3(0.08,0.64,0.76);
+  const pocketForearm=new THREE.Vector3(-0.05,-0.80,0.58);
+  const raisedForearm=new THREE.Vector3(0.05,0.93,0.36);
+  const upperDirection=pocketUpper.clone().lerp(raisedUpper,grip);
+  const forearmDirection=pocketForearm.clone().lerp(raisedForearm,grip);
+  // Aim the bones from their live joint-to-joint vectors. This works with the
+  // real Mixamo hierarchy instead of guessing Euler angles per character.
+  aimRemoteBoneToward(remote,'leftArm','leftForeArm',upperDirection,weight);
+  aimRemoteBoneToward(remote,'leftForeArm','leftHand',forearmDirection,weight);
 }
 function applyRemotePlayerPose(remote){
   if(!remote?.bones || !remote.avatar)return;
