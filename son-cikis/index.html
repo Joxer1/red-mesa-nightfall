@@ -1072,30 +1072,42 @@ function updateFirstPersonCamera(delta=0,moving=false,sprinting=false){
 function findRearServiceDoor(root,localBounds){
   root.updateWorldMatrix(true,true);
   const inverse=root.matrixWorld.clone().invert();
-  let socket=null,backWall=null;
+  let socket=null,backWall=null,frontWall=null,roofNode=null;
   root.traverse(node=>{
     const name=String(node.name||'').toLowerCase();
     if(name==='socket_back_door')socket=node;
     if(name==='wall_back')backWall=node;
+    if(name==='front')frontWall=node;
+    if(name==='roof')roofNode=node;
   });
-  if(!socket || !backWall){
-    console.warn('The Convenience Store GLB rear-wall socket or wall_back mesh is missing.');
+  if(!socket || !backWall || !frontWall || !roofNode){
+    console.warn('The Convenience Store GLB rear wall, front wall, roof, or service socket is missing.');
     return null;
   }
-  const socketWorld=socket.getWorldPosition(new THREE.Vector3());
-  const socketLocal=socketWorld.clone().applyMatrix4(inverse);
-  if(!backWall.geometry?.boundingBox)backWall.geometry.computeBoundingBox();
-  const wallTransform=inverse.clone().multiply(backWall.matrixWorld);
-  const wallBounds=backWall.geometry.boundingBox.clone().applyMatrix4(wallTransform);
+  const socketLocal=socket.getWorldPosition(new THREE.Vector3()).applyMatrix4(inverse);
+  const nodeBounds=node=>{
+    if(!node.geometry?.boundingBox)node.geometry.computeBoundingBox();
+    return node.geometry.boundingBox.clone().applyMatrix4(inverse.clone().multiply(node.matrixWorld));
+  };
+  const wallBounds=nodeBounds(backWall);
+  const frontBounds=nodeBounds(frontWall);
+  const roofBounds=nodeBounds(roofNode);
   const wallCoord=(wallBounds.min.z+wallBounds.max.z)*0.5;
   const wallMinX=wallBounds.min.x,wallMaxX=wallBounds.max.x;
   const width=1.20,height=2.20;
   const x=THREE.MathUtils.clamp(socketLocal.x,wallMinX+width*0.5+0.08,wallMaxX-width*0.5-0.08);
+  const frontZ=(frontBounds.min.z+frontBounds.max.z)*0.5;
+  const roofSize=roofBounds.getSize(new THREE.Vector3());
   return {
     side:'minZ',wallCoord,axisX:true,
     x,z:wallCoord,
     center:new THREE.Vector3(x,wallBounds.min.y+height*0.5,wallCoord),
     width,height,floorY:wallBounds.min.y,
+    wallHeight:wallBounds.max.y-wallBounds.min.y,
+    bodyWidth:wallMaxX-wallMinX,
+    bodyDepth:frontZ-wallCoord,
+    roofWidth:roofSize.x,roofDepth:roofSize.z,
+    roofTop:roofBounds.max.y,
     rearWallNode:backWall,wallMinX,wallMaxX,
     socketName:'socket_back_door'
   };
@@ -1208,9 +1220,8 @@ function createStaffRoom(models){
     console.warn('Stockroom not created: the rear service wall could not be measured.');
     return false;
   }
-  const storeSize=convenienceStoreBounds.getSize(new THREE.Vector3());
-  const width=storeSize.x,depth=storeSize.z,height=storeSize.y;
-  const roomCenterX=(convenienceStoreBounds.min.x+convenienceStoreBounds.max.x)*0.5;
+  const width=door.bodyWidth,depth=door.bodyDepth,height=door.wallHeight;
+  const roomCenterX=(door.wallMinX+door.wallMaxX)*0.5;
   staffRoomRotation=storeRotation+Math.PI;
   staffRoomFloorY=storePosition.y+door.floorY;
   staffRoomPosition=rotateLocalPoint(
@@ -1297,10 +1308,13 @@ function createStaffRoom(models){
   addBox('Stockroom rear lower base trim',width,0.20,0.48,0,0.10,depth-0.24,baseMaterial);
 
   // Continuous dark roof with the same red fascia as the gas-station front canopy.
-  addBox('Stockroom roof slab',width,0.22,depth,0,height+0.11,depth*0.5,roofTop);
-  addBox('Stockroom left red fascia',0.16,0.22,depth,wallMinX+0.08,height-0.11,depth*0.5,redFascia);
-  addBox('Stockroom right red fascia',0.16,0.22,depth,wallMaxX-0.08,height-0.11,depth*0.5,redFascia);
-  addBox('Stockroom rear red fascia',width,0.22,0.16,0,height-0.11,depth-0.08,redFascia);
+  const roofDepth=depth+0.40;
+  const roofZ=depth*0.5;
+  const roofY=door.roofTop-0.075;
+  addBox('Stockroom roof slab',door.roofWidth,0.15,roofDepth,0,roofY,roofZ,roofTop);
+  addBox('Stockroom left red fascia',0.16,0.22,roofDepth,wallMinX+0.08,height-0.11,roofZ,redFascia);
+  addBox('Stockroom right red fascia',0.16,0.22,roofDepth,wallMaxX-0.08,height-0.11,roofZ,redFascia);
+  addBox('Stockroom rear red fascia',door.roofWidth,0.22,0.16,0,height-0.11,depth+0.12,redFascia);
   addBox('Stockroom ceiling finish',width-0.52,0.055,depth-0.52,0,height-0.13,depth*0.5,ceiling);
 
   // One imported Poly Molly Panel Door is seated in the new cut-through opening.
