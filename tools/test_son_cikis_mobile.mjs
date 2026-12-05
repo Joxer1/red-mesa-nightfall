@@ -38,11 +38,15 @@ test('phone frame pacing maintains 30 fps across common high-refresh displays',(
 });
 
 test('mobile resolution responds to load, while desktop keeps its render settings',()=>{
-  const next=scriptFunction('nextMobilePixelRatio','function updateMobileRenderQuality');
-  assert.ok(next(.78,.88,.05)<.78);
-  assert.equal(next(.50,.88,.07),.50);
-  assert.equal(next(.88,.88,.033),.88);
-  assert.equal(next(.78,.88,.036),.78);
+  const next=scriptFunction('nextMobilePixelRatio','function adaptMobileRefresh');
+  assert.ok(next(1.25,1.6,.05)<1.25);
+  assert.equal(next(1,1.6,.07),1);
+  assert.equal(next(1.6,1.6,.033),1.6);
+  assert.equal(next(1.25,1.6,.036),1.25);
+  const ceiling=scriptFunction('mobileResolutionCeiling','let mobileBasePixelRatio');
+  assert.ok(ceiling(844,390,3)>=1.25);
+  assert.equal(ceiling(844,390,1),1);
+  assert.equal(ceiling(2200,1400,3),1);
   assert.match(page,/renderer\.setPixelRatio\(MOBILE_GPU_MODE\?mobileCurrentPixelRatio:Math\.min\(devicePixelRatio,1\.5\)\)/);
   assert.match(page,/MOBILE_GPU_MODE\?160:220/);
   assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)renderer\.render\(scene,camera\)/);
@@ -60,4 +64,53 @@ test('phone controls and compact text are scoped and keep accessible touch targe
   const prompt=scriptFunction('useMobilePrompt','function setShiftHudText');
   assert.equal(prompt('[ E ] KASAYI KULLAN'),'KASAYI KULLAN');
   assert.equal(prompt('Pompa hazır'),'Pompa hazır');
+});
+
+test('touch movement falls back correctly when coalesced events are absent or empty',()=>{
+  const sample=scriptFunction('mobilePointerSample','function updateMobileLookGesture');
+  const native={clientX:7,clientY:4};
+  assert.equal(sample(native),native);
+  const empty={...native,getCoalescedEvents:()=>[]};
+  assert.equal(sample(empty),empty);
+  const end={clientX:35,clientY:20};
+  assert.equal(sample({...native,getCoalescedEvents:()=>[native,end]}),end);
+});
+
+test('camera drag threshold separates a single game-world tap from a swipe',()=>{
+  const a=page.indexOf('function mobilePointerSample(');
+  const b=page.indexOf('function applyTouchLook(',a);
+  const {update,tap}=runInNewContext(page.slice(a,b)+';({update:updateMobileLookGesture,tap:isMobileLookTap})');
+  const gesture={startX:100,startY:100,lastX:100,lastY:100,startedAt:0,dragging:false};
+  assert.equal(update(gesture,{clientX:102,clientY:101}),null);
+  assert.ok(tap(gesture,{type:'pointerup',clientX:102,clientY:101},250));
+  assert.equal(tap(gesture,{type:'pointercancel',clientX:102,clientY:101},250),false);
+  assert.equal(tap(gesture,{type:'pointerup',clientX:102,clientY:101},800),false);
+  const delta=update(gesture,{clientX:110,clientY:95,getCoalescedEvents:()=>[]});
+  assert.deepEqual({...delta},{dx:10,dy:-5});
+  assert.equal(tap(gesture,{type:'pointerup',clientX:100,clientY:100},250),false);
+  assert.match(page,/handleCheckoutWorldPointerDown\(event,true\)/);
+  assert.match(page,/if\(event.pointerId!==joystickPointerId\)return/);
+  assert.match(page,/if\(event.pointerId!==lookPointerId\)return/);
+});
+
+test('mobile refresh rate starts at 60, falls back under load, and recovers slowly',()=>{
+  const change=scriptFunction('adaptMobileRefresh','function updateMobileRenderQuality');
+  let state={fps:60,slow:0,stable:0};
+  for(let i=0;i<10;i++)state=change(state,.0167);
+  assert.equal(state.fps,60);
+  state=change(state,.032);assert.equal(state.fps,60);
+  state=change(state,.030);assert.equal(state.fps,30);
+  for(let i=0;i<9;i++)state=change(state,.0334);
+  assert.equal(state.fps,30);
+  state=change(state,.0334);assert.equal(state.fps,60);
+});
+
+test('phone monitor hit slop helps small controls without activating pay or order outside their buttons',()=>{
+  const hit=scriptFunction('findPhysicalMonitorButton','function touchStaffStockMonitor');
+  const inc={x:10,y:50,w:16,h:12,action:'qty'},pay={x:100,y:60,w:20,h:20,action:'pay'};
+  assert.equal(hit([inc,pay],7,54,0),undefined);
+  assert.equal(hit([inc,pay],7,54,18),inc);
+  assert.equal(hit([inc,pay],91,62,18),undefined);
+  assert.equal(hit([inc,pay],101,62,18),pay);
+  assert.match(page,/mobile-monitor-open #touch-look-area\{width:100vw\}/);
 });

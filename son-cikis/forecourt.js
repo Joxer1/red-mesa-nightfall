@@ -176,35 +176,60 @@ function dressApproach(root, models, road, collisionBoxes) {
 }
 
 function radio() {
-  let context, bus;
+  let context, bus, pendingNote;
+  function note(channel, beat) {
+    if (!context) return;
+    if (context.state !== 'running') {
+      pendingNote = [channel,beat];
+      return;
+    }
+    const notes = [[196,247,294,247,220,262,330,262],[440,330,0,0],[247,0,247,330,0,0]];
+    const hz = notes[channel][beat % notes[channel].length];
+    if (!hz) return;
+    const t = context.currentTime, osc = context.createOscillator(), gain = context.createGain();
+    osc.type = channel === 0 ? 'triangle' : 'sine';
+    osc.frequency.value = hz;
+    gain.gain.setValueAtTime(.001,t);
+    gain.gain.exponentialRampToValueAtTime(.65,t+.015);
+    gain.gain.exponentialRampToValueAtTime(.001,t+.25);
+    osc.connect(gain); gain.connect(bus);
+    osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+    osc.start(t); osc.stop(t+.27);
+  }
+  function resume() {
+    const active = context;
+    if (!active || active.state === 'closed') return;
+    const flush = () => {
+      if (context !== active || active.state !== 'running' || !pendingNote) return;
+      const queued = pendingNote;
+      pendingNote = null;
+      note(...queued);
+    };
+    if (active.state === 'running') { flush(); return; }
+    // Call resume synchronously inside the Play, rotate, or radio button tap.
+    // WebKit may stay suspended/interrupted until the next trusted gesture.
+    try { Promise.resolve(active.resume()).then(flush,()=>{}); } catch {}
+  }
   return {
     start() {
       const AudioContext = window.AudioContext || window.webkitAudioContext;
       if (!AudioContext) return;
+      if (context) { resume(); return; }
       try {
         context = new AudioContext();
         bus = context.createGain();
         bus.gain.value = .07;
         bus.connect(context.destination);
-        context.resume().catch(()=>{});
-      } catch { context = null; }
+        resume();
+      } catch { context = null; bus = null; }
     },
-    note(channel, beat) {
-      if (context?.state !== 'running') return;
-      const notes = [[196,247,294,247,220,262,330,262],[440,330,0,0],[247,0,247,330,0,0]];
-      const hz = notes[channel][beat % notes[channel].length];
-      if (!hz) return;
-      const t = context.currentTime, osc = context.createOscillator(), gain = context.createGain();
-      osc.type = channel === 0 ? 'triangle' : 'sine';
-      osc.frequency.value = hz;
-      gain.gain.setValueAtTime(.001,t);
-      gain.gain.exponentialRampToValueAtTime(.65,t+.015);
-      gain.gain.exponentialRampToValueAtTime(.001,t+.25);
-      osc.connect(gain); gain.connect(bus);
-      osc.onended = () => { osc.disconnect(); gain.disconnect(); };
-      osc.start(t); osc.stop(t+.27);
-    },
-    stop() { if (context) context.close().catch(()=>{}); context = null; }
+    resume,
+    note,
+    stop() {
+      const active = context;
+      context = null; bus = null; pendingNote = null;
+      if (active) void active.close().catch(()=>{});
+    }
   };
 }
 
@@ -364,7 +389,12 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       collisionBoxes.splice(collisionBoxes.indexOf(ownerBlock),1);
       document.body.classList.add('driving'); audio.start(); tune(0); updateDrive(0,innerWidth/innerHeight);
     },
-    tune:()=>tune((channel+1)%stations.length), finish, updateDrive, tick,
+    resumeRadio() { if(intro==='driving')audio.resume(); },
+    tune() {
+      if(intro==='driving')audio.resume();
+      tune((channel+1)%stations.length);
+    },
+    finish, updateDrive, tick,
     get saleId() { return sale.id; },
     get waiting() { return sale.phase==='waiting'; },
     get status() {
