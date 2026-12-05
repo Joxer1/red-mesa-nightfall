@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRedCar,createRedCarLook,RED_CAR_TANK,redCarFuelPump,redCarCollides,redCarExitPosition,redCarSeatPosition,redCarCockpitEye,redCarAutoGear} from '../son-cikis/player-car.mjs';
+import {redCarSteeringWheelAngle} from '../son-cikis/assets/station-scenery/player-car-cabin.mjs';
 const start={x:2,z:3,yaw:0};
 const bounds={minX:-20,maxX:20,minZ:-20,maxZ:20};
 const tick=(car,gas=1,steer=0,obstacles=[],steps=120,driver='driver')=>{
@@ -194,4 +195,19 @@ test('cockpit cameras follow four distinct seat eye anchors on the chassis',()=>
   assert.equal(new Set(eyes.map(v=>JSON.stringify(v))).size,4);
   assert.ok(eyes[0].x>eyes[2].x&&eyes[0].z<eyes[1].z);
   assert.ok(eyes.every(v=>v.y>1.20&&v.y<1.4));
+});
+
+test('driving forward turns wheel and vehicle toward the same side from the driver view',()=>{
+  for(const [steer,sign] of [[1,-1],[-1,1]]){
+    const car=createRedCar(start);car.activate();car.enter('driver',start);
+    tick(car,1,steer,[],36);
+    // Forward is +Z at yaw zero, so driver-view right is world -X.
+    const screenDisplacement=-(car.pose.x-start.x);
+    const rimTopScreenX=Math.sin(redCarSteeringWheelAngle(car.pose.steering));
+    assert.equal(Math.sign(screenDisplacement),sign);
+    assert.equal(Math.sign(rimTopScreenX),sign);
+    const guest=createRedCar(start);guest.sync(car.snapshot());guest.render(.2,true);
+    assert.equal(Math.sign(redCarSteeringWheelAngle(guest.shown.steering)),sign);
+  }
+  assert.equal(Math.abs(redCarSteeringWheelAngle(0)),0);
 });

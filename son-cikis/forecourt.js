@@ -4,7 +4,7 @@ import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
 import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=traffic-voice2';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=cockpit2';
-import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=2';
+import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=steering3';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines,freshFuelConversation} from './fuel-service.mjs?v=fuel-dialogue1';
 import {createFuelCustomerCar,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=fuel-dialogue1';
 
