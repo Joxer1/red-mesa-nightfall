@@ -234,6 +234,30 @@ jobs:
                   # Preserve a usable file path to the base model if the variant build fails.
                   if variant_key=="ground-tile-grass" and "ground-tile" in manifest["parts"]:
                       manifest["parts"][variant_key]=dict(manifest["parts"]["ground-tile"])
+          # Inspect the actual storefront GLB hierarchy so the staff-room opening is attached
+          # to an existing authored opening, not to a guessed dark rectangle on a facade.
+          import struct
+          glb_path=MODELS/"convenience-store.glb"
+          if glb_path.exists():
+              blob=glb_path.read_bytes()
+              if blob[:4]==b"glTF":
+                  offset=12
+                  while offset+8<=len(blob):
+                      chunk_len,chunk_type=struct.unpack_from("<II",blob,offset)
+                      offset+=8
+                      chunk=blob[offset:offset+chunk_len]
+                      offset+=chunk_len
+                      if chunk_type==0x4E4F534A:
+                          doc=json.loads(chunk.decode("utf-8").rstrip(" \\t\\r\\n\\0"))
+                          for ni,node in enumerate(doc.get("nodes",[])):
+                              name=str(node.get("name",""))
+                              mesh_index=node.get("mesh")
+                              mesh_name=""
+                              if mesh_index is not None and mesh_index<len(doc.get("meshes",[])):
+                                  mesh_name=str(doc["meshes"][mesh_index].get("name",""))
+                              if any(k in (name+" "+mesh_name).lower() for k in ("door","entrance","entry","frame","wall","window")):
+                                  print("STORE GLTF OPENING DEBUG",json.dumps({"node":ni,"name":name,"mesh":mesh_name,"translation":node.get("translation"),"rotation":node.get("rotation"),"scale":node.get("scale"),"children":node.get("children")},ensure_ascii=False),flush=True)
+                          break
           # Staff-room geometry is built in the game from the exact detected service-door wall.
           # No detached shell asset is downloaded or positioned as a second building.
           license_text="""POLY MOLLY FREE LICENSE
