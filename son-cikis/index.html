@@ -2685,6 +2685,9 @@ function attachProductToPlayer(kind){
   const center=bounds.getCenter(new THREE.Vector3());
   // The item sits in the palm; fingers remain visible around the lower/front edges.
   product.position.set(-center.x,-center.y,-center.z-0.11);
+  // Keep the product hidden inside the carton until the reaching hand closes
+  // around it; reveal it only on the pull-out part of the animation.
+  product.visible=false;
   firstPersonHands.rightAnchor.add(product);
   playerRig.carriedProduct=product;
   playerRig.carriedProductKind=kind;
@@ -3373,6 +3376,7 @@ function updateFirstPersonInventoryAnimation(delta){
       const reach=t<0.48?smooth(t/0.48):1-smooth((t-0.48)/0.52);
       rightTarget.lerpVectors(rightHold,dip,reach);
       rightRotation=THREE.MathUtils.lerp(0.02,0.52,reach);
+      if(t>=0.48 && playerRig.carriedProduct)playerRig.carriedProduct.visible=true;
       if(t>=1){
         shiftState.carryingBox=true;
         hands.inventoryAction=null;
