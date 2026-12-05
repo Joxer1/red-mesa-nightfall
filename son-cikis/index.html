@@ -118,7 +118,11 @@
 .mobile-game #room-status:empty{display:none}
 .mobile-game #note{margin-top:7px;font-size:10px;line-height:1.25}
 .mobile-game #retry-startup{padding:6px 10px;margin-top:5px;min-height:40px;font-size:11px}
-.mobile-game #touch-look-area{width:63vw}
+.mobile-game #touch-look-area{width:70vw}
+.mobile-game.mobile-monitor-open #touch-look-area{width:100vw}
+.mobile-game.mobile-monitor-open :is(#mobile-joystick,#shift-hud,#net-hud,#cross){display:none!important}
+.mobile-game.mobile-monitor-open #mobile-actions button:not(#mobile-menu){display:none}
+.mobile-game.mobile-monitor-open #mobile-actions #mobile-menu{width:64px;bottom:0}
 .mobile-game #mobile-joystick{left:max(9px,env(safe-area-inset-left));bottom:max(9px,env(safe-area-inset-bottom));width:clamp(78px,22dvh,112px);height:clamp(78px,22dvh,112px);box-shadow:none;border-width:1px}
 .mobile-game #joystick-thumb{width:38%;height:38%;box-shadow:none;border-width:1px}
 .mobile-game #mobile-actions{right:max(9px,env(safe-area-inset-right));bottom:max(9px,env(safe-area-inset-bottom));grid-template-columns:repeat(2,clamp(46px,12dvh,58px));gap:5px;pointer-events:none}
@@ -292,8 +296,14 @@ function rotateCameraYaw(deltaYaw){
 camera.position.set(0,0,0);
 camera.rotation.set(0,0,0);
 
-const mobileBasePixelRatio=Math.min(window.devicePixelRatio||1,0.88);
-let mobileCurrentPixelRatio=Math.min(mobileBasePixelRatio,0.78);
+function mobileResolutionCeiling(width,height,dpr){
+  // Keep at least one rendered pixel per CSS pixel. Spend spare GPU time on a
+  // sharper image without letting high-DPR displays force a full 3x buffer.
+  const cssPixels=Math.max(1,width*height);
+  return Math.max(1,Math.min(1.6,dpr||1,Math.sqrt(1050000/cssPixels)));
+}
+let mobileBasePixelRatio=mobileResolutionCeiling(innerWidth,innerHeight,window.devicePixelRatio);
+let mobileCurrentPixelRatio=Math.min(mobileBasePixelRatio,1.25);
 function createStartupRenderer(Renderer,mobile){
   const attempts=mobile?['low-power','default']:['high-performance','default','low-power'];
   let lastError;
@@ -331,6 +341,7 @@ renderer.domElement.style.width='100vw';
 renderer.domElement.style.height='100dvh';
 renderer.domElement.style.display='block';
 renderer.domElement.style.zIndex='0';
+if(MOBILE_GPU_MODE)renderer.domElement.style.imageRendering='auto';
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -1226,8 +1237,11 @@ function interactWithWorld() {
   if(hasActiveCheckoutOrder() && shiftState.registerPoint &&
      distanceTo(shiftState.registerPoint)<3.6){
     const order=shiftState.order;
+    if(MOBILE_GPU_MODE&&order.scanned>=order.scanItems.length&&checkoutTerminal3D?.screen){
+      enterPhysicalPosZoom();return;
+    }
     interactionToastText=order.scanned<order.scanItems.length
-      ?'Ürüne nişan alıp sol tıklayarak tek tek barkoddan geçir.'
+      ?(MOBILE_GPU_MODE?'Barkodu okutmak için ürüne dokun.':'Ürüne nişan alıp sol tıklayarak tek tek barkoddan geçir.')
       :'Fiziksel POS monitöründeki tuşlara nişan alıp sol tıkla.';
     interactionToastUntil=performance.now()+2200;return;
   }
@@ -1998,7 +2012,9 @@ function getStaffMonitorFrontView(maxDistance=4.8){
   if(distance>maxDistance || distance<0.25)return false;
   toScreen.normalize();
   const facing=new THREE.Vector3(0,0,-1).applyQuaternion(cameraQuaternion).normalize();
-  return normal.dot(toScreen)<-0.72 && facing.dot(toScreen)>0.72;
+  return MOBILE_GPU_MODE
+    ?normal.dot(toScreen)<-0.45&&facing.dot(toScreen)>0.42
+    :normal.dot(toScreen)<-0.72&&facing.dot(toScreen)>0.72;
 }
 function enterStaffMonitorZoom(lockGranted=false){
   if(staffMonitorZoomActive || !staffRoomMonitor?.screen || !gameActive)return;
@@ -2018,6 +2034,7 @@ function enterStaffMonitorZoom(lockGranted=false){
     position:startPosition.clone(),quaternion:startQuaternion.clone(),fov:camera.fov
   };
   staffMonitorZoomActive=true;
+  if(MOBILE_GPU_MODE)updateMobileMonitorUI();
   markPlayerNetworkAction('sit-down',0.58);
   if(!isTouchDevice() && controls.isLocked)controls.unlock();
 
@@ -2049,6 +2066,7 @@ function exitStaffMonitorZoom(relock=true){
   if(!staffMonitorZoomActive || !staffMonitorZoomReturn)return;
   const saved=staffMonitorZoomReturn;
   staffMonitorZoomActive=false;
+  if(MOBILE_GPU_MODE)updateMobileMonitorUI();
   markPlayerNetworkAction('stand-up',0.48);
   staffMonitorZoomReturn=null;
   staffMonitorZoomView=null;
@@ -2305,10 +2323,21 @@ function requestStaffStockDelivery(){
   updateShiftHud();
   showStaffSupplyNotice('Sipariş onaylandı. Kargo aracı depoya doğru yola çıktı.');
 }
+function findPhysicalMonitorButton(rectangles,x,y,slop=0){
+  const exact=rectangles.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h);
+  if(exact||slop<=0)return exact;
+  let nearest,min=slop;
+  for(const rect of rectangles){
+    if(rect.action==='order'||rect.action==='pay')continue;
+    const d=Math.hypot(Math.max(rect.x-x,0,x-rect.x-rect.w),Math.max(rect.y-y,0,y-rect.y-rect.h));
+    if(d<min){min=d;nearest=rect;}
+  }
+  return nearest;
+}
 function touchStaffStockMonitor(hit){
   const monitor=staffRoomMonitor;if(!monitor || !hit?.uv)return false;
   const x=hit.uv.x*monitor.canvas.width,y=(1-hit.uv.y)*monitor.canvas.height;
-  const button=monitor.buttonRects.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h);
+  const button=findPhysicalMonitorButton(monitor.buttonRects,x,y,MOBILE_GPU_MODE?18:0);
   if(!button){playGameSound('button');return true;}
   if(button.action==='close'){exitStaffMonitorZoom(true);return true;}
   if(button.action==='qty'){
@@ -4030,6 +4059,7 @@ function updateMobileOrientationGuard(){
     return;
   }
   const portrait=window.innerHeight>window.innerWidth;
+  if(portrait)resetMobileInput();
   mobileOrientationGuard.style.display=portrait?'grid':'none';
   mobileControlsElement.style.visibility=portrait?'hidden':'visible';
   touchLookArea.style.pointerEvents=portrait?'none':'auto';
@@ -4048,6 +4078,7 @@ async function requestMobileLandscape(){
   updateMobileOrientationGuard();
 }
 document.getElementById('mobile-orientation-try').addEventListener('click',()=>{
+  forecourt?.resumeRadio?.();
   void requestMobileLandscape();
 });
 
@@ -4110,6 +4141,7 @@ function closeShiftPanel(){
 }
 function showShiftPanel(mode,title,copy,actions,hint){
   shiftState.panelMode=mode;
+  if(MOBILE_GPU_MODE)resetMobileInput();
   markPlayerNetworkAction('interact',0.38);
   if(!isTouchDevice() && controls.isLocked)controls.unlock();
   shiftPanelTitle.textContent=title;
@@ -4680,7 +4712,7 @@ function touchPhysicalCheckoutScreen(hit){
   if(!terminal || !hit?.uv)return false;
   const x=hit.uv.x*terminal.canvas.width;
   const y=(1-hit.uv.y)*terminal.canvas.height;
-  const button=terminal.buttonRects.find(rect=>x>=rect.x && x<=rect.x+rect.w && y>=rect.y && y<=rect.y+rect.h);
+  const button=findPhysicalMonitorButton(terminal.buttonRects,x,y,MOBILE_GPU_MODE?18:0);
   if(!button){
     interactionToastText='POS ekranindaki tuslardan birine nişan al.';
     interactionToastUntil=performance.now()+1400;return true;
@@ -4718,6 +4750,7 @@ function enterPhysicalPosZoom(lockGranted=false){
   };
   controls.unlock();
   posZoomActive=true;
+  if(MOBILE_GPU_MODE)updateMobileMonitorUI();
   markPlayerNetworkAction('use-pos',0.42);
   playerBody.position.x=zoomCameraPosition.x;
   playerBody.position.z=zoomCameraPosition.z;
@@ -4737,6 +4770,7 @@ function exitPhysicalPosZoom(relock=true){
   if(!posZoomActive || !posZoomReturnState)return;
   const saved=posZoomReturnState;
   posZoomActive=false;
+  if(MOBILE_GPU_MODE)updateMobileMonitorUI();
   markPlayerNetworkAction('leave-pos',0.34);
   posZoomReturnState=null;
   playerBody.position.copy(saved.position);
@@ -4752,13 +4786,13 @@ function exitPhysicalPosZoom(relock=true){
   releaseMonitorLock('cashier');
   if(relock && !isTouchDevice())controls.lock();
 }
-function handleCheckoutWorldPointerDown(event){
+function handleCheckoutWorldPointerDown(event,fromMobileTap=false){
   checkoutPointerHandled=false;
-  if(!gameActive || forecourt?.driving || event.button!==0)return;
+  if(!gameActive || forecourt?.driving || (!fromMobileTap&&event.button!==0))return;
   setCheckoutRayFromPointer(event);
   if(staffRoomMonitor?.screen){
     const stockHits=checkoutRaycaster.intersectObject(staffRoomMonitor.screen,false);
-    if(stockHits.length && stockHits[0].distance<4.8 && getStaffMonitorFrontView(4.8)){
+    if(stockHits.length && stockHits[0].distance<4.8 && ((MOBILE_GPU_MODE&&staffMonitorZoomActive)||getStaffMonitorFrontView(4.8))){
       checkoutPointerHandled=true;
       if(!staffMonitorZoomActive)enterStaffMonitorZoom();
       else touchStaffStockMonitor(stockHits[0]);
@@ -5014,8 +5048,9 @@ function updateShiftSimulation(delta){
 let mobileSprint = false;
 let joystickPointerId = null;
 let lookPointerId = null;
-let lookLastX = 0;
-let lookLastY = 0;
+let mobileLookGesture=null;
+let sprintPointerId=null;
+let crouchPointerId=null;
 const TOUCH_LOOK_SENSITIVITY = 0.005;
 
 function resetMobileInput() {
@@ -5023,8 +5058,8 @@ function resetMobileInput() {
   mobileSprint = false;
   mobileCrouch = false;
   document.getElementById('mobile-crouch')?.classList.remove('pressed');
-  joystickPointerId = null;
-  lookPointerId = null;
+  joystickPointerId=null;lookPointerId=null;mobileLookGesture=null;
+  sprintPointerId=null;crouchPointerId=null;
   joystickRect=null;
   joystickThumb.style.transform = 'translate(-50%,-50%)';
   document.getElementById('mobile-sprint').classList.remove('pressed');
@@ -5037,12 +5072,12 @@ function showMobileControls(show) {
 }
 function startGame() {
   if(!mapReady)return;
-  if(isTouchDevice())void requestMobileLandscape();
   ensureGameAudio();
   if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   gameActive = true;
   startScreen.style.display = 'none';
   forecourt?.begin();
+  if(isTouchDevice())void requestMobileLandscape();
   shiftHudElement.style.display='block';updateShiftHud();
   if (isTouchDevice()) {
     showMobileControls(true);
@@ -5109,99 +5144,132 @@ function updateLeftHandPose(delta,crateT){
   flashlight.intensity=occupied?0:45*grip;
 }
 
+function updateMobileMonitorUI(){
+  const open=staffMonitorZoomActive||posZoomActive;
+  document.documentElement.classList.toggle('mobile-monitor-open',open);
+  document.getElementById('mobile-menu').textContent=open?'GERİ':'MENÜ';
+  resetMobileInput();
+}
+function mobileWorldInputReady(){
+  return gameActive&&!forecourt?.driving&&!shiftState.panelMode&&innerWidth>=innerHeight;
+}
+function mobilePointerSample(event){
+  const samples=event.getCoalescedEvents?.();
+  return samples?.length?samples[samples.length-1]:event;
+}
+function updateMobileLookGesture(gesture,event){
+  const {clientX:x,clientY:y}=mobilePointerSample(event);
+  if(!Number.isFinite(x)||!Number.isFinite(y))return null;
+  if(!gesture.dragging&&Math.hypot(x-gesture.startX,y-gesture.startY)<5)return null;
+  const dx=x-gesture.lastX,dy=y-gesture.lastY;
+  gesture.dragging=true;gesture.lastX=x;gesture.lastY=y;
+  return {dx,dy};
+}
+function isMobileLookTap(gesture,event,now){
+  return event.type==='pointerup'&&!gesture.dragging&&now-gesture.startedAt<=500&&
+    Math.hypot(event.clientX-gesture.startX,event.clientY-gesture.startY)<9;
+}
 function applyTouchLook(dx,dy) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-  rotateCameraYaw(-dx * TOUCH_LOOK_SENSITIVITY);
-  pitchPivot.rotation.x = THREE.MathUtils.clamp(
-    pitchPivot.rotation.x - dy * TOUCH_LOOK_SENSITIVITY,-MAX_PITCH,MAX_PITCH
+  // A lost/replaced touch sample must not spin the camera across the map.
+  const stepLimit=Math.max(32,Math.min(innerWidth,innerHeight)*.36);
+  const yawStep=THREE.MathUtils.clamp(dx,-stepLimit,stepLimit);
+  const pitchStep=THREE.MathUtils.clamp(dy,-stepLimit,stepLimit);
+  rotateCameraYaw(-yawStep*TOUCH_LOOK_SENSITIVITY);
+  pitchPivot.rotation.x=THREE.MathUtils.clamp(
+    pitchPivot.rotation.x-pitchStep*TOUCH_LOOK_SENSITIVITY,-MAX_PITCH,MAX_PITCH
   );
 }
 function updateJoystick(event) {
   const rect=joystickRect||joystickElement.getBoundingClientRect();
-  const cx=rect.left+rect.width/2, cy=rect.top+rect.height/2;
-  const radius=MOBILE_GPU_MODE?Math.max(24,rect.width*.32):48;
-  let dx=event.clientX-cx, dy=event.clientY-cy;
+  const cx=rect.left+rect.width/2,cy=rect.top+rect.height/2;
+  const radius=Math.max(24,rect.width*.32);
+  let dx=event.clientX-cx,dy=event.clientY-cy;
   const length=Math.hypot(dx,dy);
   if(length>radius){dx=dx/length*radius;dy=dy/length*radius;}
   joystickThumb.style.transform='translate(calc(-50% + '+dx+'px),calc(-50% + '+dy+'px))';
-  mobileMove.set(dx/radius,dy/radius);
+  const strength=Math.min(1,length/radius);
+  const magnitude=strength<=.09?0:(strength-.09)/.91;
+  mobileMove.set(length?((event.clientX-cx)/length)*magnitude:0,length?((event.clientY-cy)/length)*magnitude:0);
+}
+function captureMobilePointer(element,id){
+  try{element.setPointerCapture?.(id);}catch(error){
+    // Touch may already be released (or have implicit capture in WebKit).
+    if(error?.name!=='NotFoundError'&&error?.name!=='InvalidStateError')throw error;
+  }
 }
 joystickElement.addEventListener('pointerdown',event=>{
-  if(!gameActive || joystickPointerId!==null)return;
+  if(!mobileWorldInputReady()||staffMonitorZoomActive||posZoomActive||joystickPointerId!==null)return;
   event.preventDefault();joystickPointerId=event.pointerId;
   joystickRect=joystickElement.getBoundingClientRect();
-  joystickElement.setPointerCapture(event.pointerId);updateJoystick(event);
+  captureMobilePointer(joystickElement,event.pointerId);updateJoystick(event);
 });
 joystickElement.addEventListener('pointermove',event=>{
   if(event.pointerId!==joystickPointerId)return;
   event.preventDefault();updateJoystick(event);
-});
+},{passive:false});
 function releaseJoystick(event) {
   if(event.pointerId!==joystickPointerId)return;
-  joystickPointerId=null;mobileMove.set(0,0);
+  joystickPointerId=null;joystickRect=null;mobileMove.set(0,0);
   joystickThumb.style.transform='translate(-50%,-50%)';
 }
-joystickElement.addEventListener('pointerup',releaseJoystick);
-joystickElement.addEventListener('pointercancel',releaseJoystick);
-joystickElement.addEventListener('lostpointercapture',()=>{
-  joystickPointerId=null;mobileMove.set(0,0);
-  joystickThumb.style.transform='translate(-50%,-50%)';
-});
+for(const name of ['pointerup','pointercancel','lostpointercapture'])joystickElement.addEventListener(name,releaseJoystick);
+
 touchLookArea.addEventListener('pointerdown',event=>{
-  if(!gameActive || lookPointerId!==null)return;
+  if(!mobileWorldInputReady()||lookPointerId!==null)return;
   event.preventDefault();lookPointerId=event.pointerId;
-  lookLastX=event.clientX;lookLastY=event.clientY;
-  touchLookArea.setPointerCapture(event.pointerId);
+  mobileLookGesture={startX:event.clientX,startY:event.clientY,lastX:event.clientX,lastY:event.clientY,startedAt:performance.now(),dragging:false};
+  captureMobilePointer(touchLookArea,event.pointerId);
 });
 touchLookArea.addEventListener('pointermove',event=>{
-  if(event.pointerId!==lookPointerId)return;
+  if(event.pointerId!==lookPointerId||!mobileLookGesture)return;
   event.preventDefault();
-  const samples=event.getCoalescedEvents?.()||[event];
-  let dx=0,dy=0;
-  for(const sample of samples){
-    dx+=sample.clientX-lookLastX;
-    dy+=sample.clientY-lookLastY;
-    lookLastX=sample.clientX;lookLastY=sample.clientY;
-  }
-  applyTouchLook(dx,dy);
+  const delta=updateMobileLookGesture(mobileLookGesture,event);
+  if(delta&&mobileWorldInputReady()&&!staffMonitorZoomActive&&!posZoomActive)
+    applyTouchLook(delta.dx,delta.dy);
 },{passive:false});
-function releaseLook(event){if(event.pointerId===lookPointerId)lookPointerId=null;}
-touchLookArea.addEventListener('pointerup',releaseLook);
-touchLookArea.addEventListener('pointercancel',releaseLook);
-touchLookArea.addEventListener('lostpointercapture',()=>{lookPointerId=null;});
+function releaseLook(event){
+  if(event.pointerId!==lookPointerId)return;
+  const gesture=mobileLookGesture;
+  lookPointerId=null;mobileLookGesture=null;
+  // A short tap on the touch layer belongs to the same POS/scanner raycast
+  // as a click on the canvas; a swipe must never activate a world button.
+  if(gesture&&mobileWorldInputReady()&&isMobileLookTap(gesture,event,performance.now()))
+    handleCheckoutWorldPointerDown(event,true);
+}
+for(const name of ['pointerup','pointercancel','lostpointercapture'])touchLookArea.addEventListener(name,releaseLook);
 const flashlightButton=document.getElementById('mobile-flashlight');
 flashlightButton.addEventListener('pointerdown',event=>{
-  event.preventDefault();if(!gameActive)return;
+  event.preventDefault();if(!mobileWorldInputReady())return;
   toggleFlashlight();flashlightButton.classList.toggle('pressed',flashlightOn);
 });
 document.getElementById('mobile-interact').addEventListener('pointerdown',event=>{
-  event.preventDefault();tryInteract();
+  event.preventDefault();if(mobileWorldInputReady())tryInteract();
 });
 const sprintButton=document.getElementById('mobile-sprint');
-function releaseSprint(){mobileSprint=false;sprintButton.classList.remove('pressed');}
+function releaseSprint(event){
+  if(event.pointerId!==sprintPointerId)return;
+  sprintPointerId=null;mobileSprint=false;sprintButton.classList.remove('pressed');
+}
 sprintButton.addEventListener('pointerdown',event=>{
-  event.preventDefault();if(!gameActive)return;
-  mobileSprint=true;sprintButton.classList.add('pressed');
-  sprintButton.setPointerCapture?.(event.pointerId);
+  event.preventDefault();
+  if(!mobileWorldInputReady()||sprintPointerId!==null)return;
+  sprintPointerId=event.pointerId;mobileSprint=true;sprintButton.classList.add('pressed');
+  captureMobilePointer(sprintButton,event.pointerId);
 });
-sprintButton.addEventListener('pointerup',releaseSprint);
-sprintButton.addEventListener('pointercancel',releaseSprint);
-sprintButton.addEventListener('lostpointercapture',releaseSprint);
+for(const name of ['pointerup','pointercancel','lostpointercapture'])sprintButton.addEventListener(name,releaseSprint);
 const crouchButton=document.getElementById('mobile-crouch');
-function releaseCrouch(){
-  mobileCrouch=false;
-  crouchButton.classList.remove('pressed');
+function releaseCrouch(event){
+  if(event.pointerId!==crouchPointerId)return;
+  crouchPointerId=null;mobileCrouch=false;crouchButton.classList.remove('pressed');
 }
 crouchButton.addEventListener('pointerdown',event=>{
   event.preventDefault();
-  if(!gameActive)return;
-  mobileCrouch=true;
-  crouchButton.classList.add('pressed');
-  crouchButton.setPointerCapture?.(event.pointerId);
+  if(!mobileWorldInputReady()||crouchPointerId!==null)return;
+  crouchPointerId=event.pointerId;mobileCrouch=true;crouchButton.classList.add('pressed');
+  captureMobilePointer(crouchButton,event.pointerId);
 });
-crouchButton.addEventListener('pointerup',releaseCrouch);
-crouchButton.addEventListener('pointercancel',releaseCrouch);
-crouchButton.addEventListener('lostpointercapture',releaseCrouch);
+for(const name of ['pointerup','pointercancel','lostpointercapture'])crouchButton.addEventListener(name,releaseCrouch);
 document.getElementById('mobile-menu').addEventListener('pointerdown',event=>{
   event.preventDefault();
   if(MOBILE_GPU_MODE&&staffMonitorZoomActive){exitStaffMonitorZoom(true);return;}
@@ -7166,6 +7234,8 @@ document.addEventListener('visibilitychange',()=>{
 const clock=new THREE.Clock();
 let mobileQualityElapsed=0,mobileQualityFrames=0;
 const mobileFrameState={next:NaN,last:NaN,interval:0};
+let mobileRefreshState={fps:60,slow:0,stable:0};
+let mobilePromptCache='',mobilePromptAt=0;
 function nextMobileFrame(timestamp,state,interval){
   // Align the budget to real timestamps so 60/90/120 Hz screens don't drift
   // into a lower divisor, and use elapsed time rather than discarded RAF ticks.
@@ -7180,17 +7250,28 @@ function nextMobileFrame(timestamp,state,interval){
   if(state.next<timestamp+interval*.25)state.next=timestamp+interval;
   return delta;
 }
-function nextMobilePixelRatio(current,ceiling,secondsPerFrame){
-  if(secondsPerFrame>.043)return Math.max(.50,current-.12);
-  if(secondsPerFrame>.037)return Math.max(.50,current-.06);
-  if(secondsPerFrame<.035)return Math.min(ceiling,current+.025);
+function nextMobilePixelRatio(current,ceiling,secondsPerFrame,fps=30){
+  if(secondsPerFrame>(fps===60?.028:.044))return Math.max(1,current-.10);
+  if(secondsPerFrame>(fps===60?.021:.038))return Math.max(1,current-.05);
+  if(secondsPerFrame<(fps===60?.018:.0348))return Math.min(ceiling,current+.04);
   return current;
+}
+function adaptMobileRefresh(state,secondsPerFrame){
+  if(state.fps===60){
+    const slow=secondsPerFrame>.024?state.slow+1:0;
+    return slow>=2?{fps:30,slow:0,stable:0}:{fps:60,slow,stable:0};
+  }
+  const stable=secondsPerFrame<.035?state.stable+1:0;
+  // Let a cool and consistently smooth phone retry 60, without frequent swings.
+  return stable>=10?{fps:60,slow:0,stable:0}:{fps:30,slow:0,stable};
 }
 function updateMobileRenderQuality(frameTime){
   if(!MOBILE_GPU_MODE)return;
   mobileQualityElapsed+=Math.min(frameTime,.125);mobileQualityFrames++;
   if(mobileQualityElapsed<2.2)return;
-  const next=nextMobilePixelRatio(mobileCurrentPixelRatio,mobileBasePixelRatio,mobileQualityElapsed/mobileQualityFrames);
+  const average=mobileQualityElapsed/mobileQualityFrames;
+  const next=nextMobilePixelRatio(mobileCurrentPixelRatio,mobileBasePixelRatio,average,mobileRefreshState.fps);
+  mobileRefreshState=adaptMobileRefresh(mobileRefreshState,average);
   if(Math.abs(next-mobileCurrentPixelRatio)>.015){
     mobileCurrentPixelRatio=next;
     renderer.setPixelRatio(mobileCurrentPixelRatio);
@@ -7289,7 +7370,7 @@ function animate(timestamp=performance.now()) {
   const mobileLandscape=!MOBILE_GPU_MODE||innerWidth>=innerHeight;
   if(MOBILE_GPU_MODE){
     const mobilePlaying=gameActive&&mobileLandscape;
-    frameTime=nextMobileFrame(timestamp,mobileFrameState,1000/(mobilePlaying?30:15));
+    frameTime=nextMobileFrame(timestamp,mobileFrameState,1000/(mobilePlaying?mobileRefreshState.fps:15));
     if(frameTime<=0)return;
     if(!mobilePlaying&&!online.peer){
       if(!gameActive)renderCharacterPreview(Math.min(frameTime,.075));
@@ -7338,9 +7419,15 @@ function animate(timestamp=performance.now()) {
     }else footstepDistance=0;
     updatePlayerRig(delta,moved,sprinting);
 
-    const interactionText=staffMonitorZoomActive?'[ ESC ] SANDALYEDEN KALK / TEDARİK SİTESİNDEN ÇIK':(posZoomActive?'[ ESC ] POS YAKIN GÖRÜNÜMÜNDEN ÇIK':currentInteractionPrompt());
+    if(MOBILE_GPU_MODE&&timestamp-mobilePromptAt>75){
+      mobilePromptCache=currentInteractionPrompt();mobilePromptAt=timestamp;
+    }
+    const normalPrompt=MOBILE_GPU_MODE?mobilePromptCache:currentInteractionPrompt();
+    const interactionText=staffMonitorZoomActive
+      ?(MOBILE_GPU_MODE?'Tedarik ekranına dokun · GERİ ile çık':'[ ESC ] SANDALYEDEN KALK / TEDARİK SİTESİNDEN ÇIK')
+      :(posZoomActive?(MOBILE_GPU_MODE?'POS tuşlarına dokun · GERİ ile çık':'[ ESC ] POS YAKIN GÖRÜNÜMÜNDEN ÇIK'):normalPrompt);
     document.getElementById('mobile-interact').classList.toggle('pressed',Boolean(interactionText));
-    const label=MOBILE_GPU_MODE?useMobilePrompt(interactionText):interactionText;
+    const label=MOBILE_GPU_MODE?useMobilePrompt(interactionText).replace('POS MONİTÖRÜNE TIKLA · YAKINLAŞ','POS EKRANINA DOKUN').replace('ÜRÜNE NİŞAN AL · BARKODU OKUT','BARKOD İÇİN ÜRÜNE DOKUN'):interactionText;
     if(!MOBILE_GPU_MODE||prompt.textContent!==label)prompt.textContent=label;
     prompt.style.display=label?'block':'none';
     updateSlidingDoor(delta);
@@ -7409,6 +7496,12 @@ function resizeGameViewport(){
   const height=Math.max(1,Math.round(window.innerHeight||document.documentElement.clientHeight));
   camera.aspect=width/height;
   camera.updateProjectionMatrix();
+  if(MOBILE_GPU_MODE){
+    mobileBasePixelRatio=mobileResolutionCeiling(width,height,window.devicePixelRatio);
+    if(mobileCurrentPixelRatio>mobileBasePixelRatio){
+      mobileCurrentPixelRatio=mobileBasePixelRatio;renderer.setPixelRatio(mobileCurrentPixelRatio);
+    }
+  }
   renderer.setSize(width,height,false);
   renderer.domElement.style.width=width+'px';
   renderer.domElement.style.height=height+'px';
