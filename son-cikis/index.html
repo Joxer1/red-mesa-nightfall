@@ -1268,17 +1268,26 @@ function createStaffRoom(models){
   const worldDoor=rotateLocalPoint(storePosition,storeRotation,door.center);
   staffRoomFloorY=storePosition.y+door.floorY;
   worldDoor.y=staffRoomFloorY;
-  staffRoomPosition=worldDoor.clone();
-  // Match the downloaded market's real dimensions instead of inventing a larger wing.
+  // Keep the annex within the market's side-to-side footprint. The authored
+  // back-door socket sits near the right edge, so align that edge flush with
+  // the market wall instead of centering the room on the socket and letting
+  // it overhang the building.
   const storeSize=convenienceStoreBounds.getSize(new THREE.Vector3());
-  const width=storeSize.x;
-  const depth=storeSize.z;
+  const width=Math.min(6.2,storeSize.x*0.46);
+  const depth=Math.min(7.0,storeSize.z*0.60);
   const height=storeSize.y;
   if(width<=door.width+0.5 || depth<=3.0 || height<=2.5){
     console.warn('Stockroom dimensions were invalid; keeping the original market intact.');
-    staffRoomPosition=null;
     return false;
   }
+  const storeMidX=(convenienceStoreBounds.min.x+convenienceStoreBounds.max.x)*0.5;
+  const roomCenterX=door.x>=storeMidX
+    ?convenienceStoreBounds.max.x-width*0.5
+    :convenienceStoreBounds.min.x+width*0.5;
+  staffRoomPosition=rotateLocalPoint(
+    storePosition,storeRotation,new THREE.Vector3(roomCenterX,door.floorY,door.z)
+  );
+  staffRoomPosition.y=staffRoomFloorY;
   for(const x of [-width*0.5,width*0.5])for(const z of [0,depth]){
     const point=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(x,0,z));
     sceneBounds.minX=Math.min(sceneBounds.minX,point.x);sceneBounds.maxX=Math.max(sceneBounds.maxX,point.x);
