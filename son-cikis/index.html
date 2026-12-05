@@ -108,8 +108,6 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 
@@ -573,13 +571,7 @@ const STAFF_SUPPLY_PRODUCTS=[
 ];
 let generatorPosition=null;
 let sceneBounds={minX:Infinity,maxX:-Infinity,minZ:Infinity,maxZ:-Infinity};
-const courierKtx2Loader=new KTX2Loader()
-  .setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/basis/')
-  .detectSupport(renderer);
-const polyLoader=new GLTFLoader()
-  .setKTX2Loader(courierKtx2Loader)
-  .setMeshoptDecoder(MeshoptDecoder);
-const COURIER_MODEL_URL='https://tevy.dev/models/road-worker/v1/lod2.glb';
+const polyLoader=new GLTFLoader();
 
 function rotateLocalPoint(position,rotation,local) {
   const c=Math.cos(rotation),s=Math.sin(rotation);
@@ -2226,7 +2218,7 @@ function applyStaffCourierPose(){
     bone.quaternion.copy(base).multiply(offset);
   };
 
-  if(carrying || loadingReach>0){
+  if(loadingReach>0 || (carrying && courier.userData.characterId!=='yard-worker')){
     // Arms move from their relaxed pose to the box progressively. Once lifted,
     // the same pose holds the carton close to the courier while walking.
     const reach=carrying?1:loadingReach;
@@ -2321,6 +2313,38 @@ function loadTruckCargo(truck,kinds){
 function setStaffCourierAnimation(name){
   const controller=staffDeliveryState.courier?.userData?.animationController;
   if(!controller)return;
+  const fade=0.16;
+  const stopCarryWalk=()=>{
+    for(const action of controller.carryWalkActions||[])action.fadeOut(fade);
+    controller.carryWalkActions=null;
+  };
+  if(name==='carry-walk'){
+    const walk=chooseClip(controller.animations,'walk');
+    const carry=chooseClip(controller.animations,'carry');
+    if(!walk || !carry)return;
+    // Walk drives hips and legs while Carry drives shoulders and arms.
+    // Keeping these tracks separate stops the box from swinging away.
+    const upperBody=/shoulder|arm|forearm|hand/i;
+    const lowerTracks=walk.tracks.filter(track=>!upperBody.test(track.name));
+    const upperTracks=carry.tracks.filter(track=>upperBody.test(track.name));
+    if(!lowerTracks.length || !upperTracks.length){
+      setStaffCourierAnimation('carry');
+      return;
+    }
+    if(controller.current)controller.current.fadeOut(fade);
+    stopCarryWalk();
+    const lowerClip=new THREE.AnimationClip('redMesaCourierWalkLower',walk.duration,lowerTracks);
+    const upperClip=new THREE.AnimationClip('redMesaCourierCarryUpper',carry.duration,upperTracks);
+    const lowerAction=controller.mixer.clipAction(lowerClip);
+    const upperAction=controller.mixer.clipAction(upperClip);
+    lowerAction.reset();upperAction.reset();
+    lowerAction.setEffectiveWeight(1);upperAction.setEffectiveWeight(1);
+    lowerAction.fadeIn(fade).play();upperAction.fadeIn(fade).play();
+    controller.carryWalkActions=[lowerAction,upperAction];
+    controller.current=null;
+    return;
+  }
+  stopCarryWalk();
   const clip=chooseClip(controller.animations,name);
   if(!clip)return;
   let action=controller.actions.get(clip.name);
@@ -2329,8 +2353,8 @@ function setStaffCourierAnimation(name){
     controller.actions.set(clip.name,action);
   }
   if(controller.current===action)return;
-  action.reset();action.fadeIn(0.16);action.play();
-  if(controller.current)controller.current.fadeOut(0.16);
+  action.reset();action.setEffectiveWeight(1);action.fadeIn(fade).play();
+  if(controller.current)controller.current.fadeOut(fade);
   controller.current=action;
 }
 function updateStaffDeliveryTruckCollider(){
@@ -2350,6 +2374,8 @@ function clearStaffCourier(){
   if(!courier)return;
   const controller=courier.userData?.animationController;
   if(controller){
+    for(const action of controller.carryWalkActions||[])action.stop();
+    controller.carryWalkActions=null;
     controller.mixer.stopAllAction();
     const index=animatedMixers.indexOf(controller);
     if(index>=0)animatedMixers.splice(index,1);
@@ -2410,7 +2436,8 @@ function beginStaffCourierTrip(){
   state.courierStart=start.clone();
 
   if(!state.courier){
-    const gltf=activeCharacters?.get('trucker');
+    const courierCharacterId=activeCharacters?.has('yard-worker')?'yard-worker':'trucker';
+    const gltf=activeCharacters?.get(courierCharacterId);
     if(!gltf){
       for(const item of state.truckCargoItems)item.parent?.remove(item);
       state.truckCargoItems=[];
@@ -2424,7 +2451,7 @@ function beginStaffCourierTrip(){
     state.courierGltf=gltf;
     const courier=addCharacterInstance(gltf,{
       position:[start.x,start.y,start.z],rotY:THREE.MathUtils.radToDeg(pickupYaw)
-    },'idle','trucker');
+    },'idle',courierCharacterId);
     courier.name='RED MESA delivery courier';
     if(courier.userData.collider){
       const index=collisionBoxes.indexOf(courier.userData.collider);
@@ -2572,6 +2599,7 @@ function updateStaffDelivery(delta){
         state.parcel=parcel;
         state.loadingParcel=null;
         state.loadingGrabbed=true;
+        if(state.courier.userData.characterId==='yard-worker')setStaffCourierAnimation('carry-walk');
         if(window.__RED_MESA_DELIVERY__)
           window.__RED_MESA_DELIVERY__.truckBedCount=state.truckCargoItems.length;
         playGameSound('pickup');
@@ -2595,7 +2623,7 @@ function updateStaffDelivery(delta){
       const dropStandPoint=state.dropPoint.clone().addScaledVector(deliveryDirection,-0.46);
       state.path=[stagingPoint,dropStandPoint];
       state.pathIndex=0;state.phase='courier_to_bay';state.timer=0;
-      setStaffCourierAnimation('walk');
+      setStaffCourierAnimation(state.courier.userData.characterId==='yard-worker'?'carry-walk':'walk');
       showStaffSupplyNotice('KARGOCU KOLİYİ KASADAN ALDI · İKİ ELİYLE TAŞIYOR');
     }
     return;
@@ -2616,7 +2644,7 @@ function updateStaffDelivery(delta){
           state.phase='courier_placing';
           state.timer=0;
           state.crouchProgress=0;
-          setStaffCourierAnimation('idle');
+          setStaffCourierAnimation(state.courier.userData.characterId==='yard-worker'?'carry':'idle');
         }else{
           if(state.delivered<state.total)beginStaffCourierTrip();
           else{
@@ -3009,12 +3037,8 @@ async function loadPolyMollyScene() {
         return [id,null];
       }
     });
-    const courierModelPromise=polyLoader.loadAsync(COURIER_MODEL_URL).catch(error=>{
-      console.warn('Yeni low-poly kargocu yüklenemedi; mevcut karakter yedekte tutuluyor:',error);
-      return null;
-    });
-    const [modelPairs,characterPairs,courierModel]=await Promise.all([
-      Promise.all(modelPromises),Promise.all(characterPromises),courierModelPromise
+    const [modelPairs,characterPairs]=await Promise.all([
+      Promise.all(modelPromises),Promise.all(characterPromises)
     ]);
     const models=new Map(modelPairs.filter(x=>x[1]));
     try{
@@ -3024,10 +3048,6 @@ async function loadPolyMollyScene() {
       console.warn('CC0 roll-up garage door could not be loaded; using the clean fallback panel:',garageDoorLoadError);
     }
     const characters=new Map(characterPairs.filter(x=>x[1]));
-    if(courierModel){
-      courierModel.scene.name='RED MESA low-poly road courier';
-      characters.set('trucker',courierModel);
-    }
     activeCharacters=characters;activeModels=models;
     populateCharacterSelection(characters);
 
