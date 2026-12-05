@@ -2,10 +2,11 @@
 // never controls, to guests; visual and sound cues are derived from its clock.
 export const EMERGENCY_TIMING=Object.freeze({
   qualify:900,breakGrace:420,first:2250,second:2670,down:20000,
-  arriveStart:3600,arriveEnd:7900,walkEnd:10500,careEnd:22250,
-  walkBack:24100,departEnd:28400
+  arriveStart:3600,arriveEnd:7900,walkEnd:12500,careEnd:22250,
+  walkBack:27550,departStart:28000,departEnd:32300
 });
 const T=EMERGENCY_TIMING;
+export const EMERGENCY_AMBULANCE_SCALE=1.62;
 const MAX_POINT=50000;
 const position=p=>p&&[p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<MAX_POINT)?{x:p.x,y:p.y,z:p.z}:null;
 const safeKey=v=>typeof v==='string'&&v.length>0&&v.length<=96&&/^[\w:-]+$/.test(v);
@@ -72,17 +73,56 @@ export function emergencyAmbulancePose(packet,age,road){
   const {victim,driver}=packet;
   const shoulder=Number.isFinite(road?.z)?road.z+(victim.z>=road.z?1:-1)*(Math.max(4,Number(road.width)/2||4)+1.8):victim.z+5.2;
   const direction=driver.x>victim.x?-1:1;
-  const stopX=victim.x-4.8*direction;
+  const stopX=victim.x-5.6*direction;
   const from=stopX-43*direction,to=stopX+45*direction;
   const arrived=ease((age-T.arriveStart)/(T.arriveEnd-T.arriveStart));
-  const departed=ease((age-T.walkBack)/(T.departEnd-T.walkBack));
+  const departed=ease((age-T.departStart)/(T.departEnd-T.departStart));
   return {x:age<T.arriveEnd?lerp(from,stopX,arrived):lerp(stopX,to,departed),
     y:Number.isFinite(road?.y)?road.y+.035:victim.y,z:shoulder,yaw:direction*Math.PI/2,
-    visible:age>=T.arriveStart&&age<T.departEnd,arrived:age>=T.arriveEnd,park:{x:stopX,z:shoulder}};
+    visible:age>=T.arriveStart&&age<T.departEnd,arrived:age>=T.arriveEnd,park:{x:stopX,z:shoulder},direction};
 }
 
+function pointAt(path,fraction){
+  const lengths=path.slice(1).map((p,i)=>Math.hypot(p.x-path[i].x,p.z-path[i].z));
+  let travel=clamp(fraction)*lengths.reduce((r,n)=>r+n,0);
+  for(let i=0;i<lengths.length;i++){
+    if(travel<=lengths[i]||i===lengths.length-1){
+      const n=lengths[i]?clamp(travel/lengths[i]):1;
+      return {x:lerp(path[i].x,path[i+1].x,n),z:lerp(path[i].z,path[i+1].z,n)};
+    }
+    travel-=lengths[i];
+  }
+  return path.at(-1);
+}
+export function emergencyMedicFrame(packet,age,index,van){
+  const delay=index*.23*1000,firstWalk=T.arriveEnd+230+delay;
+  const returnStart=T.careEnd+820+delay*.5,board=T.walkBack-110+delay*.45;
+  const {victim}=packet,{x,z}=van.park,dir=van.direction;
+  const side=victim.z<z?-1:1;
+  const back=x-dir*(1.475*EMERGENCY_AMBULANCE_SCALE+.54);
+  const sideZ=z+side*(.75*EMERGENCY_AMBULANCE_SCALE+.65+index*.38);
+  const path=[
+    {x:back,z:z+side*(.10+index*.54)},
+    {x:back+.04*dir,z:sideZ},
+    {x:x+dir*(1.625*EMERGENCY_AMBULANCE_SCALE+.67),z:sideZ},
+    {x:victim.x+(index?-.72:.68),z:victim.z+(index?.47:-.39)}
+  ];
+  const forward=age< T.walkEnd,backward=age>=returnStart;
+  const t=forward?clamp((age-firstWalk)/(T.walkEnd-firstWalk)):
+      backward?1-clamp((age-returnStart)/(board-returnStart)):1;
+  const point=pointAt(path,t);
+  const a=pointAt(path,t-.045),b=pointAt(path,t+.045);
+  const direction=backward?-1:1;
+  const movingYaw=Math.atan2((b.x-a.x)*direction,(b.z-a.z)*direction);
+  const targetYaw=Math.atan2(victim.x-point.x,victim.z-point.z);
+  const towardPatient=ease((1-t)*4);
+  const yaw=targetYaw+Math.atan2(Math.sin(movingYaw-targetYaw),Math.cos(movingYaw-targetYaw))*towardPatient;
+  const seconds=(forward?T.walkEnd-firstWalk:board-returnStart)/1000;
+  const meters=path.reduce((sum,p,i)=>i?sum+Math.hypot(p.x-path[i-1].x,p.z-path[i-1].z):0,0);
+  return {...point,yaw,visible:age>=firstWalk&&age<board,walking:forward||backward,pace:meters/seconds};
+}
 export function createFlashlightEmergencyView({
-  THREE,root,loader,listener=()=>null,createMedic=()=>null,setAnimation=()=>{},onCue=()=>{},
+  THREE,root,loader,listener=()=>null,createMedic=()=>null,setAnimation=()=>{},poseTreatment=()=>{},onCue=()=>{},
   getDriver=()=>null,playAudio=null,road=null,groundAt=()=>0,speechEnabled=()=>true
 }={}){
   const canRender=Boolean(THREE&&root);
@@ -120,7 +160,11 @@ export function createFlashlightEmergencyView({
     loaded=true;
     mountAsset('emergency-ambulance.glb',instance=>{
       van=instance;van.name='Kenney Car Kit ambulance';
-      van.scale.setScalar(1.28);
+      van.scale.setScalar(EMERGENCY_AMBULANCE_SCALE);
+      van.updateWorldMatrix(true,true);
+      const bounds=new THREE.Box3().setFromObject(van);
+      van.userData.roadLift=bounds.isEmpty()?0:van.getWorldPosition(new THREE.Vector3()).y-bounds.min.y;
+      van.userData.wheelRadius=.30*EMERGENCY_AMBULANCE_SCALE;
       van.userData.wheels=[];van.userData.doors=[];
       van.traverse(node=>{
         if(node.isMesh){node.castShadow=false;node.receiveShadow=false;}
@@ -161,12 +205,14 @@ export function createFlashlightEmergencyView({
     if(van){
       van.visible=v.visible;
       if(van.visible){
-        van.position.set(v.x,v.y,v.z);van.rotation.y=v.yaw;
+        const terrain=groundAt(v.x,v.z);
+        van.position.set(v.x,Number.isFinite(terrain)?terrain+van.userData.roadLift+.012:v.y+van.userData.roadLift,v.z);
+        van.rotation.y=v.yaw;
         const alt=Math.floor(age/220)%2===0;
         van.userData.beacon.color.setHex(alt?0xf13b39:0x3677ff);
         van.userData.beacon.intensity=age%220<155?12:0;
-        for(const wheel of van.userData.wheels)wheel.rotation.x=v.x*2.65;
-        const doors=ease((age-T.arriveEnd)/500)*ease((T.walkBack-age)/550);
+        for(const wheel of van.userData.wheels)wheel.rotation.x=-v.x*v.direction/van.userData.wheelRadius;
+        const doors=ease((age-T.arriveEnd+300)/600)*ease((T.departStart-age)/480);
         for(const door of van.userData.doors)door.rotation.y=(door.name.endsWith('left')?1:-1)*1.08*doors;
       }
     }
@@ -185,26 +231,18 @@ export function createFlashlightEmergencyView({
       if(flash.visible){flash.position.set(d.x+(offset+.29)*dx/dist,d.y-drop,d.z+(offset+.29)*dz/dist);flash.intensity=29*(1-pulse/112);}
     }else flash.visible=false;
     if(age>=T.arriveEnd-170)ensureMedics();
-    const treating=age>=T.walkEnd&&age<T.careEnd;
     for(let i=0;i<medics.length;i++){
       const medic=medics[i];if(!medic)continue;
-      medic.visible=age>=T.arriveEnd&&age<T.walkBack;
+      const frame=emergencyMedicFrame(p,age,i,v);
+      medic.visible=frame.visible;
       if(!medic.visible)continue;
-      const approach=ease((age-T.arriveEnd)/(T.walkEnd-T.arriveEnd));
-      const back=ease((age-T.careEnd)/(T.walkBack-T.careEnd));
-      const phase=approach*(1-back);
-      const tx=p.victim.x+(i?-.62:.62),tz=p.victim.z+(i?.39:-.43);
-      const fx=v.park.x+(i?.7:-.75),fz=v.park.z+(v.park.z>p.victim.z?-1.02:1.02);
-      const x=lerp(fx,tx,phase),z=lerp(fz,tz,phase);
-      const gy=groundAt(x,z),offset=Number(medic.userData?.characterGroundOffsetY)||0;
-      const hasSitLow=medic.userData?.animationController?.animations?.some(c=>c.name.toLowerCase()==='sit_low');
-      const crouch=treating?((hasSitLow?.055:.26)+.025*Math.sin(age/320)):0;
-      medic.position.set(x,(Number.isFinite(gy)?gy:p.victim.y)+offset-crouch,z);
-      medic.rotation.y=treating?Math.atan2(p.victim.x-x,p.victim.z-z):
-        age<T.walkEnd?Math.atan2(tx-fx,tz-fz):Math.atan2(fx-tx,fz-tz);
-      medic.rotation.x=treating?.16+.04*Math.sin(age/260):0;
-      const pose=treating?(hasSitLow?'sit_low':'crouch'):'walk';
-      if(medic.userData.emergencyPose!==pose){medic.userData.emergencyPose=pose;setAnimation(medic,pose);}
+      const gy=groundAt(frame.x,frame.z),offset=Number(medic.userData?.characterGroundOffsetY)||0;
+      medic.position.set(frame.x,(Number.isFinite(gy)?gy:p.victim.y)+offset,frame.z);
+      medic.rotation.set(0,frame.yaw,0);
+      const clip=frame.walking?'walk':'idle';
+      if(medic.userData.emergencyPose!==clip){medic.userData.emergencyPose=clip;setAnimation(medic,clip);}
+      medic.userData.animationController?.current?.setEffectiveTimeScale?.(frame.walking?clamp(frame.pace/1.65,.8,1.55):1);
+      if(!frame.walking)poseTreatment(medic,{age,index:i,victim:p.victim,groundAt});
     }
   }
   return {

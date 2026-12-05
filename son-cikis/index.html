@@ -645,7 +645,8 @@ import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDu
 import {createRoadwalkers} from './roadwalkers.mjs?v=living1';
 import {createDesertStories} from './desert-stories.mjs?v=1';
 import {createStoryRigPerformance,planStoryShot} from './living-story-view.mjs?v=1';
-import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey} from './flashlight-emergency.mjs?v=1';
+import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING} from './flashlight-emergency.mjs?v=rescue2';
+import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v=1';
 import {createFlashlightSocial,readFlashlightSocialPacket} from './flashlight-social.mjs?v=1';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
@@ -7078,6 +7079,7 @@ emergencyCaption.hidden=true;
 let emergencyCaptionUntil=0;
 document.body.append(flashlightWarning,flashlightDaze,emergencyCaption);
 const flashlightEmergency=createFlashlightEmergency();
+const medicTreatment=createMedicTreatment({THREE});
 const flashlightEmergencyView=createFlashlightEmergencyView({
   THREE,root:worldMapRoot,loader:polyLoader,listener:()=>playerBody.position,
   groundAt:(x,z)=>desertSurface?.walkHeightAt(x,z)??0,speechEnabled:npcVoiceEnabled,
@@ -7090,7 +7092,8 @@ const flashlightEmergencyView=createFlashlightEmergencyView({
     startCharacterAnimation(instance,gltf,'walk');
     return instance;
   },
-  setAnimation:(actor,clip)=>setCharacterAnimation(actor,clip==='crouch'?'sit_low':clip),
+  setAnimation:setCharacterAnimation,
+  poseTreatment:(actor,frame)=>medicTreatment.apply(actor,{...frame,weight:medicTreatmentWeight(frame.age,EMERGENCY_TIMING.walkEnd,EMERGENCY_TIMING.careEnd)}),
   getDriver(key,incident,age){
     const entry=(forecourt?.flashlightActors()||[]).find(actor=>actor.key===key);
     if(!entry)return null;
@@ -13678,6 +13681,7 @@ function animate(timestamp=performance.now()) {
   thiefVisual(now);
   renderMarketGuardDog(delta);
   if(!gameActive)renderCharacterPreview(delta);
+  medicTreatment.restore();
   livingStoryPerformance.restore();
   restoreFlashlightNpcArms();
   restoreNpcTalkBones();
