@@ -11,7 +11,7 @@ class Node extends EventTarget{
   blur(){}
   emit(type){this.dispatchEvent(new Event(type));}
 }
-test('single mic tap waits after release, stops on speech end, and sends only a recognized intent',t=>{
+test('single mic tap waits after release, allows the browser to finalize after speech end, and sends only a recognized intent',t=>{
   const doc=new Node();doc.createElement=()=>new Node();doc.body=new Node();doc.head=new Node();
   const win=new EventTarget(), sessions=[], sent=[];
   globalThis.window=win;globalThis.document=doc;
@@ -34,18 +34,21 @@ test('single mic tap waits after release, stops on speech end, and sends only a 
   assert.equal(mic.attrs.get('aria-pressed'),'true');
   assert.equal(first.continuous,false);
   first.onspeechend();
-  assert.equal(first.stops,1);
-  assert.equal(mic.attrs.get('aria-pressed'),'false');
+  assert.equal(first.stops,0);
+  assert.equal(mic.attrs.get('aria-pressed'),'true');
   first.onresult({results:[[{transcript:'tesekkurler'}]]});
   assert.deepEqual(sent,[['cashier','thanks']]);
   assert.equal(talk.isOpen(),false);
   assert.equal(talk.open(),true);
   mic.emit('click');
   const second=sessions[1];
+  const interim=Object.assign([{transcript:"Bugün işler nasıl?"}],{isFinal:false});
+  second.onresult({results:[interim]});
   mic.emit('click');
   assert.equal(second.stops,1);
   second.onend();
   assert.equal(mic.disabled,false);
+  assert.equal(panel.querySelector("input").value,"Bugün işler nasıl?");
   mic.emit('click');
   const third=sessions[2];
   win.dispatchEvent(new Event('blur'));

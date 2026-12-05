@@ -15,8 +15,8 @@ SITE = "https://joxer1.github.io"
 OLLAMA = "http://127.0.0.1:11434/api/chat"
 NVIDIA = "https://integrate.api.nvidia.com/v1/chat/completions"
 NVIDIA_MODELS = "https://integrate.api.nvidia.com/v1/models"
-NVIDIA_DEFAULT = "google/gemma-3-12b-it"
-NVIDIA_QUICK = ("google/gemma-3-12b-it", "google/gemma-3-4b-it")
+NVIDIA_DEFAULT = "nvidia/nemotron-3.5-lightning-30b-a3b"
+NVIDIA_QUICK = (NVIDIA_DEFAULT, "nvidia/nemotron-3.5-bolt-e4b")
 NON_CHAT = re.compile(r"(?:embed|guard|content-safety|detector|nvclip|translate|gliner|starcoder|decider|calibration)", re.I)
 MODEL_ID = r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,110}"
 ROLES = {"Pompacı", "Kasiyer", "Müşteri", "Sürücü"}
@@ -157,17 +157,19 @@ def ask_nvidia(payload, model, key, opener=None):
         messages[0]["content"]=system["content"]+"\n\nOyuncu: "+messages[0]["content"]
     else:
         messages.insert(0,system)
-    req = Request(NVIDIA, data=json.dumps({
-        "model": model, "messages": messages, "stream": False,
-        "temperature": .55, "max_tokens": 1024,
-    }).encode(), headers={
+    params = {"model": model, "messages": messages, "stream": False,
+              "temperature": .55, "max_tokens": 1024}
+    if model == NVIDIA_DEFAULT:
+        # Lightning otherwise defaults to a reasoning budget beyond this request's entire token cap.
+        params["reasoning_budget"] = 256
+    req = Request(NVIDIA, data=json.dumps(params).encode(), headers={
         "Authorization": "Bearer " + key, "Content-Type": "application/json", "Accept": "application/json",
     })
     try:
         with (opener or build_opener(ProxyHandler({}), NoRedirect())).open(req, timeout=48) as response:
             raw = response.read(131073)
     except HTTPError as e:
-        code = {401: "provider_key", 403: "provider_denied", 404: "provider_model",
+        code = {401: "provider_key", 403: "provider_denied", 404: "provider_model", 410: "provider_retired",
                 402: "provider_quota", 429: "provider_rate"}.get(e.code, "provider_unavailable")
         raise ProviderError(code) from None
     if len(raw) > 131072:
@@ -194,14 +196,18 @@ def start(port, model, speech=False, dev_origin=None, nvidia_key=None):
             self.send_header("Access-Control-Allow-Private-Network", "true")
         def send(self, code, payload):
             data = json.dumps(payload, ensure_ascii=False).encode()
-            self.send_response(code)
-            if self.headers.get("Origin") in origins:
-                self.cors()
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.send_response(code)
+                if self.headers.get("Origin") in origins:
+                    self.cors()
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except ConnectionError:
+                # The page can cancel after closing its panel, especially on Windows.
+                self.close_connection = True
         def do_OPTIONS(self):
             if self.headers.get("Origin") not in origins or self.path not in ("/chat", "/voice", "/status"):
                 return self.send(403, {"error": "forbidden"})
@@ -248,7 +254,7 @@ def start(port, model, speech=False, dev_origin=None, nvidia_key=None):
                 self.send_header("Content-Length", str(len(audio)))
                 self.end_headers()
                 self.wfile.write(audio)
-            except (BrokenPipeError, ConnectionResetError):
+            except ConnectionError:
                 pass
             except ProviderError as e:
                 self.send(502, {"error": e.code})

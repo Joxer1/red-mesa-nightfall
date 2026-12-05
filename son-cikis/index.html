@@ -643,8 +643,9 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
 import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose} from './station-home.mjs?v=door-cup3';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=1';
-import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=nvidia1';
-import {createNpcConversations,mountNpcLocalSetting} from './assets/station-scenery/npc-conversation.mjs?v=nvidia1';
+import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=roomnpc1';
+import {createNpcConversations,mountNpcLocalSetting} from './assets/station-scenery/npc-conversation.mjs?v=roomnpc1';
+import {createNpcRoomHost,createNpcRoomGuest} from './assets/station-scenery/npc-room.mjs?v=1';
 import {playNpcDialogue,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=2';
 const npcTextPoint=new THREE.Vector3();
 configureNpcDialogue({
@@ -9377,9 +9378,51 @@ const localNpcConversations=createNpcConversations({
   reply:(role,history,signal)=>localNpcBridge.reply(role,history,signal),
   offer:offerLocalNpcTask,apply:applyLocalNpcTask
 });
+const npcRoomShareBox=document.createElement('div');
+npcRoomShareBox.className='menu-setting';
+npcRoomShareBox.hidden=true;
+npcRoomShareBox.innerHTML='<label><input type="checkbox"> Bu odadaki oyuncular NVIDIA NPC sohbetimi kullanabilsin</label><p class="menu-help">Sadece odana katılanlar kullanır. Anahtarın ve bağlantı kodun paylaşılmaz. Misafirlerin sohbeti NVIDIA kotanı kullanır. Oda başına saatte 60 istek; yalnızca sohbet, görev komutu yok. Yardımcı ve oyun açık kalmalı.</p>';
+const npcRoomShareToggle=npcRoomShareBox.querySelector('input');
+document.querySelector('#menu-view-settings').append(npcRoomShareBox);
+function npcRoomHostEnabled(){
+  return online.isHost&&online.ready&&npcRoomShareToggle.checked&&localNpcBridge?.provider==='nvidia';
+}
+function showNpcRoomOptions(){
+  npcRoomShareBox.hidden=Boolean(online.roomCode&&!online.isHost)||localNpcBridge?.provider!=='nvidia';
+}
+function shareNpcRoomState(){
+  if(!npcRoomHostEnabled())npcRoomHost.reset();
+  for(const connection of online.connections.values()){
+    if(acceptedChatPeers.has(connection))sendConnection(connection,{type:'room-npc-offer',enabled:npcRoomHostEnabled()});
+  }
+}
+const npcRoomHost=createNpcRoomHost({
+  allowed:connection=>npcRoomHostEnabled()&&connection.open&&acceptedChatPeers.has(connection)&&
+    online.connections.get(connection.peer)===connection&&online.remotePlayers.has(connection.peer),
+  lookup(connection,key){
+    const remote=online.remotePlayers.get(connection.peer);
+    if(!remote||remote.seated||remote.activity!=='standing'||(forecourt?.redCar.seatOf(connection.peer)??-1)>=0)return null;
+    const person=npcTalkEntries().find(entry=>entry.key===key);
+    return person&&Number.isFinite(npcTalkReach(person,remote.target))?person.label:null;
+  },
+  bridge:()=>localNpcBridge,
+  deliver:sendConnection
+});
+const npcRoomGuest=createNpcRoomGuest({send(packet){
+  if(!isOnlineGuest()||!online.hostConnection?.open)return false;
+  sendOnlineState(performance.now(),true);
+  sendConnection(online.hostConnection,packet);
+  return true;
+}});
+function acceptNpcRoomOffer(value){
+  npcRoomGuest.offer(value);
+  npcTalkPanel.updateRoomShare(npcRoomGuest.available(),npcRoomGuest.permitted());
+}
+npcRoomShareToggle.onchange=shareNpcRoomState;
 mountNpcLocalSetting(document.querySelector('#menu-view-settings'),bridge=>{
   npcTalkPanel.close(false);
-  localNpcBridge=bridge;localNpcConversations.reset();stopLocalNpcAudio();
+  npcRoomShareToggle.checked=false;localNpcBridge=bridge;localNpcConversations.reset();stopLocalNpcAudio();
+  showNpcRoomOptions();shareNpcRoomState();
 },manual=>{localNpcManualPumps=manual;});
 async function speakLocalNpcReply(reply,person,signal){
   if(!npcVoiceEnabled()||signal.aborted)return;
@@ -9410,11 +9453,17 @@ async function speakLocalNpcReply(reply,person,signal){
 const npcTalkPanel=mountNpcTalk({
   chooseTarget:chooseNpcTalkTarget,
   onListening:stopLocalNpcAudio,
+  onRoomConsent(value){npcRoomGuest.allow(value);},
   onPhrase(person,phrase,signal,display){
-    if(!localNpcBridge)return false;
+    const roomMode=!localNpcBridge&&isOnlineGuest()&&npcRoomGuest.available();
+    if(!localNpcBridge&&!roomMode)return false;
+    if(roomMode&&!npcRoomGuest.permitted()){
+      queueMicrotask(()=>display('Oda NPC sohbeti için önce yukarıdaki izni aç. Hazır sözler izin gerektirmez.'));
+      return true;
+    }
     stopLocalNpcAudio();
     if(!localNpcReach(person)){queueMicrotask(()=>display('Karaktere yaklaş ve yeniden dene.'));return true;}
-    localNpcConversations.turn(person,phrase,signal).then(reply=>{
+    (roomMode?npcRoomGuest.ask(person.key,phrase,signal):localNpcConversations.turn(person,phrase,signal)).then(reply=>{
       if(!reply||signal.aborted)return;
       display(reply.text);
       localNpcCaption.textContent=reply.text;
@@ -11224,6 +11273,7 @@ function updateRemotePlayer(state) {
   syncRemoteHeldItems(remote);
 }
 function removeRemotePlayer(id) {
+  npcRoomHost.remove(id);
   npcTalkByPlayer.delete(id);
   const remote=online.remotePlayers.get(id);
   if(!remote)return;
@@ -11440,7 +11490,10 @@ function hostHandleMessage(connection,message) {
     sendToAllGuests({type:'player-joined',player},connection.peer);
     updateRemoteCount();
     acceptedChatPeers.add(connection);
+    sendConnection(connection,{type:'room-npc-offer',enabled:npcRoomHostEnabled()});
     publishRoomVoiceRoster();
+  } else if(message.type==='room-npc-submit'){
+    void npcRoomHost.submit(connection,message);
   } else if(message.type==='room-chat-submit'){
     const sender=acceptedChatPeers.has(connection)?online.remotePlayers.get(connection.peer):null;
     const text=roomChatText(message.text);
@@ -11522,6 +11575,10 @@ function handleGuestMessage(message) {
     setOnlineStatus('Odaya bağlandın. Arkadaşların katılabilir!');
     updateRemoteCount();
     roomChat.active(online.peer,online.roomCode,[online.hostConnection?.peer]);
+  } else if(message.type==='room-npc-offer'){
+    if(isOnlineGuest())acceptNpcRoomOffer(message.enabled);
+  } else if(message.type==='room-npc-result'){
+    if(isOnlineGuest())npcRoomGuest.receive(message);
   } else if(message.type==='room-chat-roster'){
     if(online.ready&&!online.isHost&&Array.isArray(message.members)){
       roomChat.active(online.peer,online.roomCode,message.members.slice(0,MAX_PLAYERS));
@@ -11602,9 +11659,10 @@ function connectAsGuest(peer,code) {
     setOnlineStatus('Oda bulundu, oyuncular eşleştiriliyor...');
     sendConnection(connection,{type:'join',player:{...localPlayerState(),name:online.playerName}});
   });
-  connection.on('data',handleGuestMessage);
+  connection.on('data',message=>{if(online.hostConnection===connection)handleGuestMessage(message);});
   connection.on('close',()=>{
-    if(online.peer){
+    if(online.peer&&online.hostConnection===connection){
+      acceptNpcRoomOffer(false);
       resetRoomChat();
       clearRedCarRoom();
       stationHome?.resetBus();
@@ -11627,6 +11685,7 @@ function createOnlineRoom({fromSave=false}={}) {
   if(online.peer)leaveOnline(false);else {releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
   stationHome?.resetBus();
   online.playerName=getPlayerName(); online.roomCode=makeRoomCode(); online.isHost=true; online.ready=false;
+  showNpcRoomOptions();
   roomCodeDisplay.textContent=fromSave?'------':online.roomCode; netHud.style.display='block';
   if(fromSave){
     savedRoomConnecting=true;setNetHudCollapsed(false,false);
@@ -11668,6 +11727,7 @@ function createOnlineRoom({fromSave=false}={}) {
   peer.on('close',()=>{
     if(online.peer!==peer)return;
     resetRoomChat();
+    online.ready=false;npcRoomShareToggle.checked=false;shareNpcRoomState();
     if(fromSave&&savedRoomConnecting)showRestoreFailure();else setOnlineStatus('Oda kapandı.');
   });
 }
@@ -11678,6 +11738,7 @@ function joinOnlineRoom() {
   if(online.peer)leaveOnline(false);else {releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
   stationHome?.resetBus();
   online.playerName=getPlayerName(); online.roomCode=code; online.isHost=false; online.ready=false;
+  showNpcRoomOptions();
   roomCodeDisplay.textContent=code; netHud.style.display='block';
   setOnlineStatus('Bağlantı kuruluyor...');
   startGame('guest');
@@ -11691,6 +11752,7 @@ function joinOnlineRoom() {
   peer.on('close',()=>{if(online.peer===peer){resetRoomChat();setOnlineStatus('Bağlantı kapandı.');}});
 }
 function leaveOnline(unlock=true) {
+  npcRoomShareToggle.checked=false;shareNpcRoomState();acceptNpcRoomOffer(false);
   manualDoorMoves={};
   resetRoomChat();
   resetFlashlightNpcRoom();
@@ -11716,6 +11778,7 @@ function leaveOnline(unlock=true) {
   online.connections.clear();
   if(online.peer){try{online.peer.destroy();}catch{}}
   online.peer=null;online.hostConnection=null;online.roomCode='';online.isHost=false;online.ready=false;
+  showNpcRoomOptions();
   online.monitorLocks={cashier:null,depot:null};
   online.monitorLockQueues={cashier:[],depot:[]};
   online.pendingMonitorRequests.clear();

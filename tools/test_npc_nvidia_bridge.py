@@ -27,7 +27,8 @@ class TestNvidia(unittest.TestCase):
                 data = json.loads(request.data)
                 self.assertEqual(data["model"], NVIDIA_DEFAULT)
                 self.assertEqual(data["messages"][-1]["role"],"user")
-                self.assertTrue(data["messages"][-1]["content"].endswith("Oyuncu: Selam"))
+                self.assertEqual(data["messages"][-1]["content"], "Selam")
+                self.assertEqual(data["reasoning_budget"], 256)
                 self.assertFalse(data["stream"])
                 self.assertNotIn("rawAudio", data)
                 self.assertNotIn("tools", data)
@@ -40,7 +41,7 @@ class TestNvidia(unittest.TestCase):
             with self.assertRaises(ProviderError):
                 parse_nvidia_reply(result(x))
         self.assertEqual(parse_nvidia_reply(result("Merhaba, hoş geldin.")), "Merhaba, hoş geldin.")
-        for status, code in [(401, "provider_key"), (404, "provider_model"), (429, "provider_rate")]:
+        for status, code in [(401, "provider_key"), (404, "provider_model"), (410, "provider_retired"), (429, "provider_rate")]:
             class Stub:
                 def open(stub, request, timeout):
                     raise HTTPError(NVIDIA, status, "ignore", {}, io.BytesIO(b"not shown"))
@@ -49,7 +50,7 @@ class TestNvidia(unittest.TestCase):
             self.assertEqual(error.exception.code, code)
 
     def test_live_catalog_filters_non_chat_and_preselects_chat_models(self):
-        rows=[{"id":"fastino/gliner2-pii"},{"id":"google/gemma-3-4b-it"},{"id":"google/gemma-3-12b-it"},
+        rows=[{"id":"fastino/gliner2-pii"},{"id":"google/gemma-3-4b-it"},{"id":NVIDIA_DEFAULT},
               {"id":"nvidia/embed-qa-4"},{"id":"vendor/val","supported_endpoints":["/v1/chat/completions"]},
               {"id":"vendor/other","supported_endpoints":["/v1/decisions"]}]
         self.assertEqual(listed_chat_models({"data":rows}),[NVIDIA_DEFAULT,"google/gemma-3-4b-it","vendor/val"])

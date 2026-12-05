@@ -45,17 +45,19 @@ const css=`
 #npc-talk-reaction{z-index:11;position:fixed;transform:translate(-50%,-108%);padding:4px 8px;border-radius:6px;background:#261d13ef;color:#ffe6b7;border:1px solid #b18e63;max-width:min(58vw,350px);text-align:center;pointer-events:none;font:650 clamp(11px,1.6vw,15px)/1.25 system-ui}
 @media (pointer:coarse){#npc-talk-launch{min-height:40px}}
 `;
-export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{},canListen=()=>true,onPhrase=()=>false,onListening=()=>{}}){
+export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{},canListen=()=>true,onPhrase=()=>false,onListening=()=>{},onRoomConsent=()=>{}}){
   const style=document.createElement('style');style.textContent=css;document.head.append(style);
   const launch=document.createElement('button');
   launch.type='button';launch.id='npc-talk-launch';launch.hidden=true;
   launch.textContent='KONUŞ';launch.setAttribute('aria-label','Yakındaki karakterle konuş (B)');launch.setAttribute('aria-keyshortcuts','B');
   const panel=document.createElement('section');
   panel.id='npc-talk-panel';panel.hidden=true;panel.setAttribute('aria-label','Karakterle konuş');
-  panel.innerHTML='<header><strong>Karakterle konuş</strong><button class="npct-close" type="button">Kapat</button></header><p class="npct-note">Düğmeye bir kez dokun, sonra konuş. Cümlen bitince mikrofon kapanır. Tarayıcın sesi tanımak için kendi hizmetine gönderebilir. Oyun, sesi ve metni odadaki oyunculara göndermez. Yapay zekâ açıksa metin Ayarlar’da onayladığın sağlayıcıya gider.</p><button class="npct-mic" type="button" aria-pressed="false">Mikrofonu aç</button><div class="npct-options"><button type="button" data-intent="greet">Selam</button><button type="button" data-intent="thanks">Teşekkür et</button><button type="button" data-intent="pleasant">Kolay gelsin</button><button type="button" data-intent="rude">Acele et</button></div><form><input type="text" maxlength="120" aria-label="Karaktere ne söylemek istersin?" placeholder="Veya yaz…" autocomplete="off"><button type="submit">Söyle</button></form><p class="npct-status" role="status"></p>';
+  panel.innerHTML='<header><strong>Karakterle konuş</strong><button class="npct-close" type="button">Kapat</button></header><p class="npct-note">Düğmeye bir kez dokun, sonra konuş. Cümlen bitince mikrofon kapanır. Tarayıcın sesi tanımak için kendi hizmetine gönderebilir. Hazır sözler için yapay zekâ gerekmez. Kendi yapay zekân açıksa metin Ayarlar’da onayladığın sağlayıcıya gider.</p><label class="npct-room-opt" hidden><input type="checkbox"> Oda NPC sohbetine izin ver. Metin oda sahibi üzerinden NVIDIA’ya gider; mikrofon sesin gönderilmez. Kişisel bilgi yazma.</label><button class="npct-mic" type="button" aria-pressed="false">Mikrofonu aç</button><div class="npct-options"><button type="button" data-intent="greet">Selam</button><button type="button" data-intent="thanks">Teşekkür et</button><button type="button" data-intent="pleasant">Kolay gelsin</button><button type="button" data-intent="rude">Acele et</button></div><form><input type="text" maxlength="120" aria-label="Karaktere ne söylemek istersin?" placeholder="Veya yaz…" autocomplete="off"><button type="submit">Söyle</button></form><p class="npct-status" role="status"></p>';
   document.body.append(launch,panel);
   const label=panel.querySelector('strong'),mic=panel.querySelector('.npct-mic'),status=panel.querySelector('.npct-status'),input=panel.querySelector('input');
-  let chosen=null,recognition=null,generation=0,limit=null,stopping=false,dialogue=null;
+  const roomOpt=panel.querySelector('.npct-room-opt'),roomConsent=roomOpt.querySelector('input');
+  roomConsent.onchange=()=>onRoomConsent(roomConsent.checked);
+  let chosen=null,recognition=null,generation=0,limit=null,stopping=false,dialogue=null,draft='',submitted=false;
   const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(typeof Speech!=='function'){mic.disabled=true;mic.textContent='Ses tanıma desteklenmiyor';}
   function micStatus(active){
@@ -69,12 +71,16 @@ export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{},can
     const current=recognition;recognition=null;stopping=false;micStatus(false);
     try{current?.abort();}catch{}
   }
+  function noTranscript(){
+    if(draft){input.value=draft;status.textContent='Tarayıcı cümleyi kesinleştiremedi. Yazıyı kontrol edip Söyle’ye bas.';}
+    else status.textContent='Bir söz algılanmadı. Yeniden dene veya yaz.';
+  }
   function stop(){
     if(!recognition||stopping)return;
     clearTimeout(limit);stopping=true;micStatus(false);
     status.textContent='İşleniyor…';
     limit=setTimeout(()=>{
-      abort();status.textContent='Bir söz algılanmadı. Yeniden dene veya yaz.';
+      noTranscript();abort();
     },4000);
     try{recognition.stop();}catch{abort();status.textContent='Ses algılanmadı. İstersen yazarak konuş.';}
   }
@@ -105,28 +111,43 @@ export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{},can
     dialogue?.abort();dialogue=null;onListening();
     const session=++generation;
     let current;try{current=new Speech();}catch{status.textContent='Mikrofon açılamadı. İstersen yazarak konuş.';return;}
-    recognition=current;current.lang='tr-TR';current.interimResults=false;
+    recognition=current;draft='';submitted=false;current.lang='tr-TR';current.interimResults=true;
     current.continuous=false;current.maxAlternatives=1;
     current.onresult=event=>{
-      if(session!==generation||panel.hidden)return;
-      const result=event.results?.[event.resultIndex||0];
-      if(result?.isFinal===false)return;
-      utter(result?.[0]?.transcript);
+      if(session!==generation||panel.hidden||submitted)return;
+      const result=event.results?.[event.resultIndex||0],text=result?.[0]?.transcript?.trim();
+      if(!text)return;
+      draft=text.slice(0,120);
+      if(result.isFinal===false)return;
+      submitted=true;utter(draft);
     };
-    current.onspeechend=()=>{if(session===generation)stop();};
+    current.onspeechstart=()=>{
+      if(session!==generation||stopping)return;
+      clearTimeout(limit);limit=setTimeout(stop,12000);
+    };
+    current.onspeechend=()=>{
+      if(session!==generation||stopping||submitted)return;
+      // A non-continuous session normally finalizes itself; do not interrupt
+      // the browser while it is returning its final transcript.
+      clearTimeout(limit);limit=setTimeout(stop,2200);
+    };
     current.onerror=event=>{
       if(session!==generation||panel.hidden)return;
-      status.textContent=event.error==='not-allowed'
-        ?'Mikrofon izni verilmedi. Yazabilir veya hazır sözlerden seçebilirsin.'
-        :'Ses algılanmadı. Yazabilir veya hazır sözlerden seçebilirsin.';
+      if(draft&&!submitted){noTranscript();return;}
+      const messages={
+        'not-allowed':'Mikrofon izni verilmedi. İstersen yaz.',
+        'audio-capture':'Tarayıcı mikrofon sesini alamadı. İstersen yaz.',
+        'network':'Tarayıcının ses tanıma hizmetine ulaşılamadı. İstersen yaz.'
+      };
+      if(!submitted)status.textContent=Object.hasOwn(messages,event.error)?messages[event.error]:'Ses algılanmadı. İstersen yaz.';
     };
     current.onend=()=>{
       if(session!==generation)return;
       recognition=null;stopping=false;clearTimeout(limit);limit=null;micStatus(false);
-      if(!panel.hidden&&['Dinliyor…','İşleniyor…'].includes(status.textContent))status.textContent='Bir söz algılanmadı. Yeniden dene veya yaz.';
+      if(!submitted&&!panel.hidden&&['Dinliyor…','İşleniyor…'].includes(status.textContent))noTranscript();
     };
     try{
-      micStatus(true);status.textContent='Dinliyor…';limit=setTimeout(stop,7500);current.start();
+      micStatus(true);status.textContent='Dinliyor…';limit=setTimeout(stop,12000);current.start();
     }catch{abort();status.textContent='Mikrofon açılamadı. İstersen yazarak konuş.';}
   }
   function open(){
@@ -152,5 +173,6 @@ export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{},can
   document.addEventListener('visibilitychange',()=>{if(document.hidden)close(false);});
   window.addEventListener('pagehide',()=>close(false));
   return {isOpen:()=>!panel.hidden,open,close,
+    updateRoomShare(available,allowed){roomOpt.hidden=!available;roomConsent.checked=allowed;},
     availability(value){launch.toggleAttribute('data-near',!!value);launch.hidden=!value||!panel.hidden;}};
 }

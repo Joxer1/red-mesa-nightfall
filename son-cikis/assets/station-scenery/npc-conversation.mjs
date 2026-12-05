@@ -10,6 +10,7 @@ const NOTICES={
   invalid_key:'Bağlantı kodunu kontrol et.',
   provider_key:'NVIDIA API anahtarı geçersiz veya süresi dolmuş.',
   provider_denied:'NVIDIA bu anahtara veya modele erişim vermedi.',
+  provider_retired:'Bu model NVIDIA’da artık sunulmuyor. Yardımcıyı güncel bir modelle aç.',
   provider_model:'NVIDIA modeli bulunamadı. Yardımcıyı başka bir model kimliğiyle aç.',
   provider_quota:'NVIDIA kullanım hakkı kalmamış olabilir.',
   provider_rate:'NVIDIA istek sınırına ulaşıldı. Biraz bekleyip tekrar dene.',
