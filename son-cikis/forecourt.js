@@ -1,7 +1,8 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=2';
-import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel} from './fuel-service.mjs?v=1';
+import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump} from './fuel-service.mjs?v=all-pumps';
+import {createFuelCustomerCar} from './fuel-customer-car.mjs?v=1';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
@@ -354,21 +355,30 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   dressApproach(root,models,items.get('road-6'),collisionBoxes);
   const drive = route(point(approachStart,roadZ),point(startX+8,roadZ),point(entryX+6,roadZ),point(entryX,roadZ-2),
     point(entryX-1,9),point(bay.x,1),point(bay.x,bay.z));
-  const pump = at('pump-b1');
-  const dock = point(pump.x,pump.z+2.65);
-  // Keep B1 clear for the script-controlled customer and use the real spare pumps.
-  const playerPumps=layout.items.filter(item=>item.part==='fuel-pump'&&item.id!=='pump-b1')
-    .map(item=>({id:item.id,x:item.position[0],z:item.position[2]}));
-  const inbound = route(point(startX,roadZ),point(entryX+6,roadZ),point(entryX,roadZ-2),
-    point(entryX-3,dock.z+1),point(1,dock.z),dock);
-  const outbound = route(dock,point(exitX+5,dock.z),point(exitX,dock.z+2),
-    point(exitX,roadZ-3),point(exitX-4,roadZ),point(at('road-0').x-2,roadZ));
+  const fuelStops=new Map();
+  for(const item of layout.items.filter(item=>item.part==='fuel-pump')){
+    const pump=new THREE.Vector3().fromArray(item.position);
+    const dock=point(pump.x,pump.z+2.65);
+    const lane=dock.z;
+    const inbound=route(point(startX,roadZ),point(entryX+6,roadZ),point(entryX,roadZ-2),
+      point(entryX-3,lane+1),point(1,lane),dock);
+    const outbound=route(dock,point(exitX+5,lane),point(exitX,lane+2),
+      point(exitX,roadZ-3),point(exitX-4,roadZ),point(at('road-0').x-2,roadZ));
+    fuelStops.set(item.id,{id:item.id,label:item.id.slice(5).toUpperCase(),pump,dock,inbound,outbound,
+      rack:new THREE.Vector3(pump.x+.57,1.11,pump.z+.39),monitor:new THREE.Vector3(pump.x-.10,1.83,pump.z+.44)});
+  }
+  const pumpOrder=['pump-b1','pump-a1','pump-b2','pump-a2'].filter(id=>fuelStops.has(id));
+  for(const id of fuelStops.keys())if(!pumpOrder.includes(id))pumpOrder.push(id);
+  const playerPumps=[...fuelStops.values()].map(({id,pump})=>({id,x:pump.x,z:pump.z}));
+  function availablePlayerPumps(){
+    return sale.phase==='idle'?playerPumps:playerPumps.filter(p=>p.id!==sale.pumpId);
+  }
 
   const owner = sedan(models.get('passenger-car'),0x814334);
   const headlights = new THREE.SpotLight(0xffe5ac,110,38,.4,.65,1.25);
   headlights.position.set(0,.8,2.2);
   headlights.target.position.set(0,.02,22);
-  const visitor = sedan(models.get('passenger-car'),0x445847);
+  const customerCar=createFuelCustomerCar(THREE),visitor=customerCar.root;
   root.add(owner,visitor);
   positionOnRoute(owner,drive,1);
   visitor.visible = false;
@@ -405,17 +415,28 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     // the hose to the car's last interpolated driving position.
     updatePlayerHose(redCar.pose);
   }
-  const visitorBlock = {x:dock.x,z:dock.z,halfX:2.35,halfZ:.96};
+  const firstStop=fuelStops.get(pumpOrder[0]);
+  const visitorBlock={x:firstStop.dock.x,z:firstStop.dock.z,halfX:2.35,halfZ:.96};
   collisionBoxes.push(ownerBlock);
-  const rack=new THREE.Vector3(pump.x+.57,1.11,pump.z+.39);
-  const monitor=new THREE.Vector3(pump.x-.10,1.83,pump.z+.44);
-  positionOnRoute(visitor,inbound,1);
-  const localPump=visitor.worldToLocal(pump.clone());
-  const capLocal=new THREE.Vector3(Math.sign(localPump.x||1)*.95,.76,-1.32);
-  const cap=visitor.localToWorld(capLocal.clone());
+  const cap=new THREE.Vector3(),windowPoint=new THREE.Vector3(),nozzleToTank=new THREE.Vector3();
+  let rack,monitor,cableBase,capYaw=0,currentStop;
+  function loadStop(stop){
+    if(stop===currentStop)return;
+    currentStop=stop;rack=stop.rack;monitor=stop.monitor;
+    cableBase=new THREE.Vector3(rack.x+.08,.80,rack.z-.06);
+    positionOnRoute(visitor,stop.inbound,1);
+    const localPump=visitor.worldToLocal(stop.pump.clone());
+    const side=Math.sign(localPump.x||-1);
+    cap.copy(visitor.localToWorld(new THREE.Vector3(side*.95,.76,-1.32)));
+    windowPoint.copy(visitor.localToWorld(new THREE.Vector3(-.96,1.26,.34)));
+    Object.assign(visitorBlock,{x:stop.dock.x,z:stop.dock.z,...redCarExtent(visitor.rotation.y)});
+    nozzleToTank.copy(cap).sub(rack).setY(0).normalize();
+    capYaw=Math.atan2(-nozzleToTank.x,-nozzleToTank.z);
+    tankMarker.position.copy(cap);
+  }
   const tint=(color,metalness=0)=>new THREE.MeshStandardMaterial({color,metalness,roughness:.78});
   const green=tint(0x287953),steel=tint(0xa2b3a8,.45),dark=tint(0x222826);
-  const nozzle=new THREE.Group();nozzle.name='Removable B1 fuel nozzle';root.add(nozzle);
+  const nozzle=new THREE.Group();nozzle.name='Removable customer fuel nozzle';root.add(nozzle);
   function block(parent,x,y,z,w,h,d,material){
     const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
     mesh.position.set(x,y,z);parent.add(mesh);return mesh;
@@ -425,39 +446,46 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   block(nozzle,0,-.064,-.04,.047,.075,.047,steel).rotation.x=-.35;
   block(nozzle,0,-.01,-.17,.051,.05,.18,steel).rotation.x=.11;
   block(nozzle,0,-.009,-.265,.035,.037,.05,dark);
-  const cableBase=new THREE.Vector3(rack.x+.08,.80,rack.z-.06);
   const cableLength=10;
   const cable=new THREE.InstancedMesh(new THREE.CylinderGeometry(.028,.028,1,6),dark,cableLength);
   cable.name='Low-poly fuel hose';cable.frustumCulled=false;root.add(cable);
   const cableSegment=new THREE.Object3D();
   const up=new THREE.Vector3(0,1,0),end=new THREE.Vector3(),dir=new THREE.Vector3(),pa=new THREE.Vector3(),pb=new THREE.Vector3();
   const cableTarget=new THREE.Vector3();
-  const nozzleToTank=cap.clone().sub(rack).setY(0).normalize();
-  const rackYaw=Math.PI*.52, capYaw=Math.atan2(-nozzleToTank.x,-nozzleToTank.z);
-  const display=document.createElement('canvas');display.width=300;display.height=164;
-  const ctx=display.getContext('2d'),texture=new THREE.CanvasTexture(display);
-  texture.colorSpace=THREE.SRGBColorSpace;
-  const screenFrame=new THREE.Group();screenFrame.position.copy(monitor);root.add(screenFrame);
-  block(screenFrame,0,0,0,.59,.36,.076,dark);
-  const screen=new THREE.Mesh(new THREE.PlaneGeometry(.55,.30),new THREE.MeshBasicMaterial({map:texture}));
-  screen.position.z=.041;screenFrame.add(screen);
+  const rackYaw=Math.PI*.52;
+  for(const stop of fuelStops.values()){
+    const display=document.createElement('canvas');display.width=300;display.height=164;
+    const ctx=display.getContext('2d'),texture=new THREE.CanvasTexture(display);
+    texture.colorSpace=THREE.SRGBColorSpace;
+    const frame=new THREE.Group();frame.name=stop.label+' customer pump screen';frame.position.copy(stop.monitor);root.add(frame);
+    block(frame,0,0,0,.59,.36,.076,dark);
+    const screen=new THREE.Mesh(new THREE.PlaneGeometry(.55,.30),new THREE.MeshBasicMaterial({map:texture}));
+    screen.position.z=.041;frame.add(screen);
+    stop.display={ctx,texture,last:''};
+  }
   const tankMarker=new THREE.Mesh(new THREE.SphereGeometry(.060,8,5),
     new THREE.MeshBasicMaterial({color:0x85f2ba}));
-  tankMarker.position.copy(cap);root.add(tankMarker);
-  let lastScreen='',lastCableAt=-99,cableInitialized=false;
-  function drawPumpDisplay(){
-    const tag=sale.phase==='waiting'?'MÜŞTERİ İSTEĞİ':sale.phase==='filling'?'DOLUM':
-      sale.phase==='filled'||sale.phase==='leaving'?'DOLUM TAMAM':'ÖN POMPA';
-    const line=sale.phase==='waiting'?sale.request+' L':sale.phase==='filling'?sale.litres.toFixed(1)+' / '+sale.amount+' L':
-      sale.phase==='filled'||sale.phase==='leaving'?sale.litres.toFixed(1)+' L':'B1 · HAZIR';
-    const key=tag+'|'+line;
-    if(lastScreen===key)return;lastScreen=key;
-    ctx.fillStyle='#10211e';ctx.fillRect(0,0,300,164);
-    ctx.textAlign='center';ctx.fillStyle='#a1dec4';ctx.font='bold 21px monospace';ctx.fillText(tag,150,49);
-    ctx.fillStyle='#e0fff1';ctx.font='bold 33px monospace';ctx.fillText(line,150,109);
-    texture.needsUpdate=true;
+  root.add(tankMarker);
+  let lastCableAt=-99,cableInitialized=false;
+  function drawPumpDisplays(){
+    for(const stop of fuelStops.values()){
+      const {ctx,texture}=stop.display;
+      const active=stop.id===sale.pumpId&&sale.phase!=='idle';
+      const tag=active&&sale.phase==='filling'?'DOLUM':active&&sale.complete?'DOLUM TAMAM':
+        active&&sale.phase==='waiting'&&sale.nozzle==='tank'?'LİTRE GİR':active?'MÜŞTERİ':'HAZIR';
+      const line=active&&sale.phase==='filling'?sale.litres.toFixed(1)+' / '+sale.amount+' L':
+        active&&sale.complete?sale.litres.toFixed(1)+' L':'0 L';
+      const key=tag+'|'+line;
+      if(stop.display.last===key)continue;
+      stop.display.last=key;
+      ctx.fillStyle='#10211e';ctx.fillRect(0,0,300,164);
+      ctx.textAlign='center';ctx.fillStyle='#a1dec4';ctx.font='bold 21px monospace';ctx.fillText(stop.label+' · '+tag,150,49);
+      ctx.fillStyle='#e0fff1';ctx.font='bold 33px monospace';ctx.fillText(line,150,109);
+      texture.needsUpdate=true;
+    }
   }
   function updateServiceVisual(now){
+    customerCar.update(docked(),sale.id,sale.windowAge,sale.speechLeft>0);
     if(sale.nozzle==='tank'){
       nozzle.position.copy(cap).addScaledVector(nozzleToTank,-.27);
       nozzle.rotation.set(-.08,capYaw,0);
@@ -547,19 +575,26 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   const gap=(position,point)=>position?Math.hypot(position.x-point.x,position.z-point.z):Infinity;
   const close=(position,point,radius=1.55)=>gap(position,point)<=radius;
   function renderSale() {
-    visitor.visible=sale.phase!=='idle';
+    const stop=fuelStops.get(sale.pumpId)||firstStop;
+    loadStop(stop);visitor.visible=sale.phase!=='idle';
     tankMarker.visible=docked()&&(sale.nozzle==='hand'||sale.nozzle==='tank');
     const idx=collisionBoxes.indexOf(visitorBlock);
     if(docked()&&idx<0)collisionBoxes.push(visitorBlock);
     if(!docked()&&idx>=0)collisionBoxes.splice(idx,1);
-    drawPumpDisplay();
+    drawPumpDisplays();
     if(!visitor.visible)return;
-    if(sale.phase==='leaving')positionOnRoute(visitor,outbound,sale.time/7);
-    else positionOnRoute(visitor,inbound,sale.phase==='arriving'?sale.time/8:1);
+    if(sale.phase==='leaving')positionOnRoute(visitor,stop.outbound,sale.time/7);
+    else positionOnRoute(visitor,stop.inbound,sale.phase==='arriving'?sale.time/8:1);
   }
   function tick(dt){
-    const events=tickCustomerFuel(sale,dt);
-    if(events?.arrived)notice('Sürücü: “'+sale.request+' litre, lütfen.”');
+    const events=tickCustomerFuel(sale,dt,Math.random,last=>nextCustomerPump(pumpOrder,last,id=>{
+      const stop=fuelStops.get(id),pose=redCar.pose;
+      const extent=redCarExtent(pose.yaw);
+      const blocked=Math.abs(pose.x-stop.dock.x)<2.20+extent.halfX&&Math.abs(pose.z-stop.dock.z)<1.02+extent.halfZ;
+      return redCar.fueling!==id&&!blocked;
+    }));
+    if(events?.arrived)notice('Pompa '+fuelStops.get(sale.pumpId).label+' · Sürücünün yanına git, kaç litre istediğini sor.');
+    if(events?.departed)notice('Bekleyen sürücü yakıt almadan ayrıldı.');
     if(events?.paid){
       credit(events.paid,true);
       notice('Yakıt fişi · '+events.litres+' L · ₺'+events.paid+' kasaya girdi.');
@@ -569,7 +604,12 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   function interaction(position,actor){
     if(!docked())return null;
     const atRack=close(position,rack),atScreen=close(position,monitor,1.7),atTank=close(position,cap);
-    if(!atRack&&!atScreen&&!atTank)return null;
+    const atWindow=sale.windowAge>=.34&&close(position,windowPoint,1.35);
+    if(!atRack&&!atScreen&&!atTank&&!atWindow)return null;
+    if(sale.phase==='waiting'&&!sale.orderKnown){
+      if(atWindow)return {action:'talk',label:'AÇIK CAMDAN SÜRÜCÜYLE KONUŞ'};
+      return {label:'ÖNCE AÇIK CAMDAN SÜRÜCÜYE KAÇ LİTRE İSTEDİĞİNİ SOR'};
+    }
     if(sale.phase==='filling')return {label:'DOLUM · '+sale.litres.toFixed(1)+' / '+sale.amount+' L'};
     if(sale.operator&&sale.operator!==actor)return {label:'POMPA BAŞKA BİR OYUNCUDA'};
     if(sale.nozzle==='rack'&&atRack)return {action:'take',label:'TABANCAYI AL · '+sale.request+' L İSTENİYOR'};
@@ -583,12 +623,14 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       if(sale.phase==='waiting'&&atScreen)return {action:'screen',label:'POMPA EKRANINI KULLAN'};
       if(sale.phase==='waiting'&&atTank)return {label:'TABANCA TAKILI · POMPA EKRANINA GİT'};
     }
+    if(atWindow&&sale.phase==='waiting')return {action:'talk',label:'SÜRÜCÜYE SİPARİŞİ TEKRAR SOR'};
     return null;
   }
   function act(id,actor,action,position,litres){
-    const target={take:rack,attach:cap,start:monitor,detach:cap,return:rack};
-    const location={take:'rack',attach:'tank',start:'screen',detach:'tank',return:'rack'};
-    if(!target[action]||!close(position,target[action],action==='start'?1.7:1.55))return 'far';
+    const target={take:rack,attach:cap,start:monitor,detach:cap,return:rack,talk:windowPoint};
+    const location={take:'rack',attach:'tank',start:'screen',detach:'tank',return:'rack',talk:'window'};
+    if(!target[action]||!close(position,target[action],action==='start'?1.7:action==='talk'?1.35:1.55))return 'far';
+    if(action==='talk'&&sale.windowAge<.34)return 'ask';
     const result=customerFuelAction(sale,{id,actor,action,location:location[action],litres});
     renderSale();return result;
   }
@@ -599,8 +641,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     get parked() { return intro==='parked'; },
     get camera() { return shot; },
     redCar,updateRedCar,
-    playerFuelPump(position){return redCarFuelPump(redCar.pose,position,playerPumps);},
-    startPlayerFuel(id,position){return redCar.startFuel(id,position,playerPumps);},
+    playerFuelPump(position){return redCarFuelPump(redCar.pose,position,availablePlayerPumps());},
+    startPlayerFuel(id,position){return redCar.startFuel(id,position,availablePlayerPumps());},
     begin() {
       if (intro!=='new') return;
       intro='driving';
@@ -624,10 +666,11 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       finish();
     },
     get saleId(){return sale.id;},
+    get pumpLabel(){return currentStop.label;},
     get status(){
-      if(sale.phase==='waiting')return 'Ön pompa · '+sale.request+' L bekleniyor';
+      if(sale.phase==='waiting')return 'Pompa '+currentStop.label+' · '+(sale.orderKnown?sale.request+' L bekleniyor':'Sürücüyle konuş');
       if(sale.phase==='filling')return 'Dolum · '+sale.litres.toFixed(1)+' / '+sale.amount+' L';
-      if(sale.phase==='filled')return 'Ön pompa · Tabancayı geri as';
+      if(sale.phase==='filled')return 'Pompa '+currentStop.label+' · Tabancayı geri as';
       return '';
     },
     interaction,act,updateServiceVisual,

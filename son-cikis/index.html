@@ -320,7 +320,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner} from './checkout-scanner.js';
-import {createForecourt} from './forecourt.js?v=manual-pump-1';
+import {createForecourt} from './forecourt.js?v=all-pumps-1';
 import {RED_CAR_SEATS,RED_CAR_TANK,createRedCarLook,redCarOffset,redCarSeatPosition,redCarExitPosition} from './player-car.mjs?v=2';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact} from './rig-contact.mjs?v=1';
@@ -1433,7 +1433,7 @@ function handsFreeForPump(){
 function showFuelResult(status){
   if(status==='ok')return;
   const text={busy:'Pompa başka bir oyuncuda.',far:'Pompa ya da deponun yanına yaklaş.',
-    amount:'Müşterinin istediği litreyi gir.',stale:'Bu müşteri artık beklemiyor.',
+    amount:'Müşterinin istediği litreyi gir.',ask:'Önce açık camdan sürücüyle konuş.',stale:'Bu müşteri artık beklemiyor.',
     sequence:'Önce tabancayı doğru yere tak.'};
   interactionToastText=text[status]||'Pompa işlemi tamamlanamadı.';
   interactionToastUntil=performance.now()+2300;
@@ -1445,24 +1445,35 @@ function requestCustomerFuel(action,id,litres){
     sendOnlineState(performance.now(),true);
     if(!sendSharedAction('fuel-service',{id,action,litres}))showFuelResult('stale');
   }else{
-    showFuelResult(forecourt.act(id,pumpActor(),action,playerBody.position,litres));
+    const result=forecourt.act(id,pumpActor(),action,playerBody.position,litres);
+    showFuelResult(result);
+    if(result==='ok'&&action==='talk')openFuelCustomerDialogue(id,forecourt.snapshot().request,forecourt.pumpLabel);
     if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
   }
 }
+function openFuelCustomerDialogue(id,litres,pump){
+  if(!gameActive||shiftState.panelMode||forecourt?.saleId!==id||
+    !Number.isInteger(litres)||litres<1||litres>99)return;
+  const replies=['Selam, '+litres+' litre alabilir miyim?','Şu pompaya '+litres+' litre doldurur musun?','İyi akşamlar. '+litres+' litre, lütfen.'];
+  showShiftPanel('fuel-talk','POMPA '+pump+' · SÜRÜCÜ',replies[(id-1)%replies.length],[
+    {label:'TAMAM',run:closeShiftPanel}
+  ],'Tabancayı depoya tak. Pompa ekranına '+litres+' yazıp dolumu başlat.');
+}
 function openFuelLitresPanel(){
   const {id,request}=forecourt.snapshot();
-  showShiftPanel('fuel-litres','POMPA B1 · YAKIT AYARI',
+  showShiftPanel('fuel-litres','POMPA '+forecourt.pumpLabel+' · YAKIT AYARI',
     'Müşteri '+request+' litre istiyor. Miktarı yaz ve dolumu başlat.',
     [],'Dolum bitince depodaki tabancayı çıkar ve pompaya geri as.');
   const form=document.createElement('form');form.id='fuel-litres-form';form.noValidate=true;
   const label=document.createElement('label');label.htmlFor='fuel-litres-entry';label.textContent='LİTRE';
   const input=document.createElement('input');input.id='fuel-litres-entry';input.type='text';input.inputMode='numeric';
-  input.autocomplete='off';input.maxLength=2;input.setAttribute('aria-describedby','fuel-litres-error');
+  input.autocomplete='off';input.value='0';input.maxLength=2;input.setAttribute('aria-describedby','fuel-litres-error');
   const error=document.createElement('span');error.id='fuel-litres-error';error.setAttribute('role','status');
   const start=document.createElement('button');start.type='submit';start.textContent='DOLUMU BAŞLAT';
   const cancel=document.createElement('button');cancel.type='button';cancel.textContent='KAPAT';
   cancel.addEventListener('click',closeShiftPanel);
   form.append(label,input,start,cancel,error);shiftPanelActions.append(form);
+  input.addEventListener('focus',()=>{if(input.value==='0')input.select();});
   input.addEventListener('input',()=>{error.textContent='';input.removeAttribute('aria-invalid');});
   form.addEventListener('submit',event=>{
     event.preventDefault();
@@ -5762,7 +5773,7 @@ function confirmCashPayment(){
 
 function handleShiftPanelKey(event){
   if(!shiftState.panelMode)return false;
-  if((shiftState.panelMode==='dialogue'||shiftState.panelMode==='order') && event.code==='Enter'){const first=shiftPanelActions.querySelector('button');if(first)first.click();return true;}
+  if((shiftState.panelMode==='dialogue'||shiftState.panelMode==='order'||shiftState.panelMode==='fuel-talk') && event.code==='Enter'){const first=shiftPanelActions.querySelector('button');if(first)first.click();return true;}
   if(shiftState.panelMode==='dialogue' && ['Digit1','Digit2','Digit3','Numpad1','Numpad2','Numpad3'].includes(event.code)){
     const choice=Number(event.key);
     const replies=[
@@ -9081,7 +9092,8 @@ function applySharedAction(action,payload={},peerId){
       const unavailable=!remote||remote.carryingCrate||remote.carryingProduct||remote.seated||
         forecourt?.redCar.seatOf(peerId)>=0;
       const status=unavailable?'sequence':forecourt?.act(payload.id,peerId,payload.action,remote.target,payload.litres);
-      sendConnection(online.connections.get(peerId),{type:'fuel-service-result',status});
+      const answer=status==='ok'&&payload.action==='talk'?{id:forecourt.saleId,litres:forecourt.snapshot().request,pump:forecourt.pumpLabel}:null;
+      sendConnection(online.connections.get(peerId),{type:'fuel-service-result',status,answer});
       break;
     }
     case 'toggle-shop-door':toggleShopDoor();break;
@@ -9260,6 +9272,7 @@ function handleGuestMessage(message) {
     updateRemoteCount();
   } else if(message.type==='fuel-service-result'){
     showFuelResult(message.status);
+    if(message.status==='ok'&&message.answer)openFuelCustomerDialogue(message.answer.id,message.answer.litres,message.answer.pump);
   } else if(message.type==='truck-cargo-result'){
     settleTruckCargoGrant(message);
   } else if(message.type==='red-car-result'){
