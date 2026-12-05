@@ -5566,6 +5566,132 @@ const remoteFootScratch={
   footWorldQuaternion:new THREE.Quaternion(),
   bounds:new THREE.Box3()
 };
+function stripOriginalRemoteFootwear(avatar,bones){
+  if(!avatar || !bones)return;
+  avatar.updateMatrixWorld(true);
+  const namedFootwear=/(?:shoe|shoes|footwear|boot|sneaker|loafer|sandal)/i;
+  const footBones=new Set();
+  const visitBone=bone=>{
+    if(!bone || footBones.has(bone))return;
+    footBones.add(bone);
+    for(const child of bone.children||[])if(child.isBone)visitBone(child);
+  };
+  visitBone(bones.leftFoot);
+  visitBone(bones.rightFoot);
+  const shoeBoneIndices=new Set();
+  let hasSkinnedFootWeights=false;
+  avatar.traverse(node=>{
+    if(!(node.isMesh||node.isSkinnedMesh))return;
+    const materialNames=(Array.isArray(node.material)?node.material:[node.material])
+      .map(material=>material?.name||'').join(' ');
+    // Some Poly Molly exports keep footwear as separate, named meshes.
+    if(namedFootwear.test((node.name||'')+' '+materialNames)){
+      node.visible=false;
+      return;
+    }
+    if(!node.isSkinnedMesh || !node.skeleton || !node.geometry)return;
+    const geometry=node.geometry;
+    const skinIndex=geometry.getAttribute('skinIndex');
+    const skinWeight=geometry.getAttribute('skinWeight');
+    const position=geometry.getAttribute('position');
+    if(!skinIndex || !skinWeight || !position)return;
+    const indexByBone=new Set();
+    node.skeleton.bones.forEach((bone,index)=>{
+      if(footBones.has(bone))indexByBone.add(index);
+    });
+    if(!indexByBone.size)return;
+    hasSkinnedFootWeights=true;
+    const leftWorld=bones.leftFoot?.getWorldPosition(new THREE.Vector3())||null;
+    const rightWorld=bones.rightFoot?.getWorldPosition(new THREE.Vector3())||null;
+    const leftLocal=leftWorld?node.worldToLocal(leftWorld.clone()):null;
+    const rightLocal=rightWorld?node.worldToLocal(rightWorld.clone()):null;
+    const rawIndices=geometry.index?geometry.index.array:null;
+    const vertexAt=offset=>rawIndices?rawIndices[offset]:offset;
+    const triangleCount=Math.floor((rawIndices?rawIndices.length:position.count)/3);
+    const materialForTriangle=offset=>{
+      const group=geometry.groups.find(entry=>offset>=entry.start && offset<entry.start+entry.count);
+      return group?.materialIndex||0;
+    };
+    const keptByMaterial=new Map();
+    const a=new THREE.Vector3(),b=new THREE.Vector3(),d=new THREE.Vector3();
+    const center=new THREE.Vector3();
+    let removedTriangles=0;
+    for(let triangle=0;triangle<triangleCount;triangle++){
+      const offset=triangle*3;
+      const ids=[vertexAt(offset),vertexAt(offset+1),vertexAt(offset+2)];
+      let footWeight=0;
+      for(const vertex of ids){
+        const indices=[skinIndex.getX(vertex),skinIndex.getY(vertex),skinIndex.getZ(vertex),skinIndex.getW(vertex)];
+        const weights=[skinWeight.getX(vertex),skinWeight.getY(vertex),skinWeight.getZ(vertex),skinWeight.getW(vertex)];
+        for(let slot=0;slot<4;slot++)if(indexByBone.has(indices[slot]))footWeight+=weights[slot]/3;
+      }
+      node.getVertexPosition(ids[0],a);
+      node.getVertexPosition(ids[1],b);
+      node.getVertexPosition(ids[2],d);
+      center.copy(a).add(b).add(d).multiplyScalar(1/3);
+      let footDistance=Infinity;
+      if(leftLocal)footDistance=Math.min(footDistance,center.distanceTo(leftLocal));
+      if(rightLocal)footDistance=Math.min(footDistance,center.distanceTo(rightLocal));
+      // Remove only the shoe/foot cluster: the ankle and trouser geometry
+      // farther up the leg stays intact.
+      const isOriginalShoe=footWeight>=0.38 && footDistance<=0.245;
+      if(isOriginalShoe){removedTriangles++;continue;}
+      const materialIndex=materialForTriangle(offset);
+      if(!keptByMaterial.has(materialIndex))keptByMaterial.set(materialIndex,[]);
+      keptByMaterial.get(materialIndex).push(...ids);
+    }
+    const keptVertices=Array.from(keptByMaterial.values()).reduce((sum,items)=>sum+items.length,0);
+    if(!removedTriangles || !keptVertices)return;
+    const filtered=new THREE.BufferGeometry();
+    for(const [name,attribute] of Object.entries(geometry.attributes)){
+      const output=new attribute.array.constructor(keptVertices*attribute.itemSize);
+      let target=0;
+      for(const vertices of keptByMaterial.values()){
+        for(const vertex of vertices){
+          const sourceOffset=vertex*attribute.itemSize;
+          for(let component=0;component<attribute.itemSize;component++)
+            output[target++]=attribute.array[sourceOffset+component];
+        }
+      }
+      filtered.setAttribute(name,new THREE.BufferAttribute(output,attribute.itemSize,attribute.normalized));
+    }
+    for(const [name,morphAttributes] of Object.entries(geometry.morphAttributes)){
+      filtered.morphAttributes[name]=morphAttributes.map(attribute=>{
+        const output=new attribute.array.constructor(keptVertices*attribute.itemSize);
+        let target=0;
+        for(const vertices of keptByMaterial.values()){
+          for(const vertex of vertices){
+            const sourceOffset=vertex*attribute.itemSize;
+            for(let component=0;component<attribute.itemSize;component++)
+              output[target++]=attribute.array[sourceOffset+component];
+          }
+        }
+        return new THREE.BufferAttribute(output,attribute.itemSize,attribute.normalized);
+      });
+    }
+    let groupStart=0;
+    for(const [materialIndex,vertices] of keptByMaterial){
+      filtered.addGroup(groupStart,vertices.length,materialIndex);
+      groupStart+=vertices.length;
+    }
+    filtered.morphTargetsRelative=geometry.morphTargetsRelative;
+    filtered.computeBoundingBox();
+    filtered.computeBoundingSphere();
+    // SkeletonUtils.clone shares source geometry; replace only this avatar's
+    // geometry and leave the cached source GLB untouched.
+    node.geometry=filtered;
+  });
+  return hasSkinnedFootWeights;
+}
+const remoteFootScratch={
+  worldPosition:new THREE.Vector3(),
+  localPosition:new THREE.Vector3(),
+  forward:new THREE.Vector3(),
+  groupWorldQuaternion:new THREE.Quaternion(),
+  inverseGroupQuaternion:new THREE.Quaternion(),
+  footWorldQuaternion:new THREE.Quaternion(),
+  bounds:new THREE.Box3()
+};
 function createRemoteFootwear(remote){
   if(!remote?.avatar || !remote.bones)return;
   remote.footwear=[];
@@ -5573,97 +5699,64 @@ function createRemoteFootwear(remote){
   const bounds=new THREE.Box3().setFromObject(remote.avatar);
   const height=Math.max(1,bounds.getSize(new THREE.Vector3()).y);
   const unit=THREE.MathUtils.clamp(height/1.72,0.78,1.18);
-  // Proportions for a compact, ankle-high low-poly work boot.
-  const width=0.128*unit,length=0.255*unit,heightShoe=0.145*unit;
-  const soleHeight=0.018*unit;
-  const makeMaterial=(color,roughness=0.92)=>new THREE.MeshStandardMaterial({
-    color,roughness,metalness:0,flatShading:true
+  // Narrow separate shoes prevent the two feet from merging into one slab.
+  const width=0.096*unit,length=0.245*unit,heightShoe=0.112*unit;
+  const soleHeight=0.016*unit;
+  const material=(color)=>new THREE.MeshStandardMaterial({
+    color,roughness:0.94,metalness:0,flatShading:true
   });
   const materials={
-    sole:makeMaterial(0x171513),
-    welt:makeMaterial(0x806044),
-    upper:makeMaterial(0x493326),
-    toe:makeMaterial(0x60432f),
-    tongue:makeMaterial(0x3b2a20),
-    lace:makeMaterial(0xc2a17b)
+    sole:material(0x171513),
+    welt:material(0x806044),
+    upper:material(0x493326),
+    toe:material(0x60432f),
+    tongue:material(0x3b2a20),
+    lace:material(0xc2a17b)
   };
-  const box=(name,size,material)=>{
-    const mesh=new THREE.Mesh(new THREE.BoxGeometry(size.x,size.y,size.z),material);
+  const box=(name,size,mat)=>{
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(size.x,size.y,size.z),mat);
     mesh.name=name;mesh.castShadow=true;mesh.receiveShadow=true;return mesh;
   };
-  const oval=(name,scale,material)=>{
-    const mesh=new THREE.Mesh(new THREE.SphereGeometry(1,8,5),material);
+  const oval=(name,scale,mat)=>{
+    const mesh=new THREE.Mesh(new THREE.SphereGeometry(1,10,6),mat);
     mesh.name=name;mesh.scale.copy(scale);mesh.castShadow=true;mesh.receiveShadow=true;return mesh;
   };
   for(const key of ['leftFoot','rightFoot']){
     const foot=remote.bones[key];
     if(!foot)continue;
-    const boot=new THREE.Group();
-    boot.name='RED MESA low-poly ankle work boot '+key;
-
-    // The ankle bone is the boot origin. The heel sits behind it and the toe
-    // extends forward, so both shoes stay centered on their actual feet.
-    const sole=box('Boot rubber sole',
-      new THREE.Vector3(width*1.02,soleHeight,length*1.02),materials.sole);
-    sole.position.set(0,soleHeight*0.5,length*0.16);
-
-    const heel=box('Boot heel',
-      new THREE.Vector3(width*0.76,soleHeight*0.88,length*0.20),materials.sole);
-    heel.position.set(0,soleHeight*0.46,-length*0.20);
-
-    const welt=box('Boot raised welt',
-      new THREE.Vector3(width*1.07,soleHeight*0.34,length*0.97),materials.welt);
-    welt.position.set(0,soleHeight*1.12,length*0.16);
-
-    // Rounded vamp and toe cap give the shoe a real upper instead of a flat slab.
-    const vamp=oval('Boot leather vamp',
-      new THREE.Vector3(width*0.46,heightShoe*0.31,length*0.37),materials.upper);
-    vamp.position.set(0,soleHeight+heightShoe*0.28,length*0.30);
-
-    const toe=oval('Boot rounded toe',
-      new THREE.Vector3(width*0.45,heightShoe*0.25,length*0.235),materials.toe);
-    toe.position.set(0,soleHeight+heightShoe*0.245,length*0.57);
-
-    // Raised ankle shaft: tapered, open at the top, with a visible cuff.
-    const shaftHeight=heightShoe*0.88;
-    const shaft=new THREE.Mesh(
-      new THREE.CylinderGeometry(width*0.37,width*0.48,shaftHeight,8,1,true),
-      materials.upper
-    );
-    shaft.name='Boot ankle shaft';shaft.scale.z=0.82;
-    shaft.position.set(0,soleHeight+shaftHeight*0.5,-length*0.015);
-    shaft.castShadow=true;shaft.receiveShadow=true;
-    shaft.material.side=THREE.DoubleSide;
-
-    const cuff=new THREE.Mesh(
-      new THREE.CylinderGeometry(width*0.38,width*0.49,heightShoe*0.075,8,1,true),
-      materials.toe
-    );
-    cuff.name='Boot ankle cuff';cuff.scale.z=0.82;
-    cuff.position.set(0,soleHeight+shaftHeight*0.94,-length*0.015);
-    cuff.castShadow=true;cuff.receiveShadow=true;
-    cuff.material.side=THREE.DoubleSide;
-
-    const tongue=box('Boot tongue',
-      new THREE.Vector3(width*0.34,heightShoe*0.48,width*0.055),materials.tongue);
-    tongue.position.set(0,soleHeight+heightShoe*0.53,length*0.105);
-
-    const laceBars=[];
+    const shoe=new THREE.Group();
+    shoe.name='RED MESA fitted low-poly work shoe '+key;
+    // Heel is behind the ankle; rounded toe projects forward along foot heading.
+    const sole=box('New shoe rubber sole',
+      new THREE.Vector3(width*1.04,soleHeight,length*1.02),materials.sole);
+    sole.position.set(0,soleHeight*0.50,length*0.13);
+    const heel=box('New shoe heel',
+      new THREE.Vector3(width*0.78,soleHeight*0.82,length*0.19),materials.sole);
+    heel.position.set(0,soleHeight*0.45,-length*0.22);
+    const welt=box('New shoe welt',
+      new THREE.Vector3(width*1.08,soleHeight*0.30,length*0.96),materials.welt);
+    welt.position.set(0,soleHeight*1.08,length*0.13);
+    const upper=oval('New shoe leather upper',
+      new THREE.Vector3(width*0.47,heightShoe*0.30,length*0.47),materials.upper);
+    upper.position.set(0,soleHeight+heightShoe*0.28,length*0.19);
+    const toe=oval('New shoe rounded toe',
+      new THREE.Vector3(width*0.45,heightShoe*0.24,length*0.25),materials.toe);
+    toe.position.set(0,soleHeight+heightShoe*0.22,length*0.47);
+    const tongue=box('New shoe tongue',
+      new THREE.Vector3(width*0.30,heightShoe*0.34,width*0.055),materials.tongue);
+    tongue.position.set(0,soleHeight+heightShoe*0.47,-length*0.015);
+    const laces=[];
     for(let i=0;i<3;i++){
-      const lace=box('Boot lace '+(i+1),
-        new THREE.Vector3(width*0.42,heightShoe*0.035,width*0.035),materials.lace);
-      lace.position.set(0,soleHeight+heightShoe*(0.34+i*0.105),length*0.145);
-      laceBars.push(lace);
+      const lace=box('New shoe lace '+(i+1),
+        new THREE.Vector3(width*0.38,heightShoe*0.035,width*0.035),materials.lace);
+      lace.position.set(0,soleHeight+heightShoe*(0.31+i*0.095),length*0.045);
+      laces.push(lace);
     }
-
-    for(const mesh of [sole,heel,welt,vamp,toe,shaft,cuff,tongue,...laceBars])boot.add(mesh);
-
-    // Keep the boot independent from foot pitch so crouch animations do not
-    // fold the shoe into the floor. The ankle supplies position and heading.
-    boot.userData.followBone=foot;
-    boot.userData.groundClearance=0.014;
-    remote.group.add(boot);
-    remote.footwear.push(boot);
+    for(const part of [sole,heel,welt,upper,toe,tongue,...laces])shoe.add(part);
+    shoe.userData.followBone=foot;
+    shoe.userData.groundClearance=0.012;
+    remote.group.add(shoe);
+    remote.footwear.push(shoe);
   }
   updateRemoteFootwearTransforms(remote);
 }
@@ -5675,16 +5768,13 @@ function updateRemoteFootwearTransforms(remote){
   remote.group.getWorldQuaternion(scratch.groupWorldQuaternion);
   scratch.inverseGroupQuaternion.copy(scratch.groupWorldQuaternion).invert();
   const floorY=Number(remote.group.position.y)||0;
-  for(const boot of remote.footwear){
-    const foot=boot.userData.followBone;
+  for(const shoe of remote.footwear){
+    const foot=shoe.userData.followBone;
     if(!foot?.parent)continue;
     foot.getWorldPosition(scratch.worldPosition);
     scratch.localPosition.copy(scratch.worldPosition);
     remote.group.worldToLocal(scratch.localPosition);
-    // No forward offset: the boot geometry is already centered around the
-    // ankle pivot, with its heel behind and toe in front.
-    boot.position.copy(scratch.localPosition);
-
+    shoe.position.copy(scratch.localPosition);
     foot.getWorldQuaternion(scratch.footWorldQuaternion);
     scratch.forward.set(0,0,1).applyQuaternion(
       scratch.inverseGroupQuaternion.clone().multiply(scratch.footWorldQuaternion)
@@ -5692,14 +5782,11 @@ function updateRemoteFootwearTransforms(remote){
     scratch.forward.y=0;
     if(scratch.forward.lengthSq()<0.0001)scratch.forward.set(0,0,1);
     scratch.forward.normalize();
-    boot.rotation.set(0,Math.atan2(scratch.forward.x,scratch.forward.z),0);
-
+    shoe.rotation.set(0,Math.atan2(scratch.forward.x,scratch.forward.z),0);
     remote.group.updateMatrixWorld(true);
-    scratch.bounds.setFromObject(boot);
-    const targetSoleY=floorY+(boot.userData.groundClearance||0.014);
-    // Correct in either direction. The old one-way clamp lifted sinking
-    // shoes but never lowered floating ones, leaving them detached from the floor.
-    boot.position.y+=targetSoleY-scratch.bounds.min.y;
+    scratch.bounds.setFromObject(shoe);
+    const targetSoleY=floorY+(shoe.userData.groundClearance||0.012);
+    shoe.position.y+=targetSoleY-scratch.bounds.min.y;
     remote.group.updateMatrixWorld(true);
   }
 }
@@ -5793,6 +5880,7 @@ function buildRemoteAvatar(remote,state){
       rightForeArm:findBone(['rightforearm','lowerarmr','rightlowerarm','forearmr','armlowerr','lowerarmright']),
       rightHand:findBone(['righthand','handr','handright','wristr'])
     };
+    stripOriginalRemoteFootwear(avatar,remote.bones);
     createRemoteFootwear(remote);
     remote.restBones={};
     remote.restBonePositions={};
