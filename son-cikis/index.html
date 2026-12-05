@@ -4731,6 +4731,16 @@ function syncRemoteHeldItems(remote){
     disposeRemoteHeldItem(remote.carryCrateVisual);
     remote.carryCrateVisual=null;
   }
+  if(remote.carryCrateVisual){
+    const dropProgress=remote.action &&
+      (remote.action.type==='drop-crate'||remote.action.type==='trash-crate')
+      ?THREE.MathUtils.clamp(remote.actionProgress,0,1):0;
+    const dropEase=dropProgress*dropProgress*(3-2*dropProgress);
+    remote.carryCrateVisual.position.set(
+      0,1.02-0.70*dropEase,-0.36-0.18*dropEase
+    );
+    remote.carryCrateVisual.rotation.x=-0.06+0.10*dropEase;
+  }
   const productKind=remote.carriedProductKind||'product-box';
   const productPulledOut=remote.action?.type==='take-product' && remote.actionProgress>=0.48;
   const showProduct=Boolean((remote.carryingProduct||productPulledOut) && remote.characterId &&
@@ -4755,7 +4765,12 @@ function syncRemoteHeldItems(remote){
     disposeRemoteHeldItem(remote.heldProduct);
     remote.heldProduct=null;
   }
-  if(remote.flashlightOn && !remote.flashlightVisual && remote.bones?.leftHand){
+  const lightAction=remote.action &&
+    (remote.action.type==='flashlight-draw'||remote.action.type==='flashlight-stow');
+  const showFlashlight=remote.flashlightOn ||
+    Boolean(lightAction && remote.action.type==='flashlight-stow' && remote.actionProgress<0.82) ||
+    Boolean(lightAction && remote.action.type==='flashlight-draw' && remote.actionProgress>0.42);
+  if(showFlashlight && !remote.flashlightVisual && remote.bones?.leftHand){
     const torch=new THREE.Group();
     const metal=new THREE.MeshStandardMaterial({color:0x252c2d,roughness:0.45,metalness:0.6});
     const body=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.04,0.25,8),metal);
@@ -4766,7 +4781,7 @@ function syncRemoteHeldItems(remote){
     torch.position.set(0,0,-0.04);
     remote.bones.leftHand.add(torch);
     remote.flashlightVisual=torch;
-  }else if(!remote.flashlightOn && remote.flashlightVisual){
+  }else if(!showFlashlight && remote.flashlightVisual){
     disposeRemoteHeldItem(remote.flashlightVisual);
     remote.flashlightVisual=null;
   }
@@ -4801,11 +4816,14 @@ function applyRemotePlayerPose(remote){
   const drop=(action?.type==='drop-crate'||action?.type==='trash-crate')?progress:0;
   const leftCarry=carrying?lift:0;
   const rightCarry=carrying?lift*0.20:0;
-  const leftX=remote.flashlightOn&&!carrying?-0.15:0;
+  const lightDraw=action?.type==='flashlight-draw'?progress:0;
+  const lightStow=action?.type==='flashlight-stow'?1-progress:0;
+  const lightPose=remote.flashlightOn?1:Math.max(lightDraw,lightStow);
+  const leftX=lightPose&&!carrying?0.18*lightPose:0;
   setRemoteBonePose(remote,'leftShoulder',0,-0.03*leftCarry,0);
   setRemoteBonePose(remote,'rightShoulder',0,0.03*rightCarry,0);
-  setRemoteBonePose(remote,'leftArm',0,-1.05*leftCarry+0.38*drop,leftX-0.08*leftCarry);
-  setRemoteBonePose(remote,'leftForeArm',0,-0.25*leftCarry+0.32*drop,-0.05*leftCarry);
+  setRemoteBonePose(remote,'leftArm',0,-1.05*leftCarry+0.38*drop+0.48*leftX,leftX-0.08*leftCarry);
+  setRemoteBonePose(remote,'leftForeArm',0,-0.25*leftCarry+0.32*drop+0.42*lightPose,-0.05*leftCarry);
   setRemoteBonePose(remote,'leftHand',0,-0.02*leftCarry,0);
   const productHold=holdingProduct && !action?1:0;
   const rightReach=Math.max(take,place);
