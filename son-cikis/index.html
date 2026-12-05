@@ -1744,7 +1744,12 @@ function createStaffRoom(models){
   // Only hide the old rear wall after the replacement walls and door have been added.
   if(door.rearWallNode)door.rearWallNode.visible=false;
 
-  // Room collision: the shop rear-wall collider is already split around this door.
+  // Room collision: include the two new entrance-wall sections as well as
+  // the side and rear walls. Keep the door opening itself clear.
+  addRoomCollider(new THREE.Vector3((wallMinX+openingLeft)*0.5,height*0.5+0.01,0),
+    new THREE.Vector3(leftWidth,height-0.02,wallThickness));
+  addRoomCollider(new THREE.Vector3((openingRight+wallMaxX)*0.5,height*0.5+0.01,0),
+    new THREE.Vector3(rightWidth,height-0.02,wallThickness));
   addRoomCollider(new THREE.Vector3(door.roomLeftX,height*0.5+0.01,depth*0.5),
     new THREE.Vector3(sideWallThickness,height-0.02,depth));
   addRoomCollider(new THREE.Vector3(door.roomRightX,height*0.5+0.01,depth*0.5),
@@ -5993,9 +5998,10 @@ function createRemotePlayer(state) {
   if(existing)return existing;
   const group=new THREE.Group();
   const nameSprite=makeNameSprite(state.name);
-  const remoteLamp=new THREE.PointLight(0xffe7c2,0,6,2);
+  const remoteLamp=new THREE.SpotLight(0xffe7c2,0,7,Math.PI/7,0.58,2);
   remoteLamp.position.set(0,1.48,-0.28);
-  group.add(nameSprite,remoteLamp);
+  remoteLamp.target.position.set(0,1.35,-4);
+  group.add(nameSprite,remoteLamp,remoteLamp.target);
   scene.add(group);
   const remote={
     id:state.id,name:state.name||'Gezgin',group,nameSprite,head:null,neck:null,avatar:null,mixer:null,
@@ -6494,9 +6500,15 @@ function smoothRemotePlayers(delta) {
         remote.headLookOffset=headOffset;
       }
     }
-    if(remote.flashlightVisual)
+    if(remote.flashlightVisual){
       remote.remoteLamp.position.copy(remote.flashlightVisual.position).add(new THREE.Vector3(0,0.05,-0.12));
-    else remote.remoteLamp.position.set(0,1.48,-0.28);
+      const {groupDirection}=getRemoteFlashlightAimDirections(remote);
+      remote.remoteLamp.target.position.copy(remote.flashlightVisual.position)
+        .addScaledVector(groupDirection,4.5);
+    }else{
+      remote.remoteLamp.position.set(0,1.48,-0.28);
+      remote.remoteLamp.target.position.set(0,1.35,-4);
+    }
     remote.remoteLamp.intensity=remote.flashlightOn?2.2:0;
   }
 }
