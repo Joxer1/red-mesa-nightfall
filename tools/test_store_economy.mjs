@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {cashierAction,cashierJob,cashierStatus,CASHIER_COST,PREMIUM_PRODUCTS,baseProductKind,
+  isStoreProduct,premiumCart,premiumLabelKind,SUPPLIER_IDS} from '../son-cikis/store-economy.mjs';
+import {cleanShiftSave,SHIFT_SAVE_VERSION} from '../son-cikis/shift-save.mjs';
+
+test('hire deducts 3000 once; leave/reinstate are free; firing does not refund',()=>{
+  assert.deepEqual(cashierAction('none','hire',2999),{status:'none',cash:2999,result:'poor'});
+  const hired=cashierAction('none','hire',CASHIER_COST+150);
+  assert.deepEqual(hired,{status:'working',cash:150,result:'hired'});
+  assert.equal(cashierAction(hired.status,'hire',9000).cash,9000);
+  const leave=cashierAction(hired.status,'pause',hired.cash);
+  assert.deepEqual(leave,{status:'leave',cash:150,result:'paused'});
+  const back=cashierAction(leave.status,'resume',leave.cash);
+  assert.deepEqual(back,{status:'working',cash:150,result:'resumed'});
+  assert.deepEqual(cashierAction(back.status,'fire',back.cash),{status:'none',cash:150,result:'fired'});
+  assert.equal(cashierStatus(undefined),'none');
+});
+test('auto checkout waits for other cashier, pauses for panic/leave, scans before settling',()=>{
+  const base={status:'working',waiting:true,owned:false,blocked:false,busy:false,ready:true,remaining:2};
+  assert.equal(cashierJob(base),'start');
+  for(const patch of [{blocked:true},{busy:true},{status:'leave'},{ready:false},{waiting:false}])
+    assert.equal(cashierJob({...base,...patch}),null);
+  assert.equal(cashierJob({...base,waiting:false,owned:true,busy:true}),'scan');
+  assert.equal(cashierJob({...base,waiting:false,owned:true,remaining:0}),'pay');
+  assert.equal(cashierJob({...base,waiting:false,owned:true,remaining:0,blocked:true}),null);
+});
+test('premium carts conserve original variant and charge per unit',()=>{
+  assert.equal(PREMIUM_PRODUCTS.length,3);
+  for(const p of PREMIUM_PRODUCTS){
+    const stock=[{kind:p.kind,shelfId:'s1',slot:1},{kind:p.kind,shelfId:'s2',slot:0}];
+    const cart=premiumCart(stock,()=>.99);
+    assert.deepEqual(cart.picks,stock);
+    assert.equal(cart.catalog.total,p.retail*2);
+    assert.deepEqual(cart.catalog.items,['2 × '+p.label]);
+    assert.ok(p.retail*6>p.price);
+    assert.equal(premiumLabelKind(p.label),p.kind);
+    assert.equal(baseProductKind(p.kind),p.base);
+    assert.ok(isStoreProduct(p.kind)&&SUPPLIER_IDS.includes(p.id));
+  }
+  assert.equal(premiumCart([{kind:'product-box'}]),null);
+  assert.equal(isStoreProduct('some-other-id'),false);
+});
+test('v1 save roundtrips cashier status and all premium variants; retains legacy saves',()=>{
+  const xyz={x:0,y:0,z:0};
+  const world={cash:400,stock:1,served:0,shopOpened:false,generatorFound:false,
+    doors:{store:false,staff:false,garage:false},redCar:{x:0,z:0,yaw:0,fuel:12},
+    supplier:{bottle:0,bag:0,box:0},shelves:[{id:'s1',products:[]}],shelfLayout:{installed:['s1'],available:1},crates:[]};
+  const save={version:SHIFT_SAVE_VERSION,savedAt:10,player:{position:xyz,yaw:0,pitch:0,character:'cashier',color:'#ffffff'},world};
+  assert.deepEqual(cleanShiftSave(save),save);
+  world.cashier='leave';
+  for(const [slot,p] of PREMIUM_PRODUCTS.entries()){
+    world.supplier[p.id]=1;
+    world.shelves[0].products.push({slot,kind:p.kind});
+    world.crates.push({id:'p'+slot,kind:p.kind,position:xyz,yaw:0,items:[p.kind]});
+  }
+  assert.deepEqual(cleanShiftSave(JSON.parse(JSON.stringify(save))),save);
+  world.cashier='working';
+  assert.equal(cleanShiftSave(save).world.cashier,'working');
+});

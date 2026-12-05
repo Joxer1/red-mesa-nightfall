@@ -1,3 +1,4 @@
+import {isStoreProduct,cashierStatus,SUPPLIER_IDS} from './store-economy.mjs';
 export const SHIFT_SAVE_KEY='red-mesa.shift-save.v1';
 export const SHIFT_SAVE_VERSION=1;
 // Legacy v1 saves do not declare a mode. They remain readable and can be
@@ -7,7 +8,6 @@ export function shiftResumeMode(save,choice='saved'){
   return save?.mode==='host'?'host':'solo';
 }
 const MAX_SAVE_CHARS=120000;
-const PRODUCT_KINDS=new Set(['product-box','product-bag','product-bottle']);
 function object(value){return value!==null&&typeof value==='object'&&!Array.isArray(value);}
 function number(value,min,max,integer=false){
   if(!Number.isFinite(value)||value<min||value>max||(integer&&!Number.isInteger(value)))throw new TypeError('number');
@@ -22,7 +22,7 @@ function id(value){
   return value;
 }
 function product(value){
-  if(!PRODUCT_KINDS.has(value))throw new TypeError('product');
+  if(!isStoreProduct(value))throw new TypeError('product');
   return value;
 }
 function array(value,limit,read){
@@ -70,9 +70,10 @@ export function cleanShiftSave(raw){
         cash:number(w.cash,0,1e12),stock:number(w.stock,0,100000,true),served:number(w.served,0,10000000,true),
         shopOpened:boolean(w.shopOpened),generatorFound:boolean(w.generatorFound),
         ...(w.guardDog===undefined?{}:{guardDog:boolean(w.guardDog)}),
+        ...(w.cashier===undefined?{}:{cashier:cashierStatus(w.cashier)}),
         shelfLayout:{installed,available:number(l.available,0,80,true)},shelves,crates,
-        supplier:{box:number(w.supplier.box,0,3,true),bag:number(w.supplier.bag,0,3,true),
-          bottle:number(w.supplier.bottle,0,3,true)},
+        supplier:Object.fromEntries(SUPPLIER_IDS.filter((key,i)=>i<3||w.supplier[key]!==undefined)
+          .map(key=>[key,number(w.supplier[key],0,3,true)])),
         redCar:{x:number(c.x,-5000,5000),z:number(c.z,-5000,5000),yaw:number(c.yaw,-1e6,1e6),
           fuel:number(c.fuel,0,100)},
         doors:{store:boolean(d.store),staff:boolean(d.staff),garage:boolean(d.garage)}
@@ -104,11 +105,29 @@ export function writeShiftSave(storage,data,expectedRaw){
 export function shiftSaveBlocker(state){
   if(state.guest)return 'guest';
   if(!state.started||!state.parked)return 'start';
-  if(state.delivery)return 'delivery';
-  if(state.theft)return 'theft';
-  if(state.checkout||state.customer)return 'customer';
-  if(state.carrying)return 'holding';
-  if(state.fueling||state.riding)return 'car';
-  if(state.panel)return 'panel';
-  return '';
+  return state.syncing?'sync':'';
+}
+
+// Project the end of transient interactions into the save without mutating live
+// racks, reservations, wallets, or cartons. An occupied slot is never replaced.
+export function projectShiftInventory({shelves,crates,stock,returns,held,locate}){
+  const racks=shelves.map(s=>({...s,products:s.products.map(product=>({...product}))}));
+  const cartons=crates.slice(),ids=new Set(crates.map(crate=>crate.id));
+  const add=(item)=>{
+    if(!isStoreProduct(item.kind))return;
+    let id=typeof item.id==='string'&&/^[a-zA-Z0-9_.:-]{1,100}$/.test(item.id)?item.id:'save-recovery-'+cartons.length;
+    if(ids.has(id))return;
+    ids.add(id);
+    cartons.push({id,kind:item.kind,items:item.items.slice(0,6),...locate(cartons.length-crates.length,cartons)});
+  };
+  for(const item of held)add(item);
+  for(const item of returns){
+    if(!isStoreProduct(item.kind))continue;
+    const rack=racks.find(s=>s.id===item.shelfId);
+    if(rack&&!rack.products.some(p=>p.slot===item.slot)){
+      rack.products.push({slot:item.slot,kind:item.kind});
+      stock=Math.min(30,stock+1);
+    }else add({kind:item.kind,items:[item.kind]});
+  }
+  return {shelves:racks,crates:cartons,stock};
 }

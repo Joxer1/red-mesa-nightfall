@@ -1,0 +1,43 @@
+export const CASHIER_COST=3000;
+export const NPC_CASHIER='@store-cashier';
+export function cashierStatus(value){
+  return value==='working'||value==='leave'?value:'none';
+}
+export function cashierAction(value,verb,cash){
+  const status=cashierStatus(value);
+  if(verb==='hire'&&status==='none')
+    return cash>=CASHIER_COST?{status:'working',cash:cash-CASHIER_COST,result:'hired'}:{status,cash,result:'poor'};
+  if(verb==='pause'&&status==='working')return {status:'leave',cash,result:'paused'};
+  if(verb==='resume'&&status==='leave')return {status:'working',cash,result:'resumed'};
+  if(verb==='fire'&&status!=='none')return {status:'none',cash,result:'fired'};
+  return {status,cash,result:'invalid'};
+}
+export function cashierJob({status,waiting,owned,blocked,busy,ready,remaining}){
+  if(status!=='working'||blocked||!ready)return null;
+  if(owned)return remaining>0?'scan':'pay';
+  return waiting&&!busy?'start':null;
+}
+
+export const PREMIUM_PRODUCTS=Object.freeze([
+  Object.freeze({id:'premium-bottle',kind:'premium-bottle',base:'product-bottle',name:'PREMIUM İÇECEK',label:'Özel soğuk kahve',price:360,retail:85,color:'#665293'}),
+  Object.freeze({id:'premium-bag',kind:'premium-bag',base:'product-bag',name:'PREMIUM ATIŞTIRMALIK',label:'Özel çikolata',price:420,retail:105,color:'#7d5486'}),
+  Object.freeze({id:'premium-box',kind:'premium-box',base:'product-box',name:'PREMIUM GIDA',label:'Gurme bisküvi',price:510,retail:130,color:'#966540'}),
+]);
+export const SUPPLIER_IDS=['bottle','bag','box',...PREMIUM_PRODUCTS.map(p=>p.id)];
+export const MAX_SUPPLY_CARTONS=9;
+export function premiumProduct(kind){return PREMIUM_PRODUCTS.find(p=>p.kind===kind);}
+export function baseProductKind(kind){return premiumProduct(kind)?.base||kind;}
+export function isStoreProduct(kind){
+  return ['product-box','product-bag','product-bottle'].includes(baseProductKind(kind));
+}
+export function premiumLabelKind(label){return PREMIUM_PRODUCTS.find(p=>p.label===label)?.kind;}
+export function premiumCart(stock,random=Math.random){
+  const available=stock.filter(p=>premiumProduct(p.kind));
+  if(!available.length)return null;
+  if(available.length<stock.length&&random()>=.42)return null;
+  const unit=available[Math.min(available.length-1,Math.floor(random()*available.length))];
+  const product=premiumProduct(unit.kind);
+  const picks=available.filter(p=>p.kind===unit.kind).slice(0,2);
+  return {catalog:{items:[picks.length+' × '+product.label],itemPrices:[product.retail],
+    total:product.retail*picks.length,units:picks.length},picks};
+}
