@@ -5290,17 +5290,19 @@ function buildRemoteAvatar(remote,state){
     remote.avatar=avatar;
     remote.mixer=new THREE.AnimationMixer(avatar);
     const selectedClips=gltf.animations||[];
-    const clipByName=(clips,name)=>clips.find(clip=>clip.name.toLowerCase()===name)||
-      clips.find(clip=>clip.name.toLowerCase().includes(name));
+    const clipKey=name=>String(name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    const clipByName=(clips,name)=>clips.find(clip=>clipKey(clip.name)===clipKey(name))||
+      clips.find(clip=>clipKey(clip.name).includes(clipKey(name)));
     remote.walkClip=clipByName(selectedClips,'walk');
     remote.carryClip=clipByName(selectedClips,'carry')||
       clipByName(activeCharacters?.get('yard-worker')?.animations||[],'carry');
     avatar.userData.sourceClips={walk:remote.walkClip,carry:remote.carryClip};
     const sharedRigClips=activeCharacters?.get('yard-worker')?.animations||[];
-    for(const name of ['idle','walk','run','wave']){
+    for(const name of ['idle','walk','run','wave','sit','sit-desk']){
       const clip=clipByName(selectedClips,name);
       if(clip)remote.actions[name]=remote.mixer.clipAction(clip);
     }
+    remote.sitAction=remote.actions['sit-desk']||remote.actions.sit||null;
     // Yard Worker Carry is retarget-compatible with every Poly Molly character:
     // all shipped character GLBs use the same 48-node Mixamo skeleton.
     const carryClip=clipByName(selectedClips,'carry')||clipByName(sharedRigClips,'carry');
@@ -5465,8 +5467,8 @@ function syncRemoteHeldItems(remote){
   const lightAction=remote.action &&
     (remote.action.type==='flashlight-draw'||remote.action.type==='flashlight-stow');
   const showFlashlight=remote.flashlightOn ||
-    Boolean(lightAction && remote.action.type==='flashlight-stow' && remote.actionProgress<0.82) ||
-    Boolean(lightAction && remote.action.type==='flashlight-draw' && remote.actionProgress>0.42);
+    Boolean(lightAction && remote.action.type==='flashlight-stow' && remote.actionProgress<0.98) ||
+    Boolean(lightAction && remote.action.type==='flashlight-draw' && remote.actionProgress>0.06);
   if(showFlashlight && !remote.flashlightVisual && remote.bones?.leftHand){
     const torch=new THREE.Group();
     const metal=new THREE.MeshStandardMaterial({color:0x252c2d,roughness:0.45,metalness:0.6});
@@ -5478,7 +5480,9 @@ function syncRemoteHeldItems(remote){
     // Parent the torch to the player root, then place it from the actual
     // animated hand world position each frame. Hand-bone local axes differ
     // between rigs and were making the flashlight float beside the wrist.
-    torch.rotation.set(0,0,0);
+    // The torch follows the raised hand and points slightly above the player's
+    // forward axis, like a real flashlight rather than a prop floating at the wrist.
+    torch.rotation.set(0.14,0,0);
     remote.group.add(torch);
     remote.flashlightVisual=torch;
   }else if(!showFlashlight && remote.flashlightVisual){
@@ -5493,6 +5497,48 @@ function setRemoteBonePose(remote,key,x=0,y=0,z=0,weight=1){
   const target=base.clone().multiply(offset);
   bone.quaternion.slerp(target,weight);
 }
+function getRemoteFlashlightPoseWeight(remote){
+  const action=remote?.action;
+  if(action?.type==='flashlight-draw'){
+    const t=THREE.MathUtils.clamp(remote.actionProgress||0,0,1);
+    return t*t*(3-2*t);
+  }
+  if(action?.type==='flashlight-stow'){
+    const t=THREE.MathUtils.clamp(remote.actionProgress||0,0,1);
+    return 1-t*t*(3-2*t);
+  }
+  return remote?.flashlightOn?1:0;
+}
+function aimRemoteBoneToward(remote,key,childKey,targetModelDirection,weight=1){
+  const bone=remote.bones?.[key],child=remote.bones?.[childKey];
+  if(!bone||!child||weight<=0.001)return;
+  remote.avatar.updateMatrixWorld(true);
+  const start=bone.getWorldPosition(new THREE.Vector3());
+  const end=child.getWorldPosition(new THREE.Vector3());
+  const currentDirection=end.sub(start);
+  if(currentDirection.lengthSq()<0.000001)return;
+  currentDirection.normalize();
+  // Poly Molly characters face local +Z; the avatar's fixed 180-degree
+  // correction is included by using the avatar's world quaternion.
+  const avatarWorld=remote.avatar.getWorldQuaternion(new THREE.Quaternion());
+  const desiredDirection=targetModelDirection.clone().applyQuaternion(avatarWorld).normalize();
+  const delta=new THREE.Quaternion().setFromUnitVectors(currentDirection,desiredDirection);
+  const targetWorld=delta.multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
+  const parentWorld=bone.parent
+    ?bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert()
+    :new THREE.Quaternion();
+  const targetLocal=parentWorld.multiply(targetWorld);
+  bone.quaternion.slerp(targetLocal,THREE.MathUtils.clamp(weight,0,1));
+  remote.avatar.updateMatrixWorld(true);
+}
+function applyRemoteFlashlightPose(remote,weight){
+  if(weight<=0.001)return;
+  // Lift the left upper arm toward the head/front, then bend the forearm so
+  // the torch reaches eye level. This targets the real animated bone vectors,
+  // not guessed local Euler angles that vary across character rigs.
+  aimRemoteBoneToward(remote,'leftArm','leftForeArm',new THREE.Vector3(0.08,0.64,0.76),weight);
+  aimRemoteBoneToward(remote,'leftForeArm','leftHand',new THREE.Vector3(0.05,0.93,0.36),weight);
+}
 function applyRemotePlayerPose(remote){
   if(!remote?.bones || !remote.avatar)return;
   const action=remote.action;
@@ -5505,7 +5551,16 @@ function applyRemotePlayerPose(remote){
     (action && ['lift-crate','drop-crate','trash-crate'].includes(action.type));
   const activeGesture=action && progress<1 &&
     ['take-product','place-product','scan-product','flashlight-draw','flashlight-stow','interact','interact-door','sit-down','stand-up','use-pos','leave-pos'].includes(action.type);
-  if(!seated && !carryAction && !activeGesture && activity!=='pos-terminal' && activity!=='interaction-panel'){
+  const flashlightWeight=getRemoteFlashlightPoseWeight(remote);
+  const nativeSeated=remote.seated &&
+    (remote.activeAnimationName==='sit-desk'||remote.activeAnimationName==='sit');
+  if(nativeSeated){
+    applyRemoteFlashlightPose(remote,flashlightWeight);
+    remote.lastRemotePose='native-sit';
+    return;
+  }
+  if(!seated && !carryAction && !activeGesture && flashlightWeight<=0.001 &&
+      activity!=='pos-terminal' && activity!=='interaction-panel'){
     remote.lastRemotePose='native-animation';
     return;
   }
@@ -5553,12 +5608,8 @@ function applyRemotePlayerPose(remote){
     overlay('rightArm',0,0.28*reach,0.12*reach,reach);
     overlay('rightForeArm',0,0.20*reach,-0.06*reach,reach);
   }
-  const light=action?.type==='flashlight-draw'?progress:
-    action?.type==='flashlight-stow'?1-progress:(remote.flashlightOn?1:0);
-  if(light && !carrying){
-    overlay('leftArm',0,0.20*light,-0.10*light,light);
-    overlay('leftForeArm',0,0.18*light,0,light);
-  }
+  if(flashlightWeight>0.001 && !carrying)
+    applyRemoteFlashlightPose(remote,flashlightWeight);
   remote.lastRemotePose=activity;
 }
 function setRemotePlayerAnimation(remote,name){
@@ -5979,7 +6030,7 @@ function updateRemoteHeldPropTransforms(remote){
     remote.flashlightVisual.position.add(new THREE.Vector3(0,-0.005,-0.035));
     // The root follows the avatar forward axis; the flashlight's cylinder
     // points forward instead of inheriting a twisted wrist-bone orientation.
-    remote.flashlightVisual.rotation.set(0,0,0);
+    remote.flashlightVisual.rotation.set(0.14,0,0);
   }
 }
 function smoothRemotePlayers(delta) {
@@ -5996,39 +6047,34 @@ function smoothRemotePlayers(delta) {
       (remote.animation||'idle');
 
     if(remote.seated){
-      // Do not run the GLTF idle clip while seated. Some imported idle clips
-      // animate the root/hips and make the remote avatar spin in the chair.
-      // Restore the rig's actual rest pose each frame, then apply only the
-      // deterministic seated bone offsets in applyRemotePlayerPose().
-      if(remote.activeAnimationName!=='seated-static'){
-        if(remote.mixer)remote.mixer.stopAllAction();
-        remote.currentActions=[];
-        remote.currentAction=null;
-        remote.activeAnimationName='seated-static';
-      }
-      for(const [key,bone] of Object.entries(remote.bones||{})){
-        const rest=remote.restBones?.[key];
-        const restPosition=remote.restBonePositions?.[key];
-        if(rest)bone.quaternion.copy(rest);
-        if(restPosition)bone.position.copy(restPosition);
-      }
-      // Lower the pelvis slightly so the hips sit on the chair cushion rather
-      // than leaving the avatar's legs hanging from a standing-height pose.
-      const hips=remote.bones?.hips;
-      const hipsRest=remote.restBonePositions?.hips;
-      if(hips && hipsRest)hips.position.y=hipsRest.y-0.08;
-      // Preserve the avatar model's fixed forward-axis correction.
-      if(remote.avatar)remote.avatar.rotation.y=Math.PI;
-    }else{
-      if(remote.activeAnimationName==='seated-static'){
-        // Restore the skeleton's bind-pose transforms before resuming its
-        // normal locomotion animation after standing up.
+      // Use the character asset's native Sit Desk animation (Sit is the
+      // fallback). These clips bend the hips/knees and place the arms naturally;
+      // a stopped mixer plus bind-pose offsets was the source of the T-pose.
+      const seatedAnimation=remote.actions['sit-desk']?'sit-desk':
+        (remote.actions.sit?'sit':null);
+      if(seatedAnimation){
+        if(remote.activeAnimationName!==seatedAnimation){
+          setRemotePlayerAnimation(remote,seatedAnimation);
+          remote.activeAnimationName=seatedAnimation;
+        }
+        if(remote.mixer)remote.mixer.update(delta);
+      }else{
+        // The build workflow validates that every published character has one
+        // of these clips. This fallback is only for a damaged/missing asset.
+        if(remote.activeAnimationName!=='seated-static'){
+          if(remote.mixer)remote.mixer.stopAllAction();
+          remote.currentActions=[];
+          remote.currentAction=null;
+          remote.activeAnimationName='seated-static';
+        }
         for(const [key,bone] of Object.entries(remote.bones||{})){
           const rest=remote.restBones?.[key];
-          const restPosition=remote.restBonePositions?.[key];
           if(rest)bone.quaternion.copy(rest);
-          if(restPosition)bone.position.copy(restPosition);
         }
+        if(remote.avatar)remote.avatar.rotation.y=Math.PI;
+      }
+    }else{
+      if(remote.activeAnimationName==='sit-desk'||remote.activeAnimationName==='sit'){
         remote.activeAnimationName=null;
       }
       if(remote.activeAnimationName!==desiredAnimation){
@@ -6050,6 +6096,9 @@ function smoothRemotePlayers(delta) {
     updateRemoteHeldPropTransforms(remote);
     // Apply look pitch after the animation mixer so the selected rig keeps it.
     if(remote.head)remote.head.rotation.x+=(remote.targetPitch-remote.head.rotation.x)*blend;
+    if(remote.flashlightVisual)
+      remote.remoteLamp.position.copy(remote.flashlightVisual.position).add(new THREE.Vector3(0,0.05,-0.12));
+    else remote.remoteLamp.position.set(0,1.48,-0.28);
     remote.remoteLamp.intensity=remote.flashlightOn?2.2:0;
   }
 }
