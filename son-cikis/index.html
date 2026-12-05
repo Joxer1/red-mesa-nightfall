@@ -1506,7 +1506,7 @@ function createStaffRoom(models){
     const center=bounds.getCenter(new THREE.Vector3());
     const scaleX=garageWidth/Math.max(size.x,0.001);
     const scaleY=garageHeight/Math.max(size.y,0.001);
-    const scaleZ=1.12/Math.max(size.z,0.001);
+    const scaleZ=0.42/Math.max(size.z,0.001);
     assembly.scale.set(scaleX,scaleY,scaleZ);
     assembly.position.set(-center.x*scaleX,-bounds.min.y*scaleY,-center.z*scaleZ);
     assembly.name='CC0 roll-up garage door scaled to opening';
