@@ -1071,6 +1071,32 @@ function updateFirstPersonCamera(delta=0,moving=false,sprinting=false){
 function findRearServiceDoor(root,localBounds){
   root.updateWorldMatrix(true,true);
   const inverse=root.matrixWorld.clone().invert();
+  // The official Poly Molly convenience-store GLB exposes this socket specifically
+  // for the rear staff door. It is a transform-only node, not a visible mesh.
+  let backDoorSocket=null;
+  root.traverse(node=>{
+    if(String(node.name||'').toLowerCase()==='socket_back_door')backDoorSocket=node;
+  });
+  if(backDoorSocket){
+    const socketPosition=backDoorSocket.getWorldPosition(new THREE.Vector3()).applyMatrix4(inverse);
+    const doorWidth=1.20,doorHeight=2.20;
+    return {
+      side:'minZ',wallCoord:socketPosition.z,axisX:true,
+      x:socketPosition.x,z:socketPosition.z,
+      center:new THREE.Vector3(socketPosition.x,socketPosition.y+doorHeight*0.5,socketPosition.z),
+      width:doorWidth,height:doorHeight,floorY:socketPosition.y,
+      leafNodes:[],socketName:'socket_back_door'
+    };
+  }
+  // Known rear-door socket coordinates from the same authored model version;
+  // this fallback keeps the room attached if a GLTF exporter drops empty socket nodes.
+  return {
+    side:'minZ',wallCoord:-5.1,axisX:true,
+    x:5.5,z:-5.1,
+    center:new THREE.Vector3(5.5,1.10,-5.1),
+    width:1.20,height:2.20,floorY:0,
+    leafNodes:[],socketName:'socket_back_door-fallback'
+  };
   const candidates=[];
   const edgeDistance=(box,side)=>{
     if(side==='minX')return Math.abs(box.min.x-localBounds.min.x);
@@ -1172,11 +1198,17 @@ function setStaffRoomDoorCollision(enabled){
 function toggleStaffRoomDoor(){
   if(!staffRoomDoor)return;
   staffRoomDoor.open=!staffRoomDoor.open;
-  for(const node of staffRoomDoor.leafNodes||[])node.visible=!staffRoomDoor.open;
+  staffRoomDoor.target=staffRoomDoor.open?1:0;
   setStaffRoomDoorCollision(!staffRoomDoor.open);
   playGameSound(staffRoomDoor.open?'doorOpen':'doorClose');
 }
-function updateStaffRoomDoor(){/* The authored door leaf is shown/hidden in place; no duplicate floating door is created. */}
+function updateStaffRoomDoor(delta){
+  if(!staffRoomDoor?.leaf)return;
+  const blend=1-Math.exp(-delta*7.0);
+  staffRoomDoor.progress+=(staffRoomDoor.target-staffRoomDoor.progress)*blend;
+  if(Math.abs(staffRoomDoor.progress-staffRoomDoor.target)<0.002)staffRoomDoor.progress=staffRoomDoor.target;
+  staffRoomDoor.leaf.rotation.y=staffRoomDoor.progress*1.42;
+}
 function sampleStoreWallMaterial(root,localBounds){
   root.updateWorldMatrix(true,true);
   const inverse=root.matrixWorld.clone().invert();
@@ -1222,9 +1254,9 @@ function createStaffRoom(){
   staffRoomFloorY=storePosition.y+door.floorY;
   worldDoor.y=staffRoomFloorY;
   staffRoomPosition=worldDoor.clone();
-  const width=Math.max(7.2,door.width+5.3);
-  const depth=6.4;
-  const height=THREE.MathUtils.clamp(convenienceStoreBounds.max.y-convenienceStoreBounds.min.y,2.9,3.65);
+  const width=Math.max(6.2,door.width+4.9);
+  const depth=7.0;
+  const height=THREE.MathUtils.clamp(convenienceStoreBounds.max.y-convenienceStoreBounds.min.y,3.8,4.55);
   // Include the attached room in the walkable scene bounds so the player can reach its rear wall.
   for(const x of [-width*0.5,width*0.5])for(const z of [0,depth]){
     const point=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(x,0,z));
@@ -1276,11 +1308,27 @@ function createStaffRoom(){
   addRoomCollider(new THREE.Vector3(-width*0.5, height*0.5, depth*0.5),new THREE.Vector3(0.22,height,depth));
   addRoomCollider(new THREE.Vector3(width*0.5, height*0.5, depth*0.5),new THREE.Vector3(0.22,height,depth));
   addRoomCollider(new THREE.Vector3(0,height*0.5,depth),new THREE.Vector3(width,height,0.22));
+  // Fit one hinged service door directly into the official socket; no second
+  // doorway or free-standing panel is placed elsewhere on the building.
+  const hingeLocal=new THREE.Vector3(door.x-door.width*0.5,door.floorY,door.wallCoord);
+  const hingeWorld=rotateLocalPoint(storePosition,storeRotation,hingeLocal);
+  const doorRoot=new THREE.Group();doorRoot.name='RED MESA original rear service door';
+  doorRoot.position.copy(hingeWorld);doorRoot.rotation.y=storeRotation;worldMapRoot.add(doorRoot);
+  const leaf=new THREE.Group();doorRoot.add(leaf);
+  const doorMaterial=new THREE.MeshStandardMaterial({color:0x27332f,roughness:0.94,flatShading:true});
+  const insetMaterial=new THREE.MeshStandardMaterial({color:0x37443d,roughness:0.95,flatShading:true});
+  const brassMaterial=new THREE.MeshStandardMaterial({color:0xb18b55,metalness:0.55,roughness:0.4});
+  const panel=new THREE.Mesh(new THREE.BoxGeometry(door.width,door.height,0.085),doorMaterial);
+  panel.position.set(door.width*0.5,door.height*0.5,0);panel.castShadow=true;panel.receiveShadow=true;leaf.add(panel);
+  const inset=new THREE.Mesh(new THREE.BoxGeometry(door.width*0.72,door.height*0.72,0.018),insetMaterial);
+  inset.position.set(door.width*0.5,door.height*0.53,0.052);leaf.add(inset);
+  const handle=new THREE.Mesh(new THREE.BoxGeometry(0.055,0.17,0.07),brassMaterial);
+  handle.position.set(door.width*0.78,1.03,0.07);leaf.add(handle);
+  panel.updateMatrixWorld(true);
   staffRoomDoor={
-    position:worldDoor.clone(),width:door.width,height:door.height,
-    leafNodes:door.leafNodes||[],open:false,collider:null
+    root:doorRoot,leaf,position:worldDoor.clone(),width:door.width,height:door.height,
+    leafNodes:door.leafNodes||[],open:false,progress:0,target:0,collider:null
   };
-  for(const node of staffRoomDoor.leafNodes)node.visible=true;
   setStaffRoomDoorCollision(true);
   const lamp=new THREE.PointLight(0xffd6a3,12,10,2);
   lamp.position.set(0,height-0.35,depth*0.52);room.add(lamp);
