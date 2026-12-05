@@ -135,10 +135,30 @@ playerBody.position.copy(SPAWN_POSITION);
 playerBody.rotation.y = SPAWN_YAW;
 scene.add(playerBody);
 
+// Keep horizontal camera look independent from torso yaw so other players can
+// see a real head turn while the local player is standing still.
+const lookYawPivot = new THREE.Object3D();
+playerBody.add(lookYawPivot);
 const pitchPivot = new THREE.Object3D();
-pitchPivot.position.set(0, 1.66, 0); // true eye height; local avatar mesh is hidden from this first-person camera
-playerBody.add(pitchPivot);
+pitchPivot.position.set(0, 1.66, 0);
+lookYawPivot.add(pitchPivot);
 pitchPivot.add(camera);
+const MAX_HEAD_YAW = THREE.MathUtils.degToRad(74);
+const MAX_HEAD_PITCH = THREE.MathUtils.degToRad(54);
+function getViewYaw(){return playerBody.rotation.y+lookYawPivot.rotation.y;}
+function rotateCameraYaw(deltaYaw){
+  if(!Number.isFinite(deltaYaw))return;
+  lookYawPivot.rotation.y+=deltaYaw;
+  if(lookYawPivot.rotation.y>MAX_HEAD_YAW){
+    const bodyTurn=lookYawPivot.rotation.y-MAX_HEAD_YAW;
+    playerBody.rotation.y+=bodyTurn;
+    lookYawPivot.rotation.y=MAX_HEAD_YAW;
+  }else if(lookYawPivot.rotation.y<-MAX_HEAD_YAW){
+    const bodyTurn=lookYawPivot.rotation.y+MAX_HEAD_YAW;
+    playerBody.rotation.y+=bodyTurn;
+    lookYawPivot.rotation.y=-MAX_HEAD_YAW;
+  }
+}
 camera.position.set(0,0,0);
 camera.rotation.set(0,0,0);
 
@@ -208,7 +228,7 @@ function onMouseMove(event) {
   const movementY = Number.isFinite(event.movementY) ? event.movementY : 0;
 
   // Deliberately do not multiply by deltaTime: movementX/Y are already per-event deltas.
-  playerBody.rotation.y -= movementX * MOUSE_SENSITIVITY;
+  rotateCameraYaw(-movementX * MOUSE_SENSITIVITY);
   pitchPivot.rotation.x -= movementY * MOUSE_SENSITIVITY;
   pitchPivot.rotation.x = THREE.MathUtils.clamp(
     pitchPivot.rotation.x,
@@ -231,7 +251,7 @@ function movePlayer(strafe, forward, distance) {
   strafe /= length;
   forward /= length;
 
-  const yaw = playerBody.rotation.y;
+  const yaw = getViewYaw();
   const sin = Math.sin(yaw);
   const cos = Math.cos(yaw);
 
@@ -1722,16 +1742,22 @@ function createStaffRoom(models){
 }
 
 function setCameraWorldPose(worldPosition,worldQuaternion){
+  // Convert the requested world orientation into a body-relative head yaw and
+  // pitch so remote-player look replication remains consistent while seated.
+  playerBody.updateWorldMatrix(true,false);
+  const bodyInverse=playerBody.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const relative=bodyInverse.multiply(worldQuaternion.clone());
+  const lookEuler=new THREE.Euler().setFromQuaternion(relative,'YXZ');
+  rotateCameraYaw(lookEuler.y-lookYawPivot.rotation.y);
+  pitchPivot.rotation.x=THREE.MathUtils.clamp(lookEuler.x,-MAX_PITCH,MAX_PITCH);
+  pitchPivot.rotation.y=0;pitchPivot.rotation.z=0;
+  camera.rotation.set(0,0,0);
+  playerBody.updateWorldMatrix(true,true);
   const parent=camera.parent;
   if(parent){
     parent.updateWorldMatrix(true,false);
-    const parentQuaternion=parent.getWorldQuaternion(new THREE.Quaternion()).invert();
     camera.position.copy(parent.worldToLocal(worldPosition.clone()));
-    camera.quaternion.copy(parentQuaternion.multiply(worldQuaternion.clone()));
-  }else{
-    camera.position.copy(worldPosition);
-    camera.quaternion.copy(worldQuaternion);
-  }
+  }else camera.position.copy(worldPosition);
   camera.updateMatrixWorld(true);
 }
 function getStaffMonitorFrontView(maxDistance=4.8){
@@ -3106,13 +3132,13 @@ function dropStockCrate(){
   camera.updateMatrixWorld(true);
   worldMapRoot.updateMatrixWorld(true);
   const forward=new THREE.Vector3(0,0,-1)
-    .applyAxisAngle(new THREE.Vector3(0,1,0),playerBody.rotation.y);
+    .applyAxisAngle(new THREE.Vector3(0,1,0),getViewYaw());
   const dropWorld=playerBody.position.clone().addScaledVector(forward,1.05);
   dropWorld.y=playerBody.position.y+0.012;
   camera.remove(root);
   worldMapRoot.add(root);
   root.position.copy(worldMapRoot.worldToLocal(dropWorld));
-  root.rotation.set(0,playerBody.rotation.y,0);
+  root.rotation.set(0,getViewYaw(),0);
   root.scale.setScalar(1);
   root.updateMatrixWorld(true);
   const crateWorld=root.getWorldPosition(new THREE.Vector3());
@@ -3196,12 +3222,12 @@ function throwEmptyCrateIntoTrash(){
   worldMapRoot.add(root);
   root.position.copy(worldMapRoot.worldToLocal(startWorld.clone()));
   root.scale.setScalar(0.43);
-  root.rotation.set(0,playerBody.rotation.y,0);
+  root.rotation.set(0,getViewYaw(),0);
   const targetWorld=bin.point.clone();
   targetWorld.y+=0.62;
   const targetLocal=worldMapRoot.worldToLocal(targetWorld);
   markPlayerNetworkAction('trash-crate',0.48);
-  trashTosses.push({root,start:root.position.clone(),end:targetLocal,elapsed:0,duration:0.48,yaw:playerBody.rotation.y});
+  trashTosses.push({root,start:root.position.clone(),end:targetLocal,elapsed:0,duration:0.48,yaw:getViewYaw()});
   playerRig.carriedCrate=null;
   playerRig.carriedCrateData=null;
   shiftState.carryingCrate=false;
@@ -3649,6 +3675,7 @@ async function loadPolyMollyScene() {
     }
     playerBody.position.copy(SPAWN_POSITION);
     playerBody.rotation.y=SPAWN_YAW;
+    lookYawPivot.rotation.set(0,0,0);
     pitchPivot.rotation.set(0,0,0);
     // Spawn just outside the real entrance, oriented toward the glass doors.
     if(storePosition) {
@@ -4368,6 +4395,7 @@ function enterPhysicalPosZoom(){
   posZoomReturnState={
     position:playerBody.position.clone(),
     yaw:playerBody.rotation.y,
+    headYaw:lookYawPivot.rotation.y,
     pitch:pitchPivot.rotation.x,
     pivotPosition:pitchPivot.position.clone(),
     cameraPosition:camera.position.clone(),
@@ -4381,6 +4409,7 @@ function enterPhysicalPosZoom(){
   playerBody.position.z=zoomCameraPosition.z;
   pitchPivot.position.y=zoomCameraPosition.y-playerBody.position.y;
   playerBody.rotation.y=Math.atan2(-direction.x,-direction.z);
+  lookYawPivot.rotation.y=0;
   pitchPivot.rotation.x=Math.atan2(direction.y,horizontal);
   camera.position.set(0,0,0);
   camera.rotation.set(0,0,0);
@@ -4398,6 +4427,7 @@ function exitPhysicalPosZoom(relock=true){
   posZoomReturnState=null;
   playerBody.position.copy(saved.position);
   playerBody.rotation.y=saved.yaw;
+  lookYawPivot.rotation.y=saved.headYaw||0;
   pitchPivot.position.copy(saved.pivotPosition);
   pitchPivot.rotation.x=saved.pitch;
   camera.position.copy(saved.cameraPosition);
@@ -4778,7 +4808,7 @@ function updateFlashlightAnimation(delta){
 
 function applyTouchLook(dx,dy) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-  playerBody.rotation.y -= dx * TOUCH_LOOK_SENSITIVITY;
+  rotateCameraYaw(-dx * TOUCH_LOOK_SENSITIVITY);
   pitchPivot.rotation.x = THREE.MathUtils.clamp(
     pitchPivot.rotation.x - dy * TOUCH_LOOK_SENSITIVITY,-MAX_PITCH,MAX_PITCH
   );
@@ -5185,7 +5215,8 @@ function getLocalOnlineActivity(){
     const seatYaw=Math.atan2(-facing.x,-facing.z);
     return {
       activity:'supplier-seat',seated:true,
-      position:seatPosition,yaw:seatYaw,
+      position:seatPosition,yaw:seatYaw,headYaw:0,
+      pitch:new THREE.Euler().setFromQuaternion(seatQuaternion,'YXZ').x,
       seatPosition:{x:seatPosition.x,y:seatPosition.y,z:seatPosition.z},
       seatYaw
     };
@@ -5202,7 +5233,8 @@ function localPlayerState() {
     id: online.peer ? online.peer.id : 'local',
     name: online.playerName || 'Gezgin',
     x: activity.position.x, y: activity.position.y, z: activity.position.z,
-    yaw: activity.yaw, pitch: pitchPivot.rotation.x, flashlight: flashlightOn,
+    yaw:activity.yaw,headYaw:activity.headYaw||0,
+    pitch:activity.pitch??pitchPivot.rotation.x,flashlight:flashlightOn,
     characterId:selectedCharacterId,outfitColor:selectedOutfitColor,
     sprinting:localNetworkLocomotion==='run',animation:localNetworkLocomotion,
     activity:activity.activity,seated:activity.seated,
@@ -5218,7 +5250,8 @@ function snapshotAllPlayers() {
   for (const remote of online.remotePlayers.values()) {
     players.push({
       id:remote.id, name:remote.name, x:remote.target.x, y:remote.target.y, z:remote.target.z,
-      yaw:remote.targetYaw, pitch:remote.targetPitch, flashlight:remote.flashlightOn,
+      yaw:remote.targetYaw,headYaw:remote.targetHeadYaw,
+      pitch:remote.targetPitch,flashlight:remote.flashlightOn,
       characterId:remote.characterId,outfitColor:remote.outfitColor,sprinting:remote.sprinting,
       carryingCrate:remote.carryingCrate,carryingProduct:remote.carryingProduct,
       carriedProductKind:remote.carriedProductKind,action:remote.actionPacket||null,
@@ -5257,7 +5290,8 @@ function disposeRemoteAvatar(remote){
     remote[key]=null;
   }
   if(remote.avatar)remote.group.remove(remote.avatar);
-  remote.avatar=null;remote.mixer=null;remote.actions={};remote.currentAction=null;remote.head=null;
+  remote.avatar=null;remote.mixer=null;remote.actions={};remote.currentAction=null;
+  remote.head=null;remote.headLookOffset?.identity();
   if(remote.fallbackVisual){
     remote.fallbackVisual.traverse(node=>{
       if(node.isMesh){
@@ -5688,7 +5722,8 @@ function createRemotePlayer(state) {
     flashlightVisual:null,scannerVisual:null,carryingCrate:false,carryingProduct:false,carriedProductKind:null,
     action:null,actionToken:0,actionPacket:null,actionProgress:0,
     target:new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0),
-    targetYaw:Number(state.yaw)||0,targetPitch:Number(state.pitch)||0,
+    targetYaw:Number(state.yaw)||0,targetHeadYaw:Number(state.headYaw)||0,
+    targetPitch:Number(state.pitch)||0,headLookOffset:new THREE.Quaternion(),
     flashlightOn:Boolean(state.flashlight),remoteLamp,lastSeen:performance.now()
   };
   buildRemoteAvatar(remote,state);
@@ -6104,7 +6139,20 @@ function smoothRemotePlayers(delta) {
     syncRemoteHeldItems(remote);
     updateRemoteHeldPropTransforms(remote);
     // Apply look pitch after the animation mixer so the selected rig keeps it.
-    if(remote.head)remote.head.rotation.x+=(remote.targetPitch-remote.head.rotation.x)*blend;
+    if(remote.head){
+      // Remove the prior frame's additive offset before sampling the animation
+      // pose, then smoothly apply replicated horizontal and vertical head look.
+      const offset=remote.headLookOffset||new THREE.Quaternion();
+      remote.head.quaternion.multiply(offset.clone().invert());
+      const targetOffset=new THREE.Quaternion().setFromEuler(new THREE.Euler(
+        -THREE.MathUtils.clamp(remote.targetPitch,-MAX_HEAD_PITCH,MAX_HEAD_PITCH),
+        THREE.MathUtils.clamp(remote.targetHeadYaw,-MAX_HEAD_YAW,MAX_HEAD_YAW),
+        0,'YXZ'
+      ));
+      offset.slerp(targetOffset,1-Math.exp(-delta*13));
+      remote.head.quaternion.multiply(offset);
+      remote.headLookOffset=offset;
+    }
     if(remote.flashlightVisual)
       remote.remoteLamp.position.copy(remote.flashlightVisual.position).add(new THREE.Vector3(0,0.05,-0.12));
     else remote.remoteLamp.position.set(0,1.48,-0.28);
@@ -6269,6 +6317,10 @@ function animate() {
     playerBody.position.z=THREE.MathUtils.clamp(playerBody.position.z,playBounds.minZ,playBounds.maxZ);
     resolvePlayerCollision(previousX,previousZ);
     const moved=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ)>0.0005;
+    if(moved){
+      playerBody.rotation.y=getViewYaw();
+      lookYawPivot.rotation.y=0;
+    }
     frameMoving=moved;frameSprinting=sprinting;
     localNetworkLocomotion=moved?(sprinting?'run':'walk'):'idle';
     if(moved){
