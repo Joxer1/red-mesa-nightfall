@@ -2132,7 +2132,7 @@ function applyStaffCourierPose(){
     poseBone('leftLeg',0.24*crouch,0,0);
     poseBone('rightLeg',0.24*crouch,0,0);
   }
-  courier.position.y=rig.baseY-0.075*crouch;
+  // Keep the soles planted on the floor; the crouch comes from hips, spine and knees.
 }
 function loadTruckCargo(truck,kinds){
   const slots=[];
@@ -2144,12 +2144,17 @@ function loadTruckCargo(truck,kinds){
     const parcel=createCourierParcel(index,kind);
     const slot=slots[index%slots.length];
     const layer=Math.floor(index/slots.length);
-    parcel.position.set(slot[0],0.67+layer*0.35,slot[1]);
+    // The pickup bed floor is at local Y=0.50 in the GLB.
+    parcel.position.set(slot[0],0.505+layer*0.35,slot[1]);
     parcel.rotation.y=((index%3)-1)*0.035;
     truck.add(parcel);
     cargo.push(parcel);
   });
   truck.updateMatrixWorld(true);
+  window.__RED_MESA_DELIVERY__={
+    orderedCount:kinds.length,truckBedCount:cargo.length,
+    tailgate:'closed',courierCarry:'two-hand rig'
+  };
   return cargo;
 }
 function setStaffCourierAnimation(name){
@@ -2355,6 +2360,10 @@ function updateStaffDelivery(delta){
       state.truck.updateMatrixWorld(true);
       state.timer=0;
       state.tailgateTarget=1;
+      if(window.__RED_MESA_DELIVERY__){
+        window.__RED_MESA_DELIVERY__.truckBedCount=state.truckCargoItems.length;
+        window.__RED_MESA_DELIVERY__.tailgate='opening';
+      }
       staffGarageDoor.open=true;staffGarageDoor.target=1;
       setStaffGarageDoorCollision(false);
       state.phase='garage_opening';
@@ -2422,6 +2431,10 @@ function updateStaffDelivery(delta){
         state.dropProps.push(parcel);
         state.parcel=null;
         state.delivered++;
+        if(window.__RED_MESA_DELIVERY__){
+          window.__RED_MESA_DELIVERY__.truckBedCount=state.truckCargoItems.length;
+          window.__RED_MESA_DELIVERY__.delivered=state.delivered;
+        }
         playGameSound('place');
         showStaffSupplyNotice('KOLİ '+state.delivered+' / '+state.total+' · YERE DİKKATLİCE BIRAKILDI');
       }
