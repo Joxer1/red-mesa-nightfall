@@ -1,3 +1,4 @@
+import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=2';
 // Lane geometry follows the authored road tiles and two sample lane offsets.
 export function stationRoadPlan(layout) {
   const items=layout?.items||[];
@@ -39,17 +40,33 @@ function turnTick(car,plan,dt,merging=false){
   if(t===1){car.phase=merging?'cruise':'waiting';car.age=0;}
 }
 export function newHighwayState(){
-  return {clock:0,nextWest:2,nextEast:4,westTrips:0,eastTrips:0,serial:0,sequence:0,queue:[],cars:[],horn:null,shout:null,lastQueueHorn:-Infinity};
+  return {clock:0,nextWest:2,nextEast:4,westTrips:0,eastTrips:0,serial:0,sequence:0,queue:[],cars:[],horn:null,shout:null,voiceTurns:{blocked:0,glare:0,queue:0},lastQueueHorn:-Infinity};
 }
 function horn(state,car,repeat,kind){
   state.horn={id:++state.sequence,x:car.x,z:car.z,repeat,...(kind?{kind}:null)};
 }
 // Timing is in host simulation seconds and the whole reaction is mirrored.
 const comicDuration=2.45,hornDuration=.98,comicContact=1.72,plainContact=.27;
-export const QUEUE_MELTDOWN={wait:43,contact:.72,yell:1.03,duration:1.94};
+export const QUEUE_MELTDOWN={wait:43,contact:.72,yell:1.03,duration:2.93};
 
 export const ROAD_RAGE=Object.freeze({warning:.55,anger:2.10,horn:.28,shout:.78,departure:2.04,duration:2.59});
-const ragePhrase='Siktir git, yolumu aç!';
+// Pick on the host, not on each client: one key identifies both the recorded line and caption.
+const DRIVER_LINES=Object.freeze({
+  blocked:['Önümden çekilir misin?','Hadi, yolu aç!','Yolun ortasında durma!'],
+  glare:['Uzunları kapat!','Gözümü aldın!','Kıs şu farları!'],
+  queue:['Bu sıra niye ilerlemiyor?','Daha çok bekler miyiz?','Hadi ama, sıra bizde!']
+});
+export function trafficDriverLine(key){
+  if(typeof key!=='string')return null;
+  const match=/^(blocked|glare|queue)-([1-3])$/.exec(key);
+  return match?.[0]===key?DRIVER_LINES[match[1]][Number(match[2])-1]:null;
+}
+function driverShout(state,car,reaction,context){
+  const cycle=state.voiceTurns[context]++;
+  const key=context+'-'+(1+cycle%DRIVER_LINES[context].length);
+  reaction.lineKey=key;
+  state.shout={id:++state.sequence,x:car.x,z:car.z,key};
+}
 export function frontBlockingPlayer(car,actors,distance=4.6){
   const dx=Math.sin(car.yaw),dz=Math.cos(car.yaw);
   let best=null;
@@ -109,7 +126,7 @@ function roadBlockTick(state,car,dt,target){
     const angry=r.kind==='road-rage',contact=angry?ROAD_RAGE.horn:.18;
     if(previous<contact&&r.elapsed>=contact)horn(state,car,r.repeat,angry?'road-rage':'road-warning');
     if(angry&&previous<shout&&r.elapsed>=shout)
-      state.shout={id:++state.sequence,x:car.x,z:car.z};
+      driverShout(state,car,r,r.glare?'glare':car.phase==='waiting'?'queue':'blocked');
     if(r.elapsed>=(angry?duration:.86))car.reaction=null;
     if(angry&&!r.glare&&r.elapsed<departure)return true;
   }
@@ -157,7 +174,7 @@ export function queueDriverFrame(reaction){
       bonk:-.19*ramp(.04,.28)*(1-ramp(.28,.42))+ramp(.35,contact)*(1-ramp(contact+.075,1.04)),
       hornPress:ramp(contact-.035,contact)*(1-ramp(contact+.065,contact+.17)),
       stars:ramp(contact-.025,contact+.024)*(1-ramp(.94,1.20)),
-      yell:ramp(yell-.04,yell+.08)*(1-ramp(1.43,1.67))
+      yell:ramp(yell-.04,yell+.08)*(1-ramp(2.51,2.78))
     };
   }
   const contact=isComic?comicContact:plainContact;
@@ -184,6 +201,7 @@ function tickDriverReaction(state,car,dt,actors,moving){
     if(current)reaction.target=current;
   }
   if(before<contact&&reaction.elapsed>=contact)horn(state,car,reaction.repeat,tantrum?'meltdown':null);
+  if(tantrum&&before<QUEUE_MELTDOWN.yell&&reaction.elapsed>=QUEUE_MELTDOWN.yell)driverShout(state,car,reaction,'queue');
   if(reaction.elapsed>=(tantrum?QUEUE_MELTDOWN.duration:comic?comicDuration:hornDuration))car.reaction=null;
 }
 function spawnLane(state,plan,direction,random){
@@ -333,7 +351,6 @@ export function buildRoadExtension(THREE,root,model,plan){
 }
 
 function playMeltdown(audio,start,volume){
-  // An exaggerated toy-vowel sound, not an actual recording of someone yelling.
   const thump=audio.createOscillator(),thumpGain=audio.createGain();
   thump.type='sine';thump.frequency.setValueAtTime(182,start);
   thump.frequency.exponentialRampToValueAtTime(56,start+.104);
@@ -342,20 +359,6 @@ function playMeltdown(audio,start,volume){
   thump.connect(thumpGain);thumpGain.connect(audio.destination);
   thump.start(start);thump.stop(start+.14);
   thump.onended=()=>{thump.disconnect();thumpGain.disconnect();};
-  const yellAt=start+QUEUE_MELTDOWN.yell-QUEUE_MELTDOWN.contact;
-  const yell=audio.createOscillator(),yellGain=audio.createGain(),formant=audio.createBiquadFilter();
-  yell.type='sawtooth';
-  yell.frequency.setValueAtTime(293,yellAt);
-  yell.frequency.exponentialRampToValueAtTime(473,yellAt+.12);
-  yell.frequency.exponentialRampToValueAtTime(224,yellAt+.49);
-  formant.type='bandpass';formant.frequency.value=1020;formant.Q.value=1.2;
-  yellGain.gain.setValueAtTime(.0001,yellAt);
-  yellGain.gain.linearRampToValueAtTime(volume*.62,yellAt+.065);
-  yellGain.gain.linearRampToValueAtTime(volume*.42,yellAt+.22);
-  yellGain.gain.exponentialRampToValueAtTime(.0001,yellAt+.49);
-  yell.connect(formant);formant.connect(yellGain);yellGain.connect(audio.destination);
-  yell.start(yellAt);yell.stop(yellAt+.50);
-  yell.onended=()=>{yell.disconnect();formant.disconnect();yellGain.disconnect();};
 }
 
 function playHorn(audio,listener,event){
@@ -380,32 +383,42 @@ function playHorn(audio,listener,event){
   }
 }
 
-const rantAudioUrl='./assets/police-open/road-driver-rant.ogg';
-let rantBytes=null;
+const TRAFFIC_VOICE_RANGE=24;
+const rantBytes=new Map();
 const rantAudioBuffers=new WeakMap();
-function warmRant(){
-  if(!rantBytes&&typeof fetch==='function')rantBytes=fetch(rantAudioUrl)
-    .then(r=>r.ok?r.arrayBuffer():null).catch(()=>null);
+function warmRant(key){
+  if(trafficDriverLine(key)&&!rantBytes.has(key)&&typeof fetch==='function'){
+    const url=new URL(`./assets/police-open/traffic-voices/${key}.mp3`,import.meta.url);
+    rantBytes.set(key,fetch(url).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null));
+  }
+  return rantBytes.get(key);
 }
-function playRant(audio,listener,event){
-  if(!audio||audio.state!=='running')return;
+function warmTrafficAudio(){
+  for(const [context,lines] of Object.entries(DRIVER_LINES))
+    for(let i=1;i<=lines.length;i++)warmRant(context+'-'+i);
+}
+function playRant(audio,listener,event,activeVoices){
+  if(!audio||audio.state!=='running'||!npcVoiceEnabled()||!trafficDriverLine(event.key))return;
   const distance=listener?Math.hypot(listener.x-event.x,listener.z-event.z):12;
-  if(distance>30)return;
-  warmRant();
-  if(!rantAudioBuffers.has(audio))rantAudioBuffers.set(audio,
-    rantBytes?.then(bytes=>bytes?audio.decodeAudioData(bytes.slice(0)):null).catch(()=>null));
+  if(distance>TRAFFIC_VOICE_RANGE)return;
+  const bytes=warmRant(event.key);
+  if(!bytes)return;
+  if(!rantAudioBuffers.has(audio))rantAudioBuffers.set(audio,new Map());
+  const cache=rantAudioBuffers.get(audio);
+  if(!cache.has(event.key))cache.set(event.key,bytes.then(data=>data?audio.decodeAudioData(data.slice(0)):null).catch(()=>null));
   const start=audio.currentTime;
-  void rantAudioBuffers.get(audio)?.then(buffer=>{
-    if(!buffer||audio.state!=='running'||audio.currentTime-start>.92)return;
+  void cache.get(event.key).then(buffer=>{
+    if(!buffer||audio.state!=='running'||!npcVoiceEnabled()||audio.currentTime-start>.75)return;
     const player=audio.createBufferSource(),gain=audio.createGain();
     player.buffer=buffer;
     gain.gain.value=.46/(1+(distance/10)**2);
     player.connect(gain);gain.connect(audio.destination);
+    activeVoices.add(player);
+    player.onended=()=>{activeVoices.delete(player);player.disconnect();gain.disconnect();};
     player.start();
-    player.onended=()=>{player.disconnect();gain.disconnect();};
   });
 }
-function createRageCaption(T){
+function createRageCaption(T,text){
   if(typeof document==='undefined')return null;
   const canvas=document.createElement('canvas');
   canvas.width=540;canvas.height=100;
@@ -414,7 +427,7 @@ function createRageCaption(T){
   ctx.fillStyle='rgba(20,13,10,.92)';ctx.fillRect(10,10,520,68);
   ctx.strokeStyle='#e9b675';ctx.lineWidth=3;ctx.strokeRect(10,10,520,68);
   ctx.fillStyle='#ffdeb0';ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.font='bold 32px sans-serif';ctx.fillText(ragePhrase,270,45);
+  ctx.font='bold 32px sans-serif';ctx.fillText(text,270,45,490);
   ctx.beginPath();ctx.moveTo(251,77);ctx.lineTo(285,77);ctx.lineTo(271,90);ctx.closePath();ctx.fill();
   const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
   return new T.SpriteMaterial({map,transparent:true,depthWrite:false,toneMapped:false});
@@ -424,7 +437,8 @@ function createRageCaption(T){
 export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     makeVisitor,getAudioContext=()=>null,getListener=()=>null,isBlocked=()=>false}) {
   const state=newHighwayState(), pool=new Map(), slots=new Map();
-  let data=highwaySnapshot(state),remote=false,remoteInitialized=false,lastHorn=0,lastShout=0,rageCaption=null;
+  let data=highwaySnapshot(state),remote=false,remoteInitialized=false,lastHorn=0,lastShout=0,audioWarmed=false;
+  const rageCaptions=new Map(),activeVoices=new Set();
   const waitingVisitors=[];
   const lampGeo=new THREE.BoxGeometry(.27,.105,.036);
   const lampFront=new THREE.MeshBasicMaterial({color:0xffe6ad});
@@ -483,7 +497,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
   function playNewShout(event){
     if(!event||event.id<=lastShout)return;
     lastShout=event.id;
-    playRant(getAudioContext(),getListener(),event);
+    playRant(getAudioContext(),getListener(),event,activeVoices);
   }
   function drawRoadRage(entry,target,frame){
     const rage=target.reaction?.kind==='road-rage';
@@ -512,23 +526,32 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       body.userData.arm.rotation.set(-.52*frame.hornArm,0,-1.58*frame.flip);
     }
     if(entry.caption)entry.caption.visible=false;
-    if(rage&&frame.elapsed>=ROAD_RAGE.shout&&frame.elapsed<ROAD_RAGE.duration){
+    const lineKey=target.reaction?.lineKey,text=trafficDriverLine(lineKey);
+    if(text){
       const listener=getListener();
-      if(!listener||Math.hypot(target.x-listener.x,target.z-listener.z)>19)return;
-      rageCaption??=createRageCaption(THREE);
-      if(!rageCaption)return;
+      const distance=listener?Math.hypot(target.x-listener.x,target.z-listener.z):Infinity;
+      if(distance>TRAFFIC_VOICE_RANGE)return;
+      if(!rageCaptions.has(lineKey))rageCaptions.set(lineKey,createRageCaption(THREE,text));
+      const material=rageCaptions.get(lineKey);
+      if(!material)return;
       if(!entry.caption){
-        entry.caption=new THREE.Sprite(rageCaption);
+        entry.caption=new THREE.Sprite(material);
         entry.caption.name='Angry driver dialogue';
         entry.caption.position.set(-.48,2.28,0);
         object.add(entry.caption);
       }
+      entry.caption.material=material;
       const bob=1+.035*Math.sin(frame.elapsed*21)*(frame.rage||0);
-      entry.caption.scale.set(3.3*bob,.62*bob,1);
+      const size=bob*Math.min(1,Math.max(.35,distance/6));
+      entry.caption.scale.set(2.78*size,.52*size,1);
       entry.caption.visible=true;
     }
   }
   function visual(dt=0){
+    if(!npcVoiceEnabled()&&activeVoices.size){
+      for(const player of activeVoices){try{player.stop();}catch{}}
+      activeVoices.clear();
+    }
     const seen=new Set();
     waitingVisitors.length=0;
     for(const target of data.cars){
@@ -571,14 +594,15 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
   }
   return {
     tick(dt,actors,highBeam){
-      warmRant();
+      if(!audioWarmed&&npcVoiceEnabled()){warmTrafficAudio();audioWarmed=true;}
       if(remote){lastHorn=state.sequence;lastShout=state.sequence;remote=false;}
       stepHighway(state,plan,dt,Math.random,isBlocked,actors,highBeam);
       data=highwaySnapshot(state);playNewHorn(data.horn);playNewShout(data.shout);visual();
     },
     sync(packet){
       if(!Array.isArray(packet?.cars))return;
-      warmRant();remote=true;data=packet;
+      if(!audioWarmed&&npcVoiceEnabled()){warmTrafficAudio();audioWarmed=true;}
+      remote=true;data=packet;
       if(remoteInitialized){playNewHorn(packet.horn);playNewShout(packet.shout);}
       else {if(packet.horn)lastHorn=packet.horn.id;if(packet.shout)lastShout=packet.shout.id;}
       remoteInitialized=true;

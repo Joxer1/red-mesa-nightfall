@@ -298,8 +298,9 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   }
   function houseDoorControl(){
     if(!houseModel)return null;
-    return {position:doorPosition,open:!doorClosed,
+    return {position:doorPosition,open:!doorClosed,normal:{x:0,z:1},
       handle:side=>doorPivot.localToWorld(new THREE.Vector3(DOOR_WIDTH-.20,1.02,.108*side)),
+      insideAt:position=>position.z<doorPosition.z,
       sideAt:position=>position.z>=doorPosition.z?1:-1,
       blocksClosing:position=>Math.abs(position.x-doorPosition.x)<DOOR_WIDTH*.66&&Math.abs(position.z-doorPosition.z)<.54};
   }

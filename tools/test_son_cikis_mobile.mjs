@@ -78,9 +78,9 @@ test('phone controls and compact text are scoped and keep accessible touch targe
   assert.match(page,/aria-controls="shift-hud-content" aria-expanded="false"/);
   assert.match(page,/#shift-hud\.shift-hud-collapsed #shift-hud-content\{display:none/);
   assert.match(style,/mobile-game #game-hud-dock \.hud-dock-toggle\{min-height:44px/);
-  const prompt=scriptFunction('useMobilePrompt','function setShiftHudText');
-  assert.equal(prompt('[ E ] KASAYI KULLAN'),'KASAYI KULLAN');
-  assert.equal(prompt('Pompa hazır'),'Pompa hazır');
+  assert.match(style,/mobile-game :is\(#prompt,#red-car-instruments\)\{max-width:48vw;font-size:10px/);
+  assert.match(page,/#prompt,#red-car-instruments\{[^}]*pointer-events:none/);
+  assert.match(page,/id="menu-control-help"/);
 });
 
 test('touch movement falls back correctly when coalesced events are absent or empty',()=>{

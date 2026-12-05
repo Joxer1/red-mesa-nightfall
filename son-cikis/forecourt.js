@@ -1,10 +1,10 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=road-rage1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=traffic-voice2';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=cockpit1';
-import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=cockpit2';
+import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=2';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines,freshFuelConversation} from './fuel-service.mjs?v=fuel-dialogue1';
 import {createFuelCustomerCar,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=fuel-dialogue1';
 
@@ -35,7 +35,7 @@ function sedan(model, color) {
     mesh.position.set(x,y,z);
     car.add(mesh);return mesh;
   };
-  box(0,.63,0,1.85,.65,4.4,color);
+  box(0,.63,0,1.85,.65,4.4,color).name='Solid car body fallback';
   box(0,1.12,-.1,1.55,.52,2.05,0x34464a).name='Opaque car cabin fallback';
   for (const x of [-.91,.91]) for (const z of [-1.35,1.35]) box(x,.34,z,.22,.61,.69,0x17191a);
   for (const x of [-.64,.64]) box(x,.72,2.21,.34,.17,.04,0xffe3ae);

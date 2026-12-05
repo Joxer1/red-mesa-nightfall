@@ -46,6 +46,45 @@ export function manualDoorFrame(kind,now,move){
   const swing=easeContact((t-.22)/.56);
   return {t,hand,progress:move.open?swing:1-swing};
 }
+// Use the closed frame's normal, not the rotating leaf, to reliably
+// keep the player's feet on the side from which they took the handle.
+export function manualDoorRetreat(start,center,normal,side,blocked=()=>false){
+  if(![start?.x,start?.z,center?.x,center?.z,normal?.x,normal?.z].every(Number.isFinite)
+      || ![1,-1].includes(side))return null;
+  const length=Math.hypot(normal.x,normal.z);
+  if(length<.001)return null;
+  const nx=normal.x/length*side,nz=normal.z/length*side;
+  const depth=(start.x-center.x)*nx+(start.z-center.z)*nz;
+  if(depth<-.018||depth>1.75)return null;
+  const clearDepth=.55;
+  const retreat=Math.max(.34,.65-depth);
+  for(const distance of [retreat,Math.max(.19,clearDepth-depth)]){
+    const x=start.x+nx*distance,z=start.z+nz*distance;
+    // Sample the whole foot path. A blocked start can still escape the frame
+    // if only the first samples are in the same contact margin.
+    let escaped=false,safe=true;
+    for(let i=1;i<=12;i++){
+      const t=i/12,obstacle=blocked(start.x+(x-start.x)*t,start.z+(z-start.z)*t);
+      if(!obstacle)escaped=true;
+      else if(escaped||t>.60){safe=false;break;}
+    }
+    if(safe&&escaped&&depth+distance>=clearDepth)
+      return {x0:start.x,z0:start.z,x1:x,z1:z};
+  }
+  return null;
+}
+export function manualDoorRetreatFrame(path,t){
+  if(!path||!Number.isFinite(t))return null;
+  const progress=easeContact((t-.18)/.48);
+  return {x:path.x0+(path.x1-path.x0)*progress,z:path.z0+(path.z1-path.z0)*progress,
+    moving:t>.18&&t<.66};
+}
+function readDoorRetreat(value){
+  if(!value||![value.x0,value.z0,value.x1,value.z1].every(n=>Number.isFinite(n)&&Math.abs(n)<2000))return null;
+  const distance=Math.hypot(value.x1-value.x0,value.z1-value.z0);
+  if(distance<.12||distance>.74)return null;
+  return {x0:value.x0,z0:value.z0,x1:value.x1,z1:value.z1};
+}
 export function readManualDoorMoves(packet,previous,now){
   const accepted={};
   for(const kind of MANUAL_DOORS){
@@ -63,6 +102,8 @@ export function readManualDoorMoves(packet,previous,now){
       continue;
     }
     accepted[kind]={id:row.id,actor:row.actor,open:row.open,side:row.side,at:now-row.elapsed};
+    const retreat=kind!=='garage'&&!row.open?readDoorRetreat(row.retreat):null;
+    if(retreat)accepted[kind].retreat=retreat;
   }
   return accepted;
 }
