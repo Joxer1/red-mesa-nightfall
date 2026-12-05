@@ -508,8 +508,7 @@ const playerRig={
 const firstPersonHands={
   root:new THREE.Group(),leftAnchor:new THREE.Group(),rightAnchor:new THREE.Group(),
   sleeveMaterial:null,skinMaterial:null,scannerRoot:null,scannerBeam:null,scanPulseUntil:0,
-  leftArm:null,rightArm:null,flashlightRoot:null,flashlightProgress:0,flashlightTarget:0,
-  flashlightBaseLeftArm:null,flashlightBaseLeftAnchor:null,
+  leftArm:null,rightArm:null,flashlightRoot:null,flashlightProgress:0,
   crateCarryProgress:0,crateCarryTarget:0,inventoryAction:null,queuedE:0,
   networkAction:null,networkActionSeq:0
 };
@@ -529,7 +528,6 @@ function initializeFirstPersonHands(){
   };
   firstPersonHands.leftArm=addArm(-0.48,-0.58);
   firstPersonHands.rightArm=addArm(0.48,0.58);
-  firstPersonHands.flashlightBaseLeftArm=firstPersonHands.leftArm.position.clone();
   const addHand=(anchor)=>{
     const palm=new THREE.Mesh(new THREE.BoxGeometry(0.15,0.085,0.17),firstPersonHands.skinMaterial);
     palm.castShadow=true;palm.receiveShadow=true;anchor.add(palm);
@@ -542,8 +540,7 @@ function initializeFirstPersonHands(){
     thumb.position.set(0.09,0.005,-0.035);
     thumb.rotation.z=-0.35;thumb.castShadow=true;anchor.add(thumb);
   };
-  firstPersonHands.leftAnchor.position.set(-0.34,-0.37,-0.78);
-  firstPersonHands.flashlightBaseLeftAnchor=firstPersonHands.leftAnchor.position.clone();
+  firstPersonHands.leftAnchor.position.set(-0.31,-0.73,-0.43);
   firstPersonHands.rightAnchor.position.set(0.34,-0.37,-0.78);
   firstPersonHands.root.add(firstPersonHands.leftAnchor,firstPersonHands.rightAnchor);
   addHand(firstPersonHands.leftAnchor);
@@ -593,8 +590,8 @@ function initializeFirstPersonHands(){
   const torchSwitch=new THREE.Mesh(new THREE.BoxGeometry(0.045,0.018,0.055),
     new THREE.MeshStandardMaterial({color:0xc3a15c,roughness:0.52,metalness:0.35}));
   torchSwitch.position.set(0,0.052,0.04);torch.add(torchSwitch);
-  torch.position.set(0,-0.48,0.02);
-  torch.rotation.set(0.10,0.02,0.18);
+  torch.position.set(0,-0.025,-0.055);
+  torch.rotation.set(0.02,-0.08,0.08);
   torch.visible=false;
   firstPersonHands.leftAnchor.add(torch);
   firstPersonHands.flashlightRoot=torch;
@@ -3203,7 +3200,6 @@ function pickUpStockCrate(){
   markPlayerNetworkAction('lift-crate',0.48);
   if(flashlightOn){
     flashlightOn=false;
-    firstPersonHands.flashlightTarget=0;
     const torchButton=document.getElementById('mobile-flashlight');
     if(torchButton){torchButton.classList.remove('pressed');torchButton.textContent='FENER';}
   }
@@ -3988,16 +3984,9 @@ function updateFirstPersonInventoryAnimation(delta){
   const crateT=hands.crateCarryProgress;
   const smooth=t=>t*t*(3-2*t);
 
-  const restLeft=new THREE.Vector3(-0.34,-0.37,-0.78);
   const restRight=new THREE.Vector3(0.34,-0.37,-0.78);
-  // The carton is supported by the left hand only. Keep the right hand
-  // free to reach into its open top and remove products.
-  const holdLeft=new THREE.Vector3(-0.74,-0.43,-1.00);
-  const holdRight=restRight.clone();
-  const leftTarget=restLeft.clone().lerp(holdLeft,crateT);
-  const rightHold=restRight.clone();
+  const rightHold=restRight;
   const rightTarget=rightHold.clone();
-  let leftRotation=THREE.MathUtils.lerp(0.02,-0.04,crateT);
   let rightRotation=0.02;
 
   const action=hands.inventoryAction;
@@ -4033,22 +4022,10 @@ function updateFirstPersonInventoryAnimation(delta){
   }
 
   const follow=1-Math.exp(-delta*15);
-  hands.leftAnchor.position.lerp(leftTarget,follow);
+  updateLeftHandPose(delta,crateT);
   hands.rightAnchor.position.lerp(rightTarget,follow);
-  hands.leftAnchor.rotation.z+=(leftRotation-hands.leftAnchor.rotation.z)*follow;
   hands.rightAnchor.rotation.z+=(rightRotation-hands.rightAnchor.rotation.z)*follow;
 
-  if(hands.leftArm){
-    const armTarget=new THREE.Vector3(
-      THREE.MathUtils.lerp(-0.48,-0.62,crateT),
-      THREE.MathUtils.lerp(-0.63,-0.51,crateT),
-      THREE.MathUtils.lerp(-0.66,-0.84,crateT)
-    );
-    hands.leftArm.position.lerp(armTarget,follow);
-    hands.leftArm.rotation.z+=(
-      THREE.MathUtils.lerp(-0.58,-0.42,crateT)-hands.leftArm.rotation.z
-    )*follow;
-  }
   if(hands.rightArm){
     const reachT=action?.type==='pickup'
       ?(action.elapsed/action.duration<0.48?smooth(action.elapsed/action.duration/0.48):1-smooth((action.elapsed/action.duration-0.48)/0.52))
@@ -4883,7 +4860,6 @@ function toggleFlashlight() {
   }
   flashlightOn=!flashlightOn;
   markPlayerNetworkAction(flashlightOn?'flashlight-draw':'flashlight-stow',0.34);
-  firstPersonHands.flashlightTarget=flashlightOn?1:0;
   const button=document.getElementById('mobile-flashlight');
   if(button){
     button.classList.toggle('pressed',flashlightOn);
@@ -4891,61 +4867,37 @@ function toggleFlashlight() {
   }
   playGameSound('switch');
 }
-function updateFlashlightAnimation(delta){
+// All positions are in the camera rig. Solve the sleeve from the same wrist
+// used by the palm and torch so reversing a transition cannot separate them.
+const handPocket=new THREE.Vector3(-0.31,-0.73,-0.43);
+const handHoldingLight=new THREE.Vector3(-0.34,-0.37,-0.78);
+const handHoldingCarton=new THREE.Vector3(-0.74,-0.43,-1.00);
+const loweredElbow=new THREE.Vector3(-0.50,-0.96,-0.23);
+const raisedElbow=new THREE.Vector3(-0.51,-0.88,-0.39);
+const cartonElbow=new THREE.Vector3(-0.56,-0.77,-0.56);
+const elbowPosition=new THREE.Vector3(),sleeveDirection=new THREE.Vector3();
+const sleeveAxis=new THREE.Vector3(0,1,0);
+function updateLeftHandPose(delta,crateT){
   const hands=firstPersonHands;
-  if(!hands.flashlightRoot || !hands.leftAnchor)return;
-  if(shiftState.carryingCrate || shiftState.carryingBox){
-    hands.flashlightTarget=0;
-    hands.flashlightProgress=0;
-    hands.flashlightRoot.visible=false;
-    flashlight.intensity=0;
-    return;
-  }
-  const blend=1-Math.exp(-delta*6.8);
-  hands.flashlightProgress+=(hands.flashlightTarget-hands.flashlightProgress)*blend;
-  if(Math.abs(hands.flashlightProgress-hands.flashlightTarget)<0.001)
-    hands.flashlightProgress=hands.flashlightTarget;
-  const t=THREE.MathUtils.clamp(hands.flashlightProgress,0,1);
-  const eased=t*t*(3-2*t);
+  const occupied=shiftState.carryingCrate || shiftState.carryingBox;
+  const step=delta/0.34;
+  hands.flashlightProgress=flashlightOn && !occupied
+    ? Math.min(1,hands.flashlightProgress+step)
+    : Math.max(0,hands.flashlightProgress-step);
+  const t=hands.flashlightProgress;
+  const grip=t*t*(3-2*t);
+  const wrist=hands.leftAnchor;
+  wrist.position.lerpVectors(handPocket,handHoldingLight,grip).lerp(handHoldingCarton,crateT);
+  wrist.rotation.set(0,0,-0.04*crateT);
 
-  // The left wrist and sleeve move down to the jacket pocket before the torch
-  // disappears; drawing reverses that same motion and brings it into the palm.
-  const readyHand=hands.flashlightBaseLeftAnchor||new THREE.Vector3(-0.34,-0.37,-0.78);
-  const pocketHand=new THREE.Vector3(-0.31,-0.70,-0.39);
-  hands.leftAnchor.position.lerpVectors(pocketHand,readyHand,eased);
-  // Keep the flashlight wrist neutral at the end of the transition. The old
-  // hard-coded offsets left a permanent wrist twist after repeated toggles.
-  hands.leftAnchor.rotation.set(
-    THREE.MathUtils.lerp(0.24,0,eased),
-    THREE.MathUtils.lerp(-0.10,0,eased),
-    THREE.MathUtils.lerp(0.32,0,eased)
-  );
-  if(hands.leftArm){
-    const base=hands.flashlightBaseLeftArm||new THREE.Vector3(-0.48,-0.63,-0.66);
-    hands.leftArm.position.set(
-      base.x,
-      THREE.MathUtils.lerp(-0.72,base.y,eased),
-      THREE.MathUtils.lerp(-0.43,base.z,eased)
-    );
-    hands.leftArm.rotation.z=THREE.MathUtils.lerp(-0.30,-0.58,eased);
-  }
-
-  const torch=hands.flashlightRoot;
-  torch.position.set(
-    0,
-    THREE.MathUtils.lerp(-0.30,-0.025,eased),
-    THREE.MathUtils.lerp(0.13,-0.105,eased)
-  );
-  torch.rotation.set(
-    THREE.MathUtils.lerp(0.38,0.02,eased),
-    THREE.MathUtils.lerp(0.02,-0.08,eased),
-    THREE.MathUtils.lerp(0.28,0.08,eased)
-  );
-  torch.scale.setScalar(THREE.MathUtils.lerp(0.62,1,eased));
-  torch.visible=eased>0.42;
-  const lightT=THREE.MathUtils.clamp((eased-0.58)/0.42,0,1);
-  const lightEase=lightT*lightT*(3-2*lightT);
-  flashlight.intensity=45*lightEase;
+  elbowPosition.lerpVectors(loweredElbow,raisedElbow,grip).lerp(cartonElbow,crateT);
+  sleeveDirection.subVectors(wrist.position,elbowPosition);
+  const sleeve=hands.leftArm;
+  sleeve.position.lerpVectors(elbowPosition,wrist.position,0.5);
+  sleeve.scale.y=sleeveDirection.length()/sleeve.geometry.parameters.height;
+  sleeve.quaternion.setFromUnitVectors(sleeveAxis,sleeveDirection.normalize());
+  hands.flashlightRoot.visible=t>0 && !occupied;
+  flashlight.intensity=occupied?0:45*grip;
 }
 
 function applyTouchLook(dx,dy) {
@@ -5942,9 +5894,11 @@ function setRemoteBonePose(remote,key,x=0,y=0,z=0,weight=1){
   bone.quaternion.slerp(target,weight);
 }
 function getRemoteFlashlightPoseWeight(remote){
-  // Keep the arm pose active for the whole draw/stow transition. The hand
-  // target itself moves between the pocket and raised-light positions below.
-  if(remote?.action?.type==='flashlight-draw'||remote?.action?.type==='flashlight-stow')return 1;
+  // Return control to the underlying idle or walk clip as the torch is lowered.
+  const progress=THREE.MathUtils.clamp(remote.actionProgress||0,0,1);
+  const grip=progress*progress*(3-2*progress);
+  if(remote.action?.type==='flashlight-stow')return 1-grip;
+  if(remote.action?.type==='flashlight-draw')return grip;
   return remote?.flashlightOn?1:0;
 }
 function aimRemoteBoneToward(remote,key,childKey,targetModelDirection,weight=1){
@@ -6789,7 +6743,7 @@ function smoothRemotePlayers(delta) {
       remote.actionProgress=THREE.MathUtils.clamp(
         (performance.now()-remote.action.startedAt)/(remote.action.duration*1000),0,1
       );
-      if(remote.actionProgress>=1.08)remote.action=null;
+      if(remote.actionProgress>=1)remote.action=null;
     }else remote.actionProgress=0;
     applyRemotePlayerPose(remote);
     syncRemoteHeldItems(remote);
@@ -7107,7 +7061,6 @@ function animate() {
     updateFirstPersonCamera(delta,frameMoving,frameSprinting);
   }
   updateFirstPersonInventoryAnimation(delta);
-  updateFlashlightAnimation(delta);
   if(!gameActive && characterPreviewRenderer && characterPreviewScene){
     if(characterPreviewMixer)characterPreviewMixer.update(delta);
     if(characterPreviewModel)characterPreviewModel.rotation.y+=delta*0.12;
