@@ -1765,6 +1765,7 @@ function enterStaffMonitorZoom(){
     position:startPosition.clone(),quaternion:startQuaternion.clone(),fov:camera.fov
   };
   staffMonitorZoomActive=true;
+  markPlayerNetworkAction('sit-down',0.58);
   if(!isTouchDevice() && controls.isLocked)controls.unlock();
 
   // Sit the player on the office chair: eye height is aligned with the chair
@@ -1795,6 +1796,7 @@ function exitStaffMonitorZoom(relock=true){
   if(!staffMonitorZoomActive || !staffMonitorZoomReturn)return;
   const saved=staffMonitorZoomReturn;
   staffMonitorZoomActive=false;
+  markPlayerNetworkAction('stand-up',0.48);
   staffMonitorZoomReturn=null;
   staffMonitorZoomView=null;
   staffMonitorSeatTransition=null;
@@ -4369,6 +4371,7 @@ function enterPhysicalPosZoom(){
   };
   controls.unlock();
   posZoomActive=true;
+  markPlayerNetworkAction('use-pos',0.42);
   playerBody.position.x=zoomCameraPosition.x;
   playerBody.position.z=zoomCameraPosition.z;
   pitchPivot.position.y=zoomCameraPosition.y-playerBody.position.y;
@@ -4386,6 +4389,7 @@ function exitPhysicalPosZoom(relock=true){
   if(!posZoomActive || !posZoomReturnState)return;
   const saved=posZoomReturnState;
   posZoomActive=false;
+  markPlayerNetworkAction('leave-pos',0.34);
   posZoomReturnState=null;
   playerBody.position.copy(saved.position);
   playerBody.rotation.y=saved.yaw;
@@ -4850,6 +4854,7 @@ const online = {
   roomCode: '', isHost: false, ready: false, playerName: '', lastSend: 0
 };
 const MAX_PLAYERS = 4;
+let localNetworkLocomotion='idle';
 let lastSharedStockSignature='';
 const roomStatus = document.getElementById('room-status');
 const netHud = document.getElementById('net-hud');
@@ -5162,14 +5167,35 @@ function applySharedWorldState(world){
   updateShiftHud();
 }
 
+function getLocalOnlineActivity(){
+  if(staffMonitorZoomActive && staffRoomMonitor?.chair){
+    const seatPosition=staffRoomMonitor.chair.getWorldPosition(new THREE.Vector3());
+    const seatQuaternion=staffRoomMonitor.chair.getWorldQuaternion(new THREE.Quaternion());
+    const seatYaw=new THREE.Euler().setFromQuaternion(seatQuaternion,'YXZ').y;
+    return {
+      activity:'supplier-seat',seated:true,
+      position:seatPosition,yaw:seatYaw,
+      seatPosition:{x:seatPosition.x,y:seatPosition.y,z:seatPosition.z},
+      seatYaw
+    };
+  }
+  return {
+    activity:posZoomActive?'pos-terminal':'standing',
+    seated:false,position:playerBody.position,
+    yaw:playerBody.rotation.y,seatPosition:null,seatYaw:null
+  };
+}
 function localPlayerState() {
+  const activity=getLocalOnlineActivity();
   return {
     id: online.peer ? online.peer.id : 'local',
     name: online.playerName || 'Gezgin',
-    x: playerBody.position.x, y: playerBody.position.y, z: playerBody.position.z,
-    yaw: playerBody.rotation.y, pitch: pitchPivot.rotation.x, flashlight: flashlightOn,
+    x: activity.position.x, y: activity.position.y, z: activity.position.z,
+    yaw: activity.yaw, pitch: pitchPivot.rotation.x, flashlight: flashlightOn,
     characterId:selectedCharacterId,outfitColor:selectedOutfitColor,
-    sprinting:Boolean(keys.ShiftLeft||keys.ShiftRight||mobileSprint),
+    sprinting:localNetworkLocomotion==='run',animation:localNetworkLocomotion,
+    activity:activity.activity,seated:activity.seated,
+    seatPosition:activity.seatPosition,seatYaw:activity.seatYaw,
     carryingCrate:Boolean(shiftState.carryingCrate),
     carryingProduct:Boolean(shiftState.carryingBox),
     carriedProductKind:playerRig.carriedProductKind||null,
@@ -5184,7 +5210,9 @@ function snapshotAllPlayers() {
       yaw:remote.targetYaw, pitch:remote.targetPitch, flashlight:remote.flashlightOn,
       characterId:remote.characterId,outfitColor:remote.outfitColor,sprinting:remote.sprinting,
       carryingCrate:remote.carryingCrate,carryingProduct:remote.carryingProduct,
-      carriedProductKind:remote.carriedProductKind,action:remote.actionPacket||null
+      carriedProductKind:remote.carriedProductKind,action:remote.actionPacket||null,
+      animation:remote.animation,activity:remote.activity,seated:remote.seated,
+      seatPosition:remote.seatPosition,seatYaw:remote.seatYaw
     });
   }
   return players;
@@ -5266,6 +5294,16 @@ function buildRemoteAvatar(remote,state){
     avatar.traverse(node=>{if(node.isBone)boneMap.set(normalizeBone(node.name),node);});
     const findBone=aliases=>aliases.map(name=>boneMap.get(name)).find(Boolean)||null;
     remote.bones={
+      hips:findBone(['hips','pelvis']),
+      spine:findBone(['spine','spine0']),
+      spine1:findBone(['spine1','spine01','chest']),
+      spine2:findBone(['spine2','spine02','upperchest']),
+      leftUpLeg:findBone(['leftupleg','uplegl','leftthigh','thighl']),
+      rightUpLeg:findBone(['rightupleg','uplegr','rightthigh','thighr']),
+      leftLeg:findBone(['leftleg','lowerlegl','leftshin','shinl']),
+      rightLeg:findBone(['rightleg','lowerlegr','rightshin','shinr']),
+      leftFoot:findBone(['leftfoot','footl','footleft']),
+      rightFoot:findBone(['rightfoot','footr','footright']),
       leftShoulder:findBone(['leftshoulder','shoulderl','leftclavicle','claviclel']),
       leftArm:findBone(['leftarm','upperarml','leftupperarm','armupperl']),
       leftForeArm:findBone(['leftforearm','lowerarml','leftlowerarm','forearml']),
@@ -5413,7 +5451,9 @@ function applyRemotePlayerPose(remote){
   const progress=remote.actionProgress||0;
   const carrying=remote.carryingCrate;
   const holdingProduct=remote.carryingProduct;
-  const active=carrying||holdingProduct||remote.flashlightOn||
+  const seated=THREE.MathUtils.clamp(remote.seatBlend||0,0,1);
+  const posUse=remote.activity==='pos-terminal'?1:0;
+  const active=carrying||holdingProduct||remote.flashlightOn||seated>0.001||posUse>0||
     Boolean(action && progress<1);
   if(!remote.bones)return;
   if(!active){
@@ -5432,6 +5472,25 @@ function applyRemotePlayerPose(remote){
   const drop=(action?.type==='drop-crate'||action?.type==='trash-crate')?progress:0;
   const leftCarry=carrying?lift:0;
   const rightCarry=carrying?lift*0.20:0;
+  if(seated>0.001){
+    setRemoteBonePose(remote,'hips',0.10,0,0,seated);
+    setRemoteBonePose(remote,'spine',-0.10,0,0,seated);
+    setRemoteBonePose(remote,'spine1',-0.08,0,0,seated);
+    setRemoteBonePose(remote,'spine2',-0.04,0,0,seated);
+    setRemoteBonePose(remote,'leftUpLeg',-1.18,0,0,seated);
+    setRemoteBonePose(remote,'rightUpLeg',-1.18,0,0,seated);
+    setRemoteBonePose(remote,'leftLeg',1.48,0,0,seated);
+    setRemoteBonePose(remote,'rightLeg',1.48,0,0,seated);
+    setRemoteBonePose(remote,'leftFoot',-0.20,0,0,seated);
+    setRemoteBonePose(remote,'rightFoot',-0.20,0,0,seated);
+    setRemoteBonePose(remote,'leftArm',0,-0.22,0.05,seated);
+    setRemoteBonePose(remote,'rightArm',0,0.22,-0.05,seated);
+  }
+  if(posUse>0){
+    setRemoteBonePose(remote,'spine',0.10,0,0,0.28);
+    setRemoteBonePose(remote,'leftArm',0,-0.22,0.08,0.32);
+    setRemoteBonePose(remote,'rightArm',0,0.22,-0.08,0.32);
+  }
   const lightDraw=action?.type==='flashlight-draw'?progress:0;
   const lightStow=action?.type==='flashlight-stow'?1-progress:0;
   const lightPose=remote.flashlightOn?1:Math.max(lightDraw,lightStow);
@@ -5451,9 +5510,16 @@ function applyRemotePlayerPose(remote){
 }
 function setRemotePlayerAnimation(remote,name){
   if(!remote?.mixer)return;
-  const next=remote.actions[name]||remote.actions.idle;
-  if(!next || remote.currentAction===next)return;
-  next.reset();next.setEffectiveWeight(1);next.fadeIn(0.16).play();
+  const next=remote.actions[name]||remote.actions.idle||
+    remote.actions.walk||remote.actions.run||Object.values(remote.actions)[0];
+  if(!next)return;
+  if(remote.currentAction===next){
+    next.enabled=true;next.setEffectiveWeight(1);next.setEffectiveTimeScale(1);
+    if(!next.isRunning())next.play();
+    return;
+  }
+  next.reset();next.enabled=true;next.setEffectiveWeight(1);next.setEffectiveTimeScale(1);
+  next.fadeIn(0.16).play();
   if(remote.currentAction)remote.currentAction.fadeOut(0.16);
   remote.currentAction=next;
 }
@@ -5470,6 +5536,7 @@ function createRemotePlayer(state) {
   const remote={
     id:state.id,name:state.name||'Gezgin',group,nameSprite,head:null,avatar:null,mixer:null,
     actions:{},currentAction:null,fallbackVisual:null,characterId:null,outfitColor:null,sprinting:false,
+    animation:'idle',activity:'standing',seated:false,seatBlend:0,seatPosition:null,seatYaw:null,
     bones:null,restBones:null,hasProceduralPose:false,carryCrateVisual:null,heldProduct:null,
     flashlightVisual:null,scannerVisual:null,carryingCrate:false,carryingProduct:false,carriedProductKind:null,
     action:null,actionToken:0,actionPacket:null,actionProgress:0,
@@ -5492,8 +5559,18 @@ function updateRemotePlayer(state) {
   if(remote.characterId!==incomingId || remote.outfitColor!==incomingColor)
     buildRemoteAvatar(remote,state);
   remote.name=String(state.name||remote.name||'Gezgin').slice(0,16);
-  remote.target.set(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0);
-  remote.targetYaw=Number(state.yaw)||0;
+  remote.animation=['idle','walk','run'].includes(state.animation)?state.animation:
+    (state.sprinting?'run':'idle');
+  remote.activity=String(state.activity||'standing');
+  remote.seated=Boolean(state.seated);
+  remote.seatPosition=state.seatPosition && Number.isFinite(state.seatPosition.x)
+    ?new THREE.Vector3(state.seatPosition.x,state.seatPosition.y,state.seatPosition.z):null;
+  remote.seatYaw=Number.isFinite(Number(state.seatYaw))?Number(state.seatYaw):Number(state.yaw)||0;
+  const posePosition=remote.seated && remote.seatPosition
+    ?remote.seatPosition
+    :new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0);
+  remote.target.copy(posePosition);
+  remote.targetYaw=remote.seated?remote.seatYaw:(Number(state.yaw)||0);
   remote.targetPitch=THREE.MathUtils.clamp(Number(state.pitch)||0,-MAX_PITCH,MAX_PITCH);
   remote.flashlightOn=Boolean(state.flashlight);
   remote.sprinting=Boolean(state.sprinting);
@@ -5808,12 +5885,12 @@ function sendOnlineState(now) {
 function smoothRemotePlayers(delta) {
   const blend=1-Math.exp(-delta*14);
   for(const remote of online.remotePlayers.values()){
-    const distance=remote.group.position.distanceTo(remote.target);
     remote.group.position.lerp(remote.target,blend);
     const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
     remote.group.rotation.y+=yawDelta*blend;
-    const moving=distance>0.006;
-    setRemotePlayerAnimation(remote,moving?(remote.sprinting?'run':'walk'):'idle');
+    const desiredSeatBlend=remote.seated?1:0;
+    remote.seatBlend+=(desiredSeatBlend-remote.seatBlend)*(1-Math.exp(-delta*5.5));
+    setRemotePlayerAnimation(remote,remote.seated?'idle':remote.animation||'idle');
     if(remote.mixer)remote.mixer.update(delta);
     if(remote.action){
       remote.actionProgress=THREE.MathUtils.clamp(
@@ -5987,6 +6064,7 @@ function animate() {
     resolvePlayerCollision(previousX,previousZ);
     const moved=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ)>0.0005;
     frameMoving=moved;frameSprinting=sprinting;
+    localNetworkLocomotion=moved?(sprinting?'run':'walk'):'idle';
     if(moved){
       footstepDistance+=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ);
       const stepLength=sprinting?2.75:1.95;
@@ -6003,6 +6081,7 @@ function animate() {
     updateStaffGarageDoor(delta);
     applyStoreDoorCollision();
   } else {
+    localNetworkLocomotion='idle';
     updatePlayerRig(delta,false,false);
   }
 
