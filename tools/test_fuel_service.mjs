@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {customerFuelSale,customerFuelAction,tickCustomerFuel,releaseCustomerPump,nextCustomerPump,CUSTOMER_FUEL_PRICE} from '../son-cikis/fuel-service.mjs';
+import {customerFuelSale,customerFuelAction,tickCustomerFuel,releaseCustomerPump,nextCustomerPump,nextFuelDriverIndex,CUSTOMER_FUEL_PRICE} from '../son-cikis/fuel-service.mjs';
 function waiting(){
   const s=customerFuelSale();
   tickCustomerFuel(s,3,()=>.5);
@@ -68,4 +68,19 @@ test('each mapped pump gets a turn, parked players reserve their bay, and no fre
   assert.equal(nextCustomerPump(ids,'pump-b1',id=>id!=='pump-a1'),'pump-b2');
   tickCustomerFuel(state,12,()=>.5,last=>nextCustomerPump(ids,last,()=>false));
   assert.equal(state.phase,'idle');
+});
+
+test('random driver selection is stored with the sale and avoids immediate repeats',()=>{
+  assert.equal(nextFuelDriverIndex(-1,()=>0),0);
+  assert.equal(nextFuelDriverIndex(-1,()=>.999),3);
+  for(let current=0;current<4;current++){
+    const next=[0,.4,.95].map(r=>nextFuelDriverIndex(current,()=>r));
+    assert.equal(new Set(next).size,3);
+    assert.ok(next.every(i=>i>=0&&i<4&&i!==current));
+  }
+  const sale=customerFuelSale();tickCustomerFuel(sale,3,()=>.5);
+  const snap=JSON.parse(JSON.stringify(sale));
+  assert.equal(snap.driverIndex,2);
+  sale.phase='idle';tickCustomerFuel(sale,12,()=>.5);
+  assert.notEqual(sale.driverIndex,snap.driverIndex);
 });

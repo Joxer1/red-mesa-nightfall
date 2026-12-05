@@ -1,8 +1,8 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=2';
-import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump} from './fuel-service.mjs?v=all-pumps';
-import {createFuelCustomerCar} from './fuel-customer-car.mjs?v=1';
+import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump} from './fuel-service.mjs?v=fuel-driver-choice1';
+import {createFuelCustomerCar,fuelWindowInteraction} from './fuel-customer-car.mjs?v=kenney-window';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
@@ -334,7 +334,7 @@ function createMobileRadioMedia(){
   }catch{return null;}
 }
 
-export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, mobile=false}) {
+export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, mobile=false}) {
   const items = new Map(layout.items.map(item => [item.id,item]));
   const at = id => new THREE.Vector3().fromArray(items.get(id).position);
   const bay = at('bay-patio-0'), adjacent = at('bay-patio-1');
@@ -378,7 +378,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   const headlights = new THREE.SpotLight(0xffe5ac,110,38,.4,.65,1.25);
   headlights.position.set(0,.8,2.2);
   headlights.target.position.set(0,.02,22);
-  const customerCar=createFuelCustomerCar(THREE),visitor=customerCar.root;
+  const customerCar=createFuelCustomerCar(THREE,{getCharacters:getFuelCharacters}),visitor=customerCar.root;
   root.add(owner,visitor);
   positionOnRoute(owner,drive,1);
   visitor.visible = false;
@@ -428,7 +428,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     const localPump=visitor.worldToLocal(stop.pump.clone());
     const side=Math.sign(localPump.x||-1);
     cap.copy(visitor.localToWorld(new THREE.Vector3(side*.95,.76,-1.32)));
-    windowPoint.copy(visitor.localToWorld(new THREE.Vector3(-.96,1.26,.34)));
+    windowPoint.copy(visitor.localToWorld(new THREE.Vector3(...fuelWindowInteraction)));
     Object.assign(visitorBlock,{x:stop.dock.x,z:stop.dock.z,...redCarExtent(visitor.rotation.y)});
     nozzleToTank.copy(cap).sub(rack).setY(0).normalize();
     capYaw=Math.atan2(-nozzleToTank.x,-nozzleToTank.z);
@@ -485,7 +485,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     }
   }
   function updateServiceVisual(now){
-    customerCar.update(docked(),sale.id,sale.windowAge,sale.speechLeft>0);
+    customerCar.update(docked(),sale.id,sale.windowAge,sale.speechLeft>0,sale.driverIndex);
     if(sale.nozzle==='tank'){
       nozzle.position.copy(cap).addScaledVector(nozzleToTank,-.27);
       nozzle.rotation.set(-.08,capYaw,0);

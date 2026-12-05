@@ -1,7 +1,7 @@
 // Customer pump rules; the room host owns this state.
 export const CUSTOMER_FUEL_PRICE=6;
 const flow=3, targetHoldTime=30;
-export const customerFuelSale=()=>({phase:'idle',id:0,time:0,litres:0,request:0,nozzle:'rack',operator:null,amount:0,complete:false,pumpId:null,orderKnown:false,windowAge:0,speechLeft:0});
+export const customerFuelSale=()=>({phase:'idle',id:0,time:0,litres:0,request:0,nozzle:'rack',operator:null,amount:0,complete:false,pumpId:null,orderKnown:false,windowAge:0,speechLeft:0,driverIndex:-1});
 export function customerFuelAction(s,{id,actor,action,location,litres}){
   if(!actor||id!==s.id||!['waiting','filled'].includes(s.phase))return 'stale';
   if(action==='talk'&&location==='window'&&s.phase==='waiting'){s.orderKnown=true;s.speechLeft=2.5;s.time=0;return 'ok';}
@@ -40,13 +40,19 @@ export function nextCustomerPump(ids,previous,isFree){
   for(let i=1;i<=ids.length;i++){const id=ids[(start+i)%ids.length];if(isFree(id))return id;}
   return null;
 }
+export function nextFuelDriverIndex(previous,random=Math.random){
+  const avoid=Number.isInteger(previous)&&previous>=0&&previous<4;
+  const pick=Math.min(avoid?2:3,Math.max(0,Math.floor(random()*(avoid?3:4))));
+  return avoid&&pick>=previous?pick+1:pick;
+}
 export function tickCustomerFuel(s,dt,random=Math.random,selectPump=()=> 'pump-b1'){
   const elapsed=Math.max(0,dt);s.time+=elapsed;
   if(['waiting','filling','filled'].includes(s.phase))s.windowAge+=elapsed;
   s.speechLeft=Math.max(0,s.speechLeft-elapsed);
   if(s.phase==='idle'&&s.time>=(s.id?11:2)){
     const pumpId=selectPump(s.pumpId);if(!pumpId)return null;
-    Object.assign(s,customerFuelSale(),{phase:'arriving',id:s.id+1,pumpId,request:8+Math.floor(random()*9)});
+    const request=8+Math.floor(random()*9),driverIndex=nextFuelDriverIndex(s.driverIndex,random);
+    Object.assign(s,customerFuelSale(),{phase:'arriving',id:s.id+1,pumpId,request,driverIndex});
   }else if(s.phase==='arriving'&&s.time>=8){
     s.phase='waiting';s.time=0;return {arrived:true};
   }else if(s.phase==='filling'){
