@@ -63,7 +63,7 @@ jobs:
           PY
           node --check /tmp/red-mesa-son-cikis.mjs
           node --check son-cikis/forecourt.js
-          node --test tools/test_remote_footwear.mjs tools/test_son_cikis_startup.mjs tools/test_son_cikis_mobile.mjs tools/test_mobile_intro_audio.mjs tools/test_remote_interactions.mjs
+          node --test tools/test_remote_footwear.mjs tools/test_son_cikis_startup.mjs tools/test_son_cikis_mobile.mjs tools/test_mobile_intro_audio.mjs tools/test_remote_interactions.mjs tools/test_player_car.mjs
           python3 - <<'PY'
           import re
           from pathlib import Path
@@ -389,7 +389,7 @@ jobs:
           License text: https://creativecommons.org/publicdomain/zero/1.0/
           The sounds are bundled here as game effects.
           EOF
-          cp son-cikis/index.html son-cikis/forecourt.js web/son-cikis/
+          cp son-cikis/index.html son-cikis/forecourt.js son-cikis/player-car.mjs web/son-cikis/
           test -f web/son-cikis/assets/polymolly/manifest.json
           test -f web/son-cikis/assets/polymolly/gas-station-diner.json
           test -f web/son-cikis/assets/polymolly/LICENSE.txt

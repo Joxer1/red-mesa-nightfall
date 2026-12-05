@@ -1,0 +1,136 @@
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+const approach=(value,target,step)=>value+clamp(target-value,-step,step);
+const number=value=>typeof value==='number'&&Number.isFinite(value)?value:0;
+const yawDelta=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
+const HALF_WIDTH=.97, HALF_LENGTH=2.25;
+const MAX_FORWARD=17, MAX_REVERSE=6;
+const TIMEOUT=350;
+export const RED_CAR_SEATS=['SÜRÜCÜ','ÖN YOLCU','ARKA SOL','ARKA SAĞ'];
+const seatOffsets=[[.47,.58],[-.47,.58],[.47,-.67],[-.47,-.67]];
+
+export function redCarOffset(pose,x,z){
+  const c=Math.cos(pose.yaw),s=Math.sin(pose.yaw);
+  return {x:pose.x+c*x+s*z,z:pose.z-s*x+c*z};
+}
+export function redCarSeatPosition(pose,seat){
+  return redCarOffset(pose,...seatOffsets[seat]);
+}
+export function redCarNear(pose,pos){
+  if(!pos||!Number.isFinite(pos.x)||!Number.isFinite(pos.z))return false;
+  const dx=pos.x-pose.x,dz=pos.z-pose.z,c=Math.cos(pose.yaw),s=Math.sin(pose.yaw);
+  return Math.hypot(Math.max(0,Math.abs(c*dx-s*dz)-HALF_WIDTH),
+    Math.max(0,Math.abs(s*dx+c*dz)-HALF_LENGTH))<=1.35;
+}
+export function redCarExtent(yaw){
+  const c=Math.abs(Math.cos(yaw)),s=Math.abs(Math.sin(yaw));
+  return {halfX:c*HALF_WIDTH+s*HALF_LENGTH,halfZ:s*HALF_WIDTH+c*HALF_LENGTH};
+}
+export function redCarCollides(pose,bounds,blocks,ignore){
+  const {x,z,yaw}=pose,c=Math.cos(yaw),s=Math.sin(yaw);
+  const {halfX,halfZ}=redCarExtent(yaw);
+  if(bounds&&(x-halfX<bounds.minX||x+halfX>bounds.maxX||z-halfZ<bounds.minZ||z+halfZ>bounds.maxZ))
+    return true;
+  for(const box of blocks){
+    if(box===ignore)continue;
+    const dx=box.x-x,dz=box.z-z,a=box.halfX,b=box.halfZ;
+    if(Math.abs(dx)>=a+halfX||Math.abs(dz)>=b+halfZ)continue;
+    if(Math.abs(dx*c-dz*s)>=HALF_WIDTH+a*Math.abs(c)+b*Math.abs(s))continue;
+    if(Math.abs(dx*s+dz*c)>=HALF_LENGTH+a*Math.abs(s)+b*Math.abs(c))continue;
+    return true;
+  }
+  return false;
+}
+export function redCarExitPosition(pose,seat,isClear){
+  const sign=seat%2===0?1:-1;
+  const row=seat<2?.65:-.72;
+  const candidates=[[sign*1.9,row],[sign*2.4,-row],[-sign*1.9,row],[-sign*2.4,-row],[0,-3.2],[0,3.2]];
+  for(const [x,z] of candidates){
+    const pos=redCarOffset(pose,x,z);
+    if(isClear(pos))return pos;
+  }
+  return null;
+}
+export function createRedCar(park){
+  const pose={x:park.x,z:park.z,yaw:park.yaw,speed:0};
+  const shown={...pose},seats=Array(4).fill(null);
+  let ready=false,control={gas:0,steer:0,brake:false,at:-Infinity};
+  const clearControl=()=>{control={gas:0,steer:0,brake:false,at:-Infinity};};
+  const seatOf=id=>typeof id==='string'&&id?seats.indexOf(id):-1;
+  return {
+    get ready(){return ready;}, pose,shown,seatOf,
+    activate(){ready=true;},
+    near(pos){return ready&&redCarNear(pose,pos);},
+    snapshot(){return {ready,...pose,seats:[...seats]};},
+    sync(packet){
+      if(!packet||![packet.x,packet.z,packet.yaw,packet.speed].every(Number.isFinite)||
+         !Array.isArray(packet.seats)||packet.seats.length!==4)return;
+      ready=packet.ready===true;
+      pose.x=packet.x;pose.z=packet.z;pose.yaw=packet.yaw;pose.speed=packet.speed;
+      for(let i=0;i<4;i++)seats[i]=typeof packet.seats[i]==='string'&&packet.seats[i]?packet.seats[i]:null;
+    },
+    enter(id,position){
+      if(!ready)return 'not-ready';
+      if(seatOf(id)>=0)return 'ok';
+      if(!id||!redCarNear(pose,position))return 'far';
+      if(Math.abs(pose.speed)>.75)return 'moving';
+      const seat=seats.indexOf(null);
+      if(seat<0)return 'full';
+      seats[seat]=id;
+      if(seat===0)clearControl();
+      return 'ok';
+    },
+    leave(id,allowExit){
+      const seat=seatOf(id);
+      if(seat<0)return {status:'ok'};
+      if(Math.abs(pose.speed)>.75)return {status:'moving'};
+      const position=redCarExitPosition(pose,seat,allowExit);
+      if(!position)return {status:'blocked'};
+      this.remove(id);
+      return {status:'ok',position};
+    },
+    remove(id){
+      const seat=seatOf(id);
+      if(seat<0)return;
+      seats[seat]=null;
+      if(seat===0){pose.speed=0;clearControl();}
+    },
+    clear(){
+      seats.fill(null);pose.speed=0;clearControl();
+    },
+    input(id,packet,now){
+      if(!ready||seatOf(id)!==0||!packet)return false;
+      control={gas:clamp(number(packet.gas),-1,1),
+        steer:clamp(number(packet.steer),-1,1),brake:packet.brake===true,at:now};
+      return true;
+    },
+    step(dt,now,bounds,blocks,ignore){
+      if(!ready)return;
+      const active=seats[0]!==null&&now-control.at<=TIMEOUT;
+      const gas=active?control.gas:0,steer=active?control.steer:0;
+      const brake=!active||control.brake;
+      let remaining=clamp(number(dt),0,.15);
+      while(remaining>1e-7){
+        const h=Math.min(remaining,1/60);
+        remaining-=h;
+        const target=brake?0:gas>=0?gas*MAX_FORWARD:gas*MAX_REVERSE;
+        const reversing=pose.speed*target<0;
+        const speed=approach(pose.speed,target,(brake?20:reversing?14:gas?7.5:4)*h);
+        const yaw=pose.yaw+steer*Math.sign(speed)*Math.min(Math.abs(speed)/3,1)*1.24*h;
+        const next={x:pose.x+Math.sin(yaw)*speed*h,z:pose.z+Math.cos(yaw)*speed*h,yaw,speed};
+        if(redCarCollides(next,bounds,blocks,ignore)){
+          // Back out of minor spawn overlaps or a wall without permitting a
+          // turn that sweeps the body through the obstruction.
+          const straight={x:pose.x+Math.sin(pose.yaw)*speed*h,z:pose.z+Math.cos(pose.yaw)*speed*h};
+          if(redCarCollides({...straight,yaw:pose.yaw},bounds,blocks,ignore)){pose.speed=0;break;}
+          Object.assign(pose,straight,{speed});
+        }else Object.assign(pose,next);
+      }
+    },
+    render(dt,guest){
+      const t=guest?1-Math.exp(-18*dt):1;
+      shown.x+=(pose.x-shown.x)*t;shown.z+=(pose.z-shown.z)*t;
+      shown.yaw+=yawDelta(shown.yaw,pose.yaw)*t;shown.speed=pose.speed;
+      return shown;
+    }
+  };
+}
