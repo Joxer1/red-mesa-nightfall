@@ -898,6 +898,10 @@ function nearestShelf() {
   }
   return nearest;
 }
+function hasAvailableShelfSpace(){
+  if(shiftState.stage==='checkout')return false;
+  return shelfInteractionPoints.some(shelf=>(shelf.generatedProducts?.length||0)<PRODUCTS_PER_SHELF);
+}
 function hasActiveCheckoutOrder(){
   return Boolean(
     shiftState.stage==='checkout' &&
@@ -932,9 +936,13 @@ function currentInteractionPrompt() {
     return 'DOLU RAFLAR TAMAMLANDI · BAŞKA BİR RAFA GİT';
   }
   if(shiftState.carryingCrate && playerRig.carriedCrateData){
-    if(playerRig.carriedCrateData.items.length)return '[ E ] KOLİDEN TEK ÜRÜN AL';
-    if(nearestTrashPoint(3.2))return '[ E ] BOŞ KOLİYİ ÇÖPE AT';
-    return 'BOŞ KOLİYİ ÇÖP KUTUSUNA TAŞI';
+    if(playerRig.carriedCrateData.items.length){
+      if(nearestShelf())return '[ E ] KOLİDEN TEK ÜRÜN AL · [ Q ] KOLİYİ YERE BIRAK';
+      if(hasAvailableShelfSpace())return 'BOŞ RAFA YAKLAŞ · [ Q ] KOLİYİ YERE BIRAK';
+      return '[ Q ] KOLİYİ YERE BIRAK';
+    }
+    if(nearestTrashPoint(3.2))return '[ E ] BOŞ KOLİYİ ÇÖPE AT · [ Q ] YERE BIRAK';
+    return '[ Q ] BOŞ KOLİYİ YERE BIRAK';
   }
   if(!shiftState.carryingCrate && !shiftState.carryingBox && shiftState.boxCount>0 && nearestStockCrate())
     return '[ E ] KOLİYİ ELİNE AL · TAŞI';
@@ -971,7 +979,12 @@ function interactWithWorld() {
     interactionToastUntil=performance.now()+1800;return;
   }
   if(shiftState.carryingCrate && playerRig.carriedCrateData){
-    if(playerRig.carriedCrateData.items.length){pickUpStockBox();return;}
+    if(playerRig.carriedCrateData.items.length){
+      if(nearestShelf()){pickUpStockBox();return;}
+      if(!hasAvailableShelfSpace()){dropStockCrate();return;}
+      interactionToastText='Ürün almak için boş rafı olan reyonun yanına git.';
+      interactionToastUntil=performance.now()+1800;return;
+    }
     throwEmptyCrateIntoTrash();return;
   }
   if(!shiftState.carryingCrate && !shiftState.carryingBox && shiftState.boxCount>0 && nearestStockCrate()){
@@ -2163,18 +2176,24 @@ function setupStaffCourierRig(courier){
     leftUpLeg:find(['leftupleg','uplegl','leftthigh','thighl']),
     rightUpLeg:find(['rightupleg','uplegr','rightthigh','thighr']),
     leftLeg:find(['leftleg','lowerlegl','leftshin','shinl']),
-    rightLeg:find(['rightleg','lowerlegr','rightshin','shinr'])
+    rightLeg:find(['rightleg','lowerlegr','rightshin','shinr']),
+    leftFoot:find(['leftfoot','footl','footleft']),
+    rightFoot:find(['rightfoot','footr','footright'])
   };
   if(!bones.leftHand || !bones.rightHand){
     console.warn('Kargocu riginde iki el kemiği bulunamadı:',nodes.map(node=>node.name));
     return null;
   }
-  const rest={};
-  for(const [key,node] of Object.entries(bones))if(node)rest[key]=node.quaternion.clone();
+  const rest={},restPositions={};
+  for(const [key,node] of Object.entries(bones)){
+    if(!node)continue;
+    rest[key]=node.quaternion.clone();
+    restPositions[key]=node.position.clone();
+  }
   const gripAnchor=new THREE.Group();
   gripAnchor.name='Courier two-palm parcel grip';
   courier.add(gripAnchor);
-  const rig={bones,rest,gripAnchor,baseY:courier.position.y,boneCount:nodes.length};
+  const rig={bones,rest,restPositions,gripAnchor,baseY:courier.position.y,boneCount:nodes.length};
   courier.userData.staffCourierRig=rig;
   return rig;
 }
@@ -2236,16 +2255,25 @@ function applyStaffCourierPose(){
     poseBone('rightHand',0,0.02*reach,0.02*reach);
   }
 
+  // Reset the pelvis offset every frame, then lower it slightly as the knees bend.
+  // The player root remains fixed on the floor; this is a body crouch, not a hop.
+  if(rig.bones.hips && rig.restPositions?.hips){
+    rig.bones.hips.position.copy(rig.restPositions.hips);
+    rig.bones.hips.position.y-=0.14*crouch;
+  }
   if(crouch>0){
-    // A clear forward bend with knee flexion; do not lower the character root.
-    poseBone('hips',0.38*crouch,0,0);
-    poseBone('spine',0.24*crouch,0,0);
-    poseBone('spine1',0.14*crouch,0,0);
-    poseBone('spine2',0.07*crouch,0,0);
-    poseBone('leftUpLeg',-0.31*crouch,0,0);
-    poseBone('rightUpLeg',-0.31*crouch,0,0);
-    poseBone('leftLeg',0.62*crouch,0,0);
-    poseBone('rightLeg',0.62*crouch,0,0);
+    // Deep, deliberate delivery squat: a strong waist hinge, bent knees and
+    // counter-rotated feet keep the soles near the floor while the hands lower.
+    poseBone('hips',0.08*crouch,0,0);
+    poseBone('spine',0.56*crouch,0,0);
+    poseBone('spine1',0.30*crouch,0,0);
+    poseBone('spine2',0.12*crouch,0,0);
+    poseBone('leftUpLeg',-0.60*crouch,0,0);
+    poseBone('rightUpLeg',-0.60*crouch,0,0);
+    poseBone('leftLeg',1.18*crouch,0,0);
+    poseBone('rightLeg',1.18*crouch,0,0);
+    poseBone('leftFoot',-0.58*crouch,0,0);
+    poseBone('rightFoot',-0.58*crouch,0,0);
   }
 
   if(carrying || loadingReach>0){
@@ -2668,7 +2696,7 @@ function updateStaffDelivery(delta){
   }
   if(state.phase==='courier_placing'){
     state.timer+=delta;
-    const bendIn=0.52,lowerBox=0.48,standUp=0.56;
+    const bendIn=0.90,lowerBox=0.82,standUp=0.72;
     if(state.timer<bendIn){
       const t=THREE.MathUtils.clamp(state.timer/bendIn,0,1);
       state.crouchProgress=t*t*(3-2*t);
@@ -2679,7 +2707,9 @@ function updateStaffDelivery(delta){
       state.placeProgress=t*t*(3-2*t);
     }else{
       state.placeProgress=1;
-      state.crouchProgress=1-THREE.MathUtils.clamp((state.timer-bendIn-lowerBox)/standUp,0,1);
+      const standT=THREE.MathUtils.clamp((state.timer-bendIn-lowerBox)/standUp,0,1);
+      const standEase=standT*standT*(3-2*standT);
+      state.crouchProgress=1-standEase;
       if(state.parcel){
         const parcel=state.parcel;
         parcel.parent?.remove(parcel);
@@ -2781,12 +2811,64 @@ function pickUpStockCrate(){
   playerRig.carriedCrate=crate.root;
   playerRig.carriedCrateData=crate;
   shiftState.carryingCrate=true;
+  if(flashlightOn){
+    flashlightOn=false;
+    firstPersonHands.flashlightTarget=0;
+    const torchButton=document.getElementById('mobile-flashlight');
+    if(torchButton){torchButton.classList.remove('pressed');torchButton.textContent='FENER';}
+  }
   shiftState.boxCount=Math.max(0,shiftState.boxCount-1);
   updateStaffStockMonitor(true);
   playGameSound('pickup');
   updateShiftHud();
-  interactionToastText='Koli elinde. E ile içinden ürün al; rafın yanında E ile yerleştir.';
+  interactionToastText='Koli elinde. E ile ürün al, Q ile yere bırak; rafın yanında E ile yerleştir.';
   interactionToastUntil=performance.now()+2500;
+}
+function dropStockCrate(){
+  const root=playerRig.carriedCrate;
+  const data=playerRig.carriedCrateData;
+  if(!root || !data || !shiftState.carryingCrate)return false;
+  if(shiftState.carryingBox){
+    interactionToastText='Önce elindeki ürünü rafa yerleştir.';
+    interactionToastUntil=performance.now()+1800;
+    return false;
+  }
+  camera.updateMatrixWorld(true);
+  worldMapRoot.updateMatrixWorld(true);
+  const forward=new THREE.Vector3(0,0,-1)
+    .applyAxisAngle(new THREE.Vector3(0,1,0),playerBody.rotation.y);
+  const dropWorld=playerBody.position.clone().addScaledVector(forward,1.05);
+  dropWorld.y=playerBody.position.y+0.012;
+  camera.remove(root);
+  worldMapRoot.add(root);
+  root.position.copy(worldMapRoot.worldToLocal(dropWorld));
+  root.rotation.set(0,playerBody.rotation.y,0);
+  root.scale.setScalar(1);
+  root.updateMatrixWorld(true);
+  const crateWorld=root.getWorldPosition(new THREE.Vector3());
+  const collider={x:crateWorld.x,z:crateWorld.z,halfX:0.47,halfZ:0.37};
+  const previous=root.userData.stockCollider;
+  if(previous){
+    const oldIndex=collisionBoxes.indexOf(previous);
+    if(oldIndex>=0)collisionBoxes.splice(oldIndex,1);
+  }
+  root.userData.stockCollider=collider;
+  collisionBoxes.push(collider);
+  if(!stockSupplyCrates.includes(data))stockSupplyCrates.push(data);
+  if(!stockSupplyMeshes.includes(root))stockSupplyMeshes.push(root);
+  shiftState.stockCartonKinds.push(data.kind||data.items[0]?.kind||'product-box');
+  shiftState.boxCount+=1;
+  playerRig.carriedCrate=null;
+  playerRig.carriedCrateData=null;
+  shiftState.carryingCrate=false;
+  firstPersonHands.crateCarryTarget=0;
+  firstPersonHands.queuedE=0;
+  updateStaffStockMonitor(true);
+  updateShiftHud();
+  playGameSound('place');
+  interactionToastText='Koli yere bırakıldı. Tekrar almak için yanına gidip E tuşuna bas.';
+  interactionToastUntil=performance.now()+2300;
+  return true;
 }
 function pickUpStockBox(){
   if(firstPersonHands.inventoryAction || !shiftState.carryingCrate ||
@@ -4271,6 +4353,11 @@ function tryInteract() {
   interactWithWorld();
 }
 function toggleFlashlight() {
+  if(shiftState.carryingCrate || shiftState.carryingBox){
+    interactionToastText='KOLİ TAŞIRKEN EL FENERİ KULLANILAMAZ.';
+    interactionToastUntil=performance.now()+1600;
+    return;
+  }
   flashlightOn=!flashlightOn;
   firstPersonHands.flashlightTarget=flashlightOn?1:0;
   const button=document.getElementById('mobile-flashlight');
@@ -4283,6 +4370,13 @@ function toggleFlashlight() {
 function updateFlashlightAnimation(delta){
   const hands=firstPersonHands;
   if(!hands.flashlightRoot || !hands.leftAnchor)return;
+  if(shiftState.carryingCrate || shiftState.carryingBox){
+    hands.flashlightTarget=0;
+    hands.flashlightProgress=0;
+    hands.flashlightRoot.visible=false;
+    flashlight.intensity=0;
+    return;
+  }
   const blend=1-Math.exp(-delta*6.8);
   hands.flashlightProgress+=(hands.flashlightTarget-hands.flashlightProgress)*blend;
   if(Math.abs(hands.flashlightProgress-hands.flashlightTarget)<0.001)
@@ -4746,6 +4840,9 @@ document.addEventListener('keydown', event => {
   keys[event.code]=true;
   if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight'].includes(event.code))event.preventDefault();
   if(event.code==='KeyF' && !event.repeat)toggleFlashlight();
+  if(event.code==='KeyQ' && !event.repeat && shiftState.carryingCrate && !shiftState.carryingBox){
+    event.preventDefault();dropStockCrate();return;
+  }
   if(event.code==='KeyE'){
     const shelfNearby=Boolean(nearestShelf());
     if(firstPersonHands.inventoryAction && shelfNearby){
