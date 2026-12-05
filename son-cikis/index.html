@@ -108,6 +108,8 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 
@@ -571,7 +573,13 @@ const STAFF_SUPPLY_PRODUCTS=[
 ];
 let generatorPosition=null;
 let sceneBounds={minX:Infinity,maxX:-Infinity,minZ:Infinity,maxZ:-Infinity};
-const polyLoader=new GLTFLoader();
+const courierKtx2Loader=new KTX2Loader()
+  .setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/basis/')
+  .detectSupport(renderer);
+const polyLoader=new GLTFLoader()
+  .setKTX2Loader(courierKtx2Loader)
+  .setMeshoptDecoder(MeshoptDecoder);
+const COURIER_MODEL_URL='https://tevy.dev/models/road-worker/v1/lod2.glb';
 
 function rotateLocalPoint(position,rotation,local) {
   const c=Math.cos(rotation),s=Math.sin(rotation);
@@ -2133,26 +2141,72 @@ function createCourierParcel(index=0,kind='product-box'){
 }
 function setupStaffCourierRig(courier){
   if(!courier)return null;
-  const bone=name=>courier.getObjectByName('mixamorig:'+name);
-  const bones={
-    leftShoulder:bone('LeftShoulder'),leftArm:bone('LeftArm'),
-    leftForeArm:bone('LeftForeArm'),leftHand:bone('LeftHand'),
-    rightShoulder:bone('RightShoulder'),rightArm:bone('RightArm'),
-    rightForeArm:bone('RightForeArm'),rightHand:bone('RightHand'),
-    hips:bone('Hips'),spine:bone('Spine'),spine1:bone('Spine1'),spine2:bone('Spine2'),
-    leftUpLeg:bone('LeftUpLeg'),rightUpLeg:bone('RightUpLeg'),
-    leftLeg:bone('LeftLeg'),rightLeg:bone('RightLeg')
+  const nodes=[];
+  courier.traverse(node=>{if(node.isBone)nodes.push(node);});
+  const normalize=name=>String(name||'').toLowerCase()
+    .replace(/^mixamorig:?/,'').replace(/[^a-z0-9]/g,'');
+  const byName=new Map(nodes.map(node=>[normalize(node.name),node]));
+  const find=aliases=>{
+    for(const alias of aliases){
+      const match=byName.get(alias);
+      if(match)return match;
+    }
+    return null;
   };
+  // Supports both the old Mixamo-prefixed courier and the new 56-joint
+  // Tevy humanoid rig (whose stable hand names are hand_L / hand_R).
+  const bones={
+    leftShoulder:find(['leftshoulder','shoulderl','shoulderleft','leftclavicle','claviclel']),
+    leftArm:find(['leftarm','upperarml','leftupperarm','armupperl','upperarmleft']),
+    leftForeArm:find(['leftforearm','lowerarml','leftlowerarm','forearml','armlowerl','lowerarmleft']),
+    leftHand:find(['lefthand','handl','handleft','wristl']),
+    rightShoulder:find(['rightshoulder','shoulderr','shoulderright','rightclavicle','clavicler']),
+    rightArm:find(['rightarm','upperarmr','rightupperarm','armupperr','upperarmright']),
+    rightForeArm:find(['rightforearm','lowerarmr','rightlowerarm','forearmr','armlowerr','lowerarmright']),
+    rightHand:find(['righthand','handr','handright','wristr']),
+    hips:find(['hips','pelvis']),
+    spine:find(['spine','spine0']),
+    spine1:find(['spine1','spine01','chest']),
+    spine2:find(['spine2','spine02','upperchest']),
+    leftUpLeg:find(['leftupleg','uplegl','leftthigh','thighl']),
+    rightUpLeg:find(['rightupleg','uplegr','rightthigh','thighr']),
+    leftLeg:find(['leftleg','lowerlegl','leftshin','shinl']),
+    rightLeg:find(['rightleg','lowerlegr','rightshin','shinr'])
+  };
+  if(!bones.leftHand || !bones.rightHand){
+    console.warn('Kargocu riginde iki el kemiği bulunamadı:',nodes.map(node=>node.name));
+    return null;
+  }
   const rest={};
   for(const [key,node] of Object.entries(bones))if(node)rest[key]=node.quaternion.clone();
-  // The parcel is parented to this live grip anchor, not placed at an
-  // approximate point in front of the courier. Its frame follows both wrists.
   const gripAnchor=new THREE.Group();
   gripAnchor.name='Courier two-palm parcel grip';
   courier.add(gripAnchor);
-  const rig={bones,rest,gripAnchor,baseY:courier.position.y};
+  const rig={bones,rest,gripAnchor,baseY:courier.position.y,boneCount:nodes.length};
   courier.userData.staffCourierRig=rig;
   return rig;
+}
+function updateStaffCourierGripAnchor(courier,rig){
+  if(!courier || !rig?.bones?.leftHand || !rig?.bones?.rightHand)return 0;
+  courier.updateMatrixWorld(true);
+  const left=rig.bones.leftHand.getWorldPosition(new THREE.Vector3());
+  const right=rig.bones.rightHand.getWorldPosition(new THREE.Vector3());
+  const leftLocal=courier.worldToLocal(left.clone());
+  const rightLocal=courier.worldToLocal(right.clone());
+  const across=rightLocal.clone().sub(leftLocal);
+  across.y=0;
+  const handSpan=across.length();
+  if(handSpan<0.08)return 0;
+  across.normalize();
+  if(across.x<0)across.negate();
+  const up=new THREE.Vector3(0,1,0);
+  const forward=new THREE.Vector3().crossVectors(across,up).normalize();
+  const gripMatrix=new THREE.Matrix4().makeBasis(across,up,forward);
+  rig.gripAnchor.quaternion.setFromRotationMatrix(gripMatrix);
+  const middle=leftLocal.add(rightLocal).multiplyScalar(0.5);
+  rig.gripAnchor.position.set(middle.x,middle.y,middle.z-0.015);
+  rig.gripAnchor.updateMatrixWorld(true);
+  return handSpan;
 }
 function applyStaffCourierPose(){
   const state=staffDeliveryState,courier=state.courier;
@@ -2162,7 +2216,7 @@ function applyStaffCourierPose(){
   const loading=state.phase==='courier_loading';
   const placement=state.phase==='courier_placing'?THREE.MathUtils.clamp(state.placeProgress,0,1):0;
   const loadingReach=loading && !carrying
-    ?1-THREE.MathUtils.clamp(state.loadingProgress/0.46,0,1):0;
+    ?THREE.MathUtils.clamp(state.loadingProgress/0.46,0,1):0;
   const crouch=(state.phase==='courier_placing' || loading)
     ?THREE.MathUtils.clamp(state.crouchProgress,0,1):0;
   const poseBone=(key,x=0,y=0,z=0)=>{
@@ -2173,22 +2227,21 @@ function applyStaffCourierPose(){
   };
 
   if(carrying || loadingReach>0){
-    // Trucker GLB arm bones extend along +/-X. These mirrored rotations turn
-    // both arms forward (+Z) and leave the wrists about 41 cm apart around
-    // the 46 cm carton. The previous forearm rotation folded the wrists inward.
-    const reach=loadingReach;
-    const upper=1.25;
-    const lower=0.32;
+    // Arms move from their relaxed pose to the box progressively. Once lifted,
+    // the same pose holds the carton close to the courier while walking.
+    const reach=carrying?1:loadingReach;
+    const upper=1.25*reach;
+    const lower=0.32*reach;
     const drop=placement*0.34;
     const reachTilt=reach*0.12;
-    poseBone('leftShoulder',0,-0.03,0);
-    poseBone('rightShoulder',0,0.03,0);
-    poseBone('leftArm',0,-upper,-0.035-drop*0.35-reachTilt);
-    poseBone('leftForeArm',0,-lower,-0.04-drop*0.65-reachTilt*0.5);
-    poseBone('leftHand',0,-0.02,-0.02);
-    poseBone('rightArm',0,upper,0.035+drop*0.35+reachTilt);
-    poseBone('rightForeArm',0,lower,0.04+drop*0.65+reachTilt*0.5);
-    poseBone('rightHand',0,0.02,0.02);
+    poseBone('leftShoulder',0,-0.03*reach,0);
+    poseBone('rightShoulder',0,0.03*reach,0);
+    poseBone('leftArm',0,-upper,-0.035*reach-drop*0.35-reachTilt);
+    poseBone('leftForeArm',0,-lower,-0.04*reach-drop*0.65-reachTilt*0.5);
+    poseBone('leftHand',0,-0.02*reach,-0.02*reach);
+    poseBone('rightArm',0,upper,0.035*reach+drop*0.35+reachTilt);
+    poseBone('rightForeArm',0,lower,0.04*reach+drop*0.65+reachTilt*0.5);
+    poseBone('rightHand',0,0.02*reach,0.02*reach);
   }
 
   if(crouch>0){
@@ -2203,32 +2256,10 @@ function applyStaffCourierPose(){
     poseBone('rightLeg',0.62*crouch,0,0);
   }
 
-  if(carrying){
-    courier.updateMatrixWorld(true);
-    const left=rig.bones.leftHand?.getWorldPosition(new THREE.Vector3());
-    const right=rig.bones.rightHand?.getWorldPosition(new THREE.Vector3());
-    if(left && right){
-      const leftLocal=courier.worldToLocal(left.clone());
-      const rightLocal=courier.worldToLocal(right.clone());
-      const across=rightLocal.clone().sub(leftLocal);
-      across.y=0;
-      const handSpan=across.length();
-      if(handSpan>0.08){
-        across.normalize();
-        if(across.x<0)across.negate();
-        const up=new THREE.Vector3(0,1,0);
-        const forward=new THREE.Vector3().crossVectors(across,up).normalize();
-        const gripMatrix=new THREE.Matrix4().makeBasis(across,up,forward);
-        rig.gripAnchor.quaternion.setFromRotationMatrix(gripMatrix);
-      }else{
-        rig.gripAnchor.quaternion.identity();
-      }
-      const middle=leftLocal.add(rightLocal).multiplyScalar(0.5);
-      // Anchor origin is the midpoint of the two palms. The carton bottom
-      // sits 17 cm below that point; a tiny rearward offset nests it against
-      // the palms instead of floating out in front of the courier.
-      rig.gripAnchor.position.set(middle.x,middle.y,middle.z-0.035);
-      rig.gripAnchor.updateMatrixWorld(true);
+  if(carrying || loadingReach>0){
+    // Keep the hand anchor live during the reach, before the carton is attached.
+    const handSpan=updateStaffCourierGripAnchor(courier,rig);
+    if(carrying && handSpan>0){
       const cartonGrip=new THREE.Vector3(0,-0.17,0);
       if(loading && state.loadingParcelStartLocal){
         const t=THREE.MathUtils.clamp((state.loadingProgress-0.46)/0.32,0,1);
@@ -2242,7 +2273,6 @@ function applyStaffCourierPose(){
         state.parcel.position.copy(cartonGrip);
       }
       state.parcel.rotation.set(0,0,0);
-      // Match the parcel width to the actual gap between the courier's palms.
       state.parcel.scale.x=THREE.MathUtils.clamp(handSpan/0.46,0.82,1.06);
       courier.updateMatrixWorld(true);
       if(window.__RED_MESA_DELIVERY__){
@@ -2367,10 +2397,12 @@ function beginStaffCourierTrip(){
   staffDepotRoot.updateMatrixWorld(true);
   const parcelWorld=nextParcel.getWorldPosition(new THREE.Vector3());
   const parcelLocal=staffDepotRoot.worldToLocal(parcelWorld.clone());
-  // Stand outside the pickup's passenger-side edge. X=1.20 clears the 1.89 m
-  // tailgate width; Z follows the current carton row, so the courier never
-  // spawns inside the folding tailgate or chassis.
-  const startLocal=new THREE.Vector3(1.20,0.025,parcelLocal.z-0.45);
+  // Approach each carton from its nearest side instead of making the courier
+  // reach across the whole 3-column bed. This keeps the hand-to-carton gap short.
+  const side=parcelLocal.x<0?-1:1;
+  const startLocal=new THREE.Vector3(
+    parcelLocal.x+side*0.62,0.025,parcelLocal.z-0.22
+  );
   const start=staffDepotRoot.localToWorld(startLocal.clone());
   const pickupYaw=staffRoomRotation+Math.atan2(
     parcelLocal.x-startLocal.x,parcelLocal.z-startLocal.z
@@ -2520,6 +2552,9 @@ function updateStaffDelivery(delta){
     if(state.loadingProgress>=0.46 && !state.loadingGrabbed){
       const parcel=state.truckCargoItems.shift();
       if(parcel && state.courier){
+        // Pose the hands at the carton before reparenting it. This prevents the
+        // old root-origin anchor from pulling the parcel across the truck bed.
+        applyStaffCourierPose();
         staffDepotRoot.updateMatrixWorld(true);
         state.courier.updateMatrixWorld(true);
         const worldPosition=parcel.getWorldPosition(new THREE.Vector3());
@@ -2553,10 +2588,12 @@ function updateStaffDelivery(delta){
       ];
       const offset=offsets[state.delivered%offsets.length];
       state.dropPoint=staffDepotPoint(offset[0],0.025,staffRoomDepth*0.68+offset[1]);
-      state.path=[
-        staffDepotPoint(0.72,0.025,staffRoomDepth-0.42),
-        state.dropPoint.clone()
-      ];
+      const stagingPoint=staffDepotPoint(0.72,0.025,staffRoomDepth-0.42);
+      const deliveryDirection=state.dropPoint.clone().sub(stagingPoint);
+      deliveryDirection.y=0;
+      if(deliveryDirection.lengthSq()>0.001)deliveryDirection.normalize();
+      const dropStandPoint=state.dropPoint.clone().addScaledVector(deliveryDirection,-0.46);
+      state.path=[stagingPoint,dropStandPoint];
       state.pathIndex=0;state.phase='courier_to_bay';state.timer=0;
       setStaffCourierAnimation('walk');
       showStaffSupplyNotice('KARGOCU KOLİYİ KASADAN ALDI · İKİ ELİYLE TAŞIYOR');
@@ -2570,6 +2607,8 @@ function updateStaffDelivery(delta){
     const dx=target.x-courier.position.x,dz=target.z-courier.position.z;
     const distance=Math.hypot(dx,dz);
     if(distance<0.16){
+      courier.position.x=target.x;
+      courier.position.z=target.z;
       state.pathIndex++;
       if(state.pathIndex>=state.path.length){
         if(state.phase==='courier_to_bay'){
@@ -2970,8 +3009,12 @@ async function loadPolyMollyScene() {
         return [id,null];
       }
     });
-    const [modelPairs,characterPairs]=await Promise.all([
-      Promise.all(modelPromises),Promise.all(characterPromises)
+    const courierModelPromise=polyLoader.loadAsync(COURIER_MODEL_URL).catch(error=>{
+      console.warn('Yeni low-poly kargocu yüklenemedi; mevcut karakter yedekte tutuluyor:',error);
+      return null;
+    });
+    const [modelPairs,characterPairs,courierModel]=await Promise.all([
+      Promise.all(modelPromises),Promise.all(characterPromises),courierModelPromise
     ]);
     const models=new Map(modelPairs.filter(x=>x[1]));
     try{
@@ -2981,6 +3024,10 @@ async function loadPolyMollyScene() {
       console.warn('CC0 roll-up garage door could not be loaded; using the clean fallback panel:',garageDoorLoadError);
     }
     const characters=new Map(characterPairs.filter(x=>x[1]));
+    if(courierModel){
+      courierModel.scene.name='RED MESA low-poly road courier';
+      characters.set('trucker',courierModel);
+    }
     activeCharacters=characters;activeModels=models;
     populateCharacterSelection(characters);
 
