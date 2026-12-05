@@ -4938,6 +4938,7 @@ function snapshotSharedWorldState(){
       truckRotation:courier.truck?{x:courier.truck.rotation.x,y:courier.truck.rotation.y,z:courier.truck.rotation.z}:null,
       courierPosition:courierPosition?{x:courierPosition.x,y:courierPosition.y,z:courierPosition.z}:null,
       courierRotation:courier.courier?.rotation.y??null,
+      dropPoint:courier.dropPoint?{x:courier.dropPoint.x,y:courier.dropPoint.y,z:courier.dropPoint.z}:null,
       parcelAttached:Boolean(courier.parcel),
       parcelKind:courier.parcel?.userData?.kind||null,
       parcelScaleX:courier.parcel?.scale?.x||1,
@@ -5091,6 +5092,9 @@ function applySharedWorldState(world){
       state.sharedDeliveredCount++;
     }
     state.delivered=hostDelivered;
+    if(delivery.dropPoint)
+      state.dropPoint.set(delivery.dropPoint.x,delivery.dropPoint.y,delivery.dropPoint.z);
+    else if(delivery.dropPoint===null)state.dropPoint=null;
     if(state.truck && delivery.truckPosition){
       state.truck.position.set(delivery.truckPosition.x,delivery.truckPosition.y,delivery.truckPosition.z);
       if(delivery.truckRotation)state.truck.rotation.set(
