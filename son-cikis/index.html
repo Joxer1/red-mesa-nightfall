@@ -6725,23 +6725,21 @@ function applyLocalFirstPersonBodyMask(){
   const avatar=playerRig.model;
   if(!avatar)return;
   avatar.visible=true;
-  // The eye camera sits above the rig's hips. Leaving the hips mesh visible
-  // makes its bib/overall geometry fill the screen when the player looks down.
-  // First-person mode therefore renders only the lower-body pieces plus the
-  // camera-space hands. All meshes remain fully rigged; no bone is scaled.
-  const visibleLowerBody=new Set([
-    'upperlegl','upperlegr',
-    'lowerlegl','lowerlegr',
-    'footl','footr','toel','toer'
+  // Use a deny-list, not an allow-list: character packs name their trouser,
+  // leg and footwear meshes differently. Hiding only the head, upper torso
+  // and duplicate model arms lets every remaining body part render naturally.
+  const hiddenFirstPersonParts=new Set([
+    'head','neck','hips','spine','chest','upperchest',
+    'upperarml','upperarmr','lowerarml','lowerarmr','handl','handr'
   ]);
-  let hidden=0,shown=0;
+  const hiddenNames=[],visibleNames=[];
   for(const [key,part] of (playerRig.bodyMeshes||new Map())){
-    const visible=visibleLowerBody.has(key);
-    part.visible=visible;
-    if(visible)shown++;else hidden++;
+    const hide=hiddenFirstPersonParts.has(key);
+    part.visible=!hide;
+    (hide?hiddenNames:visibleNames).push(key);
   }
-  // Keep a diagnostic count on the avatar for debugging unusual character packs.
-  avatar.userData.firstPersonMeshMask={hidden,shown};
+  // Retain exact runtime mesh names for diagnosis if a character pack changes.
+  avatar.userData.firstPersonMeshMask={hiddenNames,visibleNames};
 }
 function updatePlayerRig(delta,moving,sprinting) {
   if(!playerRig.model)return;
