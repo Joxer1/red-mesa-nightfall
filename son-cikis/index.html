@@ -278,11 +278,11 @@
 #start .menu-menu-status::before{content:"";width:6px;height:6px;border-radius:50%;background:#ffbd74;flex:none}
 #start[data-menu-ready] .menu-menu-status::before{background:#9ecb9a}
 #start #retry-startup{width:auto;flex:none}
-#start .menu-touch,#start .menu-mobile-performance{display:none}
-.mobile-game #start .menu-touch,.mobile-game #start .menu-mobile-performance{display:block}
+#start .menu-touch{display:none}
+.mobile-game #start .menu-touch{display:block}
 .mobile-game #start .menu-keyboard{display:none}
-#start .menu-mobile-performance{border:1px solid var(--menu-line);border-radius:8px;padding:9px 10px;margin:0 0 12px;background:#0e1419}
-#start .menu-mobile-performance [role="status"]{display:block;min-height:1.1em;margin-top:6px;color:var(--menu-muted);font-size:11px}
+#start .menu-graphics-performance{border:1px solid var(--menu-line);border-radius:8px;padding:9px 10px;margin:0 0 12px;background:#0e1419}
+#start .menu-graphics-performance [role="status"]{display:block;min-height:1.1em;margin-top:6px;color:var(--menu-muted);font-size:11px}
 #start .menu-controls{display:grid;gap:8px;margin:0;color:var(--menu-muted);font-size:12px}
 #start .menu-controls div{display:flex;gap:10px;justify-content:space-between;padding-bottom:6px;border-bottom:1px solid #e0b3871e}
 #start .menu-controls div dd{color:var(--menu-ink);margin:0;text-align:right}
@@ -447,9 +447,9 @@
       </section>
       <section class="menu-view" id="menu-view-settings" role="tabpanel" aria-labelledby="menu-tab-settings" hidden>
         <h2>Ayarlar</h2><p class="menu-help">Grafik tercihlerini ve oyun kontrollerini buradan kontrol et.</p>
-        <div class="menu-mobile-performance">
-          <label class="menu-field" for="mobile-performance-mode">Mobil performans</label>
-          <select id="mobile-performance-mode"><option value="auto">Otomatik</option><option value="smooth">Akıcı · 30 FPS</option><option value="quality">Netlik öncelikli</option></select>
+        <div class="menu-graphics-performance">
+          <label class="menu-field" for="mobile-performance-mode">Grafik kalitesi</label>
+          <select id="mobile-performance-mode"><option value="auto">Otomatik</option><option value="low">Düşük</option><option value="medium">Orta</option><option value="high">Yüksek</option></select>
           <span id="mobile-performance-status" role="status" aria-live="polite"></span>
         </div>
         <dl class="menu-controls menu-keyboard"><div><dt>Hareket</dt><dd>W, A, S, D</dd></div><div><dt>Etkileşim</dt><dd>E</dd></div><div><dt>Koş / eğil</dt><dd>Shift / Ctrl</dd></div><div><dt>Menü / kayıt</dt><dd>Esc / K</dd></div></dl>
@@ -609,7 +609,7 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {addStationScenery,planDesertRidges} from './station-scenery.mjs?v=ridge-clearance1';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
-  stepMobileBudget} from './assets/station-scenery/mobile-budget.mjs?v=1';
+  stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
 import {createStationHome} from './station-home.mjs?v=seated-shuttle2';
 import {createBusHeadLook,stationViewMode,relocateLegacyHomeSave} from './home-camera.mjs';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -678,11 +678,13 @@ function mobileResolutionCeiling(width,height,dpr){
   return Math.max(1,Math.min(1.6,dpr||1,Math.sqrt(1050000/cssPixels)));
 }
 const MOBILE_PERFORMANCE_KEY='red-mesa.mobile-performance.v1';
-function loadMobilePerformance(){
-  try{return mobilePerformanceMode(localStorage.getItem(MOBILE_PERFORMANCE_KEY));}catch{return 'auto';}
+const DESKTOP_GRAPHICS_KEY='red-mesa.desktop-graphics.v1';
+function loadGraphicsMode(key){
+  try{return mobilePerformanceMode(localStorage.getItem(key));}catch{return 'auto';}
 }
+let desktopGraphicsMode=MOBILE_GPU_MODE?'auto':loadGraphicsMode(DESKTOP_GRAPHICS_KEY);
 let mobileBasePixelRatio=mobileResolutionCeiling(innerWidth,innerHeight,window.devicePixelRatio);
-let mobileBudget=mobileFrameBudget(MOBILE_GPU_MODE?loadMobilePerformance():'auto');
+let mobileBudget=mobileFrameBudget(MOBILE_GPU_MODE?loadGraphicsMode(MOBILE_PERFORMANCE_KEY):'auto');
 let mobileCurrentPixelRatio=mobileBudgetRatio(mobileBudget,mobileBasePixelRatio);
 function createStartupRenderer(Renderer){
   const attempts=['high-performance','default','low-power'];
@@ -710,7 +712,7 @@ try{
   throw error;
 }
 document.getElementById('note').textContent='Karakterler ve benzinlik yükleniyor…';
-renderer.setPixelRatio(MOBILE_GPU_MODE?mobileCurrentPixelRatio:Math.min(devicePixelRatio,1.5));
+renderer.setPixelRatio(MOBILE_GPU_MODE?mobileCurrentPixelRatio:desktopGraphicsRatio(desktopGraphicsMode,devicePixelRatio));
 renderer.setSize(innerWidth,innerHeight,false);
 // Keep the WebGL canvas tied to the live viewport, not its initial portrait
 // CSS dimensions. This prevents a small canvas after rotating a phone.
@@ -824,11 +826,15 @@ function movePlayer(strafe, forward, distance) {
   playerBody.position.z += (-strafe * sin - forward * cos) * distance;
 }
 
-const mobileLightBudget=MOBILE_GPU_MODE?createMobileLightBudget(THREE,scene,{
-  isPriority:light=>light===flashlight
-}):null;
-function renderMobileScene(view,now){
-  mobileLightBudget.update(view,now);
+let sceneLightBudget=null;
+function applySceneGraphicsTier(){
+  const n=graphicsPointBudget(MOBILE_GPU_MODE?mobileBudget.mode:desktopGraphicsMode,MOBILE_GPU_MODE);
+  if(n&&!sceneLightBudget)sceneLightBudget=createMobileLightBudget(THREE,scene,{isPriority:light=>light===flashlight});
+  sceneLightBudget?.setPointLimit(n);
+}
+applySceneGraphicsTier();
+function renderGameScene(view,now){
+  sceneLightBudget?.update(view,now);
   renderer.render(scene,view);
 }
 
@@ -11875,7 +11881,10 @@ function nextMobileFrame(timestamp,state,interval){
 }
 function updateMobilePerformanceStatus(){
   const status=document.getElementById('mobile-performance-status');
-  if(status)status.textContent=mobileBudget.fps+' FPS hedefi · %'+Math.round(mobileCurrentPixelRatio*100)+' 3D ölçek';
+  if(status){
+    const scale=Math.round(renderer.getPixelRatio()*100);
+    status.textContent=(MOBILE_GPU_MODE?mobileBudget.fps+' FPS hedefi · ':'')+'3D ölçeği %'+scale;
+  }
 }
 function applyMobileRenderBudget(){
   const ratio=mobileBudgetRatio(mobileBudget,mobileBasePixelRatio);
@@ -11886,21 +11895,27 @@ function applyMobileRenderBudget(){
 }
 function bindMobilePerformanceMenu(){
   const choice=document.getElementById('mobile-performance-mode');
-  if(!MOBILE_GPU_MODE||!choice)return;
-  choice.value=mobileBudget.mode;
+  if(!choice)return;
+  choice.value=MOBILE_GPU_MODE?mobileBudget.mode:desktopGraphicsMode;
   choice.addEventListener('change',()=>{
-    mobileBudget=mobileFrameBudget(choice.value);
-    try{localStorage.setItem(MOBILE_PERFORMANCE_KEY,mobileBudget.mode);}catch{}
-    mobileQualityElapsed=0;mobileFrameSamples.length=0;
-    mobileFrameState.next=NaN;
-    applyMobileRenderBudget();
+    const choiceMode=mobilePerformanceMode(choice.value);
+    if(MOBILE_GPU_MODE){
+      mobileBudget=mobileFrameBudget(choiceMode);
+      mobileQualityElapsed=0;mobileFrameSamples.length=0;
+      mobileFrameState.next=NaN;
+      applyMobileRenderBudget();
+    }else{
+      desktopGraphicsMode=choiceMode;
+      renderer.setPixelRatio(desktopGraphicsRatio(desktopGraphicsMode,devicePixelRatio));
+      updateMobilePerformanceStatus();
+    }
+    try{localStorage.setItem(MOBILE_GPU_MODE?MOBILE_PERFORMANCE_KEY:DESKTOP_GRAPHICS_KEY,choiceMode);}catch{}
+    applySceneGraphicsTier();
   });
   updateMobilePerformanceStatus();
 }
-if(MOBILE_GPU_MODE){
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bindMobilePerformanceMenu,{once:true});
-  else bindMobilePerformanceMenu();
-}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bindMobilePerformanceMenu,{once:true});
+else bindMobilePerformanceMenu();
 function updateMobileRenderQuality(frameTime){
   if(!MOBILE_GPU_MODE)return;
   const sample=Math.min(frameTime,.20);
@@ -12129,10 +12144,7 @@ function animate(timestamp=performance.now()) {
   if(gameActive && forecourt?.driving){
     forecourt.updateDrive(Math.min(frameTime,.25),camera.aspect);
     if(forecourt.driving){
-      if(mobileLandscape){
-        if(MOBILE_GPU_MODE)renderMobileScene(forecourt.camera,timestamp);
-        else renderer.render(scene,forecourt.camera);
-      }
+      if(mobileLandscape)renderGameScene(forecourt.camera,timestamp);
       return;
     }
   }
@@ -12290,8 +12302,7 @@ function animate(timestamp=performance.now()) {
   forecourt?.updateServiceVisual(now);
   policeVisualFrame(now);
   tickGameShiftSave(now);
-  if(!MOBILE_GPU_MODE)renderer.render(scene,camera);
-  else if(gameActive&&mobileLandscape)renderMobileScene(camera,timestamp);
+  if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape))renderGameScene(camera,timestamp);
 }
 animate();
 

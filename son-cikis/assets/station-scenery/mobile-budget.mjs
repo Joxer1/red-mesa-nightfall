@@ -1,11 +1,23 @@
 // Son Çıkış's browser renderer: independent quality and frame pacing for phones.
 const PROFILES=Object.freeze({
   auto:{fps:60,scale:1.10,min:.82,max:1.30},
-  smooth:{fps:30,scale:1.00,min:.76,max:1.13},
-  quality:{fps:30,scale:1.24,min:1.00,max:1.53},
+  low:{fps:30,scale:.85,min:.72,max:.93},
+  medium:{fps:30,scale:1.00,min:.84,max:1.13},
+  high:{fps:30,scale:1.24,min:1.00,max:1.53},
 });
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
-export function mobilePerformanceMode(value){return Object.hasOwn(PROFILES,value)?value:'auto';}
+export function mobilePerformanceMode(value){
+  if(value==='smooth')return 'low';
+  if(value==='quality')return 'high';
+  return Object.hasOwn(PROFILES,value)?value:'auto';
+}
+export function desktopGraphicsRatio(mode,deviceRatio){
+  const base=Math.min(deviceRatio||1,1.5);
+  return base*(mode==='low'?.72:mode==='medium'?.87:1);
+}
+export function graphicsPointBudget(mode,mobile){
+  return mode==='low'?1:mobile||mode==='medium'?2:0;
+}
 export function mobileFrameBudget(mode){
   const key=mobilePerformanceMode(mode),preset=PROFILES[key];
   return {mode:key,fps:preset.fps,ratio:preset.scale,bad:0,good:0};
@@ -79,6 +91,19 @@ export function createMobileLightBudget(T,scene,{isPriority=()=>false}={}){
   const spot=new T.SpotLight(0xffffff,0,1,.45,.3,2);
   const pooled=new Set([...points,spot]);scene.add(...points,spot,spot.target);
   let originals=[],nextScan=-Infinity,selectedPoints=[],selectedSpot=null;
+  let pointLimit=0;
+  const originalMasks=new Map();
+  for(const light of pooled)light.visible=false;
+  function setPointLimit(value){
+    if(pointLimit===value)return;
+    pointLimit=value;nextScan=-Infinity;selectedPoints=[];selectedSpot=null;
+    for(const [i,light] of points.entries())light.visible=i<pointLimit;
+    spot.visible=pointLimit>0;
+    if(!pointLimit){
+      for(const [light,mask] of originalMasks)light.layers.mask=mask;
+      originals=[];originalMasks.clear();
+    }
+  }
   const eye=new T.Vector3(),samplePosition=new T.Vector3();
   function active(light){
     for(let n=light;n;n=n.parent){if(!n.visible)return false;if(n===scene)return true;}
@@ -106,15 +131,23 @@ export function createMobileLightBudget(T,scene,{isPriority=()=>false}={}){
     }
   }
   return {
+    setPointLimit,
     update(camera,now){
+      if(!pointLimit)return;
       if(now>=nextScan){
         nextScan=now+180;originals=[];
         scene.traverse(light=>{
           if((light.isPointLight||light.isSpotLight)&&!pooled.has(light)&&
               (light.layers.mask&1||light.layers.mask&LAMP_MASK)){
-            originals.push(light);light.layers.mask=(light.layers.mask&~1)|LAMP_MASK;
+            originals.push(light);
+            if(!originalMasks.has(light))originalMasks.set(light,light.layers.mask);
+            light.layers.mask=(light.layers.mask&~1)|LAMP_MASK;
           }
         });
+        const live=new Set(originals);
+        for(const [light,mask] of originalMasks)if(!live.has(light)){
+          light.layers.mask=mask;originalMasks.delete(light);
+        }
       }
       camera.getWorldPosition(eye);
       let a=null,b=null,s=null,as=-Infinity,bs=-Infinity,ss=-Infinity;

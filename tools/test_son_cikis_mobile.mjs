@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
-import {mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,stepMobileBudget} from '../son-cikis/assets/station-scenery/mobile-budget.mjs';
+import {mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from '../son-cikis/assets/station-scenery/mobile-budget.mjs';
 
 const page=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
 function scriptFunction(name,next){
@@ -39,28 +39,33 @@ test('phone frame pacing maintains 30 fps across common high-refresh displays',(
   assert.ok(next(200,state,1000/15)>.06);
 });
 
-test('mobile resolution and three presets adapt without changing desktop settings',()=>{
+test('four graphics levels adapt and leave the default desktop rendering intact',()=>{
   const ceiling=scriptFunction('mobileResolutionCeiling','const MOBILE_PERFORMANCE_KEY');
   assert.ok(ceiling(844,390,3)>=1.25);
   assert.equal(ceiling(844,390,1),1);
   assert.equal(ceiling(2200,1400,3),1);
   assert.equal(mobilePerformanceMode('invalid'),'auto');
   assert.equal(mobileFrameBudget('auto').fps,60);
-  assert.equal(mobileFrameBudget('smooth').fps,30);
-  assert.equal(mobileFrameBudget('quality').fps,30);
-  let smooth=mobileFrameBudget('smooth'),quality=mobileFrameBudget('quality');
+  assert.equal(mobileFrameBudget('low').fps,30);
+  assert.equal(mobileFrameBudget('high').fps,30);
+  let smooth=mobileFrameBudget('low'),quality=mobileFrameBudget('high');
   for(let i=0;i<10;i++){
     const slow={mean:.064,p90:.088,ceiling:1.4};
     smooth=stepMobileBudget(smooth,slow);
     quality=stepMobileBudget(quality,slow);
   }
-  assert.equal(smooth.ratio,.76);
+  assert.equal(smooth.ratio,.72);
   assert.equal(quality.ratio,1);
-  assert.equal(mobileBudgetRatio(mobileFrameBudget('quality'),1.1),1.1);
-  assert.match(page,/renderer\.setPixelRatio\(MOBILE_GPU_MODE\?mobileCurrentPixelRatio:Math\.min\(devicePixelRatio,1\.5\)\)/);
+  assert.equal(mobileBudgetRatio(mobileFrameBudget('high'),1.1),1.1);
+  assert.match(page,/renderer\.setPixelRatio\(MOBILE_GPU_MODE\?mobileCurrentPixelRatio:desktopGraphicsRatio\(desktopGraphicsMode,devicePixelRatio\)\)/);
   assert.match(page,/MOBILE_GPU_MODE\?160:220/);
-  assert.match(page,/if\(!MOBILE_GPU_MODE\)renderer\.render\(scene,camera\);\s*else if\(gameActive&&mobileLandscape\)renderMobileScene/);
-  assert.match(page,/mobileLightBudget=MOBILE_GPU_MODE\?createMobileLightBudget/);
+  assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)renderGameScene\(camera,timestamp\)/);
+  assert.equal(desktopGraphicsRatio('auto',1.8),1.5);
+  assert.equal(desktopGraphicsRatio('high',1),1);
+  assert.ok(desktopGraphicsRatio('low',1)<desktopGraphicsRatio('medium',1));
+  assert.equal(graphicsPointBudget('low',true),1);
+  assert.equal(graphicsPointBudget('high',true),2);
+  assert.equal(graphicsPointBudget('auto',false),0);
   assert.match(page,/if\(MOBILE_GPU_MODE\)batchMobileScenery/);
 });
 
@@ -185,7 +190,7 @@ test('browser menus are suppressed on game surfaces while text and menus stay us
   assert.match(page,/element\?\.closest\('#shift-panel,#game-hud-dock'\)\)return/);
 });
 
-test('the new menu exposes accessible views, keeps game entry IDs, and binds phone-only settings',()=>{
+test('the new menu exposes accessible views, keeps game entry IDs, and binds graphics on phones and desktops',()=>{
   for(const id of ['play','create-room','join-room','character-choice','shift-save-now','shift-save-host','mobile-performance-mode'])
     assert.equal((page.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
   for(const view of ['play','character','save','settings']){
@@ -193,6 +198,6 @@ test('the new menu exposes accessible views, keeps game entry IDs, and binds pho
     assert.match(page,new RegExp('id="menu-view-'+view+'"[^>]*role="tabpanel"'));
   }
   assert.match(page,/menu-view-character'\)\?\.hidden/);
-  assert.match(page,/if\(!MOBILE_GPU_MODE\|\|!choice\)return/);
-  assert.match(page,/localStorage\.setItem\(MOBILE_PERFORMANCE_KEY,mobileBudget\.mode\)/);
+  assert.match(page,/>Grafik kalitesi<\/label>/);
+  assert.match(page,/localStorage\.setItem\(MOBILE_GPU_MODE\?MOBILE_PERFORMANCE_KEY:DESKTOP_GRAPHICS_KEY,choiceMode\)/);
 });
