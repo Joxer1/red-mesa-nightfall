@@ -3324,7 +3324,7 @@ function addSharedShelfProduct(shelfId,kind,slot){
   const shelf=shelfInteractionPoints.find(entry=>entry.id===shelfId);
   const source=activeModels?.get(kind);
   if(!shelf || !source || slot<0 || slot>=PRODUCTS_PER_SHELF)return false;
-  if(shelf.generatedProducts?.some(product=>product.userData?.sharedShelfSlot===slot))return true;
+  if(shelf.generatedProducts?.some(product=>product.userData?.sharedShelfSlot===slot))return false;
   const product=source.scene.clone(true);
   product.scale.setScalar(kind==='product-bottle'?0.72:kind==='product-box'?0.82:0.76);
   product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
@@ -5504,8 +5504,9 @@ function applySharedAction(action,payload={}){
       break;
     }
     case 'drop-stock-crate':{
+      const alreadyExists=stockSupplyCrates.some(entry=>entry.id===String(payload.id||''));
       const entry=createSharedStockCrateFromData(payload);
-      if(entry){
+      if(entry && !alreadyExists){
         shiftState.stockCartonKinds.push(entry.kind);
         shiftState.boxCount+=1;
         updateStaffStockMonitor(true);updateShiftHud();
