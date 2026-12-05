@@ -2980,7 +2980,14 @@ function syncSharedStockCrates(sharedCrates){
     crate.root.parent?.remove(crate.root);
     stockSupplyCrates.splice(i,1);
   }
-  for(const data of incoming.values())createSharedStockCrateFromData(data);
+  // Preserve the host's exact stock order so each array index still matches
+  // shiftState.stockCartonKinds when a player picks a particular carton.
+  const ordered=[];
+  for(const data of sharedCrates){
+    const entry=createSharedStockCrateFromData(data);
+    if(entry)ordered.push(entry);
+  }
+  stockSupplyCrates.splice(0,stockSupplyCrates.length,...ordered);
   stockSupplyMeshes=stockSupplyCrates.map(entry=>entry.root);
 }
 function nearestStockCrate(maxDistance=2.7){
