@@ -1225,8 +1225,10 @@ function updateStaffGarageDoor(delta){
   staffGarageDoor.progress+=(staffGarageDoor.target-staffGarageDoor.progress)*blend;
   if(Math.abs(staffGarageDoor.progress-staffGarageDoor.target)<0.002)
     staffGarageDoor.progress=staffGarageDoor.target;
-  for(const slat of staffGarageDoor.slats){
-    slat.mesh.position.y=THREE.MathUtils.lerp(slat.closedY,slat.openY,staffGarageDoor.progress);
+  if(staffGarageDoor.moving){
+    staffGarageDoor.moving.position.y=THREE.MathUtils.lerp(
+      staffGarageDoor.closedY,staffGarageDoor.openY,staffGarageDoor.progress
+    );
   }
   if(staffGarageDoor.progress>0.12 && staffGarageDoor.collider)
     setStaffGarageDoorCollision(false);
@@ -1348,12 +1350,14 @@ function createStaffRoom(models){
   const wallMinX=door.wallMinX-roomCenterX;
   const wallMaxX=door.wallMaxX-roomCenterX;
   const wallThickness=0.28;
-  const garageWidth=Math.min(3.65,width-2.4);
-  const garageHeight=Math.min(3.10,height-0.55);
+  const garageWidth=Math.min(4.80,width-2.0);
+  const garageHeight=Math.min(3.42,height-0.40);
   const garageHalf=garageWidth*0.5;
   const rearZ=depth-wallThickness*0.5;
-  const rearLeftWidth=Math.max(0,garageHalf-wallMinX);
+  // Left and right rear-wall pieces stop at the matching sides of the opening.
+  const rearLeftWidth=Math.max(0,-garageHalf-wallMinX);
   const rearRightWidth=Math.max(0,wallMaxX-garageHalf);
+  const sideWallThickness=Math.max(0.38,Math.min(0.48,(door.roomLeftThickness+door.roomRightThickness)*0.5));
   const doorHalf=door.width*0.5+0.07;
   const openingX=staffRoomDoorRoomX;
   const openingLeft=openingX-doorHalf;
@@ -1374,9 +1378,9 @@ function createStaffRoom(models){
     openingX,(height+door.height)*0.5,0,exterior);
 
   // Side walls match the shop. The outer rear wall has a vehicle-sized opening.
-  add('Depot left side wall',door.roomLeftThickness,height,depth,
+  add('Depot left side wall',sideWallThickness,height,depth,
     door.roomLeftX,height*0.5,depth*0.5,exterior);
-  add('Depot right side wall',door.roomRightThickness,height,depth,
+  add('Depot right side wall',sideWallThickness,height,depth,
     door.roomRightX,height*0.5,depth*0.5,exterior);
   add('Depot back wall left of garage',rearLeftWidth,height,wallThickness,
     (wallMinX-garageHalf)*0.5,height*0.5,rearZ,exterior);
@@ -1387,18 +1391,18 @@ function createStaffRoom(models){
 
   // Interior finish also stops at the garage opening; no hidden wall blocks the passage.
   add('Depot left interior finish',0.035,height-0.12,depth-0.45,
-    door.roomLeftX+door.roomLeftThickness*0.5-0.035,height*0.5,depth*0.5,interior);
+    door.roomLeftX+sideWallThickness*0.5-0.035,height*0.5,depth*0.5,interior);
   add('Depot right interior finish',0.035,height-0.12,depth-0.45,
-    door.roomRightX-door.roomRightThickness*0.5+0.035,height*0.5,depth*0.5,interior);
+    door.roomRightX-sideWallThickness*0.5+0.035,height*0.5,depth*0.5,interior);
   add('Depot back interior finish left',Math.max(0.2,rearLeftWidth-0.30),height-0.12,0.035,
     (wallMinX-garageHalf)*0.5,height*0.5,depth-0.45,interior);
   add('Depot back interior finish right',Math.max(0.2,rearRightWidth-0.30),height-0.12,0.035,
     (wallMaxX+garageHalf)*0.5,height*0.5,depth-0.45,interior);
   add('Depot back interior finish header',garageWidth,height-garageHeight-0.12,0.035,
     0,garageHeight+(height-garageHeight-0.12)*0.5,depth-0.45,interior);
-  add('Depot side base left',door.roomLeftThickness,0.20,depth,
+  add('Depot side base left',sideWallThickness,0.20,depth,
     door.roomLeftX,0.10,depth*0.5,dark);
-  add('Depot side base right',door.roomRightThickness,0.20,depth,
+  add('Depot side base right',sideWallThickness,0.20,depth,
     door.roomRightX,0.10,depth*0.5,dark);
   add('Depot back base left',rearLeftWidth,0.20,wallThickness,
     (wallMinX-garageHalf)*0.5,0.10,rearZ,dark);
@@ -1455,10 +1459,10 @@ function createStaffRoom(models){
   // Exterior loading apron and a marked parking pocket for the delivery pickup.
   const apronMat=new THREE.MeshStandardMaterial({color:0x555b59,roughness:0.98,flatShading:true});
   const parkingLineMat=new THREE.MeshStandardMaterial({color:0xdab83b,roughness:0.92,emissive:0x302408,flatShading:true});
-  add('Delivery truck parking apron',5.35,0.07,10.1,0,-0.015,depth+5.8,apronMat);
-  add('Delivery parking left line',0.09,0.025,9.4,-2.52,0.033,depth+5.8,parkingLineMat);
-  add('Delivery parking right line',0.09,0.025,9.4,2.52,0.033,depth+5.8,parkingLineMat);
-  add('Delivery parking stop line',5.0,0.025,0.10,0,0.033,depth+1.22,parkingLineMat);
+  add('Delivery truck parking apron',12.2,0.07,16.0,0,-0.015,depth+6.3,apronMat);
+  add('Delivery parking left line',0.09,0.025,14.8,-5.55,0.033,depth+6.3,parkingLineMat);
+  add('Delivery parking right line',0.09,0.025,14.8,5.55,0.033,depth+6.3,parkingLineMat);
+  add('Delivery parking stop line',11.5,0.025,0.10,0,0.033,depth-1.05,parkingLineMat);
   const parkingLabelCanvas=document.createElement('canvas');
   parkingLabelCanvas.width=512;parkingLabelCanvas.height=128;
   const parkingLabelCtx=parkingLabelCanvas.getContext('2d');
@@ -1476,38 +1480,64 @@ function createStaffRoom(models){
     );
     parkingLabel.name='Delivery parking KARGO ground marking';
     parkingLabel.rotation.x=-Math.PI/2;
-    parkingLabel.position.set(0,0.037,depth+9.45);
+    parkingLabel.position.set(0,0.037,depth+12.25);
     room.add(parkingLabel);
   }
 
-  // A single sectional shutter opens the rear wall for deliveries.
+  // CC0 roll-up door model, scaled to the full corrected opening.
   const garageFrame=new THREE.MeshStandardMaterial({color:0x394542,roughness:0.84,metalness:0.35,flatShading:true});
-  const garageSlatMaterial=new THREE.MeshStandardMaterial({color:0x69736f,roughness:0.72,metalness:0.28,flatShading:true});
-  const garageFrameZ=rearZ-0.075;
-  add('Garage shutter left guide',0.13,garageHeight+0.12,0.18,-garageHalf-0.08,(garageHeight+0.12)*0.5,garageFrameZ,garageFrame);
-  add('Garage shutter right guide',0.13,garageHeight+0.12,0.18,garageHalf+0.08,(garageHeight+0.12)*0.5,garageFrameZ,garageFrame);
-  add('Garage shutter head casing',garageWidth+0.32,0.22,0.24,0,garageHeight+0.16,garageFrameZ,garageFrame);
+  const garageFrameZ=rearZ;
+  add('Garage shutter left steel jamb',0.12,garageHeight+0.12,0.18,-garageHalf-0.06,(garageHeight+0.12)*0.5,garageFrameZ,garageFrame);
+  add('Garage shutter right steel jamb',0.12,garageHeight+0.12,0.18,garageHalf+0.06,(garageHeight+0.12)*0.5,garageFrameZ,garageFrame);
+  add('Garage shutter head casing',garageWidth+0.26,0.20,0.24,0,garageHeight+0.12,garageFrameZ,garageFrame);
+
   const garageRoot=new THREE.Group();
-  garageRoot.name='RED MESA animated sectional garage shutter';
+  garageRoot.name='RED MESA CC0 imported roll-up garage door';
   garageRoot.position.set(0,0,garageFrameZ);
   room.add(garageRoot);
-  const garageSlats=[];
-  const slatCount=18;
-  const slatHeight=(garageHeight/slatCount)*0.86;
-  for(let i=0;i<slatCount;i++){
-    const closedY=(i+0.5)*garageHeight/slatCount;
-    const openY=garageHeight+0.17+i*0.034;
-    const mesh=new THREE.Mesh(
-      new THREE.BoxGeometry(garageWidth-0.28,slatHeight,0.065),
-      garageSlatMaterial
+  const garageAsset=models?.get('garage-rollup-door');
+  let movingGaragePart=null;
+  let closedGarageY=0;
+  let openGarageY=garageHeight+0.55;
+  if(garageAsset?.scene){
+    const assembly=garageAsset.scene.clone(true);
+    const bounds=getLocalBoundsOfRoot(assembly);
+    const size=bounds.getSize(new THREE.Vector3());
+    const center=bounds.getCenter(new THREE.Vector3());
+    const scaleX=garageWidth/Math.max(size.x,0.001);
+    const scaleY=garageHeight/Math.max(size.y,0.001);
+    const scaleZ=1.12/Math.max(size.z,0.001);
+    assembly.scale.set(scaleX,scaleY,scaleZ);
+    assembly.position.set(-center.x*scaleX,-bounds.min.y*scaleY,-center.z*scaleZ);
+    assembly.name='CC0 roll-up garage door scaled to opening';
+    assembly.traverse(node=>{
+      if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
+    });
+    garageRoot.add(assembly);
+    movingGaragePart=assembly;
+    closedGarageY=assembly.position.y;
+    openGarageY=closedGarageY+garageHeight+0.55;
+  }else{
+    const fallback=new THREE.Group();
+    const panel=new THREE.Mesh(
+      new THREE.BoxGeometry(garageWidth-0.10,garageHeight-0.08,0.11),
+      new THREE.MeshStandardMaterial({color:0x77817b,roughness:0.72,metalness:0.28,flatShading:true})
     );
-    mesh.name='Garage shutter horizontal panel '+(i+1);
-    mesh.position.set(0,closedY,0.015);
-    mesh.castShadow=true;mesh.receiveShadow=true;garageRoot.add(mesh);
-    garageSlats.push({mesh,closedY,openY});
+    panel.position.y=garageHeight*0.5;
+    panel.castShadow=true;panel.receiveShadow=true;fallback.add(panel);
+    const seamMaterial=new THREE.MeshStandardMaterial({color:0x313b38,roughness:0.8,metalness:0.3});
+    for(let i=1;i<12;i++){
+      const seam=new THREE.Mesh(new THREE.BoxGeometry(garageWidth-0.13,0.025,0.125),seamMaterial);
+      seam.position.set(0,garageHeight*i/12,0.012);
+      fallback.add(seam);
+    }
+    garageRoot.add(fallback);
+    movingGaragePart=fallback;
+    closedGarageY=0;
+    openGarageY=garageHeight+0.55;
   }
   staffGarageDoor={
-    root:garageRoot,slats:garageSlats,
+    root:garageRoot,moving:movingGaragePart,closedY:closedGarageY,openY:openGarageY,
     position:rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,garageHeight*0.5,depth-wallThickness*0.5)),
     width:garageWidth,height:garageHeight,open:false,progress:0,target:0,collider:null
   };
@@ -1521,9 +1551,9 @@ function createStaffRoom(models){
 
   // Room collision: the shop rear-wall collider is already split around this door.
   addRoomCollider(new THREE.Vector3(door.roomLeftX,height*0.5,depth*0.5),
-    new THREE.Vector3(door.roomLeftThickness,height,depth));
+    new THREE.Vector3(sideWallThickness,height,depth));
   addRoomCollider(new THREE.Vector3(door.roomRightX,height*0.5,depth*0.5),
-    new THREE.Vector3(door.roomRightThickness,height,depth));
+    new THREE.Vector3(sideWallThickness,height,depth));
   addRoomCollider(new THREE.Vector3((wallMinX-garageHalf)*0.5,height*0.5,rearZ),
     new THREE.Vector3(rearLeftWidth,height,wallThickness));
   addRoomCollider(new THREE.Vector3((wallMaxX+garageHalf)*0.5,height*0.5,rearZ),
@@ -1580,35 +1610,75 @@ function createStaffStockMonitor(){
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
   texture.anisotropy=renderer.capabilities.getMaxAnisotropy();
 
-  const root=new THREE.Group();root.name='RED MESA compact supplier workstation';
-  const dark=new THREE.MeshStandardMaterial({color:0x26362f,roughness:0.82,metalness:0.10,flatShading:true});
+  const root=new THREE.Group();root.name='RED MESA wall-side supplier PC workstation';
+  const dark=new THREE.MeshStandardMaterial({color:0x222d2a,roughness:0.84,metalness:0.12,flatShading:true});
   const wood=new THREE.MeshStandardMaterial({color:0x63432f,roughness:1,flatShading:true});
-  const trim=new THREE.MeshStandardMaterial({color:0x8d7354,roughness:0.75,metalness:0.12});
-  const desk=new THREE.Mesh(new THREE.BoxGeometry(1.55,0.10,0.70),wood);
-  desk.position.y=0.76;desk.castShadow=true;desk.receiveShadow=true;root.add(desk);
-  for(const x of [-0.66,0.66])for(const z of [-0.25,0.25]){
-    const leg=new THREE.Mesh(new THREE.BoxGeometry(0.075,0.72,0.075),dark);
-    leg.position.set(x,0.36,z);leg.castShadow=true;root.add(leg);
+  const trim=new THREE.MeshStandardMaterial({color:0x927957,roughness:0.72,metalness:0.18});
+  const black=new THREE.MeshStandardMaterial({color:0x121817,roughness:0.7,metalness:0.24});
+  const keyMaterial=new THREE.MeshStandardMaterial({color:0xb6b3a6,roughness:0.9});
+  const screenGlow=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide,toneMapped:false});
+  const addBox=(name,w,h,d,x,y,z,material)=>{
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+    mesh.name=name;mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
+    return mesh;
+  };
+  addBox('Supplier desk top',1.85,0.12,0.82,0,0.77,0,wood);
+  addBox('Supplier desk front apron',1.68,0.14,0.10,0,0.65,0.34,dark);
+  for(const x of [-0.79,0.79])for(const z of [-0.31,0.31])
+    addBox('Supplier desk leg',0.075,0.70,0.075,x,0.35,z,dark);
+  addBox('Supplier desk cable tray',1.20,0.055,0.34,0,0.58,-0.10,dark);
+
+  addBox('Monitor stand base',0.48,0.035,0.26,0,0.85,-0.23,trim);
+  const stand=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.06,0.27,8),dark);
+  stand.name='Monitor stand column';stand.position.set(0,1.00,-0.23);stand.castShadow=true;root.add(stand);
+  addBox('Supplier monitor case',1.29,0.91,0.085,0,1.43,-0.24,dark);
+  addBox('Supplier monitor bezel',1.20,0.82,0.025,0,1.43,-0.188,trim);
+  const screen=new THREE.Mesh(new THREE.PlaneGeometry(1.13,0.74),screenGlow);
+  screen.name='Supplier website screen';screen.position.set(0,1.43,-0.172);root.add(screen);
+  const powerLed=new THREE.Mesh(new THREE.SphereGeometry(0.025,8,6),
+    new THREE.MeshBasicMaterial({color:0x77c89a}));
+  powerLed.position.set(0.54,1.02,-0.17);root.add(powerLed);
+
+  addBox('PC keyboard',0.72,0.035,0.22,0,0.85,0.15,black);
+  for(let row=0;row<4;row++)
+    addBox('Keyboard key row '+row,0.61,0.009,0.012,0,0.871,0.075+row*0.045,keyMaterial);
+  addBox('PC mouse',0.13,0.045,0.18,0.57,0.86,0.14,dark);
+  addBox('Supplier PC tower',0.34,0.56,0.49,0.72,1.10,-0.02,black);
+  addBox('PC tower front panel',0.25,0.39,0.018,0.72,1.10,0.236,dark);
+  addBox('PC tower power LED',0.035,0.035,0.02,0.72,1.29,0.25,
+    new THREE.MeshBasicMaterial({color:0x77c89a}));
+
+  const chair=new THREE.Group();chair.name='Supplier workstation office chair';
+  chair.position.set(0,0,1.24);root.add(chair);
+  const chairBox=(name,w,h,d,x,y,z,material=dark)=>{
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+    mesh.name=name;mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;chair.add(mesh);return mesh;
+  };
+  const chairLeg=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.055,0.38,8),black);
+  chairLeg.position.y=0.35;chair.add(chairLeg);
+  chairBox('Office chair seat',0.72,0.14,0.68,0,0.59,0,dark);
+  chairBox('Office chair back',0.68,0.72,0.15,0,0.98,0.29,dark);
+  chairBox('Office chair back cushion',0.54,0.48,0.055,0,1.00,0.205,trim);
+  for(const side of [-1,1]){
+    chairBox('Office chair arm support',0.055,0.29,0.055,side*0.39,0.77,0.02,black);
+    chairBox('Office chair arm pad',0.13,0.055,0.42,side*0.40,0.91,-0.02,dark);
+    const spoke=new THREE.Mesh(new THREE.BoxGeometry(0.46,0.045,0.055),black);
+    spoke.position.set(side*0.22,0.16,0);chair.add(spoke);
+    const wheel=new THREE.Mesh(new THREE.SphereGeometry(0.09,8,6),black);
+    wheel.position.set(side*0.39,0.09,0.02);chair.add(wheel);
   }
-  const foot=new THREE.Mesh(new THREE.BoxGeometry(0.62,0.045,0.40),dark);
-  foot.position.set(0,0.835,-0.045);root.add(foot);
-  const frame=new THREE.Mesh(new THREE.BoxGeometry(1.30,0.91,0.085),dark);
-  frame.position.set(0,1.43,-0.12);frame.castShadow=true;frame.receiveShadow=true;root.add(frame);
-  const bezel=new THREE.Mesh(new THREE.BoxGeometry(1.20,0.81,0.025),trim);
-  bezel.position.set(0,1.43,-0.072);root.add(bezel);
-  const screen=new THREE.Mesh(
-    new THREE.PlaneGeometry(1.13,0.74),
-    new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide,toneMapped:false})
-  );
-  screen.position.set(0,1.43,-0.056);root.add(screen);
-  // Move the supplier desk to the opposite side wall, clear of both the door and the loading bay.
-  const monitorX=THREE.MathUtils.clamp(-staffRoomDoorRoomX-0.75,-staffRoomWidth*0.5+1.25,staffRoomWidth*0.5-1.25);
+  const rearSpoke=new THREE.Mesh(new THREE.BoxGeometry(0.055,0.045,0.46),black);
+  rearSpoke.position.set(0,0.16,0.22);chair.add(rearSpoke);
+  const rearWheel=new THREE.Mesh(new THREE.SphereGeometry(0.09,8,6),black);
+  rearWheel.position.set(0,0.09,0.43);chair.add(rearWheel);
+
+  const monitorX=staffRoomWidth*0.5-1.20;
+  const monitorZ=Math.min(3.0,staffRoomDepth*0.34);
   const worldPosition=rotateLocalPoint(
-    staffRoomPosition,staffRoomRotation,new THREE.Vector3(monitorX,0,2.45)
+    staffRoomPosition,staffRoomRotation,new THREE.Vector3(monitorX,0,monitorZ)
   );
   root.position.copy(worldPosition);
-  // Screen plane's +Z normal faces the store entrance through the integrated door.
-  root.rotation.y=staffRoomRotation+Math.PI;
+  root.rotation.y=staffRoomRotation-Math.PI/2;
   worldMapRoot.add(root);
   staffRoomMonitor={
     root,screen,canvas,ctx,texture,buttonRects:[],lastSignature:'',
@@ -2358,6 +2428,44 @@ function placeCarriedBoxOnShelf(shelf){
   playGameSound('place');
   return true;
 }
+
+function createNightDesertHorizon(center){
+  const groundMaterial=new THREE.MeshStandardMaterial({
+    color:0x292b25,roughness:1,metalness:0,flatShading:true
+  });
+  const ground=new THREE.Mesh(new THREE.PlaneGeometry(1800,1800),groundMaterial);
+  ground.name='RED MESA endless night desert ground';
+  ground.rotation.x=-Math.PI/2;
+  ground.position.set(center.x,-0.16,center.z);
+  ground.receiveShadow=true;
+  worldMapRoot.add(ground);
+
+  const ridgeMaterials=[
+    new THREE.MeshStandardMaterial({color:0x3a3429,roughness:1,flatShading:true}),
+    new THREE.MeshStandardMaterial({color:0x44392b,roughness:1,flatShading:true}),
+    new THREE.MeshStandardMaterial({color:0x302e28,roughness:1,flatShading:true}),
+    new THREE.MeshStandardMaterial({color:0x51402c,roughness:1,flatShading:true})
+  ];
+  for(let i=0;i<28;i++){
+    const angle=(i/28)*Math.PI*2+Math.sin(i*2.31)*0.045;
+    const radius=145+(i%5)*13;
+    const width=15+(i%4)*5;
+    const height=12+(i%6)*3.1;
+    const geometry=new THREE.CylinderGeometry(width*0.38,width,height,6,1,false);
+    const mesa=new THREE.Mesh(geometry,ridgeMaterials[i%ridgeMaterials.length]);
+    mesa.name='Distant low-poly mesa '+(i+1);
+    mesa.position.set(
+      center.x+Math.cos(angle)*radius,
+      height*0.5-0.10,
+      center.z+Math.sin(angle)*radius
+    );
+    mesa.scale.z=0.70+(i%3)*0.12;
+    mesa.rotation.y=angle*0.23;
+    mesa.castShadow=true;mesa.receiveShadow=true;
+    worldMapRoot.add(mesa);
+  }
+}
+
 async function loadPolyMollyScene() {
   try {
     const [manifestResponse,layoutResponse]=await Promise.all([
@@ -2392,6 +2500,12 @@ async function loadPolyMollyScene() {
       Promise.all(modelPromises),Promise.all(characterPromises)
     ]);
     const models=new Map(modelPairs.filter(x=>x[1]));
+    try{
+      const garageDoorAsset=await polyLoader.loadAsync('./assets/polymolly/roll-up-garage-door.glb');
+      models.set('garage-rollup-door',garageDoorAsset);
+    }catch(garageDoorLoadError){
+      console.warn('CC0 roll-up garage door could not be loaded; using the clean fallback panel:',garageDoorLoadError);
+    }
     const characters=new Map(characterPairs.filter(x=>x[1]));
     activeCharacters=characters;activeModels=models;
     populateCharacterSelection(characters);
@@ -2621,14 +2735,15 @@ async function loadPolyMollyScene() {
     createPhysicalCheckoutTerminal();
 
     playBounds={
-      minX:sceneBounds.minX-5,maxX:sceneBounds.maxX+5,
-      minZ:sceneBounds.minZ-5,maxZ:sceneBounds.maxZ+5
+      minX:sceneBounds.minX-85,maxX:sceneBounds.maxX+85,
+      minZ:sceneBounds.minZ-85,maxZ:sceneBounds.maxZ+85
     };
     if(!Number.isFinite(playBounds.minX))playBounds={minX:-60,maxX:60,minZ:-60,maxZ:60};
 
     const mapCentre=new THREE.Vector3(
       (playBounds.minX+playBounds.maxX)/2,0,(playBounds.minZ+playBounds.maxZ)/2
     );
+    createNightDesertHorizon(mapCentre);
     warm.position.set(mapCentre.x,5,mapCentre.z);
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
     note.textContent='Market ve kasa hazır · '+placed+' özgün yerleşim · '+characterCount+' karakter · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
