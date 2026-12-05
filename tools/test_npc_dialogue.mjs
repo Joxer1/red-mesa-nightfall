@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {NPC_CLIP_BANK} from '../son-cikis/assets/station-scenery/voices/clip-bank.mjs';
 import {selectNpcClip,npcDialogueVolume,npcVoiceEnabled,setNpcVoiceEnabled} from '../son-cikis/assets/station-scenery/npc-dialogue.mjs';
+import {classifyNpcPhrase} from '../son-cikis/assets/station-scenery/npc-interact.mjs';
 const source=new URL('../son-cikis/assets/station-scenery/voices/',import.meta.url);
 test('each Turkish NPC role gets local synthetic female and male clips with repeat-safe variations',()=>{
   const banks=new Set();
@@ -53,4 +54,24 @@ test('near NPC sound falls off to zero and audio preference can be changed',()=>
   assert.equal(setNpcVoiceEnabled(false),false);
   assert.equal(npcVoiceEnabled(),false);
   assert.equal(setNpcVoiceEnabled(true),true);
+});
+
+test('NPC phrases accept Turkish and ASCII keyboard spelling without matching substrings',()=>{
+  const cases=[
+    ['Teşekkürler','tesekkurler','thanks'],
+    ['Sağ ol','sag ol','thanks'],
+    ['Nasılsın','nasilsin','greet'],
+    ['Çabuk ol','cabuk ol','rude'],
+    ['Çok güzel','cok guzel','pleasant'],
+    ['Günaydın','gunaydin','greet'],
+    ['İyi çalışmalar','iyi calismalar','pleasant'],
+    ['Selamün aleyküm','selamun aleykum','greet']
+  ];
+  for(const [turkish,ascii,intent] of cases){
+    for(const input of [turkish,turkish.normalize('NFD'),turkish.toLocaleUpperCase('tr'),ascii,ascii.toUpperCase()]){
+      assert.equal(classifyNpcPhrase('  '+input+'!  '),intent,input);
+    }
+  }
+  for(const input of ['güle güle','Xnasilsin','cabuk olduk',null])assert.equal(classifyNpcPhrase(input),null);
+  assert.equal(classifyNpcPhrase('selam, cabuk ol'),'rude');
 });

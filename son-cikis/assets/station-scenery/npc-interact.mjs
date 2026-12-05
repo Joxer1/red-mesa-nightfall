@@ -6,11 +6,14 @@ export const NPC_TALK_LINES=Object.freeze({
 });
 export function classifyNpcPhrase(value){
   if(typeof value!=='string')return null;
-  const words=value.slice(0,240).toLocaleLowerCase('tr').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-  if(/(?:^| )(?:aptal|salak|gerizekalı|defol|sus|lanet|siktir)(?: |$)|(?:^| )(?:çekil|çabuk ol|acele et)(?: |$)/u.test(words))return 'rude';
-  if(/(?:^| )(?:teşekkür\p{L}*|sağ ol\p{L}*|sağol\p{L}*|eyvallah)(?: |$)/u.test(words))return 'thanks';
-  if(/(?:^| )(?:kolay gelsin|iyi çalışmalar|iyi iş|çok güzel|harika|harikasın|mükemmel|aferin)(?: |$)/u.test(words))return 'pleasant';
-  if(/(?:^| )(?:merhaba|selam|selamün aleyküm|günaydın|iyi günler|iyi akşamlar|nasılsın|buyurun)(?: |$)/u.test(words))return 'greet';
+  // Match Turkish keyboard, ASCII fallback and browser transcripts without changing display text.
+  const words=value.slice(0,240).normalize('NFC').toLocaleLowerCase('tr')
+    .normalize('NFD').replace(/\p{M}/gu,'').replace(/ı/g,'i')
+    .replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  if(/(?:^| )(?:aptal|salak|gerizekali|defol|sus|lanet|siktir)(?: |$)|(?:^| )(?:cekil|cabuk ol|acele et)(?: |$)/u.test(words))return 'rude';
+  if(/(?:^| )(?:tesekkur\p{L}*|sag ol\p{L}*|sagol\p{L}*|eyvallah)(?: |$)/u.test(words))return 'thanks';
+  if(/(?:^| )(?:kolay gelsin|iyi calismalar|iyi is|cok guzel|harika|harikasin|mukemmel|aferin)(?: |$)/u.test(words))return 'pleasant';
+  if(/(?:^| )(?:merhaba|selam|selamun aleykum|gunaydin|iyi gunler|iyi aksamlar|nasilsin|buyurun)(?: |$)/u.test(words))return 'greet';
   return null;
 }
 export function validNpcTalkTarget(key){
