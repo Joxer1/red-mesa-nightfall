@@ -557,6 +557,7 @@ const staffDeliveryState={
   courier:null,courierGltf:null,courierRig:null,parcel:null,loadingParcel:null,
   loadingParcelStartLocal:null,loadingProgress:0,loadingGrabbed:false,placeProgress:0,
   path:[],pathIndex:0,total:0,delivered:0,dropProps:[],
+  sharedDeliveredCount:0,sharedParcelAttached:false,sharedCourierAnimation:null,
   timer:0,crouchProgress:0,parkZ:0,exitZ:0,courierStart:null
 };
 let staffRoomWidth=0,staffRoomDepth=0,staffRoomHeight=0,staffRoomDoorRoomX=0;
@@ -2568,6 +2569,59 @@ function beginStaffCourierReturn(){
   staffDeliveryState.crouchProgress=0;
   setStaffCourierAnimation('walk');
 }
+function ensureMirroredStaffCourier(state,position,yaw){
+  if(state.courier)return state.courier;
+  const characterId=activeCharacters?.has('yard-worker')?'yard-worker':'trucker';
+  const gltf=activeCharacters?.get(characterId);
+  if(!gltf || !position)return null;
+  const courier=addCharacterInstance(gltf,{
+    position:[position.x,position.y,position.z],
+    rotY:THREE.MathUtils.radToDeg(Number(yaw)||0)
+  },'idle',characterId);
+  courier.name='RED MESA mirrored delivery courier';
+  if(courier.userData.collider){
+    const index=collisionBoxes.indexOf(courier.userData.collider);
+    if(index>=0)collisionBoxes.splice(index,1);
+    courier.userData.collider=null;
+  }
+  state.courier=courier;
+  state.courierGltf=gltf;
+  state.courierRig=setupStaffCourierRig(courier);
+  state.courierStart=position.clone();
+  return courier;
+}
+function mirrorCourierCarriedParcel(state,delivery){
+  if(!state?.courier || !delivery)return;
+  if(!delivery.parcelAttached){
+    if(state.sharedParcelAttached && state.parcel){
+      state.parcel.parent?.remove(state.parcel);
+      state.parcel=null;
+    }
+    state.sharedParcelAttached=false;
+    return;
+  }
+  if(!state.parcel){
+    const parcel=createCourierParcel(state.delivered||0,delivery.parcelKind||'product-box');
+    applyStaffCourierPose();
+    const grip=state.courier.userData?.staffCourierRig?.gripAnchor;
+    if(!grip)return;
+    grip.add(parcel);
+    parcel.position.set(
+      Number(delivery.parcelPosition?.x)||0,
+      Number(delivery.parcelPosition?.y)||-0.17,
+      Number(delivery.parcelPosition?.z)||0
+    );
+    parcel.rotation.set(0,0,0);
+    parcel.scale.x=Number(delivery.parcelScaleX)||1;
+    state.parcel=parcel;
+  }else if(delivery.parcelPosition){
+    state.parcel.position.set(
+      delivery.parcelPosition.x,delivery.parcelPosition.y,delivery.parcelPosition.z
+    );
+  }
+  state.sharedParcelAttached=true;
+}
+
 function attachStaffCourierParcel(state=staffDeliveryState){
   if(!state || !state.truckCargoItems.length || !state.courier)return false;
   const parcel=state.truckCargoItems.shift();
@@ -4447,12 +4501,12 @@ function removeShiftCustomer(){
 }
 function updateShiftSimulation(delta){
   const customer=shiftState.customer;
-  if(staffStockDeliveryPending && staffStockDeliveryAt>0 && performance.now()>=staffStockDeliveryAt){
+  const guestMirror=isOnlineGuest();
+  if(!guestMirror && staffStockDeliveryPending && staffStockDeliveryAt>0 && performance.now()>=staffStockDeliveryAt){
     staffStockDeliveryAt=0;
     startStaffStockDelivery(activeModels);
   }
-  updateStaffDelivery(delta);
-  const guestMirror=isOnlineGuest();
+  if(!guestMirror)updateStaffDelivery(delta);
   if(!guestMirror && customer && (customer.state==='arriving'||customer.state==='leaving')){
     const target=customer.path[customer.pathIndex];
     if(target){
@@ -4766,6 +4820,8 @@ function snapshotSharedWorldState(){
       courierPosition:courierPosition?{x:courierPosition.x,y:courierPosition.y,z:courierPosition.z}:null,
       courierRotation:courier.courier?.rotation.y??null,
       parcelAttached:Boolean(courier.parcel),
+      parcelKind:courier.parcel?.userData?.kind||null,
+      parcelScaleX:courier.parcel?.scale?.x||1,
       parcelPosition:parcelPosition?{x:parcelPosition.x,y:parcelPosition.y,z:parcelPosition.z}:null,
       dropProps:(courier.dropProps||[]).map(parcel=>({
         position:parcel.position?{x:parcel.position.x,y:parcel.position.y,z:parcel.position.z}:null,
@@ -4906,6 +4962,14 @@ function applySharedWorldState(world){
       }
     }
     const state=staffDeliveryState;
+    state.total=Number(delivery.total)||state.total;
+    const hostDelivered=Math.max(0,Number(delivery.delivered)||0);
+    state.sharedDeliveredCount=Math.max(0,Number(state.sharedDeliveredCount)||0);
+    while(state.sharedDeliveredCount<hostDelivered && state.truckCargoItems.length){
+      state.truckCargoItems.shift();
+      state.sharedDeliveredCount++;
+    }
+    state.delivered=hostDelivered;
     if(state.truck && delivery.truckPosition){
       state.truck.position.set(delivery.truckPosition.x,delivery.truckPosition.y,delivery.truckPosition.z);
       if(delivery.truckRotation)state.truck.rotation.set(
@@ -4918,25 +4982,25 @@ function applySharedWorldState(world){
       state.tailgateNode.rotation.x=state.tailgateBaseX-1.570796*state.tailgateProgress;
     }
     if(delivery.courierPosition){
-      if(!state.courier && state.truckCargoItems.length)beginStaffCourierTrip();
-      if(state.courier){
-        state.courier.position.set(delivery.courierPosition.x,delivery.courierPosition.y,delivery.courierPosition.z);
-        state.courier.rotation.y=Number(delivery.courierRotation)||0;
+      const courier=ensureMirroredStaffCourier(
+        state,new THREE.Vector3(
+          delivery.courierPosition.x,delivery.courierPosition.y,delivery.courierPosition.z
+        ),delivery.courierRotation
+      );
+      if(courier){
+        courier.position.set(delivery.courierPosition.x,delivery.courierPosition.y,delivery.courierPosition.z);
+        courier.rotation.y=Number(delivery.courierRotation)||0;
       }
     }
-    if(state.courier && delivery.parcelAttached && !state.parcel)
-      attachStaffCourierParcel(state);
     if(delivery.phase==='truck_departing' && !delivery.courierPosition && state.courier)
       clearStaffCourier();
-    if(state.phase!=='idle' && delivery.phase && delivery.phase!=='idle'){
+    if(delivery.phase && delivery.phase!=='idle'){
       state.phase=delivery.phase;
       state.timer=Number(delivery.timer)||0;
       state.loadingProgress=Number(delivery.loadingProgress)||0;
       state.loadingGrabbed=Boolean(delivery.loadingGrabbed);
       state.crouchProgress=Number(delivery.crouchProgress)||0;
       state.placeProgress=Number(delivery.placeProgress)||0;
-      state.delivered=Number(delivery.delivered)||0;
-      state.total=Number(delivery.total)||state.total;
     }
     if(state.courier){
       let desiredAnimation=null;
@@ -4950,8 +5014,7 @@ function applySharedWorldState(world){
         state.sharedCourierAnimation=desiredAnimation;
       }
     }
-    if(state.parcel && delivery.parcelPosition)
-      state.parcel.position.set(delivery.parcelPosition.x,delivery.parcelPosition.y,delivery.parcelPosition.z);
+    mirrorCourierCarriedParcel(state,delivery);
     syncSharedCourierDropProps(state,delivery.dropProps);
     if(delivery.phase==='idle' && state.phase==='truck_departing'){
       state.phase='idle';
