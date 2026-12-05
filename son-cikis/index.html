@@ -2467,6 +2467,8 @@ function clearStaffCourier(){
   worldMapRoot.remove(courier);
   staffDeliveryState.courier=null;
   staffDeliveryState.sharedCourierAnimation=null;
+  staffDeliveryState.sharedParcelAttached=false;
+  staffDeliveryState.sharedDeliveredCount=0;
   staffDeliveryState.courierGltf=null;
   staffDeliveryState.courierRig=null;
   staffDeliveryState.parcel=null;
@@ -2675,6 +2677,9 @@ function startStaffStockDelivery(models){
   staffDeliveryState.exitZ=staffRoomDepth+25.5;
   staffDeliveryState.total=staffStockPendingKinds.length;
   staffDeliveryState.delivered=0;
+  staffDeliveryState.sharedDeliveredCount=0;
+  staffDeliveryState.sharedParcelAttached=false;
+  staffDeliveryState.sharedCourierAnimation=null;
   staffDeliveryState.timer=0;
   staffDeliveryState.dropProps=[];
   staffDeliveryState.truckCargoItems=loadTruckCargo(truck,staffStockPendingKinds);
