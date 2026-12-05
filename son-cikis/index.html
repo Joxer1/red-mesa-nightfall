@@ -3344,7 +3344,15 @@ function syncSharedShelfProducts(sharedShelves){
     if(!shelf)continue;
     if(!shelf.generatedProducts)shelf.generatedProducts=[];
     for(const item of (sharedShelf.products||[])){
-      if(shelf.generatedProducts.some(product=>product.userData?.sharedShelfSlot===item.slot))continue;
+      const existingIndex=shelf.generatedProducts.findIndex(
+        product=>product.userData?.sharedShelfSlot===item.slot
+      );
+      if(existingIndex>=0){
+        const existing=shelf.generatedProducts[existingIndex];
+        if(existing.userData?.sharedShelfKind===item.kind)continue;
+        existing.parent?.remove(existing);
+        shelf.generatedProducts.splice(existingIndex,1);
+      }
       addSharedShelfProduct(sharedShelf.id,item.kind,item.slot);
     }
   }
