@@ -1,0 +1,53 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {customerFuelSale,customerFuelAction,tickCustomerFuel,releaseCustomerPump,CUSTOMER_FUEL_PRICE} from '../son-cikis/fuel-service.mjs';
+function waiting(){
+  const s=customerFuelSale();
+  tickCustomerFuel(s,3,()=>.5);
+  assert.equal(s.phase,'arriving');
+  assert.deepEqual(tickCustomerFuel(s,8),{arrived:true});
+  return s;
+}
+const cmd=(s,action,location,actor='a',litres=s.request,id=s.id)=>customerFuelAction(s,{id,actor,action,location,litres});
+test('a customer cannot be filled before using the nozzle and visiting the screen',()=>{
+  const s=waiting();
+  assert.equal(cmd(s,'start','screen'),'sequence');
+  assert.equal(cmd(s,'take','rack','a',s.request,s.id+1),'stale');
+  assert.equal(cmd(s,'take','rack'),'ok');
+  assert.equal(cmd(s,'attach','tank','b'),'busy');
+  assert.equal(cmd(s,'attach','tank'),'ok');
+  assert.equal(cmd(s,'start','screen','a',s.request+1),'amount');
+  assert.equal(cmd(s,'start','screen','a','12'),'amount');
+  assert.equal(s.litres,0);
+  assert.equal(cmd(s,'start','screen'),'ok');
+  assert.equal(s.phase,'filling');
+});
+test('meter stops exactly at requested litres, credits once, and waits for nozzle return',()=>{
+  const s=waiting();
+  for(const [action,point] of [['take','rack'],['attach','tank'],['start','screen']])cmd(s,action,point);
+  assert.equal(tickCustomerFuel(s,.7),null);assert.ok(s.litres>0&&s.litres<s.request);
+  assert.deepEqual(tickCustomerFuel(s,12),{paid:s.request*CUSTOMER_FUEL_PRICE,litres:s.request});
+  assert.equal(s.phase,'filled');assert.equal(tickCustomerFuel(s,2),null);
+  assert.equal(cmd(s,'return','rack'),'sequence');
+  assert.equal(cmd(s,'detach','tank'),'ok');
+  assert.equal(cmd(s,'return','rack'),'ok');assert.equal(s.phase,'leaving');
+  tickCustomerFuel(s,9);assert.equal(s.phase,'idle');
+});
+test('leaving or abandoning a nozzle does not lock a customer in the room',()=>{
+  const s=waiting();
+  cmd(s,'take','rack');releaseCustomerPump(s,'a');
+  assert.equal(s.nozzle,'rack');assert.equal(s.operator,null);
+  cmd(s,'take','rack','b');cmd(s,'attach','tank','b');cmd(s,'start','screen','b');releaseCustomerPump(s,'b');
+  assert.equal(tickCustomerFuel(s,12).paid,s.request*CUSTOMER_FUEL_PRICE);
+  assert.equal(cmd(s,'detach','tank','c'),'ok');
+  tickCustomerFuel(s,31);assert.equal(s.phase,'leaving');
+});
+test('game uses the same manual pump operation for desktop, touch and a validated room guest',()=>{
+  const page=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
+  assert.match(page,/useCustomerFuel\(\)\|\|tryPlayerCarFuel\(/);
+  assert.match(page,/input\.inputMode='numeric'/);
+  assert.match(page,/case 'fuel-service':[\s\S]{0,350}remote\.carryingCrate\|\|remote\.carryingProduct/);
+  assert.match(page,/sendSharedAction\('fuel-service',\{id,action,litres\}\)/);
+  assert.doesNotMatch(page,/case 'fuel-start'/);
+});

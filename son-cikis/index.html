@@ -96,6 +96,12 @@
 #drive-dial{color:#ffcd83;letter-spacing:2px}#drive-caption{margin:.55em 0;color:#fff3de;font-size:clamp(13px,2vw,17px)}
 #drive-ui button{padding:8px 12px;margin:0 5px 0 0;font-size:11px}
 #fuel-status{color:#a9dfcf}
+#fuel-litres-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap;text-align:left}
+#fuel-litres-form label{font-size:12px;color:#b7e1cf}
+#fuel-litres-entry{min-height:42px;width:112px;border:1px solid #678b81;background:#101c19;color:#e2fff2;padding:6px;font:inherit;font-size:18px}
+#fuel-litres-error{color:#f3ba8f;min-height:1.15em;flex-basis:100%;font-size:12px}
+#fuel-litres-form button{margin-top:0;}
+
 /* Game-only surfaces do not expose browser selection, drag ghosts or WebKit callouts. */
 :is(.game-render-surface,#touch-look-area,#mobile-controls,#shift-hud,#net-hud,#drive-ui,#shift-panel,#hud,#title,#prompt,#cross){
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none
@@ -314,7 +320,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner} from './checkout-scanner.js';
-import {createForecourt} from './forecourt.js?v=shift-save-1';
+import {createForecourt} from './forecourt.js?v=manual-pump-1';
 import {RED_CAR_SEATS,RED_CAR_TANK,createRedCarLook,redCarOffset,redCarSeatPosition,redCarExitPosition} from './player-car.mjs?v=2';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact} from './rig-contact.mjs?v=1';
@@ -1419,11 +1425,84 @@ function canUseCheckoutScanner(actorId=online.peer?.id){
 function rememberCashierScannerOwner(kind,peerId){
   if(kind==='cashier' && hasActiveCheckoutOrder())shiftState.order.cashierId=peerId;
 }
+function pumpActor(){return online.peer?.id||'local';}
+function handsFreeForPump(){
+  return !shiftState.carryingBox&&!shiftState.carryingCrate&&!thiefCarryLocal()&&
+    !staffMonitorZoomActive&&!posZoomActive&&redCarSeat()<0;
+}
+function showFuelResult(status){
+  if(status==='ok')return;
+  const text={busy:'Pompa başka bir oyuncuda.',far:'Pompa ya da deponun yanına yaklaş.',
+    amount:'Müşterinin istediği litreyi gir.',stale:'Bu müşteri artık beklemiyor.',
+    sequence:'Önce tabancayı doğru yere tak.'};
+  interactionToastText=text[status]||'Pompa işlemi tamamlanamadı.';
+  interactionToastUntil=performance.now()+2300;
+}
+function requestCustomerFuel(action,id,litres){
+  if(!handsFreeForPump())return;
+  markPlayerNetworkAction('interact',.38);
+  if(isOnlineGuest()){
+    sendOnlineState(performance.now(),true);
+    if(!sendSharedAction('fuel-service',{id,action,litres}))showFuelResult('stale');
+  }else{
+    showFuelResult(forecourt.act(id,pumpActor(),action,playerBody.position,litres));
+    if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+  }
+}
+function openFuelLitresPanel(){
+  const {id,request}=forecourt.snapshot();
+  showShiftPanel('fuel-litres','POMPA B1 · YAKIT AYARI',
+    'Müşteri '+request+' litre istiyor. Miktarı yaz ve dolumu başlat.',
+    [],'Dolum bitince depodaki tabancayı çıkar ve pompaya geri as.');
+  const form=document.createElement('form');form.id='fuel-litres-form';form.noValidate=true;
+  const label=document.createElement('label');label.htmlFor='fuel-litres-entry';label.textContent='LİTRE';
+  const input=document.createElement('input');input.id='fuel-litres-entry';input.type='text';input.inputMode='numeric';
+  input.autocomplete='off';input.maxLength=2;input.setAttribute('aria-describedby','fuel-litres-error');
+  const error=document.createElement('span');error.id='fuel-litres-error';error.setAttribute('role','status');
+  const start=document.createElement('button');start.type='submit';start.textContent='DOLUMU BAŞLAT';
+  const cancel=document.createElement('button');cancel.type='button';cancel.textContent='KAPAT';
+  cancel.addEventListener('click',closeShiftPanel);
+  form.append(label,input,start,cancel,error);shiftPanelActions.append(form);
+  input.addEventListener('input',()=>{error.textContent='';input.removeAttribute('aria-invalid');});
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const litres=Number(input.value.trim());
+    if(!/^\d{1,2}$/.test(input.value.trim())||litres!==request){
+      error.textContent='Müşteri '+request+' L istiyor. Bu miktarı gir.';input.setAttribute('aria-invalid','true');input.focus();return;
+    }
+    requestCustomerFuel('start',id,litres);closeShiftPanel();
+  });
+  if(!isTouchDevice())setTimeout(()=>input.isConnected&&input.focus({preventScroll:true}),60);
+}
+function useCustomerFuel(){
+  if(!handsFreeForPump())return false;
+  const interaction=forecourt?.interaction(playerBody.position,pumpActor());
+  if(!interaction)return Boolean(forecourt?.holdsNozzle(pumpActor()));
+  if(interaction.action==='screen')openFuelLitresPanel();
+  else if(interaction.action)requestCustomerFuel(interaction.action,forecourt.saleId);
+  return true;
+}
+function pumpNozzleGrip(actor){
+  const local=actor===pumpActor();
+  const remote=local?null:online.remotePlayers.get(actor);
+  const anchor=local?firstPersonHands.rightAnchor:remote?.bones?.rightHand;
+  if(anchor){
+    const position=anchor.getWorldPosition(new THREE.Vector3());
+    const rotation=local?anchor.getWorldQuaternion(new THREE.Quaternion()):new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(0,1,0),(remote?.group.rotation.y||0)+Math.PI);
+    position.add(new THREE.Vector3(0,.07,-.135).applyQuaternion(rotation));
+    return {position,rotation};
+  }
+  return remote?{position:remote.target.clone().add(new THREE.Vector3(.36,1,-.12))}:null;
+}
 function currentInteractionPrompt() {
+  if(shiftState.panelMode)return '';
+  if(performance.now()<interactionToastUntil)return interactionToastText;
+  const fuel=handsFreeForPump()?forecourt?.interaction(playerBody.position,pumpActor()):null;
+  if(fuel)return (fuel.action?(isTouchDevice()?'[ KULLAN ] ':'[ E ] '):'')+fuel.label;
+  if(forecourt?.holdsNozzle(pumpActor()))return 'TABANCA ELİNDE · ARAÇ DEPOSUNA YA DA POMPAYA YAKLAŞ';
   const carPrompt=redCarPrompt();
   if(carPrompt)return carPrompt;
-  if(performance.now()<interactionToastUntil)return interactionToastText;
-  if(shiftState.panelMode)return '';
   const stockPrompt=activeCartonPrompt();
   if(stockPrompt)return stockPrompt;
   const theftPrompt=thiefInteractionPrompt();
@@ -1434,9 +1513,6 @@ function currentInteractionPrompt() {
   if(!shiftState.carryingCrate&&!shiftState.carryingBox&&!thiefCarryLocal()&&
      !staffMonitorZoomActive&&!posZoomActive&&nearestTruckCargo(playerBody.position))
     return '[ E ] KAMYON KASASINDAN KOLİ AL';
-  const fuel=forecourt?.prompt(playerBody.position);
-  if(fuel && !shiftState.carryingBox && !shiftState.carryingCrate)
-    return forecourt.waiting ? (isTouchDevice()?'[ KULLAN ] ':'[ E ] ')+fuel : fuel;
   if(staffGarageDoor && distanceTo(staffGarageDoor.position)<3.8)
     return staffGarageDoor.open?'[ E ] GARAJ KAPISINI KAPAT':'[ E ] DIŞ TESLİMAT GARAJINI AÇ';
   if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5)
@@ -1482,13 +1558,8 @@ function currentInteractionPrompt() {
 }
 function interactWithWorld() {
   if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch)return;
-  if(tryPlayerCarFuel()||useTruckCargo()||useThiefInteraction()||tryRedCarInteraction()||useGuardDog())return;
+  if(useCustomerFuel()||tryPlayerCarFuel()||useTruckCargo()||useThiefInteraction()||tryRedCarInteraction()||useGuardDog())return;
   if(!staffMonitorZoomActive&&!posZoomActive&&useCartonAtShelfOrBin())return;
-  if(!shiftState.carryingBox && !shiftState.carryingCrate && forecourt?.prompt(playerBody.position)){
-    if(isOnlineGuest())sendSharedAction('fuel-start',{id:forecourt.saleId});
-    else forecourt.startFuel(forecourt.saleId,playerBody.position);
-    return;
-  }
   if(staffMonitorZoomActive)return;
   if(staffGarageDoor && distanceTo(staffGarageDoor.position)<3.8){toggleStaffGarageDoor();return;}
   if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5){toggleStaffRoomDoor();return;}
@@ -4624,7 +4695,7 @@ async function loadPolyMollyScene() {
     createPhysicalCheckoutTerminal();
     forecourt=createForecourt({
       mobile:MOBILE_GPU_MODE,
-      layout,models,root:worldMapRoot,collisionBoxes,credit:recordSale,
+      layout,models,root:worldMapRoot,collisionBoxes,credit:recordSale,handPosition:pumpNozzleGrip,
       notice:text=>{interactionToastText=text;interactionToastUntil=performance.now()+3700;},
       onPark:position=>{
         if(!online.peer||online.isHost)forecourt.redCar.activate();
@@ -4942,7 +5013,8 @@ function updateFirstPersonInventoryAnimation(delta){
   if(carryingCrate)updateFirstPersonCartonPose(crate,hands,crateT,brace);
 
   const punch=localPunch?punchEnvelope((performance.now()-localPunch.startedAt)/1000/PUNCH_DURATION):null;
-  const grasping=!punch&&(Boolean(playerRig.carriedProduct?.visible)||hands.scannerRoot?.visible||
+  const pumpNozzle=forecourt?.holdsNozzle(pumpActor());
+  const grasping=!punch&&(pumpNozzle||Boolean(playerRig.carriedProduct?.visible)||hands.scannerRoot?.visible||
     (carryingCrate&&!hands.inventoryAction&&brace>.48)||thiefCarryLocal());
   if(hands.rightFist)hands.rightFist.visible=Boolean(punch);
   if(hands.rightGripHand){
@@ -4950,7 +5022,7 @@ function updateFirstPersonInventoryAnimation(delta){
     hands.rightGripHand.rotation.set(.09+.35*brace,-.28*brace,.05);
   }
   if(hands.rightOpenHand)hands.rightOpenHand.visible=!punch&&!grasping;
-  const restRight=new THREE.Vector3(0.34,-0.37,-0.78);
+  const restRight=pumpNozzle?new THREE.Vector3(.36,-.42,-.69):new THREE.Vector3(.34,-.37,-.78);
   const rightHold=restRight;
   const rightTarget=rightHold.clone();
   let rightRotation=0.02;
@@ -5721,7 +5793,7 @@ function punchEnvelope(progress){
 function canUsePunch(){
   return gameActive&&!forecourt?.driving&&redCarSeat()<0&&!staffMonitorZoomActive&&!posZoomActive&&
     !shiftState.panelMode&&!shiftState.carryingCrate&&!shiftState.carryingBox&&
-    !firstPersonHands.inventoryAction&&!firstPersonHands.pendingShelfPlacement&&!thiefCarryLocal();
+    !firstPersonHands.inventoryAction&&!firstPersonHands.pendingShelfPlacement&&!thiefCarryLocal()&&!forecourt?.holdsNozzle(pumpActor());
 }
 function choosePunchVisualTarget(actor){
   const candidates=[
@@ -8967,7 +9039,7 @@ function removeRemotePlayer(id) {
   const remote=online.remotePlayers.get(id);
   if(!remote)return;
   scene.remove(remote.group);
-  if(online.isHost){releaseThiefCarrier(id,remote.target);recoverUndeliveredTruckGrant(id,remote.target);releaseGuardDogFollower(guardDog,id);}
+  if(online.isHost){forecourt?.releaseCustomerPump(id);releaseThiefCarrier(id,remote.target);recoverUndeliveredTruckGrant(id,remote.target);releaseGuardDogFollower(guardDog,id);}
   if(online.isHost&&forecourt&&forecourt.redCar.seatOf(id)>=0){
     forecourt.redCar.remove(id);
     sendToAllGuests({type:'red-car-state',car:forecourt.redCar.snapshot()},id);
@@ -9004,7 +9076,14 @@ function applySharedAction(action,payload={},peerId){
       thiefInteract(action,peerId,remote.target,Number(payload.serial));
       break;
     }
-    case 'fuel-start':forecourt?.startFuel(payload.id,online.remotePlayers.get(peerId)?.target);break;
+    case 'fuel-service':{
+      const remote=online.remotePlayers.get(peerId);
+      const unavailable=!remote||remote.carryingCrate||remote.carryingProduct||remote.seated||
+        forecourt?.redCar.seatOf(peerId)>=0;
+      const status=unavailable?'sequence':forecourt?.act(payload.id,peerId,payload.action,remote.target,payload.litres);
+      sendConnection(online.connections.get(peerId),{type:'fuel-service-result',status});
+      break;
+    }
     case 'toggle-shop-door':toggleShopDoor();break;
     case 'toggle-staff-room-door':toggleStaffRoomDoor();break;
     case 'toggle-staff-garage-door':toggleStaffGarageDoor();break;
@@ -9179,6 +9258,8 @@ function handleGuestMessage(message) {
     if(message.world)applySharedWorldState(message.world);
     setOnlineStatus('Odaya bağlandın. Arkadaşların katılabilir!');
     updateRemoteCount();
+  } else if(message.type==='fuel-service-result'){
+    showFuelResult(message.status);
   } else if(message.type==='truck-cargo-result'){
     settleTruckCargoGrant(message);
   } else if(message.type==='red-car-result'){
@@ -9281,6 +9362,7 @@ function joinOnlineRoom() {
   peer.on('close',()=>setOnlineStatus('Bağlantı kapandı.'));
 }
 function leaveOnline(unlock=true) {
+  forecourt?.releaseCustomerPump(pumpActor());
   pendingTruckCargo=null;
   if(online.peer&&!online.isHost)syncGuardDog(null);
   else if(guardDog.leader)releaseGuardDogFollower(guardDog,guardDog.leader);
@@ -10165,6 +10247,7 @@ document.addEventListener('keydown', event => {
   if(event.code==='Escape' && !event.repeat && staffMonitorZoomActive){
     event.preventDefault();exitStaffMonitorZoom(true);return;
   }
+  if(shiftState.panelMode==='fuel-litres'&&event.code!=='Escape')return;
   if(handleShiftPanelKey(event)){event.preventDefault();return;}
   if(event.code==='Escape' && !event.repeat){
     event.preventDefault();
@@ -10601,6 +10684,7 @@ function animate(timestamp=performance.now()) {
   updateCustomerCarriedBags();
   sendOnlineState(performance.now());
   smoothRemotePlayers(delta);
+  forecourt?.updateServiceVisual(now);
   policeVisualFrame(now);
   tickGameShiftSave(now);
   if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape))renderer.render(scene,camera);

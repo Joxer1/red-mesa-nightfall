@@ -63,7 +63,7 @@ jobs:
           PY
           node --check /tmp/red-mesa-son-cikis.mjs
           node --check son-cikis/forecourt.js
-          node --test tools/test_remote_footwear.mjs tools/test_son_cikis_startup.mjs tools/test_son_cikis_mobile.mjs tools/test_mobile_intro_audio.mjs tools/test_remote_interactions.mjs tools/test_player_car.mjs tools/test_customer_punch.mjs tools/test_friends.mjs tools/test_punch_audio.mjs tools/test_market_thief.mjs tools/test_rig_contact.mjs tools/test_police_response.mjs tools/test_truck_cargo.mjs tools/test_police_comedy.mjs tools/test_empty_carton.mjs tools/test_checkout_scanner.mjs tools/test_shop_shelves.mjs tools/test_customer_shopping.mjs tools/test_crouch_carton.mjs tools/test_first_person_hand.mjs tools/test_shift_save.mjs tools/test_guard_dog.mjs
+          node --test tools/test_remote_footwear.mjs tools/test_son_cikis_startup.mjs tools/test_son_cikis_mobile.mjs tools/test_mobile_intro_audio.mjs tools/test_remote_interactions.mjs tools/test_player_car.mjs tools/test_customer_punch.mjs tools/test_friends.mjs tools/test_punch_audio.mjs tools/test_market_thief.mjs tools/test_rig_contact.mjs tools/test_police_response.mjs tools/test_truck_cargo.mjs tools/test_police_comedy.mjs tools/test_empty_carton.mjs tools/test_checkout_scanner.mjs tools/test_shop_shelves.mjs tools/test_customer_shopping.mjs tools/test_crouch_carton.mjs tools/test_first_person_hand.mjs tools/test_shift_save.mjs tools/test_guard_dog.mjs tools/test_fuel_service.mjs
           python3 - <<'PY'
           import re
           from pathlib import Path
@@ -389,7 +389,7 @@ jobs:
           License text: https://creativecommons.org/publicdomain/zero/1.0/
           The sounds are bundled here as game effects.
           EOF
-          cp son-cikis/index.html son-cikis/forecourt.js son-cikis/player-car.mjs son-cikis/friends.mjs son-cikis/rig-contact.mjs son-cikis/police-response.mjs son-cikis/truck-cargo.mjs son-cikis/police-comedy.mjs son-cikis/open-officer.mjs son-cikis/checkout-scanner.js son-cikis/shop-shelves.mjs son-cikis/first-person-hand.mjs son-cikis/shift-save.mjs son-cikis/guard-dog.mjs web/son-cikis/
+          cp son-cikis/index.html son-cikis/forecourt.js son-cikis/player-car.mjs son-cikis/friends.mjs son-cikis/rig-contact.mjs son-cikis/police-response.mjs son-cikis/truck-cargo.mjs son-cikis/police-comedy.mjs son-cikis/open-officer.mjs son-cikis/checkout-scanner.js son-cikis/shop-shelves.mjs son-cikis/first-person-hand.mjs son-cikis/shift-save.mjs son-cikis/guard-dog.mjs son-cikis/fuel-service.mjs web/son-cikis/
           cp -r son-cikis/assets/police-open web/son-cikis/assets/
           cp -r son-cikis/assets/police web/son-cikis/assets/
           cp -r son-cikis/assets/dog web/son-cikis/assets/
