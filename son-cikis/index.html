@@ -310,8 +310,26 @@ function registerColliderAt(position,rotation,collider) {
       const halfAlong=(axisX?size.x:size.z)*0.5;
       const wallMin=(axisX?collider.center.x:collider.center.z)-halfAlong;
       const wallMax=(axisX?collider.center.x:collider.center.z)+halfAlong;
-      const gapMin=centerAlong-door.width*0.5-0.10;
-      const gapMax=centerAlong+door.width*0.5+0.10;
+      const openings=[{
+        min:centerAlong-door.width*0.5-0.10,
+        max:centerAlong+door.width*0.5+0.10
+      }];
+      // Also cut the delivery-garage opening out of the original shop rear wall.
+      if(axisX && namedBackWall){
+        const garageWidth=Math.min(4.80,Math.max(0,(door.wallMaxX-door.wallMinX)-2.0));
+        const garageCenter=door.roomCenterX;
+        openings.push({
+          min:garageCenter-garageWidth*0.5-0.16,
+          max:garageCenter+garageWidth*0.5+0.16
+        });
+      }
+      openings.sort((a,b)=>a.min-b.min);
+      const merged=[];
+      for(const opening of openings){
+        const last=merged[merged.length-1];
+        if(last && opening.min<=last.max+0.02)last.max=Math.max(last.max,opening.max);
+        else merged.push({...opening});
+      }
       const addSegment=(min,max)=>{
         const span=max-min;if(span<0.18)return;
         const segmentCenter=(min+max)*0.5;
@@ -328,8 +346,14 @@ function registerColliderAt(position,rotation,collider) {
           halfZ:(Math.abs(ss)*sx+Math.abs(c)*sz)*0.5
         });
       };
-      addSegment(wallMin,Math.min(wallMax,gapMin));
-      addSegment(Math.max(wallMin,gapMax),wallMax);
+      let cursor=wallMin;
+      for(const opening of merged){
+        const gapMin=THREE.MathUtils.clamp(opening.min,wallMin,wallMax);
+        const gapMax=THREE.MathUtils.clamp(opening.max,wallMin,wallMax);
+        addSegment(cursor,gapMin);
+        cursor=Math.max(cursor,gapMax);
+      }
+      addSegment(cursor,wallMax);
       return;
     }
   }
@@ -1236,7 +1260,11 @@ function updateStaffGarageDoor(delta){
     setStaffGarageDoorCollision(false);
   else if(staffGarageDoor.progress<0.12 && !staffGarageDoor.collider)
     setStaffGarageDoorCollision(true);
-  if(window.__RED_MESA_GARAGE__)window.__RED_MESA_GARAGE__.progress=progress;
+  if(window.__RED_MESA_GARAGE__){
+    window.__RED_MESA_GARAGE__.progress=progress;
+    window.__RED_MESA_GARAGE__.closedCollider=Boolean(staffGarageDoor.collider);
+    window.__RED_MESA_GARAGE__.visiblePanelCount=(staffGarageDoor.parts||[]).length;
+  }
 }
 function findPanelDoorLeaf(root){
   let leaf=null;
@@ -1487,41 +1515,32 @@ function createStaffRoom(models){
     room.add(parkingLabel);
   }
 
-  // CC0 roll-up door: its original jambs, sill and overhead barrel remain static.
-  // The moving curtain is rebuilt as direct children of garageRoot so every
-  // panel has a simple, predictable local transform during animation.
-  const garageFrameZ=rearZ;
+  // One garage assembly only: compact frame plus one animated curtain.
+  // The downloaded CC0 model includes its own static 39-panel curtain; adding
+  // it behind our animated curtain caused the duplicate door seen in-game.
+  const garageFrameZ=rearZ-0.035;
   const garageRoot=new THREE.Group();
-  garageRoot.name='RED MESA CC0 roll-up garage door';
+  garageRoot.name='RED MESA single animated garage door';
   garageRoot.position.set(0,0,garageFrameZ);
   room.add(garageRoot);
-  const garageAsset=models?.get('garage-rollup-door');
+  const garageFrame=new THREE.MeshStandardMaterial({
+    color:0x303b38,roughness:0.76,metalness:0.30,flatShading:true
+  });
+  const garageTrack=new THREE.MeshStandardMaterial({
+    color:0x4a5550,roughness:0.72,metalness:0.34,flatShading:true
+  });
+  add('Single garage left steel jamb',0.15,garageHeight+0.18,0.24,
+    -garageHalf-0.075,(garageHeight+0.18)*0.5,garageFrameZ,garageFrame);
+  add('Single garage right steel jamb',0.15,garageHeight+0.18,0.24,
+    garageHalf+0.075,(garageHeight+0.18)*0.5,garageFrameZ,garageFrame);
+  add('Single garage top roller casing',garageWidth+0.34,0.34,0.34,
+    0,garageHeight+0.17,garageFrameZ,garageFrame);
+  add('Single garage left guide rail',0.065,garageHeight,0.12,
+    -garageHalf+0.06,garageHeight*0.5,garageFrameZ+0.11,garageTrack);
+  add('Single garage right guide rail',0.065,garageHeight,0.12,
+    garageHalf-0.06,garageHeight*0.5,garageFrameZ+0.11,garageTrack);
+
   const garageDoorParts=[];
-  if(garageAsset?.scene){
-    const assembly=garageAsset.scene.clone(true);
-    const bounds=getLocalBoundsOfRoot(assembly);
-    const size=bounds.getSize(new THREE.Vector3());
-    const center=bounds.getCenter(new THREE.Vector3());
-    const scaleX=garageWidth/Math.max(size.x,0.001);
-    const scaleY=garageHeight/Math.max(size.y,0.001);
-    const scaleZ=0.42/Math.max(size.z,0.001);
-    assembly.scale.set(scaleX,scaleY,scaleZ);
-    assembly.position.set(-center.x*scaleX,-bounds.min.y*scaleY,-center.z*scaleZ);
-    assembly.name='CC0 roll-up garage frame, sill and roller';
-    assembly.traverse(node=>{
-      if(!node.isMesh)return;
-      node.castShadow=true;node.receiveShadow=true;
-      const label=String(node.name||'').toLowerCase();
-      if(label.includes('interlocking slat')||label.includes('bottom weather seal')||label.includes('lifting handle'))
-        node.visible=false;
-    });
-    garageRoot.add(assembly);
-  }else{
-    const garageFrame=new THREE.MeshStandardMaterial({color:0x394542,roughness:0.84,metalness:0.35,flatShading:true});
-    add('Fallback garage left jamb',0.12,garageHeight+0.12,0.18,-garageHalf-0.06,(garageHeight+0.12)*0.5,garageFrame);
-    add('Fallback garage right jamb',0.12,garageHeight+0.12,0.18,garageHalf+0.06,(garageHeight+0.12)*0.5,garageFrame);
-    add('Fallback garage head casing',garageWidth+0.26,0.20,0.24,0,garageHeight+0.12,garageFrameZ,garageFrame);
-  }
 
   // Functional curtain: full-width horizontal steel sections cover the opening.
   const curtainMaterial=new THREE.MeshStandardMaterial({
@@ -1577,7 +1596,11 @@ function createStaffRoom(models){
     position:rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,garageHeight*0.5,depth-wallThickness*0.5)),
     width:garageWidth,height:garageHeight,open:false,progress:0,target:0,collider:null
   };
-  window.__RED_MESA_GARAGE__={panelCount:garageDoorParts.length,progress:0,model:'CC0 roll-up garage door'};
+  window.__RED_MESA_GARAGE__={
+    panelCount:garageDoorParts.length,progress:0,
+    model:'single direct animated curtain',
+    duplicateStaticDoorRemoved:true
+  };
   setStaffGarageDoorCollision(true);
 
   // Open floor only: yellow square delivery marking, no shelves or loose starter stock.
