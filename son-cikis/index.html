@@ -2908,11 +2908,29 @@ function consumeSharedStockCrate(crateId){
 }
 function createSharedStockCrateFromData(data){
   if(!data?.id || !data.position || !worldMapRoot)return null;
-  const existing=stockSupplyCrates.find(entry=>entry.id===data.id);
-  if(existing){
-    existing.root.position.set(data.position.x,data.position.y,data.position.z);
-    existing.root.rotation.y=Number(data.yaw)||0;
-    return existing;
+  const existingIndex=stockSupplyCrates.findIndex(entry=>entry.id===data.id);
+  if(existingIndex>=0){
+    const existing=stockSupplyCrates[existingIndex];
+    const oldItems=(existing.items||[]).map(item=>item.kind).join('|');
+    const nextItems=(data.items||[]).join('|');
+    if(oldItems===nextItems){
+      const targetWorld=worldMapRoot.localToWorld(new THREE.Vector3(
+        data.position.x,data.position.y,data.position.z
+      ));
+      existing.root.parent?.updateMatrixWorld(true);
+      existing.root.position.copy(existing.root.parent
+        ?existing.root.parent.worldToLocal(targetWorld.clone())
+        :targetWorld);
+      existing.root.rotation.y=Number(data.yaw)||0;
+      return existing;
+    }
+    const oldCollider=existing.root.userData.stockCollider;
+    if(oldCollider){
+      const colliderIndex=collisionBoxes.indexOf(oldCollider);
+      if(colliderIndex>=0)collisionBoxes.splice(colliderIndex,1);
+    }
+    existing.root.parent?.remove(existing.root);
+    stockSupplyCrates.splice(existingIndex,1);
   }
   const kind=String(data.kind||'product-box');
   const root=new THREE.Group();
@@ -4866,13 +4884,17 @@ function snapshotSharedWorldState(){
     cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
     stage:shiftState.stage,boxCount:shiftState.boxCount,
     stockCartonKinds:[...(shiftState.stockCartonKinds||[])],
-    stockCrates:stockSupplyCrates.map(crate=>({
-      id:crate.id||crate.root?.userData?.stockCrateId,
-      kind:crate.kind||'product-box',
-      yaw:crate.root?.rotation?.y||0,
-      position:crate.root?.position?{x:crate.root.position.x,y:crate.root.position.y,z:crate.root.position.z}:null,
-      items:(crate.items||[]).map(item=>item.kind||crate.kind||'product-box')
-    })),
+    stockCrates:stockSupplyCrates.map(crate=>{
+      const worldPosition=crate.root?.getWorldPosition(new THREE.Vector3());
+      const localPosition=worldPosition?worldMapRoot.worldToLocal(worldPosition.clone()):null;
+      return {
+        id:crate.id||crate.root?.userData?.stockCrateId,
+        kind:crate.kind||'product-box',
+        yaw:crate.root?.rotation?.y||0,
+        position:localPosition?{x:localPosition.x,y:localPosition.y,z:localPosition.z}:null,
+        items:(crate.items||[]).map(item=>item.kind||crate.kind||'product-box')
+      };
+    }),
     supplierCart:{...staffSupplyCart},
     shelves:shelfInteractionPoints.map(shelf=>({
       id:shelf.id,
