@@ -1287,15 +1287,15 @@ function createStaffRoom(models){
   const room=new THREE.Group();
   room.name='RED MESA stockroom · same footprint as the downloaded Convenience Store';
   room.position.copy(staffRoomPosition);room.rotation.y=staffRoomRotation;worldMapRoot.add(room);
-  // Sampled from the market wall shown in the reference image: warm off-white/beige.
+  // Exact Route Red palette colors read from the downloaded Convenience Store GLB atlas.
   // The source facade atlas is deliberately not stretched over new geometry.
-  const exterior=new THREE.MeshStandardMaterial({color:0xb39f82,roughness:0.95,metalness:0,flatShading:true,side:THREE.DoubleSide});
-  const interior=new THREE.MeshStandardMaterial({color:0xc0b49f,roughness:0.97,flatShading:true,side:THREE.DoubleSide});
-  const trim=new THREE.MeshStandardMaterial({color:0x252a29,roughness:0.88,flatShading:true});
-  const redFascia=new THREE.MeshStandardMaterial({color:0x651710,roughness:0.92,flatShading:true});
-  const roofTop=new THREE.MeshStandardMaterial({color:0x2c3030,roughness:0.94,flatShading:true});
-  const concrete=new THREE.MeshStandardMaterial({color:0x85898a,roughness:0.98,flatShading:true});
-  const ceiling=new THREE.MeshStandardMaterial({color:0x77736b,roughness:0.98,flatShading:true});
+  const exterior=new THREE.MeshStandardMaterial({color:0xefe4c8,roughness:0.95,metalness:0,flatShading:true,side:THREE.DoubleSide});
+  const interior=new THREE.MeshStandardMaterial({color:0xd6d3c8,roughness:0.97,flatShading:true,side:THREE.DoubleSide});
+  const trim=new THREE.MeshStandardMaterial({color:0x353a40,roughness:0.88,flatShading:true});
+  const redFascia=new THREE.MeshStandardMaterial({color:0xc73f35,roughness:0.92,flatShading:true});
+  const roofTop=new THREE.MeshStandardMaterial({color:0x353a40,roughness:0.94,flatShading:true});
+  const concrete=new THREE.MeshStandardMaterial({color:0xbcbbb4,roughness:0.98,flatShading:true});
+  const ceiling=new THREE.MeshStandardMaterial({color:0xbfb6a0,roughness:0.98,flatShading:true});
   const addBox=(name,w,h,d,x,y,z,material)=>{
     const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
     mesh.name=name;mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;room.add(mesh);return mesh;
