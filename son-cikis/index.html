@@ -300,6 +300,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {createForecourt} from './forecourt.js?v=red-car-1';
 import {RED_CAR_SEATS,redCarOffset,redCarSeatPosition,redCarExitPosition} from './player-car.mjs?v=1';
+import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact} from './rig-contact.mjs?v=1';
 import {createPoliceDispatch,createPoliceResponseVisual,policeTransition,POLICE_TIMING} from './police-response.mjs?v=1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
@@ -712,7 +713,7 @@ const firstPersonHands={
   root:new THREE.Group(),leftAnchor:new THREE.Group(),rightAnchor:new THREE.Group(),
   sleeveMaterial:null,skinMaterial:null,scannerRoot:null,scannerBeam:null,scanPulseUntil:0,
   leftArm:null,rightArm:null,flashlightRoot:null,flashlightProgress:0,
-  crateCarryProgress:0,crateCarryTarget:0,inventoryAction:null,queuedE:0,
+  crateCarryProgress:0,crateCarryTarget:0,crateLiftStart:null,inventoryAction:null,queuedE:0,
   networkAction:null,networkActionSeq:0,pendingShelfPlacement:null
 };
 firstPersonHands.root.name='First-person hands';
@@ -838,7 +839,7 @@ const staffDeliveryState={
   tailgateNode:null,tailgateBaseX:0,tailgateProgress:0,tailgateTarget:0,
   courier:null,courierGltf:null,courierRig:null,parcel:null,loadingParcel:null,
   loadingParcelStartLocal:null,loadingProgress:0,loadingGrabbed:false,placeProgress:0,
-  path:[],pathIndex:0,total:0,delivered:0,dropProps:[],
+  path:[],pathIndex:0,total:0,delivered:0,assisted:0,dropProps:[],shipmentId:null,orderKinds:[],stockFinalized:false,
   sharedDeliveredCount:0,sharedParcelAttached:false,sharedCourierAnimation:null,
   timer:0,crouchProgress:0,parkZ:0,exitZ:0,courierStart:null
 };
@@ -1260,6 +1261,10 @@ function currentInteractionPrompt() {
   if(shiftState.panelMode)return '';
   const theftPrompt=thiefInteractionPrompt();
   if(theftPrompt)return theftPrompt;
+  if(pendingTruckCargo&&performance.now()<pendingTruckCargo.until)return 'KOLİ ALINIYOR…';
+  if(!shiftState.carryingCrate&&!shiftState.carryingBox&&!thiefCarryLocal()&&
+     !staffMonitorZoomActive&&!posZoomActive&&nearestTruckCargo(playerBody.position))
+    return '[ E ] KAMYON KASASINDAN KOLİ AL';
   const fuel=forecourt?.prompt(playerBody.position);
   if(fuel && !shiftState.carryingBox && !shiftState.carryingCrate)
     return forecourt.waiting ? (isTouchDevice()?'[ KULLAN ] ':'[ E ] ')+fuel : fuel;
@@ -1302,7 +1307,7 @@ function currentInteractionPrompt() {
 }
 function interactWithWorld() {
   if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch)return;
-  if(useThiefInteraction()||tryRedCarInteraction())return;
+  if(useTruckCargo()||useThiefInteraction()||tryRedCarInteraction())return;
   if(!shiftState.carryingBox && !shiftState.carryingCrate && forecourt?.prompt(playerBody.position)){
     if(isOnlineGuest())sendSharedAction('fuel-start',{id:forecourt.saleId});
     else forecourt.startFuel(forecourt.saleId,playerBody.position);
@@ -2728,36 +2733,21 @@ function applyStaffCourierPose(){
   }
   // Idle/walk clips remain active for the legs; arm IK is applied after the mixer.
 }
-function loadTruckCargo(truck,kinds){
-  // The pickup GLB's actual cargo-bed walking surface is Y=0.845.
-  // Three compact rear-to-front rows keep the cartons above the body shell.
-  // The pickup bed is 1.89 m wide internally. Use a 3 x 3 footprint
-  // before stacking a second layer; each carton is placed from its bottom
-  // face so it contacts the bed or the carton directly below it.
-  const rows=[-2.48,-1.95,-1.42];
-  const columns=[-0.58,0,0.58];
-  const bedFloorY=0.845;
-  const cartonHeight=0.34;
+function loadTruckCargo(truck,kinds,shipmentId){
   const cargo=[];
   kinds.forEach((kind,index)=>{
     const parcel=createCourierParcel(index,kind);
-    const slot=index%9;
-    const column=slot%3;
-    const row=Math.floor(slot/3);
-    const layer=Math.floor(index/9);
-    parcel.position.set(
-      columns[column],
-      bedFloorY+0.004+layer*(cartonHeight+0.006),
-      rows[row]
-    );
-    parcel.rotation.y=((index%3)-1)*0.018;
+    const position=truckCargoSlot(index);
+    parcel.position.set(position.x,position.y,position.z);
+    parcel.rotation.y=position.yaw;
+    parcel.userData.truckCargoId=shipmentId+'-'+index;
     truck.add(parcel);
     cargo.push(parcel);
   });
   truck.updateMatrixWorld(true);
   window.__RED_MESA_DELIVERY__={
     orderedCount:kinds.length,truckBedCount:cargo.length,
-    bedFloorY,bedLayout:'3x3 contact-stacked',tailgate:'closed',
+    bedFloorY:.845,bedLayout:'3x3 contact-stacked',tailgate:'closed',
     courierCarry:'two-palm rig'
   };
   return cargo;
@@ -2854,8 +2844,8 @@ function clearStaffCourier(){
   staffDeliveryState.parcel=null;
   staffDeliveryState.crouchProgress=0;
 }
-function finalizeStaffStockProducts(){
-  for(const parcel of staffDeliveryState.dropProps){
+function clearCourierDropProps(state){
+  for(const parcel of state.dropProps){
     parcel.parent?.remove(parcel);
     parcel.traverse(node=>{
       if(node.isMesh){
@@ -2865,27 +2855,61 @@ function finalizeStaffStockProducts(){
       }
     });
   }
-  staffDeliveryState.dropProps=[];
-  shiftState.stockCartonKinds=staffStockPendingKinds.slice();
-  shiftState.boxCount=shiftState.stockCartonKinds.length;
+  state.dropProps=[];
+}
+function addGroundStockEntry(data){
+  if(stockSupplyCrates.some(entry=>entry.id===data.id))return false;
+  const crate=createSharedStockCrateFromData(data);
+  if(!crate)return false;
+  shiftState.stockCartonKinds.push(crate.kind);
+  shiftState.boxCount=stockSupplyCrates.length;
+  return true;
+}
+function finalizeStaffStockProducts(fallbackKinds=[]){
+  const state=staffDeliveryState;
+  if(state.stockFinalized)return;
+  state.stockFinalized=true;
+  const depot=stockSupplyPosition||(staffDepotRoot?staffDepotPoint(0,.015,staffRoomDepth*.68):SPAWN_POSITION);
+  const loaded=state.dropProps.map(parcel=>{
+    const pos=parcel.getWorldPosition(new THREE.Vector3());
+    return {kind:parcel.userData.kind||'product-box',position:{x:pos.x,y:pos.y,z:pos.z},yaw:parcel.rotation.y};
+  });
+  fallbackKinds.forEach((kind,index)=>{
+    const place=depot.clone().add(new THREE.Vector3((index%3-1)*.98,.015,(Math.floor(index/3)+2)*.72));
+    loaded.push({kind,yaw:staffRoomRotation,position:{x:place.x,y:place.y,z:place.z}});
+  });
+  let added=0;
+  loaded.forEach((item,index)=>{
+    if(addGroundStockEntry({...item,id:'delivery-'+state.shipmentId+'-'+index,items:Array(6).fill(item.kind)}))added++;
+  });
+  clearCourierDropProps(state);
   staffStockPendingKinds=[];
   staffStockDeliveryPending=false;
   staffStockDeliveryAt=0;
   shiftState.nextShipmentAt=0;
-  createStockSupply(activeModels);
   updateStaffStockMonitor(true);
   updateShiftHud();
   playGameSound('delivery');
-  showStaffSupplyNotice('TESLİMAT TAMAMLANDI · KOLİLER SARI ALANA BIRAKILDI');
-  interactionToastText='Kargo teslim edildi. '+shiftState.boxCount+' koli sarı teslimat alanında.';
-  interactionToastUntil=performance.now()+3200;
+  showStaffSupplyNotice(added?'TESLİMAT TAMAMLANDI · KOLİLER SARI ALANDA':'TESLİMAT TAMAMLANDI · KASADA KOLİ KALMADI');
+  markTruckCargoNotice(added?'Teslimat bitti. '+added+' koli sarı alanda.':'Teslimat bitti. Kamyon boşaldı.');
+}
+function finishStaffDeliveryDeparture(){
+  const state=staffDeliveryState;
+  const leftovers=state.truckCargoItems.map(parcel=>parcel.userData.kind||'product-box');
+  clearStaffCourier();
+  for(const parcel of state.truckCargoItems)parcel.parent?.remove(parcel);
+  state.truckCargoItems=[];
+  state.loadingParcel=null;
+  finalizeStaffStockProducts(leftovers);
+  state.tailgateTarget=0;
+  if(staffGarageDoor){staffGarageDoor.open=false;staffGarageDoor.target=0;setStaffGarageDoorCollision(true);}
+  state.phase=state.truck?'truck_departing':'idle';
+  state.timer=0;
 }
 function beginStaffCourierTrip(){
   const state=staffDeliveryState;
   const nextParcel=state.truckCargoItems[0];
-  if(!nextParcel){
-    state.phase='truck_departing';state.tailgateTarget=0;return;
-  }
+  if(!nextParcel){finishStaffDeliveryDeparture();return;}
   staffDepotRoot.updateMatrixWorld(true);
   const parcelWorld=nextParcel.getWorldPosition(new THREE.Vector3());
   const parcelLocal=staffDepotRoot.worldToLocal(parcelWorld.clone());
@@ -2905,13 +2929,7 @@ function beginStaffCourierTrip(){
     const courierCharacterId=activeCharacters?.has('yard-worker')?'yard-worker':'trucker';
     const gltf=activeCharacters?.get(courierCharacterId);
     if(!gltf){
-      for(const item of state.truckCargoItems)item.parent?.remove(item);
-      state.truckCargoItems=[];
-      finalizeStaffStockProducts();
-      state.phase='truck_departing';
-      state.tailgateTarget=0;
-      staffGarageDoor.open=false;staffGarageDoor.target=0;
-      setStaffGarageDoorCollision(true);
+      finishStaffDeliveryDeparture();
       return;
     }
     state.courierGltf=gltf;
@@ -2927,9 +2945,7 @@ function beginStaffCourierTrip(){
     state.courier=courier;
     state.courierRig=setupStaffCourierRig(courier);
   }
-  if(!state.truckCargoItems.length){
-    state.phase='truck_departing';state.tailgateTarget=0;return;
-  }
+  if(!state.truckCargoItems.length){finishStaffDeliveryDeparture();return;}
   state.courier.position.copy(start);
   state.courier.rotation.y=pickupYaw;
   state.loadingParcel=nextParcel;
@@ -2982,11 +2998,14 @@ function mirrorCourierCarriedParcel(state,delivery){
     state.sharedParcelAttached=false;
     return;
   }
+  if(state.parcel&&truckCargoId(state.parcel)!==delivery.parcelId){
+    state.parcel.parent?.remove(state.parcel);state.parcel=null;
+  }
   if(!state.parcel){
-    // Reuse the exact parcel that was still sitting in the mirrored truck bed.
-    // Host has already lifted it, so remove the matching local cargo copy first.
-    const parcel=state.truckCargoItems.shift()||createCourierParcel(state.delivered||0,delivery.parcelKind||'product-box');
-    if(parcel && parcel.parent)state.sharedDeliveredCount=(Number(state.sharedDeliveredCount)||0)+1;
+    // The authoritative bed ID list has already taken this carton out of the
+    // truck; the courier's held copy must not consume a second bed carton.
+    const parcel=createCourierParcel(0,delivery.parcelKind||'product-box');
+    parcel.userData.truckCargoId=delivery.parcelId||'';
     applyStaffCourierPose();
     const grip=state.courier.userData?.staffCourierRig?.gripAnchor;
     if(!grip)return;
@@ -3010,7 +3029,7 @@ function mirrorCourierCarriedParcel(state,delivery){
 
 function attachStaffCourierParcel(state=staffDeliveryState){
   if(!state || !state.truckCargoItems.length || !state.courier)return false;
-  const parcel=state.truckCargoItems.shift();
+  const parcel=removeTruckBedId(state.truckCargoItems,truckCargoId(state.loadingParcel),truckCargoId);
   if(!parcel)return false;
   applyStaffCourierPose();
   staffDepotRoot.updateMatrixWorld(true);
@@ -3040,10 +3059,15 @@ function attachStaffCourierParcel(state=staffDeliveryState){
   return true;
 }
 
-function startStaffStockDelivery(models){
+function startStaffStockDelivery(models,remoteShipmentId=null){
+  const state=staffDeliveryState;
+  state.shipmentId=remoteShipmentId||crypto.randomUUID().slice(0,12);
+  state.stockFinalized=false;
+  state.assisted=0;
+  state.orderKinds=staffStockPendingKinds.slice();
   const truckSource=models?.get('pickup-truck');
   if(!staffDepotRoot || !staffGarageDoor || !truckSource?.scene){
-    finalizeStaffStockProducts();
+    if(!isOnlineGuest())finalizeStaffStockProducts(staffStockPendingKinds);
     staffDeliveryState.phase='idle';
     return;
   }
@@ -3066,7 +3090,7 @@ function startStaffStockDelivery(models){
   staffDeliveryState.sharedCourierAnimation=null;
   staffDeliveryState.timer=0;
   staffDeliveryState.dropProps=[];
-  staffDeliveryState.truckCargoItems=loadTruckCargo(truck,staffStockPendingKinds);
+  staffDeliveryState.truckCargoItems=loadTruckCargo(truck,staffStockPendingKinds,state.shipmentId);
   staffDeliveryState.tailgateNode=truck.getObjectByName('tailgate');
   staffDeliveryState.tailgateBaseX=staffDeliveryState.tailgateNode?.rotation.x||0;
   staffDeliveryState.tailgateProgress=0;
@@ -3136,7 +3160,7 @@ function updateStaffDelivery(delta){
     // At the grab point, preserve its world transform while attaching it to the courier.
     if(state.loadingProgress>=0.46 && !state.loadingGrabbed){
       if(!attachStaffCourierParcel(state)){
-        state.phase='truck_departing';state.tailgateTarget=0;return;
+        finishStaffDeliveryDeparture();return;
       }
     }
     if(state.loadingProgress>=1){
@@ -3178,16 +3202,8 @@ function updateStaffDelivery(delta){
           state.crouchProgress=0;
           setStaffCourierAnimation(state.courier.userData.characterId==='yard-worker'?'carry':'idle');
         }else{
-          if(state.delivered<state.total)beginStaffCourierTrip();
-          else{
-            clearStaffCourier();
-            finalizeStaffStockProducts();
-            state.tailgateTarget=0;
-            staffGarageDoor.open=false;staffGarageDoor.target=0;
-            setStaffGarageDoorCollision(true);
-            state.phase='truck_departing';
-            state.timer=0;
-          }
+          if(state.truckCargoItems.length)beginStaffCourierTrip();
+          else finishStaffDeliveryDeparture();
         }
       }
     }else{
@@ -3259,7 +3275,7 @@ function updateStaffDelivery(delta){
       state.truckCargoItems=[];
       state.tailgateNode=null;
       state.phase='idle';
-      state.delivered=0;state.total=0;
+      state.delivered=0;state.total=0;state.assisted=0;state.orderKinds=[];
       showStaffSupplyNotice('KARGO ARACI AYRILDI.');
     }
   }
@@ -3317,6 +3333,18 @@ function createSharedStockCrateFromData(data){
     existing.root.parent?.remove(existing.root);
     stockSupplyCrates.splice(existingIndex,1);
   }
+  const entry=buildStockCrateEntry(data),root=entry.root;
+  worldMapRoot.add(root);
+  root.updateMatrixWorld(true);
+  const world=root.getWorldPosition(new THREE.Vector3());
+  const collider={x:world.x,z:world.z,halfX:0.47,halfZ:0.37};
+  root.userData.stockCollider=collider;
+  collisionBoxes.push(collider);
+  stockSupplyCrates.push(entry);
+  stockSupplyMeshes.push(root);
+  return entry;
+}
+function buildStockCrateEntry(data){
   const kind=String(data.kind||'product-box');
   const root=new THREE.Group();
   root.name='Shared dropped stock carton · '+data.id;
@@ -3340,16 +3368,7 @@ function createSharedStockCrateFromData(data){
     product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
     items.push({kind:itemKind||kind,mesh:product});
   }
-  worldMapRoot.add(root);
-  root.updateMatrixWorld(true);
-  const world=root.getWorldPosition(new THREE.Vector3());
-  const collider={x:world.x,z:world.z,halfX:0.47,halfZ:0.37};
-  root.userData.stockCollider=collider;
-  collisionBoxes.push(collider);
-  const entry={root,items,kind,id:data.id};
-  stockSupplyCrates.push(entry);
-  stockSupplyMeshes.push(root);
-  return entry;
+  return {root,items,kind,id:data.id};
 }
 function syncSharedStockCrates(sharedCrates){
   if(!Array.isArray(sharedCrates))return;
@@ -3437,6 +3456,119 @@ function getPlayerNetworkActionState(){
     contactLocked:action.contactLocked===true
   };
 }
+const truckCargoId=parcel=>parcel?.userData?.truckCargoId||'';
+let pendingTruckCargo=null,truckCargoRequestSeq=0;
+const truckCargoGrants=new Map();
+function markTruckCargoNotice(message){
+  interactionToastText=message;interactionToastUntil=performance.now()+1850;
+}
+function nearestTruckCargo(position,requestedId=''){
+  const state=staffDeliveryState, truck=state.truck;
+  if(!truck||!position||!truckBedCanUnload(state.phase,state.tailgateProgress))return null;
+  const local=truck.worldToLocal(position.clone());
+  if(!truckRearCanReach(local))return null;
+  let closest=null,best=2.75;
+  for(const parcel of state.truckCargoItems){
+    if(requestedId&&truckCargoId(parcel)!==requestedId)continue;
+    const world=parcel.getWorldPosition(new THREE.Vector3());
+    const range=Math.hypot(world.x-position.x,world.z-position.z);
+    if(range<best){best=range;closest=parcel;}
+  }
+  return closest;
+}
+function truckCargoData(parcel){
+  const world=parcel.getWorldPosition(new THREE.Vector3()),kind=parcel.userData.kind||'product-box';
+  return {
+    id:'truck-'+truckCargoId(parcel),kind,items:Array(6).fill(kind),
+    position:{x:world.x,y:world.y,z:world.z},yaw:0
+  };
+}
+function carryTruckCargo(data){
+  if(!data||shiftState.carryingBox||shiftState.carryingCrate||thiefCarryLocal())return false;
+  const entry=buildStockCrateEntry(data);
+  const start=new THREE.Vector3(data.position.x,data.position.y,data.position.z);
+  camera.worldToLocal(start);
+  start.clampLength(.6,2.5);
+  start.z=Math.min(-.32,start.z);
+  beginStockCrateCarry(entry,start);
+  markTruckCargoNotice('Kamyondan koli aldın. Rafın yanında E / KULLAN ile içinden ürün al.');
+  return true;
+}
+function claimTruckCargo(id,position){
+  const state=staffDeliveryState;
+  const candidate=nearestTruckCargo(position,id);
+  if(!candidate)return null;
+  const data=truckCargoData(candidate);
+  const wasCourierTarget=state.loadingParcel===candidate&&!state.loadingGrabbed;
+  removeTruckBedId(state.truckCargoItems,id,truckCargoId);
+  candidate.parent?.remove(candidate);
+  state.assisted++;
+  state.delivered++;
+  updateTruckUnloadingDebug();
+  // If a player reaches the same carton before the courier's actual grab
+  // frame, cancel that reach and start the next one against the remaining bed.
+  if(wasCourierTarget){
+    state.loadingParcel=null;
+    if(state.truckCargoItems.length)beginStaffCourierTrip();
+    else finishStaffDeliveryDeparture();
+  }else if(state.phase==='garage_opening'&&!state.truckCargoItems.length){
+    finishStaffDeliveryDeparture();
+  }
+  return data;
+}
+function useTruckCargo(){
+  if(pendingTruckCargo&&performance.now()>pendingTruckCargo.until)pendingTruckCargo=null;
+  if(pendingTruckCargo)return true;
+  if(!gameActive||posZoomActive||staffMonitorZoomActive||localPunch||redCarSeat()>=0||
+     shiftState.carryingCrate||shiftState.carryingBox||thiefCarryLocal())return false;
+  const parcel=nearestTruckCargo(playerBody.position);
+  if(!parcel)return false;
+  const id=truckCargoId(parcel);
+  if(isOnlineGuest()){
+    const now=performance.now(),token=++truckCargoRequestSeq;
+    sendOnlineState(now,true);
+    if(!sendSharedAction('truck-cargo-take',{id,token}))return false;
+    pendingTruckCargo={token,until:now+5000};
+    return true;
+  }
+  if(online.peer&&!online.isHost)return false;
+  const data=claimTruckCargo(id,playerBody.position);
+  if(data&&carryTruckCargo(data)&&online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+  return Boolean(data);
+}
+function handleTruckCargoGrant(peerId,payload){
+  const remote=online.remotePlayers.get(peerId), token=Number(payload?.token);
+  if(!remote||!Number.isSafeInteger(token)||token<=0||token<=(remote.lastTruckCargoToken||0))return;
+  remote.lastTruckCargoToken=token;
+  const locked=remote.seated||remote.activity!=='standing'||remote.carryingCrate||remote.carryingProduct||
+    (forecourt?.redCar?.seatOf(peerId)??-1)>=0;
+  const olderGrant=truckCargoGrants.get(peerId);
+  const data=typeof payload.id==='string'&&!locked?(olderGrant||claimTruckCargo(payload.id,remote.target)):null;
+  if(data)truckCargoGrants.set(peerId,data);
+  sendConnection(online.connections.get(peerId),{type:'truck-cargo-result',token,data});
+}
+function settleTruckCargoGrant(message){
+  if(!pendingTruckCargo||message.token!==pendingTruckCargo.token)return;
+  pendingTruckCargo=null;
+  if(message.data&&carryTruckCargo(message.data)){
+    sendOnlineState(performance.now(),true);
+  }else markTruckCargoNotice('Bu koli artık kasada değil. Başka bir koliyi dene.');
+}
+function recoverUndeliveredTruckGrant(peerId,position){
+  const data=truckCargoGrants.get(peerId);
+  if(!data)return;
+  truckCargoGrants.delete(peerId);
+  const drop=position?.clone()||staffDepotPoint(0,0,staffRoomDepth*.68);
+  const safe=pushOutOfColliders(drop.x,drop.z);
+  addGroundStockEntry({...data,position:{x:safe.x,y:.015,z:safe.z}});
+}
+function updateTruckUnloadingDebug(){
+  if(window.__RED_MESA_DELIVERY__){
+    window.__RED_MESA_DELIVERY__.truckBedCount=staffDeliveryState.truckCargoItems.length;
+    window.__RED_MESA_DELIVERY__.delivered=staffDeliveryState.delivered;
+    window.__RED_MESA_DELIVERY__.assisted=staffDeliveryState.assisted;
+  }
+}
 function pickUpStockCrate(){
   if(shiftState.carryingCrate || shiftState.carryingBox || shiftState.boxCount<=0)return;
   const nearby=nearestStockCrate();
@@ -3449,10 +3581,16 @@ function pickUpStockCrate(){
   if(index>=0)stockSupplyCrates.splice(index,1);
   if(index>=0)shiftState.stockCartonKinds.splice(index,1);
   stockSupplyMeshes=stockSupplyCrates.map(entry=>entry.root);
+  shiftState.boxCount=Math.max(0,shiftState.boxCount-1);
+  beginStockCrateCarry(crate);
+}
+function beginStockCrateCarry(crate,source=null){
   crate.root.parent?.remove(crate.root);
   camera.add(crate.root);
   // Center the open carton between the player's two camera-space hands.
-  crate.root.position.set(-0.38,-0.90,-1.13);
+  firstPersonHands.crateLiftStart=source?.clone()||null;
+  firstPersonHands.crateCarryProgress=0;
+  crate.root.position.copy(source||new THREE.Vector3(-.38,-.90,-1.13));
   crate.root.rotation.set(-0.08,0.02,0);
   crate.root.scale.setScalar(0.58);
   firstPersonHands.crateCarryTarget=1;
@@ -3465,7 +3603,6 @@ function pickUpStockCrate(){
     const torchButton=document.getElementById('mobile-flashlight');
     if(torchButton){torchButton.classList.remove('pressed');torchButton.textContent='FENER';}
   }
-  shiftState.boxCount=Math.max(0,shiftState.boxCount-1);
   updateStaffStockMonitor(true);
   playGameSound('pickup');
   updateShiftHud();
@@ -4488,7 +4625,8 @@ function updateFirstPersonInventoryAnimation(delta){
     // to the right hand. Keep the carton parented to the camera rig.
     const openPosition=new THREE.Vector3(-0.38,-0.90,-1.13);
     const leftHandPosition=new THREE.Vector3(-0.53,-0.53,-1.08);
-    crate.position.lerpVectors(openPosition,leftHandPosition,crateT);
+    crate.position.lerpVectors(hands.crateLiftStart||openPosition,leftHandPosition,crateT);
+    if(crateT>=.998)hands.crateLiftStart=null;
     const openRotation=new THREE.Euler(-0.12,0.10,0);
     const holdRotation=new THREE.Euler(-0.10,0.08,0);
     crate.rotation.set(
@@ -6503,8 +6641,9 @@ function snapshotSharedWorldState(){
     delivery:{
       pending:staffStockDeliveryPending,
       remainingMs:staffStockDeliveryAt>0?Math.max(0,staffStockDeliveryAt-performance.now()):0,
-      kinds:[...(staffStockPendingKinds||[])],
+      kinds:[...(courier.phase==='idle'?staffStockPendingKinds:courier.orderKinds)],
       phase:courier.phase,total:courier.total,delivered:courier.delivered,
+      shipmentId:courier.shipmentId,assisted:courier.assisted,bedIds:courier.truckCargoItems.map(truckCargoId),
       timer:courier.timer,loadingProgress:courier.loadingProgress,
       loadingGrabbed:courier.loadingGrabbed,crouchProgress:courier.crouchProgress,
       placeProgress:courier.placeProgress,tailgateProgress:courier.tailgateProgress,
@@ -6515,7 +6654,7 @@ function snapshotSharedWorldState(){
       courierRotation:courier.courier?.rotation.y??null,
       dropPoint:courier.dropPoint?{x:courier.dropPoint.x,y:courier.dropPoint.y,z:courier.dropPoint.z}:null,
       parcelAttached:Boolean(courier.parcel),
-      parcelKind:courier.parcel?.userData?.kind||null,
+      parcelKind:courier.parcel?.userData?.kind||null,parcelId:truckCargoId(courier.parcel),
       parcelScaleX:courier.parcel?.scale?.x||1,
       parcelPosition:parcelPosition?{x:parcelPosition.x,y:parcelPosition.y,z:parcelPosition.z}:null,
       dropProps:(courier.dropProps||[]).map(parcel=>({
@@ -6565,6 +6704,18 @@ function removeSharedCustomer(){
   worldMapRoot.remove(customer.instance);
   shiftState.customer=null;
 }
+function clearTruckMirror(state){
+  clearStaffCourier();
+  state.phase='idle';
+  state.truck?.parent?.remove(state.truck);
+  if(state.truckCollider){
+    const idx=collisionBoxes.indexOf(state.truckCollider);
+    if(idx>=0)collisionBoxes.splice(idx,1);
+  }
+  state.truck=null;state.truckCollider=null;state.tailgateNode=null;
+  state.truckCargoItems=[];state.orderKinds=[];
+  clearCourierDropProps(state);
+}
 function applySharedWorldState(world){
   if(!world || online.isHost)return;
   forecourt?.sync(world.fuel);
@@ -6602,7 +6753,7 @@ function applySharedWorldState(world){
     lastSharedStockSignature=crateSignature;
     shiftState.stockCartonKinds=crateKinds;
     shiftState.boxCount=Math.max(0,Number(world.boxCount)||0);
-    if(!shiftState.carryingCrate && !shiftState.carryingBox && activeModels && stockSupplyPosition)
+    if(!Array.isArray(world.stockCrates) && !shiftState.carryingCrate && !shiftState.carryingBox && activeModels && stockSupplyPosition)
       createStockSupply(activeModels);
   }
   syncSharedStockCrates(world.stockCrates);
@@ -6660,27 +6811,25 @@ function applySharedWorldState(world){
   }
   const delivery=world.delivery;
   if(delivery){
-    if(delivery.kinds?.length && staffDeliveryState.phase==='idle'){
-      staffStockPendingKinds=delivery.kinds.slice();
-      if(delivery.phase==='idle'){
-        staffStockDeliveryPending=Boolean(delivery.pending);
-        staffStockDeliveryAt=delivery.pending?performance.now()+Math.max(50,Number(delivery.remainingMs)||50):0;
-      }else{
-        staffStockDeliveryPending=Boolean(delivery.pending);
-        staffStockDeliveryAt=0;
-        startStaffStockDelivery(activeModels);
-      }
-    }
     const state=staffDeliveryState;
-    state.total=Number(delivery.total)||state.total;
-    const hostDelivered=Math.max(0,Number(delivery.delivered)||0);
-    state.sharedDeliveredCount=Math.max(0,Number(state.sharedDeliveredCount)||0);
-    while(state.sharedDeliveredCount<hostDelivered && state.truckCargoItems.length){
-      const deliveredParcel=state.truckCargoItems.shift();
-      deliveredParcel?.parent?.remove(deliveredParcel);
-      state.sharedDeliveredCount++;
+    staffStockDeliveryPending=Boolean(delivery.pending);
+    staffStockPendingKinds=Array.isArray(delivery.kinds)?delivery.kinds.slice():[];
+    staffStockDeliveryAt=delivery.phase==='idle'&&delivery.pending?
+      performance.now()+Math.max(50,Number(delivery.remainingMs)||50):0;
+    if(delivery.phase!=='idle'&&staffStockPendingKinds.length){
+      if(state.truck&&state.shipmentId!==delivery.shipmentId)clearTruckMirror(state);
+      if(!state.truck)startStaffStockDelivery(activeModels,delivery.shipmentId);
     }
-    state.delivered=hostDelivered;
+    state.total=Number(delivery.total)||0;
+    state.delivered=Math.max(0,Number(delivery.delivered)||0);
+    state.assisted=Math.max(0,Number(delivery.assisted)||0);
+    if(Array.isArray(delivery.bedIds)){
+      const active=new Set(delivery.bedIds);
+      state.truckCargoItems=state.truckCargoItems.filter(parcel=>{
+        if(active.has(truckCargoId(parcel)))return true;
+        parcel.parent?.remove(parcel);return false;
+      });
+    }
     if(delivery.dropPoint){
       if(!state.dropPoint)state.dropPoint=new THREE.Vector3();
       state.dropPoint.set(delivery.dropPoint.x,delivery.dropPoint.y,delivery.dropPoint.z);
@@ -6733,12 +6882,7 @@ function applySharedWorldState(world){
     }
     mirrorCourierCarriedParcel(state,delivery);
     syncSharedCourierDropProps(state,delivery.dropProps);
-    if(delivery.phase==='idle' && state.phase==='truck_departing'){
-      state.phase='idle';
-      state.truck?.parent?.remove(state.truck);
-      state.truck=null;state.courier=null;state.parcel=null;state.truckCargoItems=[];
-      finalizeStaffStockProducts();
-    }
+    if(delivery.phase==='idle'&&state.phase!=='idle')clearTruckMirror(state);
   }
   if(staffRoomMonitor)updateStaffStockMonitor();
   if(checkoutTerminal3D)updateCheckoutTerminal();
@@ -6788,7 +6932,7 @@ function localPlayerState() {
     sprinting:localNetworkLocomotion==='run',animation:localNetworkLocomotion,
     activity:activity.activity,seated:activity.seated,
     seatPosition:activity.seatPosition,seatYaw:activity.seatYaw,
-    carryingCrate:Boolean(shiftState.carryingCrate),
+    carryingCrate:Boolean(shiftState.carryingCrate),carriedCrateId:playerRig.carriedCrateData?.id||null,
     carryingProduct:Boolean(shiftState.carryingBox&&!firstPersonHands.pendingShelfPlacement)||thiefCarryLocal(),
     carriedProductKind:playerRig.carriedProductKind||(thiefCarryLocal()?stolenItem.kind:null),
     crouching:crouchBlend>0.45,
@@ -7861,7 +8005,7 @@ function removeRemotePlayer(id) {
   const remote=online.remotePlayers.get(id);
   if(!remote)return;
   scene.remove(remote.group);
-  if(online.isHost)releaseThiefCarrier(id,remote.target);
+  if(online.isHost){releaseThiefCarrier(id,remote.target);recoverUndeliveredTruckGrant(id,remote.target);}
   if(online.isHost&&forecourt&&forecourt.redCar.seatOf(id)>=0){
     forecourt.redCar.remove(id);
     sendToAllGuests({type:'red-car-state',car:forecourt.redCar.snapshot()},id);
@@ -7888,6 +8032,7 @@ function sendToAllGuests(message,exceptPeerId='') {
 function applySharedAction(action,payload={},peerId){
   if(!online.isHost)return;
   switch(action){
+    case 'truck-cargo-take':handleTruckCargoGrant(peerId,payload);break;
     case 'punch-customer':applyGuestPunch(peerId,payload);break;
     case 'thief-recovery':{
       const remote=online.remotePlayers.get(peerId),action=payload.action;
@@ -8006,6 +8151,9 @@ function hostHandleMessage(connection,message) {
     updateRemoteCount();
   } else if(message.type==='state' && message.player && message.player.id===connection.peer) {
     updateRemotePlayer(message.player);
+    const grant=truckCargoGrants.get(connection.peer);
+    if(grant&&message.player.carryingCrate&&message.player.carriedCrateId===grant.id)
+      truckCargoGrants.delete(connection.peer);
     // Relay the guest pose only; world snapshots come from the host's tick
     // (or immediately after an authoritative world action).
     sendToAllGuests({type:'state',player:message.player},connection.peer);
@@ -8059,6 +8207,8 @@ function handleGuestMessage(message) {
     if(message.world)applySharedWorldState(message.world);
     setOnlineStatus('Odaya bağlandın. Arkadaşların katılabilir!');
     updateRemoteCount();
+  } else if(message.type==='truck-cargo-result'){
+    settleTruckCargoGrant(message);
   } else if(message.type==='red-car-result'){
     forecourt?.redCar.sync(message.car);
     redCarRequestUntil=0;
@@ -8151,6 +8301,7 @@ function joinOnlineRoom() {
   peer.on('close',()=>setOnlineStatus('Bağlantı kapandı.'));
 }
 function leaveOnline(unlock=true) {
+  pendingTruckCargo=null;
   if(isOnlineGuest()){
     thiefRemoveNPC(marketThief);thiefRemoveNPC(marketOfficer);
     marketThief=marketOfficer=stolenItem=null;
