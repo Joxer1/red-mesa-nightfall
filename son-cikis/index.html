@@ -1072,16 +1072,18 @@ function updateFirstPersonCamera(delta=0,moving=false,sprinting=false){
 function findRearServiceDoor(root,localBounds){
   root.updateWorldMatrix(true,true);
   const inverse=root.matrixWorld.clone().invert();
-  let socket=null,backWall=null,frontWall=null,roofNode=null;
+  let socket=null,backWall=null,frontWall=null,roofNode=null,leftWall=null,rightWall=null;
   root.traverse(node=>{
     const name=String(node.name||'').toLowerCase();
     if(name==='socket_back_door')socket=node;
     if(name==='wall_back')backWall=node;
     if(name==='front')frontWall=node;
     if(name==='roof')roofNode=node;
+    if(name==='wall_left')leftWall=node;
+    if(name==='wall_right')rightWall=node;
   });
-  if(!socket || !backWall || !frontWall || !roofNode){
-    console.warn('The Convenience Store GLB rear wall, front wall, roof, or service socket is missing.');
+  if(!socket || !backWall || !frontWall || !roofNode || !leftWall || !rightWall){
+    console.warn('The Convenience Store GLB walls, roof, or rear service socket are missing.');
     return null;
   }
   const socketLocal=socket.getWorldPosition(new THREE.Vector3()).applyMatrix4(inverse);
@@ -1092,20 +1094,29 @@ function findRearServiceDoor(root,localBounds){
   const wallBounds=nodeBounds(backWall);
   const frontBounds=nodeBounds(frontWall);
   const roofBounds=nodeBounds(roofNode);
+  const leftBounds=nodeBounds(leftWall);
+  const rightBounds=nodeBounds(rightWall);
   const wallCoord=(wallBounds.min.z+wallBounds.max.z)*0.5;
   const wallMinX=wallBounds.min.x,wallMaxX=wallBounds.max.x;
   const width=1.20,height=2.20;
   const x=THREE.MathUtils.clamp(socketLocal.x,wallMinX+width*0.5+0.08,wallMaxX-width*0.5-0.08);
   const frontZ=(frontBounds.min.z+frontBounds.max.z)*0.5;
   const roofSize=roofBounds.getSize(new THREE.Vector3());
+  const roomCenterX=(leftBounds.min.x+rightBounds.max.x)*0.5;
+  const roomWidth=rightBounds.max.x-leftBounds.min.x;
+  const roomLeftX=-(rightBounds.getCenter(new THREE.Vector3()).x-roomCenterX);
+  const roomRightX=-(leftBounds.getCenter(new THREE.Vector3()).x-roomCenterX);
   return {
     side:'minZ',wallCoord,axisX:true,
     x,z:wallCoord,
     center:new THREE.Vector3(x,wallBounds.min.y+height*0.5,wallCoord),
     width,height,floorY:wallBounds.min.y,
     wallHeight:wallBounds.max.y-wallBounds.min.y,
-    bodyWidth:wallMaxX-wallMinX,
+    bodyWidth:roomWidth,
     bodyDepth:frontZ-wallCoord,
+    roomCenterX,
+    roomLeftX,roomLeftThickness:rightBounds.getSize(new THREE.Vector3()).x,
+    roomRightX,roomRightThickness:leftBounds.getSize(new THREE.Vector3()).x,
     roofWidth:roofSize.x,roofDepth:roofSize.z,
     roofTop:roofBounds.max.y,
     rearWallNode:backWall,wallMinX,wallMaxX,
@@ -1221,7 +1232,7 @@ function createStaffRoom(models){
     return false;
   }
   const width=door.bodyWidth,depth=door.bodyDepth,height=door.wallHeight;
-  const roomCenterX=(door.wallMinX+door.wallMaxX)*0.5;
+  const roomCenterX=door.roomCenterX;
   staffRoomRotation=storeRotation+Math.PI;
   staffRoomFloorY=storePosition.y+door.floorY;
   staffRoomPosition=rotateLocalPoint(
@@ -1297,14 +1308,15 @@ function createStaffRoom(models){
     (openingRight+wallMaxX)*0.5,0.10,0,baseMaterial);
 
   // Side and rear shell panels use the identical width, depth and height as the market GLB.
-  addBox('Stockroom exterior left wall',0.48,height,depth,wallMinX+0.24,height*0.5,depth*0.5,exterior);
-  addBox('Stockroom exterior right wall',0.48,height,depth,wallMaxX-0.24,height*0.5,depth*0.5,exterior);
+  const sideRun=depth+0.12;
+  addBox('Stockroom exterior left wall',door.roomLeftThickness,height,sideRun,door.roomLeftX,height*0.5,depth*0.5,exterior);
+  addBox('Stockroom exterior right wall',door.roomRightThickness,height,sideRun,door.roomRightX,height*0.5,depth*0.5,exterior);
   addBox('Stockroom exterior rear wall',width,height,0.48,0,height*0.5,depth-0.24,exterior);
-  addBox('Stockroom interior left lining',0.035,height-0.12,depth-0.5,wallMinX+0.50,height*0.5,depth*0.5,interior);
-  addBox('Stockroom interior right lining',0.035,height-0.12,depth-0.5,wallMaxX-0.50,height*0.5,depth*0.5,interior);
+  addBox('Stockroom interior left lining',0.035,height-0.12,depth-0.5,door.roomLeftX+door.roomLeftThickness*0.5-0.035,height*0.5,depth*0.5,interior);
+  addBox('Stockroom interior right lining',0.035,height-0.12,depth-0.5,door.roomRightX-door.roomRightThickness*0.5+0.035,height*0.5,depth*0.5,interior);
   addBox('Stockroom interior rear lining',width-0.96,height-0.12,0.035,0,height*0.5,depth-0.50,interior);
-  addBox('Stockroom left lower base trim',0.48,0.20,depth,wallMinX+0.24,0.10,depth*0.5,baseMaterial);
-  addBox('Stockroom right lower base trim',0.48,0.20,depth,wallMaxX-0.24,0.10,depth*0.5,baseMaterial);
+  addBox('Stockroom left lower base trim',door.roomLeftThickness,0.20,sideRun,door.roomLeftX,0.10,depth*0.5,baseMaterial);
+  addBox('Stockroom right lower base trim',door.roomRightThickness,0.20,sideRun,door.roomRightX,0.10,depth*0.5,baseMaterial);
   addBox('Stockroom rear lower base trim',width,0.20,0.48,0,0.10,depth-0.24,baseMaterial);
 
   // Continuous dark roof with the same red fascia as the gas-station front canopy.
@@ -1345,8 +1357,8 @@ function createStaffRoom(models){
 
   // Side and rear collisions; the original market back-wall collider is already split
   // around the doorway by registerColliderAt(), using the measured wall_back plane.
-  addRoomCollider(new THREE.Vector3(wallMinX+0.24,height*0.5,depth*0.5),new THREE.Vector3(0.48,height,depth));
-  addRoomCollider(new THREE.Vector3(wallMaxX-0.24,height*0.5,depth*0.5),new THREE.Vector3(0.48,height,depth));
+  addRoomCollider(new THREE.Vector3(door.roomLeftX,height*0.5,depth*0.5),new THREE.Vector3(door.roomLeftThickness,height,depth));
+  addRoomCollider(new THREE.Vector3(door.roomRightX,height*0.5,depth*0.5),new THREE.Vector3(door.roomRightThickness,height,depth));
   addRoomCollider(new THREE.Vector3(0,height*0.5,depth-0.24),new THREE.Vector3(width, height,0.48));
 
   staffRoomWidth=width;staffRoomDepth=depth;staffRoomHeight=height;
