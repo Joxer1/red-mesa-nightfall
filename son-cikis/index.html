@@ -5203,7 +5203,7 @@ function disposeRemoteAvatar(remote){
     if(remote.avatar)remote.mixer.uncacheRoot(remote.avatar);
   }
   for(const key of ['heldProduct','flashlightVisual','scannerVisual']){
-    if(remote[key])disposeRemoteHeldItem(remote[key]);
+    if(remote[key])disposeRemoteHeldItem(remote[key],key!=='heldProduct');
     remote[key]=null;
   }
   if(remote.avatar)remote.group.remove(remote.avatar);
@@ -5285,9 +5285,10 @@ function buildRemoteAvatar(remote,state){
   remote.characterId=characterId||requestedId;remote.outfitColor=outfitColor;
   syncRemoteHeldItems(remote);
 }
-function disposeRemoteHeldItem(node){
+function disposeRemoteHeldItem(node,disposeResources=true){
   if(!node)return;
   node.parent?.remove(node);
+  if(!disposeResources)return;
   node.traverse(child=>{
     if(child.isMesh){
       child.geometry?.dispose();
@@ -5345,7 +5346,7 @@ function syncRemoteHeldItems(remote){
     }
     remote.heldProduct=product;
   }else if(!showProduct && remote.heldProduct){
-    disposeRemoteHeldItem(remote.heldProduct);
+    disposeRemoteHeldItem(remote.heldProduct,false);
     remote.heldProduct=null;
   }
   const showScanner=remote.action?.type==='scan-product' && remote.actionProgress<0.98;
