@@ -5522,7 +5522,7 @@ function playerColor(id) {
   return palette[Math.abs(hash)%palette.length];
 }
 function disposeRemoteAvatar(remote){
-  for(const boot of remote.footwear||[]){
+  for(const {shoe:boot} of remote.footwear||[]){
     boot.parent?.remove(boot);
     boot.traverse(node=>{
       if(node.isMesh){
@@ -5557,15 +5557,7 @@ function disposeRemoteAvatar(remote){
     remote.fallbackVisual=null;
   }
 }
-const remoteFootScratch={
-  worldPosition:new THREE.Vector3(),
-  localPosition:new THREE.Vector3(),
-  forward:new THREE.Vector3(),
-  groupWorldQuaternion:new THREE.Quaternion(),
-  inverseGroupQuaternion:new THREE.Quaternion(),
-  footWorldQuaternion:new THREE.Quaternion(),
-  bounds:new THREE.Box3()
-};
+const remoteFootGrounding={root:new THREE.Vector3(),sole:new THREE.Box3()};
 function hideOriginalRemoteFootwear(avatar,bones){
   const replacementFeet=new Set();
   if(!avatar || !bones)return replacementFeet;
@@ -5589,7 +5581,8 @@ function hideOriginalRemoteFootwear(avatar,bones){
 function createRemoteFootwear(remote,replacementFeet){
   if(!remote?.avatar || !remote.bones)return;
   remote.footwear=[];
-  remote.avatar.updateMatrixWorld(true);
+  remote.footwearBaseY=remote.avatar.position.y;
+  remote.group.updateWorldMatrix(true,true);
   const bounds=new THREE.Box3().setFromObject(remote.avatar);
   const height=Math.max(1,bounds.getSize(new THREE.Vector3()).y);
   const unit=THREE.MathUtils.clamp(height/1.72,0.78,1.18);
@@ -5620,6 +5613,18 @@ function createRemoteFootwear(remote,replacementFeet){
     if(!foot)continue;
     const shoe=new THREE.Group();
     shoe.name='RED MESA fitted low-poly work shoe '+key;
+    const ankleWorld=foot.getWorldPosition(new THREE.Vector3());
+    const ankle=remote.group.worldToLocal(ankleWorld.clone());
+    const forward=new THREE.Vector3(0,0,1).applyQuaternion(
+      remote.group.getWorldQuaternion(new THREE.Quaternion()).invert()
+        .multiply(foot.getWorldQuaternion(new THREE.Quaternion()))
+    );
+    // The source avatar is ground-aligned in its bind pose. Build the boot
+    // from that floor to the ankle, then bind it once to the foot bone.
+    const soleY=0.012;
+    const ankleHeight=THREE.MathUtils.clamp(ankle.y-soleY,0.055*unit,0.18*unit);
+    const collarBase=soleHeight+heightShoe*0.23;
+    const collarTop=ankleHeight+0.025*unit;
 
     // One continuous sole with a tapered heel and rounded toe. This replaces
     // the old box sole, separate cube heel and square brown welt.
@@ -5661,42 +5666,41 @@ function createRemoteFootwear(remote,replacementFeet){
       lace.position.set(0,soleHeight+heightShoe*(0.31+i*0.095),length*0.045);
       laces.push(lace);
     }
-    for(const part of [upper,toe,tongue,...laces])shoe.add(part);
-    shoe.userData.followBone=foot;
-    shoe.userData.groundClearance=0.012;
-    remote.group.add(shoe);
-    remote.footwear.push(shoe);
-  }
-  updateRemoteFootwearTransforms(remote);
-}
-function updateRemoteFootwearTransforms(remote){
-  if(!remote?.avatar || !remote.group || !remote.footwear?.length)return;
-  const scratch=remoteFootScratch;
-  remote.avatar.updateMatrixWorld(true);
-  remote.group.updateMatrixWorld(true);
-  remote.group.getWorldQuaternion(scratch.groupWorldQuaternion);
-  scratch.inverseGroupQuaternion.copy(scratch.groupWorldQuaternion).invert();
-  const floorY=Number(remote.group.position.y)||0;
-  for(const shoe of remote.footwear){
-    const foot=shoe.userData.followBone;
-    if(!foot?.parent)continue;
-    foot.getWorldPosition(scratch.worldPosition);
-    scratch.localPosition.copy(scratch.worldPosition);
-    remote.group.worldToLocal(scratch.localPosition);
-    shoe.position.copy(scratch.localPosition);
-    foot.getWorldQuaternion(scratch.footWorldQuaternion);
-    scratch.forward.set(0,0,1).applyQuaternion(
-      scratch.inverseGroupQuaternion.clone().multiply(scratch.footWorldQuaternion)
+    const collarHeight=collarTop-collarBase;
+    const collar=new THREE.Mesh(
+      new THREE.CylinderGeometry(width*0.39,width*0.44,collarHeight,10),materials.upper
     );
-    scratch.forward.y=0;
-    if(scratch.forward.lengthSq()<0.0001)scratch.forward.set(0,0,1);
-    scratch.forward.normalize();
-    shoe.rotation.set(0,Math.atan2(scratch.forward.x,scratch.forward.z),0);
-    remote.group.updateMatrixWorld(true);
-    scratch.bounds.setFromObject(shoe);
-    const targetSoleY=floorY+(shoe.userData.groundClearance||0.012);
-    shoe.position.y+=targetSoleY-scratch.bounds.min.y;
-    remote.group.updateMatrixWorld(true);
+    collar.name='Rounded ankle collar';
+    collar.scale.z=1.04;
+    collar.position.set(0,collarBase+collarHeight*0.5,length*0.035);
+    collar.castShadow=true;collar.receiveShadow=true;
+    for(const part of [upper,toe,tongue,collar,...laces])shoe.add(part);
+
+    shoe.position.set(ankle.x,ankle.y-ankleHeight,ankle.z);
+    shoe.rotation.y=Math.atan2(forward.x,forward.z);
+    remote.group.add(shoe);
+    // Keep the rest pose while moving the mesh into the animated hierarchy.
+    // Pelvis, leg and foot movements now carry the shoe together.
+    foot.attach(shoe);
+    remote.footwear.push({shoe,sole});
+  }
+}
+function updateRemoteFootwearGrounding(remote){
+  if(!remote.avatar || !remote.footwear?.length)return;
+  // Correct any floor penetration on the avatar as a whole, not on individual
+  // boots. Feet above the ground keep their animated stride. Seats stay fixed.
+  remote.avatar.position.y=remote.footwearBaseY;
+  remote.avatar.updateWorldMatrix(true,true);
+  if(remote.seated)return;
+  const scratch=remoteFootGrounding;
+  const floorY=remote.group.getWorldPosition(scratch.root).y;
+  let lowest=Infinity;
+  for(const {sole} of remote.footwear)
+    lowest=Math.min(lowest,scratch.sole.setFromObject(sole,true).min.y);
+  const lift=floorY-lowest;
+  if(lift>0){
+    remote.avatar.position.y+=lift;
+    remote.avatar.updateWorldMatrix(true,true);
   }
 }
 function buildRemoteAvatar(remote,state){
@@ -6791,9 +6795,9 @@ function smoothRemotePlayers(delta) {
       if(remote.actionProgress>=1)remote.action=null;
     }else remote.actionProgress=0;
     applyRemotePlayerPose(remote);
+    updateRemoteFootwearGrounding(remote);
     syncRemoteHeldItems(remote);
     updateRemoteHeldPropTransforms(remote);
-    updateRemoteFootwearTransforms(remote);
     // Apply look pitch after the animation mixer so the selected rig keeps it.
     if(remote.head){
       // Smoothly apply replicated horizontal and vertical head look on top of
