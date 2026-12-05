@@ -175,6 +175,10 @@ function dressApproach(root, models, road, collisionBoxes) {
   }
 }
 
+const RADIO_NOTES = [[196,247,294,247,220,262,330,262],[440,330,0,0],[247,0,247,330,0,0]];
+const RADIO_BEAT_SECONDS = 0.45;
+const MOBILE_RADIO_SEGMENT_SECONDS = 32.4;
+
 function radio() {
   let context, bus, pendingNote;
   function note(channel, beat) {
@@ -183,8 +187,7 @@ function radio() {
       pendingNote = [channel,beat];
       return;
     }
-    const notes = [[196,247,294,247,220,262,330,262],[440,330,0,0],[247,0,247,330,0,0]];
-    const hz = notes[channel][beat % notes[channel].length];
+    const hz = RADIO_NOTES[channel][beat % RADIO_NOTES[channel].length];
     if (!hz) return;
     const t = context.currentTime, osc = context.createOscillator(), gain = context.createGain();
     osc.type = channel === 0 ? 'triangle' : 'sine';
@@ -233,7 +236,102 @@ function radio() {
   };
 }
 
-export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark}) {
+function mobileIntroRadio(media,fallback,session,onUnlockRequired) {
+  let active=false,mediaFailed=!media,blocked=false,channel=0,beat=0;
+  let pendingChannel=null,epoch=0,previousSession,savedSession=false;
+  function showBlocked(value){
+    blocked=value;
+    onUnlockRequired(value);
+  }
+  function preferPlaybackSession(){
+    if(!session||savedSession)return;
+    try{
+      previousSession=session.type;
+      session.type='playback';
+      savedSession=true;
+    }catch{}
+  }
+  function seekStation(next){
+    pendingChannel=next;
+    if(!media||media.readyState<1)return;
+    try{
+      media.currentTime=next*MOBILE_RADIO_SEGMENT_SECONDS;
+      pendingChannel=null;
+    }catch{}
+  }
+  function useFallback(){
+    if(mediaFailed)return;
+    mediaFailed=true;epoch++;
+    media.pause();
+    if(active){fallback.start();fallback.note(channel,beat);}
+  }
+  function resume(){
+    if(!active)return;
+    preferPlaybackSession();
+    if(mediaFailed){fallback.start();fallback.note(channel,beat);return;}
+    if(!media.paused&&!blocked)return;
+    const token=++epoch;
+    // Directly inside the user's Play or Radio event, not a load callback.
+    // Media playback does not behave like Web Audio's Ambient session on iOS.
+    const rejected=error=>{
+      if(!active||epoch!==token)return;
+      if(error?.name==='NotSupportedError'||media.error){
+        useFallback();
+        return;
+      }
+      showBlocked(true);
+    };
+    try{
+      Promise.resolve(media.play()).then(()=>{
+        if(active&&epoch===token&&!mediaFailed)showBlocked(false);
+      },rejected);
+    }catch(error){rejected(error);}
+  }
+  media?.addEventListener('loadedmetadata',()=>{
+    if(active&&pendingChannel!==null&&!mediaFailed)seekStation(pendingChannel);
+  });
+  media?.addEventListener('playing',()=>{if(active&&!mediaFailed)showBlocked(false);});
+  media?.addEventListener('pause',()=>{
+    if(active&&!mediaFailed&&media.paused)showBlocked(true);
+  });
+  media?.addEventListener('error',useFallback);
+  return {
+    get waitingForGesture(){return blocked;},
+    start(){active=true;resume();},
+    resume,
+    note(next,nextBeat){
+      beat=nextBeat;
+      if(next!==channel){
+        channel=next;
+        if(!mediaFailed)seekStation(next);
+      }
+      if(mediaFailed)fallback.note(channel,beat);
+    },
+    stop(){
+      active=false;epoch++;pendingChannel=null;
+      if(media){
+        media.pause();
+        if(media.readyState>=1){try{media.currentTime=0;}catch{}}
+      }
+      if(mediaFailed)fallback.stop();
+      if(savedSession){try{session.type=previousSession||'auto';}catch{}}
+      savedSession=false;
+      showBlocked(false);
+    }
+  };
+}
+
+function createMobileRadioMedia(){
+  try{
+    const media=new Audio();
+    if(typeof media.canPlayType==='function'&&!media.canPlayType('audio/mpeg'))return null;
+    media.preload='auto';
+    media.src=new URL('./assets/sfx/mobile-intro-radio.mp3?v=media1',import.meta.url).href;
+    return media;
+  }catch{return null;}
+}
+
+export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, mobile=false}) {
   const items = new Map(layout.items.map(item => [item.id,item]));
   const at = id => new THREE.Vector3().fromArray(items.get(id).position);
   const bay = at('bay-patio-0'), adjacent = at('bay-patio-1');
@@ -283,7 +381,10 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
 
   const shot = new THREE.PerspectiveCamera(57,1,.1,220);
   const eye = new THREE.Vector3(), aim = new THREE.Vector3();
-  const audio = radio();
+  const radioButton=document.getElementById('drive-radio');
+  const audio=mobile?mobileIntroRadio(createMobileRadioMedia(),radio(),navigator.audioSession,blocked=>{
+    if(radioButton)radioButton.textContent=blocked?'RADYO SESİNİ AÇ':'RADYO';
+  }):radio();
   const caption = document.getElementById('drive-caption'), dial = document.getElementById('drive-dial');
   let intro = 'new', elapsed = 0, channel = 0, beat = -1, cue = 0;
   const tune = n => {
@@ -324,7 +425,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     if (shot.aspect !== aspect) { shot.aspect=aspect; shot.updateProjectionMatrix(); }
     const nextCue = travel>=.77 ? 2 : travel>=.35 ? 1 : 0;
     if (nextCue !== cue) { cue=nextCue; tune(cue); }
-    const nextBeat = Math.floor(elapsed/.45);
+    const nextBeat = Math.floor(elapsed/RADIO_BEAT_SECONDS);
     if (nextBeat !== beat) { beat=nextBeat; audio.note(channel,beat); }
     if (t===1) finish();
   }
@@ -391,8 +492,10 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     },
     resumeRadio() { if(intro==='driving')audio.resume(); },
     tune() {
-      if(intro==='driving')audio.resume();
-      tune((channel+1)%stations.length);
+      if(intro!=='driving')return;
+      const retryAudio=audio.waitingForGesture;
+      audio.resume();
+      if(!retryAudio)tune((channel+1)%stations.length);
     },
     finish, updateDrive, tick,
     get saleId() { return sale.id; },

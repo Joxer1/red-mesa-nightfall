@@ -257,7 +257,7 @@
 <script type="module" id="red-mesa-main">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import {createForecourt} from './forecourt.js';
+import {createForecourt} from './forecourt.js?v=mobile-radio-1';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 
@@ -3995,6 +3995,7 @@ async function loadPolyMollyScene() {
     pitchPivot.position.set(0,1.66,0);
     createPhysicalCheckoutTerminal();
     forecourt=createForecourt({
+      mobile:MOBILE_GPU_MODE,
       layout,models,root:worldMapRoot,collisionBoxes,credit:recordSale,
       notice:text=>{interactionToastText=text;interactionToastUntil=performance.now()+3700;},
       onPark:position=>{
@@ -5110,7 +5111,8 @@ function startGame() {
   if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   gameActive = true;
   startScreen.style.display = 'none';
-  forecourt?.begin();
+  if(MOBILE_GPU_MODE&&forecourt?.driving)forecourt.resumeRadio();
+  else forecourt?.begin();
   if(isTouchDevice())void requestMobileLandscape();
   shiftHudElement.style.display='block';updateShiftHud();
   if (isTouchDevice()) {
