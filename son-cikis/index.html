@@ -5044,6 +5044,12 @@ function applyMonitorLockSnapshot(locks={}){
   for(const kind of [...online.pendingMonitorRequests]){
     if(online.monitorLocks[kind]!==online.peer?.id)continue;
     online.pendingMonitorRequests.delete(kind);
+    // If the player opened the menu while queued, release the grant instead
+    // of entering a monitor behind the menu and stranding its shared lock.
+    if(!gameActive){
+      releaseMonitorLock(kind);
+      continue;
+    }
     if(kind==='cashier')enterPhysicalPosZoom(true);
     else if(kind==='depot')enterStaffMonitorZoom(true);
   }
