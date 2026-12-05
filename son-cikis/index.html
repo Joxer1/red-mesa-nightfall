@@ -275,47 +275,56 @@ function registerColliderAt(position,rotation,collider) {
   const label=String(collider.name||'').toLowerCase();
   if(/floor|ground|walk_top|road_surface|marking|deck|base_floor/.test(label))return;
   let size=collider.size;
-  if(collider.type==='capsule') {
-    const r=Number(collider.radius||0.25);
-    const h=Number(collider.height||1.7);
+  if(collider.type==='capsule'){
+    const r=Number(collider.radius||0.25),h=Number(collider.height||1.7);
     size={x:r*2,y:h,z:r*2};
   }
-  if(collider.type==='sphere') {
+  if(collider.type==='sphere'){
     const r=Number(collider.radius||0.25);
     size={x:r*2,y:r*2,z:r*2};
   }
   if(!size)return;
-  const y0=collider.center.y-size.y/2;
-  const y1=collider.center.y+size.y/2;
+  const y0=collider.center.y-size.y/2,y1=collider.center.y+size.y/2;
   if(y1<0.16 || y0>PLAYER_HEIGHT+0.25)return;
   const c=Math.cos(rotation),ss=Math.sin(rotation);
-  const lx=collider.center.x,lz=collider.center.z;
-  const cx=position.x+lx*c+lz*ss;
-  const cz=position.z-lx*ss+lz*c;
+  const cx=position.x+collider.center.x*c+collider.center.z*ss;
+  const cz=position.z-collider.center.x*ss+collider.center.z*c;
   const halfX=(Math.abs(c)*size.x+Math.abs(ss)*size.z)/2;
   const halfZ=(Math.abs(ss)*size.x+Math.abs(c)*size.z)/2;
-  if(label==='front' && collider.__part==='convenience-store') {
-    const doorHalf=1.25;
-    const sideHalf=Math.max(0.35,(halfX-doorHalf)/2);
+  if(label==='front' && collider.__part==='convenience-store'){
+    const doorHalf=1.25,sideHalf=Math.max(0.35,(halfX-doorHalf)/2);
     collisionBoxes.push({x:cx-(doorHalf+sideHalf),z:cz,halfX:sideHalf,halfZ});
     collisionBoxes.push({x:cx+(doorHalf+sideHalf),z:cz,halfX:sideHalf,halfZ});
     return;
   }
-  if(collider.__part==='convenience-store' && staffRoomDoorLocal && convenienceStoreBounds){
-    const nearRear=Math.abs(collider.center.z-staffRoomDoorLocal.z)<0.95;
-    const namedRear=/(back|rear|service|staff)/i.test(label);
-    if(nearRear && (namedRear || collider.center.z<convenienceStoreBounds.min.z+0.8) && size.x>staffRoomDoorLocal.width+0.25){
-      const gapMin=staffRoomDoorLocal.x-staffRoomDoorLocal.width*0.5-0.08;
-      const gapMax=staffRoomDoorLocal.x+staffRoomDoorLocal.width*0.5+0.08;
-      const wallMin=collider.center.x-size.x*0.5;
-      const wallMax=collider.center.x+size.x*0.5;
-      const addSegment=(minX,maxX)=>{
-        const width=maxX-minX;if(width<0.16)return;
-        const world=rotateLocalPoint(position,rotation,new THREE.Vector3((minX+maxX)*0.5,collider.center.y,collider.center.z));
-        const localHalfX=width*0.5;
-        const segmentHalfX=(Math.abs(c)*localHalfX+Math.abs(ss)*size.z*0.5);
-        const segmentHalfZ=(Math.abs(ss)*localHalfX+Math.abs(c)*size.z*0.5);
-        collisionBoxes.push({x:world.x,z:world.z,halfX:segmentHalfX,halfZ:segmentHalfZ});
+  const door=collider.__part==='convenience-store'?staffRoomDoorLocal:null;
+  if(door && y0<door.center.y+door.height*0.5 && y1>door.center.y-door.height*0.5){
+    const axisX=door.axisX;
+    const sameWall=axisX
+      ?Math.abs(collider.center.z-door.wallCoord)<Math.max(0.8,size.z*0.55) && size.x>door.width+0.35
+      :Math.abs(collider.center.x-door.wallCoord)<Math.max(0.8,size.x*0.55) && size.z>door.width+0.35;
+    if(sameWall){
+      const centerAlong=axisX?door.center.x:door.center.z;
+      const halfAlong=(axisX?size.x:size.z)*0.5;
+      const wallMin=(axisX?collider.center.x:collider.center.z)-halfAlong;
+      const wallMax=(axisX?collider.center.x:collider.center.z)+halfAlong;
+      const gapMin=centerAlong-door.width*0.5-0.10;
+      const gapMax=centerAlong+door.width*0.5+0.10;
+      const addSegment=(min,max)=>{
+        const span=max-min;if(span<0.18)return;
+        const segmentCenter=(min+max)*0.5;
+        const local=new THREE.Vector3(
+          axisX?segmentCenter:collider.center.x,
+          collider.center.y,
+          axisX?collider.center.z:segmentCenter
+        );
+        const world=rotateLocalPoint(position,rotation,local);
+        const sx=axisX?span:size.x,sz=axisX?size.z:span;
+        collisionBoxes.push({
+          x:world.x,z:world.z,
+          halfX:(Math.abs(c)*sx+Math.abs(ss)*sz)*0.5,
+          halfZ:(Math.abs(ss)*sx+Math.abs(c)*sz)*0.5
+        });
       };
       addSegment(wallMin,Math.min(wallMax,gapMin));
       addSegment(Math.max(wallMin,gapMax),wallMax);
@@ -831,9 +840,9 @@ function currentInteractionPrompt() {
   if(shiftState.panelMode)return '';
   if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5)
     return staffRoomDoor.open?'[ E ] PERSONEL ODASI KAPISINI KAPAT':'[ E ] PERSONEL / KARGO ODASINI AÇ';
-  if(staffRoomMonitor && distanceTo(staffRoomMonitor.root.position)<2.8 &&
-     shiftState.boxCount===0 && !shiftState.carryingCrate && !shiftState.carryingBox)
-    return '[ SOL TIK ] KARGO MONİTÖRÜNDEN 3 KOLİ SİPARİŞ ET';
+  if(staffMonitorZoomActive)return '[ ESC ] TEDARİK SİTESİNDEN ÇIK';
+  if(staffRoomMonitor && distanceTo(staffRoomMonitor.root.position)<3.4)
+    return '[ E / SOL TIK ] TEDARİK BİLGİSAYARINI KULLAN';
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
      distanceTo(shiftState.customer.instance.position)<4.0)return '[ E ] MÜŞTERİYLE KONUŞ';
   if(hasActiveCheckoutOrder() && shiftState.registerPoint &&
@@ -860,12 +869,9 @@ function currentInteractionPrompt() {
 }
 function interactWithWorld() {
   if(!gameActive || shiftState.panelMode)return;
+  if(staffMonitorZoomActive)return;
   if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5){toggleStaffRoomDoor();return;}
-  if(staffRoomMonitor && distanceTo(staffRoomMonitor.root.position)<2.8 &&
-     shiftState.boxCount===0 && !shiftState.carryingCrate && !shiftState.carryingBox){
-    interactionToastText='Kargo siparisi icin monitore sol tikla.';
-    interactionToastUntil=performance.now()+1800;return;
-  }
+  if(staffRoomMonitor && distanceTo(staffRoomMonitor.root.position)<3.4){enterStaffMonitorZoom();return;}
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
      distanceTo(shiftState.customer.instance.position)<4.0){openCustomerConversation();return;}
   if(hasActiveCheckoutOrder() && shiftState.registerPoint &&
@@ -1554,39 +1560,42 @@ function createOpenStockCarton(){
 }
 function createStockSupply(models){
   if(stockSupplyGroup)worldMapRoot.remove(stockSupplyGroup);
-  stockSupplyGroup=new THREE.Group();stockSupplyGroup.name='Staff room delivery cartons';worldMapRoot.add(stockSupplyGroup);
+  stockSupplyGroup=new THREE.Group();stockSupplyGroup.name='Paid staff-room stock deliveries';worldMapRoot.add(stockSupplyGroup);
   stockSupplyGroup.position.copy(stockSupplyPosition||new THREE.Vector3());
   stockSupplyGroup.rotation.y=staffRoomRotation||storeRotation;
   stockSupplyMeshes=[];stockSupplyCrates=[];
-  if(!stockSupplyPosition)return;
-  const cratePlacements=[[-1.02,0,0],[0,0,0],[1.02,0,0]];
-  const productKinds=['product-bottle','product-bag','product-box','product-bottle','product-box','product-bag'];
-  const itemSlots=[[-0.25,-0.17],[0,-0.17],[0.25,-0.17],[-0.25,0.16],[0,0.16],[0.25,0.16]];
+  if(!stockSupplyPosition || !shiftState.boxCount)return;
+  const placements=[
+    [-1.08,0,-0.70],[0,0,-0.70],[1.08,0,-0.70],
+    [-1.08,0,0.22],[0,0,0.22],[1.08,0,0.22],
+    [-1.08,0,1.12],[0,0,1.12],[1.08,0,1.12]
+  ];
+  const slots=[[-0.25,0.22,-0.17],[0,0.22,-0.17],[0.25,0.22,-0.17],[-0.25,0.22,0.16],[0,0.22,0.16],[0.25,0.22,0.16]];
   for(let i=0;i<shiftState.boxCount;i++){
-    const crateRoot=new THREE.Group();crateRoot.name='Movable open stock carton '+(i+1);
-    crateRoot.position.set(cratePlacements[i][0],0,cratePlacements[i][2]);
+    const kind=shiftState.stockCartonKinds[i]||'product-box';
+    const crateRoot=new THREE.Group();crateRoot.name='Paid stock carton '+(i+1)+' · '+kind;
+    const place=placements[i%placements.length];
+    crateRoot.position.set(place[0],place[1],place[2]);
     crateRoot.add(createOpenStockCarton());
     const items=[];
-    for(let slot=0;slot<productKinds.length;slot++){
-      const kind=productKinds[slot],source=models?.get(kind);
+    for(let slot=0;slot<6;slot++){
+      const source=models?.get(kind);
       if(!source)continue;
       const product=source.scene.clone(true);
       product.scale.setScalar(kind==='product-box'?0.70:0.64);
-      product.position.set(itemSlots[slot][0],0,itemSlots[slot][1]);
-      product.rotation.y=(slot%3)*0.22;
+      product.position.set(slots[slot][0],0,slots[slot][2]);
+      product.rotation.y=(slot%3)*0.18;
       crateRoot.add(product);
       product.updateMatrixWorld(true);
       const bounds=new THREE.Box3().setFromObject(product);
-      // Raise the model until its lowest point rests just above the carton liner.
       product.position.y+=0.145-bounds.min.y;
       product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
       items.push({kind,mesh:product});
     }
     stockSupplyGroup.add(crateRoot);
-    stockSupplyCrates.push({root:crateRoot,items});
+    stockSupplyCrates.push({root:crateRoot,items,kind});
     stockSupplyMeshes.push(crateRoot);
   }
-  updateStaffStockMonitor(true);
 }
 function nearestStockCrate(maxDistance=2.7){
   let nearest=null,best=maxDistance;
@@ -1622,6 +1631,7 @@ function pickUpStockCrate(){
   const crate=nearby.crate;
   const index=stockSupplyCrates.indexOf(crate);
   if(index>=0)stockSupplyCrates.splice(index,1);
+  if(index>=0)shiftState.stockCartonKinds.splice(index,1);
   stockSupplyMeshes=stockSupplyCrates.map(entry=>entry.root);
   crate.root.parent?.remove(crate.root);
   camera.add(crate.root);
@@ -1978,12 +1988,8 @@ async function loadPolyMollyScene() {
     makePlayerAvatar(characters,selectedCharacterId,selectedOutfitColor);
 
     if(storePosition){
-      createStaffRoom(models,manifest);
-      if(staffStockCratePosition){
-        stockSupplyPosition=staffStockCratePosition.clone();
-      }else{
-        stockSupplyPosition=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(-3.4,0.175,-0.5));
-      }
+      createStaffRoom();
+      if(staffStockCratePosition)stockSupplyPosition=staffStockCratePosition.clone();
       createStockSupply(models);
       if(trashPoints.length===0){
         const fallbackPosition=stockSupplyPosition.clone().add(new THREE.Vector3(1.65,0,0));
@@ -2125,7 +2131,7 @@ function updateShiftHud(){
   document.getElementById('shift-stock').textContent=shiftState.stock+' ürün';
   document.getElementById('shift-served').textContent=shiftState.served+' müşteri';
   document.getElementById('shift-boxes').textContent=shiftState.boxCount+' kutu'+(shiftState.carryingCrate?' · koli taşınıyor':(shiftState.carryingBox?' · ürün elde':''));
-  let task='Görev: Bir koliyi tek bir rafa tamamen diz ('+completed+'/3 raf)';
+  let task='Görev: Personel odasındaki tedarik bilgisayarından koli sipariş et ('+completed+'/3 raf)';
   if(shiftState.carryingCrate && playerRig.carriedCrateData?.items.length)
     task='Görev: Koli elinde · E ile içinden ürün al ('+completed+'/3 raf)';
   if(shiftState.carryingCrate && !playerRig.carriedCrateData?.items.length)
@@ -2135,7 +2141,7 @@ function updateShiftHud(){
   if(shiftState.stage==='customer')task='Görev: Müşterinin siparişini al';
   if(shiftState.stage==='checkout')task='Görev: Müşteri ürünlerini kasada tek tek okut, sonra para üstünü ver';
   if(shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 && !shiftState.carryingCrate && !shiftState.carryingBox)
-    task=staffStockDeliveryPending?'Görev: Personel odasinda kargo teslimatini bekle':'Görev: Personel odasindaki monitorden 3 yeni koli siparis et';
+    task=staffStockDeliveryPending?'Görev: Ödenmiş kargo siparişinin teslimatını bekle':'Görev: Personel odasındaki bilgisayardan ürün sipariş et';
   document.getElementById('shift-task').textContent=task;
 }
 function closeShiftPanel(){
