@@ -5,6 +5,44 @@ const yawDelta=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
 const HALF_WIDTH=.97, HALF_LENGTH=2.25;
 const MAX_FORWARD=17, MAX_REVERSE=6;
 const TIMEOUT=350;
+export const RED_CAR_TANK=42;
+export const RED_CAR_INITIAL_FUEL=16;
+const REFUEL_RATE=9;
+const DISTANCE_FUEL=.011;
+const THROTTLE_FUEL=.045;
+const STOPPED_SPEED=.05;
+
+export function createRedCarLook(){
+  let yaw=0,pitch=0,targetYaw=0,targetPitch=0;
+  return {
+    reset(){yaw=pitch=targetYaw=targetPitch=0;},
+    move(dx,dy,sensitivity){
+      targetYaw=clamp(targetYaw-number(dx)*sensitivity,-Math.PI,Math.PI);
+      targetPitch=clamp(targetPitch+number(dy)*sensitivity,-.48,.68);
+    },
+    step(dt){
+      const weight=1-Math.exp(-Math.max(0,number(dt))*24);
+      yaw+=(targetYaw-yaw)*weight;
+      pitch+=(targetPitch-pitch)*weight;
+      return {yaw,pitch};
+    }
+  };
+}
+
+// The nozzle reaches the near flank, not through the hood or the far side.
+export function redCarFuelPump(pose,position,pumps){
+  if(!position||![position.x,position.z].every(Number.isFinite))return null;
+  let selected=null,best=Infinity;
+  for(const pump of pumps){
+    const playerDistance=Math.hypot(position.x-pump.x,position.z-pump.z);
+    if(playerDistance>3.3||playerDistance>=best)continue;
+    const dx=pump.x-pose.x,dz=pump.z-pose.z,c=Math.cos(pose.yaw),s=Math.sin(pose.yaw);
+    const side=Math.abs(c*dx-s*dz),length=Math.abs(s*dx+c*dz);
+    if(side<1.35||side>4.45||length>2.8)continue;
+    selected=pump;best=playerDistance;
+  }
+  return selected;
+}
 export const RED_CAR_SEATS=['SÜRÜCÜ','ÖN YOLCU','ARKA SOL','ARKA SAĞ'];
 const seatOffsets=[[.47,.58],[-.47,.58],[.47,-.67],[-.47,-.67]];
 
@@ -53,23 +91,27 @@ export function redCarExitPosition(pose,seat,isClear){
 export function createRedCar(park){
   const pose={x:park.x,z:park.z,yaw:park.yaw,speed:0};
   const shown={...pose},seats=Array(4).fill(null);
+  let fuel=RED_CAR_INITIAL_FUEL, fueling=null;
   let ready=false,control={gas:0,steer:0,brake:false,at:-Infinity};
   const clearControl=()=>{control={gas:0,steer:0,brake:false,at:-Infinity};};
   const seatOf=id=>typeof id==='string'&&id?seats.indexOf(id):-1;
   return {
-    get ready(){return ready;}, pose,shown,seatOf,
+    get ready(){return ready;},get fuel(){return fuel;},get fueling(){return fueling;}, pose,shown,seatOf,
     activate(){ready=true;},
     near(pos){return ready&&redCarNear(pose,pos);},
-    snapshot(){return {ready,...pose,seats:[...seats]};},
+    snapshot(){return {ready,...pose,fuel,fueling,seats:[...seats]};},
     sync(packet){
       if(!packet||![packet.x,packet.z,packet.yaw,packet.speed].every(Number.isFinite)||
          !Array.isArray(packet.seats)||packet.seats.length!==4)return;
       ready=packet.ready===true;
+      if(typeof packet.fuel==='number'&&Number.isFinite(packet.fuel))fuel=clamp(packet.fuel,0,RED_CAR_TANK);
+      fueling=typeof packet.fueling==='string'?packet.fueling:null;
       pose.x=packet.x;pose.z=packet.z;pose.yaw=packet.yaw;pose.speed=packet.speed;
       for(let i=0;i<4;i++)seats[i]=typeof packet.seats[i]==='string'&&packet.seats[i]?packet.seats[i]:null;
     },
     enter(id,position){
       if(!ready)return 'not-ready';
+      if(fueling&&seats[0]===null)return 'fueling';
       if(seatOf(id)>=0)return 'ok';
       if(!id||!redCarNear(pose,position))return 'far';
       if(Math.abs(pose.speed)>.75)return 'moving';
@@ -95,7 +137,19 @@ export function createRedCar(park){
       if(seat===0){pose.speed=0;clearControl();}
     },
     clear(){
+      fueling=null;
       seats.fill(null);pose.speed=0;clearControl();
+    },
+    startFuel(id,position,pumps){
+      if(!ready||seatOf(id)>=0||!id)return 'not-ready';
+      if(fueling)return 'fueling';
+      if(Math.abs(pose.speed)>STOPPED_SPEED)return 'moving';
+      const pump=redCarFuelPump(pose,position,pumps);
+      if(!pump)return 'pump-far';
+      if(fuel>=RED_CAR_TANK-.001)return 'tank-full';
+      fueling=pump.id;
+      pose.speed=0;clearControl();
+      return 'ok';
     },
     input(id,packet,now){
       if(!ready||seatOf(id)!==0||!packet)return false;
@@ -105,13 +159,21 @@ export function createRedCar(park){
     },
     step(dt,now,bounds,blocks,ignore){
       if(!ready)return;
+      const elapsed=clamp(number(dt),0,.15);
+      if(fueling){
+        fuel=Math.min(RED_CAR_TANK,fuel+REFUEL_RATE*elapsed);
+        if(fuel>=RED_CAR_TANK)fueling=null;
+        return;
+      }
       const active=seats[0]!==null&&now-control.at<=TIMEOUT;
-      const gas=active?control.gas:0,steer=active?control.steer:0;
+      const steer=active?control.steer:0;
       const brake=!active||control.brake;
-      let remaining=clamp(number(dt),0,.15);
+      let remaining=elapsed;
       while(remaining>1e-7){
         const h=Math.min(remaining,1/60);
         remaining-=h;
+        const gas=active&&fuel>0?control.gas:0;
+        const previousX=pose.x,previousZ=pose.z;
         const target=brake?0:gas>=0?gas*MAX_FORWARD:gas*MAX_REVERSE;
         const reversing=pose.speed*target<0;
         const speed=approach(pose.speed,target,(brake?20:reversing?14:gas?7.5:4)*h);
@@ -121,9 +183,13 @@ export function createRedCar(park){
           // Back out of minor spawn overlaps or a wall without permitting a
           // turn that sweeps the body through the obstruction.
           const straight={x:pose.x+Math.sin(pose.yaw)*speed*h,z:pose.z+Math.cos(pose.yaw)*speed*h};
-          if(redCarCollides({...straight,yaw:pose.yaw},bounds,blocks,ignore)){pose.speed=0;break;}
+          if(redCarCollides({...straight,yaw:pose.yaw},bounds,blocks,ignore)){
+            if(!brake)fuel=Math.max(0,fuel-Math.abs(gas)*THROTTLE_FUEL*h);
+            pose.speed=0;break;
+          }
           Object.assign(pose,straight,{speed});
         }else Object.assign(pose,next);
+        if(!brake&&gas)fuel=Math.max(0,fuel-Math.hypot(pose.x-previousX,pose.z-previousZ)*DISTANCE_FUEL-Math.abs(gas)*THROTTLE_FUEL*h);
       }
     },
     render(dt,guest){

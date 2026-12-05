@@ -52,7 +52,7 @@ test('the previous sampled pose is restored even when the mixer skips a constant
   assert.equal(remote.mixerPose.length,1);
 });
 test('host selects an actual empty slot even if another player just used the requested slot',()=>{
-  const choose=runInNewContext('('+production('nextAvailableShelfSlot')+')',{PRODUCTS_PER_SHELF:6,thiefReservedSlot:()=>false});
+  const choose=runInNewContext('('+production('nextAvailableShelfSlot')+')',{PRODUCTS_PER_SHELF:6,thiefReservedSlot:()=>false,customerShelfSlotReserved:()=>false});
   const shelf={generatedProducts:[0,2,3,4,5].map(sharedShelfSlot=>({userData:{sharedShelfSlot}}))};
   assert.equal(choose(shelf),1);
   shelf.generatedProducts.push({userData:{sharedShelfSlot:1}});

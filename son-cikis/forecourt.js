@@ -1,6 +1,6 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
-import {createRedCar,redCarExtent} from './player-car.mjs?v=1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=2';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
@@ -355,6 +355,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     point(entryX-1,9),point(bay.x,1),point(bay.x,bay.z));
   const pump = at('pump-b1');
   const dock = point(pump.x,pump.z+2.65);
+  // Keep B1 clear for the script-controlled customer and use the real spare pumps.
+  const playerPumps=layout.items.filter(item=>item.part==='fuel-pump'&&item.id!=='pump-b1')
+    .map(item=>({id:item.id,x:item.position[0],z:item.position[2]}));
   const inbound = route(point(startX,roadZ),point(entryX+6,roadZ),point(entryX,roadZ-2),
     point(entryX-3,dock.z+1),point(1,dock.z),dock);
   const outbound = route(dock,point(exitX+5,dock.z),point(exitX,dock.z+2),
@@ -370,6 +373,26 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   visitor.visible = false;
   const redCar=createRedCar({x:owner.position.x,z:owner.position.z,yaw:owner.rotation.y});
   const ownerBlock={x:bay.x,z:bay.z,...redCarExtent(owner.rotation.y)};
+  const playerHose=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({color:0x292a2e,roughness:.9}));
+  playerHose.visible=false;
+  let hookedPump=null;
+  root.add(playerHose);
+  function updatePlayerHose(pose){
+    const pump=playerPumps.find(candidate=>candidate.id===redCar.fueling);
+    playerHose.visible=Boolean(pump);
+    if(!pump){hookedPump=null;return;}
+    if(hookedPump===pump.id)return;
+    hookedPump=pump.id;
+    const side=Math.sign(Math.cos(pose.yaw)*(pump.x-pose.x)-Math.sin(pose.yaw)*(pump.z-pose.z))||1;
+    const cap=redCarOffset(pose,side*.94,-1.28);
+    const dx=cap.x-pump.x,dz=cap.z-pump.z;
+    const line=route(new THREE.Vector3(pump.x+dx*.09,1.13,pump.z+dz*.09),
+      new THREE.Vector3(pump.x+dx*.28,.32,pump.z+dz*.28),
+      new THREE.Vector3(pump.x+dx*.71,.24,pump.z+dz*.71),
+      new THREE.Vector3(cap.x,.64,cap.z));
+    playerHose.geometry.dispose();
+    playerHose.geometry=new THREE.TubeGeometry(line,12,.04,5,false);
+  }
   function updateRedCar(dt,guest,bounds,now){
     if(intro!=='parked')return;
     if(!guest)redCar.step(dt,now,bounds,collisionBoxes,ownerBlock);
@@ -377,6 +400,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     owner.position.set(pose.x,0,pose.z);
     owner.rotation.y=pose.yaw;
     Object.assign(ownerBlock,{x:pose.x,z:pose.z,...redCarExtent(pose.yaw)});
+    // Use the exact host position so a just-received guest fill cannot hook
+    // the hose to the car's last interpolated driving position.
+    updatePlayerHose(redCar.pose);
   }
   const visitorBlock = {x:dock.x,z:dock.z,halfX:2.35,halfZ:.96};
   collisionBoxes.push(ownerBlock);
@@ -495,6 +521,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     get parked() { return intro==='parked'; },
     get camera() { return shot; },
     redCar,updateRedCar,
+    playerFuelPump(position){return redCarFuelPump(redCar.pose,position,playerPumps);},
+    startPlayerFuel(id,position){return redCar.startFuel(id,position,playerPumps);},
     begin() {
       if (intro!=='new') return;
       intro='driving';
@@ -511,6 +539,12 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       if(!retryAudio)tune((channel+1)%stations.length);
     },
     finish, updateDrive, tick,
+    resumeParked() {
+      if(intro==='parked')return;
+      // Loading a saved shift skips the cinematic and never starts its radio.
+      intro='driving';
+      finish();
+    },
     get saleId() { return sale.id; },
     get waiting() { return sale.phase==='waiting'; },
     get status() {

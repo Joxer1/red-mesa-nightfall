@@ -1,0 +1,106 @@
+export const SHIFT_SAVE_KEY='red-mesa.shift-save.v1';
+export const SHIFT_SAVE_VERSION=1;
+const MAX_SAVE_CHARS=120000;
+const PRODUCT_KINDS=new Set(['product-box','product-bag','product-bottle']);
+function object(value){return value!==null&&typeof value==='object'&&!Array.isArray(value);}
+function number(value,min,max,integer=false){
+  if(!Number.isFinite(value)||value<min||value>max||(integer&&!Number.isInteger(value)))throw new TypeError('number');
+  return value;
+}
+function boolean(value){
+  if(typeof value!=='boolean')throw new TypeError('boolean');
+  return value;
+}
+function id(value){
+  if(typeof value!=='string'||!/^[a-zA-Z0-9_.:-]{1,100}$/.test(value))throw new TypeError('id');
+  return value;
+}
+function product(value){
+  if(!PRODUCT_KINDS.has(value))throw new TypeError('product');
+  return value;
+}
+function array(value,limit,read){
+  if(!Array.isArray(value)||value.length>limit)throw new TypeError('array');
+  return value.map(read);
+}
+function unique(values,selector=x=>x){
+  if(new Set(values.map(selector)).size!==values.length)throw new TypeError('duplicate');
+  return values;
+}
+function coords(value){
+  if(!object(value))throw new TypeError('position');
+  return {x:number(value.x,-5000,5000),y:number(value.y,-100,150),z:number(value.z,-5000,5000)};
+}
+export function cleanShiftSave(raw){
+  try{
+    if(!object(raw)||raw.version!==SHIFT_SAVE_VERSION||!object(raw.player)||
+       !object(raw.world)||!object(raw.world.shelfLayout)||!object(raw.world.redCar)||
+       !object(raw.world.supplier)||!object(raw.world.doors))return null;
+    const p=raw.player,w=raw.world,l=w.shelfLayout,c=w.redCar,d=w.doors;
+    if(typeof p.color!=='string'||!/^#[a-fA-F0-9]{6}$/.test(p.color))return null;
+    const installed=unique(array(l.installed,80,id));
+    const shelves=unique(array(w.shelves,80,shelf=>{
+      if(!object(shelf))throw new TypeError('shelf');
+      const shelfId=id(shelf.id);
+      if(!installed.includes(shelfId))throw new TypeError('uninstalled shelf');
+      return {id:shelfId,products:unique(array(shelf.products,6,item=>{
+        if(!object(item))throw new TypeError('shelf product');
+        return {slot:number(item.slot,0,5,true),kind:product(item.kind)};
+      }),item=>item.slot)};
+    }),shelf=>shelf.id);
+    if(shelves.length!==installed.length)return null;
+    const crates=unique(array(w.crates,160,crate=>{
+      if(!object(crate))throw new TypeError('crate');
+      return {id:id(crate.id),kind:product(crate.kind),position:coords(crate.position),
+        yaw:number(crate.yaw,-1e6,1e6),items:array(crate.items,6,product)};
+    }),crate=>crate.id);
+    return {
+      version:SHIFT_SAVE_VERSION,savedAt:number(raw.savedAt,0,9e15,true),
+      player:{position:coords(p.position),yaw:number(p.yaw,-1e6,1e6),pitch:number(p.pitch,-Math.PI,Math.PI),
+        character:id(p.character),color:p.color.toLowerCase()},
+      world:{
+        cash:number(w.cash,0,1e12),stock:number(w.stock,0,100000,true),served:number(w.served,0,10000000,true),
+        shopOpened:boolean(w.shopOpened),generatorFound:boolean(w.generatorFound),
+        ...(w.guardDog===undefined?{}:{guardDog:boolean(w.guardDog)}),
+        shelfLayout:{installed,available:number(l.available,0,80,true)},shelves,crates,
+        supplier:{box:number(w.supplier.box,0,3,true),bag:number(w.supplier.bag,0,3,true),
+          bottle:number(w.supplier.bottle,0,3,true)},
+        redCar:{x:number(c.x,-5000,5000),z:number(c.z,-5000,5000),yaw:number(c.yaw,-1e6,1e6),
+          fuel:number(c.fuel,0,100)},
+        doors:{store:boolean(d.store),staff:boolean(d.staff),garage:boolean(d.garage)}
+      }
+    };
+  }catch{return null;}
+}
+export function readShiftSave(storage){
+  try{
+    const raw=storage.getItem(SHIFT_SAVE_KEY);
+    if(raw===null)return {status:'empty',raw:null,data:null};
+    if(typeof raw!=='string'||raw.length>MAX_SAVE_CHARS)return {status:'corrupt',raw,data:null};
+    let data;
+    try{data=cleanShiftSave(JSON.parse(raw));}catch{}
+    return data?{status:'ok',raw,data}:{status:'corrupt',raw,data:null};
+  }catch{return {status:'unavailable',raw:null,data:null};}
+}
+export function writeShiftSave(storage,data,expectedRaw){
+  const normalized=cleanShiftSave(data);
+  if(!normalized)return {status:'invalid'};
+  const raw=JSON.stringify(normalized);
+  if(raw.length>MAX_SAVE_CHARS)return {status:'invalid'};
+  try{
+    if(storage.getItem(SHIFT_SAVE_KEY)!==expectedRaw)return {status:'conflict'};
+    storage.setItem(SHIFT_SAVE_KEY,raw);
+    return {status:'ok',raw,data:normalized};
+  }catch{return {status:'unavailable'};}
+}
+export function shiftSaveBlocker(state){
+  if(state.guest)return 'guest';
+  if(!state.started||!state.parked)return 'start';
+  if(state.delivery)return 'delivery';
+  if(state.theft)return 'theft';
+  if(state.checkout||state.customer)return 'customer';
+  if(state.carrying)return 'holding';
+  if(state.fueling||state.riding)return 'car';
+  if(state.panel)return 'panel';
+  return '';
+}

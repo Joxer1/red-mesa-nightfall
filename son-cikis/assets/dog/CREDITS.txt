@@ -1,0 +1,6 @@
+Dog by Quaternius
+Source: https://poly.pizza/m/2kUk0QqpCg
+License: CC0 1.0 Universal (Public Domain Dedication)
+License text: https://creativecommons.org/publicdomain/zero/1.0/
+The original GLB was refiled as guard-dog.glb; animations and texture are
+bundled in the original file. The in-game behavior is original project code.

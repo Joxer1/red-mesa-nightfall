@@ -58,9 +58,9 @@ test('phone controls and compact text are scoped and keep accessible touch targe
   const rules=style.match(/[^\s{}][^{}]*(?=\{)/g).filter(x=>!x.startsWith('@media')&&!x.startsWith('/*'));
   for(const selector of rules)assert.ok(selector.split(',').some(s=>s.includes('.mobile-game')),selector);
   assert.match(style,/mobile-game #mobile-actions button\{[^}]*height:clamp\(44px/);
-  assert.match(page,/aria-controls="shift-hud-content" aria-expanded="true"/);
+  assert.match(page,/aria-controls="shift-hud-content" aria-expanded="false"/);
   assert.match(page,/#shift-hud\.shift-hud-collapsed #shift-hud-content\{display:none/);
-  assert.match(style,/mobile-game #shift-hud\.shift-hud-collapsed #shift-hud-toggle\{width:36px;height:36px/);
+  assert.match(style,/mobile-game #game-hud-dock \.hud-dock-toggle\{min-height:44px/);
   const prompt=scriptFunction('useMobilePrompt','function setShiftHudText');
   assert.equal(prompt('[ E ] KASAYI KULLAN'),'KASAYI KULLAN');
   assert.equal(prompt('Pompa hazır'),'Pompa hazır');
@@ -115,14 +115,21 @@ test('phone monitor hit slop helps small controls without activating pay or orde
   assert.match(page,/mobile-monitor-open #touch-look-area\{width:100vw\}/);
 });
 
-test('tasks are tucked away by default on phone, open on PC, and remember each choice',()=>{
+test('room and tasks share a dock and stay closed by default on every device',()=>{
   const initial=scriptFunction('initialShiftHudCollapsed','function setShiftHudCollapsed');
   assert.equal(initial(null,true),true);
-  assert.equal(initial(null,false),false);
+  assert.equal(initial(null,false),true);
   assert.equal(initial('expanded',true),false);
   assert.equal(initial('collapsed',false),true);
   assert.match(page,/event.code==='KeyH'&&!event.repeat\)\{event.preventDefault\(\);toggleShiftHud\(\)/);
   assert.match(page,/shiftHudToggle.setAttribute\('aria-expanded',String\(!collapsed\)\)/);
+  assert.match(page,/netHudToggle.setAttribute\('aria-expanded',String\(!collapsed\)\)/);
+  assert.match(page,/aria-controls="net-hud-content" aria-expanded="false"/);
+  assert.match(page,/#net-hud\.net-hud-collapsed #net-hud-content\{display:none/);
+  assert.match(page,/event.code==='KeyJ'/);
+  assert.match(page,/opening&&!MOBILE_GPU_MODE&&controls.isLocked\)controls.unlock\(\)/);
+  assert.match(page,/#game-hud-dock\{[^}]*flex-direction:column/);
+
 });
 
 test('look owner hands off to a second held finger without a jump or stray tap',()=>{
@@ -161,5 +168,5 @@ test('browser menus are suppressed on game surfaces while text and menus stay us
   assert.equal(guard({isContentEditable:true,closest:()=>({})},true),false);
   assert.match(page,/\['contextmenu','selectstart','dragstart'\]/);
   assert.match(page,/-webkit-touch-callout:none/);
-  assert.match(page,/element\?\.closest\('#shift-panel'\)\)return/);
+  assert.match(page,/element\?\.closest\('#shift-panel,#game-hud-dock'\)\)return/);
 });

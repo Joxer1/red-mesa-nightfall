@@ -1,0 +1,20 @@
+POLICE PATROL CAR — ASSET CREDITS
+
+Original: “Police,” Kenney Car Kit 3.1 by Kenney (www.kenney.nl)
+Author’s project: https://kenney.nl/assets/car-kit
+Creator’s downloadable release: https://opengameart.org/content/car-kit
+Archive: https://opengameart.org/sites/default/files/kenney_car-kit_3.1.zip
+Original files: Models/GLB format/police.glb, Models/GLB format/Textures/colormap.png
+License: CC0 1.0 Universal (SPDX: CC0-1.0)
+License text: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+The original archive's License.txt identifies Kenney as creator/distributor and
+offers the asset for personal, educational, and commercial use under CC0. This
+credit is included voluntarily. There is no attribution requirement.
+
+This game adaptation retains Kenney’s original vehicle mesh and palette. Its
+existing side panels and windows were separated into front and rear hinged door
+meshes; the original roof lightbar lens meshes were split for alternating
+emissive pulses; the palette was embedded in the GLB. Game code adds a Red Mesa
+door decal and dark cabin seats as local visual elements. No external texture
+URL or material is needed to render the adapted model.
