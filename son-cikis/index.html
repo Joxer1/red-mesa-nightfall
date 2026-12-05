@@ -2820,6 +2820,27 @@ function updateStaffDelivery(delta){
     }
   }
 }
+function consumeSharedStockCrate(crateId){
+  if(!crateId)return false;
+  const index=stockSupplyCrates.findIndex(entry=>
+    entry.id===crateId || entry.root?.userData?.stockCrateId===crateId
+  );
+  if(index<0)return false;
+  const crate=stockSupplyCrates[index];
+  const collider=crate.root.userData.stockCollider;
+  if(collider){
+    const colliderIndex=collisionBoxes.indexOf(collider);
+    if(colliderIndex>=0)collisionBoxes.splice(colliderIndex,1);
+  }
+  crate.root.parent?.remove(crate.root);
+  stockSupplyCrates.splice(index,1);
+  if(index>=0)shiftState.stockCartonKinds.splice(index,1);
+  shiftState.boxCount=Math.max(0,shiftState.boxCount-1);
+  stockSupplyMeshes=stockSupplyCrates.map(entry=>entry.root);
+  updateStaffStockMonitor(true);
+  updateShiftHud();
+  return true;
+}
 function nearestStockCrate(maxDistance=2.7){
   let nearest=null,best=maxDistance;
   const worldPosition=new THREE.Vector3();
@@ -2881,6 +2902,7 @@ function pickUpStockCrate(){
   const nearby=nearestStockCrate();
   if(!nearby)return;
   const crate=nearby.crate;
+  if(isOnlineGuest())sendSharedAction('take-stock-crate',{id:crate.id||crate.root.userData.stockCrateId});
   const crateCollider=crate.root.userData.stockCollider;
   if(crateCollider){const colliderIndex=collisionBoxes.indexOf(crateCollider);if(colliderIndex>=0)collisionBoxes.splice(colliderIndex,1);crate.root.userData.stockCollider=null;}
   const index=stockSupplyCrates.indexOf(crate);
@@ -4779,7 +4801,7 @@ function applySharedWorldState(world){
       if(incoming.position)current.instance.position.set(incoming.position.x,incoming.position.y,incoming.position.z);
       current.instance.rotation.y=Number(incoming.yaw)||0;
       if(incoming.order)current.order={...incoming.order,items:[...(incoming.order.items||[])],itemPrices:[...(incoming.order.itemPrices||[])]};
-      if(current.state==='waiting')setCharacterAnimation(current.instance,'idle');
+      if(current.state==='waiting'||current.state==='checkout')setCharacterAnimation(current.instance,'idle');
       else if(current.state==='arriving'||current.state==='leaving')setCharacterAnimation(current.instance,'walk');
     }
   }else if(shiftState.customer){
@@ -4840,6 +4862,8 @@ function applySharedWorldState(world){
     }
     if(state.courier && delivery.parcelAttached && !state.parcel)
       attachStaffCourierParcel(state);
+    if(delivery.phase==='truck_departing' && !delivery.courierPosition && state.courier)
+      clearStaffCourier();
     if(state.phase!=='idle' && delivery.phase && delivery.phase!=='idle'){
       state.phase=delivery.phase;
       state.timer=Number(delivery.timer)||0;
@@ -5229,6 +5253,10 @@ function applySharedAction(action,payload={}){
       if(['bottle','bag','box'].includes(id))
         staffSupplyCart[id]=THREE.MathUtils.clamp(Number(payload.quantity)||0,0,3);
       updateStaffStockMonitor(true);
+      break;
+    }
+    case 'take-stock-crate':{
+      consumeSharedStockCrate(String(payload.id||''));
       break;
     }
     case 'supplier-order':{
