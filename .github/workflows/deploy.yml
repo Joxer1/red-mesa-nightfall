@@ -227,27 +227,8 @@ jobs:
                   # Preserve a usable file path to the base model if the variant build fails.
                   if variant_key=="ground-tile-grass" and "ground-tile" in manifest["parts"]:
                       manifest["parts"][variant_key]=dict(manifest["parts"]["ground-tile"])
-          # Add a matching low-poly staff-room shell from the Corner Shop pack.
-          # The open front joins the existing rear service door; the shell is placed at runtime
-          # from the convenience-store model's measured back-wall bounds.
-          request_id+=1
-          try:
-              built,_=tool("build_asset",{"id":"shop-shell","format":"glb"},request_id)
-              url=built.get("url")
-              if not url: raise RuntimeError(f"No staff-room GLB URL: {built}")
-              file_name="models/staff-room-shell.glb"
-              size=download(url,MODELS/"staff-room-shell.glb")
-              manifest["parts"]["staff-room-shell"]={
-                  "file":file_name,"bytes":size,"displayName":built.get("displayName","Staff Room Shell"),
-                  "size_m":built.get("size_m"),"colliders":built.get("colliders",[]),
-                  "sockets":built.get("sockets",[]),"tier":built.get("tier","free"),
-                  "source_part":"shop-shell","purpose":"integrated staff and stock room"
-              }
-              print(f"STAFF ROOM SHELL OK: {size:,} bytes · {built.get('size_m')}",flush=True)
-          except Exception as exc:
-              failed.append(("staff-room","shop-shell",str(exc)))
-              print(f"STAFF ROOM SHELL FAILED: {exc}",flush=True)
-
+          # Staff-room geometry is built in the game from the exact detected service-door wall.
+          # No detached shell asset is downloaded or positioned as a second building.
           license_text="""POLY MOLLY FREE LICENSE
           https://polymolly.dev/license
           All low-poly models, packs, rigged characters and bundled animation clips used by RED MESA: SON CIKIS are licensed for commercial and non-commercial use.
