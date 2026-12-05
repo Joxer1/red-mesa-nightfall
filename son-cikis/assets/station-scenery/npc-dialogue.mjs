@@ -1,7 +1,7 @@
-import {NPC_CLIP_BANK} from './voices/clip-bank.mjs?v=scripted1';
+import {NPC_CLIP_BANK} from './voices/clip-bank.mjs?v=living1';
 const MAX_RANGE=13, MAX_QUEUE=3, MAX_SEEN=240;
 let config={getAudio:()=>null,isPlaying:()=>true},running=false,active=null,caption=null,generation=0;
-let voiceEnabled=true, captionPoint=null, captionFrame=0;
+let voiceEnabled=true, captionPoint=null, captionFrame=0,timedScene=null;
 const PREF='red-mesa.npc-dialogue-audio.v1';
 try{voiceEnabled=globalThis.localStorage?.getItem(PREF)!=='off';}catch{}
 export function npcVoiceEnabled(){return voiceEnabled;}
@@ -9,6 +9,7 @@ export function setNpcVoiceEnabled(value){
   voiceEnabled=Boolean(value);
   try{globalThis.localStorage?.setItem(PREF,voiceEnabled?'on':'off');}catch{}
   if(!voiceEnabled&&active){try{active.stop();}catch{}active=null;}
+  if(!voiceEnabled&&timedScene)timedScene.didAudio=false;
   return voiceEnabled;
 }
 const waiting=[],seen=new Set(),buffers=new Map();
@@ -90,8 +91,8 @@ async function preload(bank,ctx){
   return buffers.get(bank);
 }
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
-function audioLine(ctx,buffer,clip,volume,event){
-  if(!ctx||ctx.state!=='running'||!buffer||clip.at+clip.duration>buffer.duration+.08)return null;
+function audioLine(ctx,buffer,clip,volume,event,offset=0){
+  if(!ctx||ctx.state!=='running'||!buffer||clip.at+clip.duration>buffer.duration+.08||offset<0||offset>=clip.duration)return null;
   try{
     const source=ctx.createBufferSource(),gain=ctx.createGain();
     gain.gain.value=volume;source.buffer=buffer;
@@ -104,12 +105,12 @@ function audioLine(ctx,buffer,clip,volume,event){
     active=source;source.onended=()=>{
       source.disconnect();gain.disconnect();panner?.disconnect();if(active===source)active=null;
     };
-    source.start(ctx.currentTime+.016,clip.at,clip.duration);
+    source.start(ctx.currentTime+.016,clip.at+offset,clip.duration-offset);
     return source;
   }catch{return null;}
 }
 async function drain(g){
-  if(running)return;running=true;
+  if(running||timedScene)return;running=true;
   try{
     while(waiting.length&&g===generation){
       const event=waiting.shift();
@@ -130,11 +131,11 @@ async function drain(g){
     }
   }finally{
     running=false;
-    if(waiting.length)void drain(generation);
+    if(waiting.length&&!timedScene)void drain(generation);
   }
 }
 export function playNpcDialogue({id,lines,x,z,listener}={}){
-  if(typeof id!=='string'||!id||id.length>160||seen.has(id)||
+  if(timedScene||typeof id!=='string'||!id||id.length>160||seen.has(id)||
      !Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(listener?.x)||!Number.isFinite(listener?.z)||
      !Array.isArray(lines)||!config.isPlaying())return false;
   const valid=lines.slice(0,4).map(l=>({clip:selectNpcClip(l,id),name:clean(l?.name),anchor:l?.anchor})).filter(l=>l.clip);
@@ -146,7 +147,68 @@ export function playNpcDialogue({id,lines,x,z,listener}={}){
   waiting.push(event);void drain(generation);
   return true;
 }
+export function timedDialogueBeat(lines,elapsed){
+  if(!Array.isArray(lines)||!Number.isFinite(elapsed)||elapsed<0)return null;
+  for(let i=lines.length-1;i>=0;i--){
+    const line=lines[i],offset=elapsed-line.at;
+    if(offset>=0&&offset<line.clip.duration+.17)return {line,index:i,offset};
+    if(offset>=0)break;
+  }
+  return null;
+}
+function stopActiveVoice(){
+  if(active){try{active.stop();}catch{}active=null;}
+}
+export function stopNpcTimeline(){
+  if(!timedScene)return;
+  timedScene=null;stopActiveVoice();show('');
+}
+// Unlike ambient lines, an in-world scene follows the room's clock. Late
+// viewers hear only the remaining part of the current line, not the opening.
+export function syncNpcTimeline(event){
+  if(!event||!config.isPlaying()||typeof event.id!=='string'||event.id.length>160||
+     !Array.isArray(event.lines)||![event.x,event.z,event.listener?.x,event.listener?.z,event.elapsed].every(Number.isFinite)){
+    stopNpcTimeline();return;
+  }
+  const range=Math.min(19,Math.max(8,Number(event.range)||13));
+  const distance=Math.hypot(event.x-event.listener.x,event.z-event.listener.z);
+  if(distance>=range){stopNpcTimeline();return;}
+  if(timedScene?.id!==event.id){
+    stopNpcTimeline();
+    generation++;waiting.length=0;stopActiveVoice();
+    const lines=event.lines.slice(0,12).flatMap(line=>{
+      const clip=selectNpcClip(line,event.id);
+      return clip&&Number.isFinite(line.at)&&line.at>=0&&line.at<120
+        ?[{clip,at:line.at,name:clean(line.name),anchor:line.anchor}]:[];
+    }).sort((a,b)=>a.at-b.at);
+    if(!lines.length)return;
+    timedScene={id:event.id,lines,index:-1,didAudio:false,request:null,event:null};
+    const context=voiceEnabled?config.getAudio():null;
+    for(const bank of new Set(lines.map(line=>line.clip.bank)))void preload(bank,context);
+  }
+  const scene=timedScene,beat=timedDialogueBeat(scene.lines,event.elapsed);
+  scene.event=event;scene.seenAt=performance.now();
+  if((beat?.index??-1)!==scene.index){
+    stopActiveVoice();scene.index=beat?.index??-1;scene.didAudio=false;scene.request=null;
+    if(beat)show((beat.line.name?beat.line.name+': ':'')+beat.line.clip.text,beat.line,event);
+    else show('');
+  }
+  const ctx=voiceEnabled?config.getAudio():null;
+  if(!beat||!ctx||ctx.state!=='running'||scene.didAudio||scene.request||beat.offset>=beat.line.clip.duration)return;
+  const request={index:beat.index};scene.request=request;
+  void preload(beat.line.clip.bank,ctx).then(buffer=>{
+    if(timedScene!==scene||scene.request!==request)return;
+    scene.request=null;scene.didAudio=true;
+    if(!voiceEnabled||!buffer)return;
+    const latest=scene.event,elapsed=latest.elapsed+Math.max(0,performance.now()-scene.seenAt)/1000;
+    const cue=timedDialogueBeat(scene.lines,elapsed);
+    if(!cue||cue.index!==request.index||cue.offset>=cue.line.clip.duration)return;
+    const d=Math.hypot(latest.x-latest.listener.x,latest.z-latest.listener.z);
+    if(d>=range)return;
+    audioLine(ctx,buffer,cue.line.clip,npcDialogueVolume(d*13/range),latest,cue.offset);
+  });
+}
 export function resetNpcDialogue(){
-  generation++;waiting.length=0;seen.clear();show('');
+  stopNpcTimeline();generation++;waiting.length=0;seen.clear();show('');
   if(active){try{active.stop();}catch{}active=null;}
 }

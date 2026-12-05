@@ -1,0 +1,26 @@
+[
+  {"id":"last-bus","voices":["f","m"],"lines":[
+    [0,"Bu zarf üç haftadır cebimde. Her akşam durağa getiriyorum, her sabah tekrar eve götürüyorum."],
+    [1,"Üzerinde adres yok. Kime teslim edeceksin?"],
+    [0,"Kendime. Geçen kış bu saatte burada bekleyen halime. Dursun da bir gün açıp güleyim dedim."],
+    [1,"Aç bakalım. Son sefer gelene kadar vaktimiz var."],
+    [0,"İlk satırda, güneş batınca montunu yanına al, yazıyor. Bunu bile dinlememişim."],
+    [1,"Al benimkini. En azından mektubun sonunda biri sözünü tutmuş olur."]
+  ]},
+  {"id":"wall-knock","voices":["m","f"],"lines":[
+    [0,"Dur. Az önce şu köşeden üç kere tık diye bir ses geldi. Her akşam aynı saatte oluyor."],
+    [1,"Elini duvara koyma, bir dakika dinle. Şimdi rüzgâr kesildi ve ses de durdu."],
+    [0,"Yani içeriden biri cevap vermiyor mu? Dün ben de üç kere vurup kaçmıştım."],
+    [1,"Köşedeki tabela vidası gevşek. Yalnız fena bir ritmi yok, neredeyse vardiya zili gibi."],
+    [0,"Yarın sıkalım mı? Yoksa ben artık o sesi duymadan eve gitmek istememeye başladım."],
+    [1,"Sıkalım. Ama sen çıkarken kapıya üç kere vurursun, aramızda kalır."]
+  ]},
+  {"id":"door-wind","voices":["f","m"],"lines":[
+    [0,"Dün gece biri kapımı çaldı sandım. Açtım, kimse yoktu. Sonra bir adım geriden tekrar duydum."],
+    [1,"O zaman bak, kapıya değil buraya. Rüzgâr bu köşeyi dönünce eski çatıdan bir tık sesi geliyor."],
+    [0,"İyi, demek bu gece uyurum. Yalnız öğleden beri düşündüğüm bir misafir vardı, biri gelse de sevinirdim."],
+    [1,"Ben şimdi yoldan geliyorum, misafir sayılır mıyım? Elimde bir tek yarım paket çay var."],
+    [0,"Sayılırsın. Çay da yeter. Kapıyı bu kez iki kere çal, farkını anlayayım."],
+    [1,"İki kere. Sonra rüzgâr üçüncüyü eklerse onu da içeri alırız."]
+  ]}
+]

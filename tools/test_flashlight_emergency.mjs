@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyAmbulancePose,emergencyDown,emergencyPacket,EMERGENCY_TIMING as T} from '../son-cikis/flashlight-emergency.mjs';
+import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyAmbulancePose,emergencyMedicFrame,emergencyDown,emergencyPacket,EMERGENCY_AMBULANCE_SCALE,EMERGENCY_TIMING as T} from '../son-cikis/flashlight-emergency.mjs';
 const key='fuel-driver:17';
 const hit={target:'room-alice',driver:{x:4,y:1.35,z:1},victim:{x:5,y:0,z:5},voice:'f'};
 const hits=new Map([[key,hit]]);
@@ -17,7 +17,7 @@ test('one roll per continuous flashlight encounter and no repeat roll on target 
  for(let t=4020;t<=5110;t+=70)x.tick(t,hits);
  const result=x.snapshot(5110);
  assert.equal(rolls,2);assert.equal(result.target,hit.target);assert.equal(result.voice,'f');
- assert.equal(x.snapshot(35000),null);
+ assert.equal(x.snapshot(5110+T.departEnd),null);
 });
 test('scene cues synchronize; victim is down exactly 20 s, never another guest',()=>{
  const cues=[];
@@ -60,4 +60,24 @@ test('the ready-made Kenney GLBs and five cues are bundled with licenses',()=>{
  }
  for(const cue of ['driver-m','driver-f','medic','pop','siren'])assert.equal(asset('emergency-'+cue+'.ogg').toString('ascii',0,4),'OggS');
  for(const license of ['CAR','BLASTER'])assert.match(asset('EMERGENCY-KENNEY-'+license+'-LICENSE.txt').toString(),/Creative Commons Zero.*CC0/i);
+});
+
+test('larger van is held in place and both medics route around its body, then face the patient',()=>{
+ const road={z:0,y:.02,width:8};
+ const plan=emergencyAmbulancePose(packet,T.arriveEnd,road);
+ assert.ok(EMERGENCY_AMBULANCE_SCALE>=1.60);
+ assert.equal(emergencyAmbulancePose(packet,T.walkBack,road).x,plan.x);
+ for(let i=0;i<2;i++){
+  const foot=emergencyMedicFrame(packet,T.walkEnd+400,i,plan);
+  assert.ok(foot.visible&&!foot.walking);
+  assert.ok(Math.hypot(foot.x-packet.victim.x,foot.z-packet.victim.z)<1.05);
+  assert.ok(Math.abs(foot.yaw-Math.atan2(packet.victim.x-foot.x,packet.victim.z-foot.z))<1e-7);
+  for(let age=T.arriveEnd+600;age<T.walkEnd;age+=45){
+   const p=emergencyMedicFrame(packet,age,i,plan);
+   const inside=Math.abs(p.x-plan.park.x)<1.625*EMERGENCY_AMBULANCE_SCALE&&
+     Math.abs(p.z-plan.park.z)<.75*EMERGENCY_AMBULANCE_SCALE;
+   assert.equal(inside,false);
+  }
+  assert.equal(emergencyMedicFrame(packet,T.departStart,i,plan).visible,false);
+ }
 });

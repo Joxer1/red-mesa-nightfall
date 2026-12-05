@@ -51,7 +51,7 @@ test('quiet HUD only shows a small driver readout or timed result and clears ove
 test('desktop and touch raycasts dispatch only to the active physical monitor while zoomed',()=>{
   const stock={screen:{}},pos={screen:{}};
   const calls=[];
-  const env={gameActive:true,shiftState:{panelMode:null},localPunch:false,forecourt:{driving:false},
+  const env={gameActive:true,livingStoryView:null,shiftState:{panelMode:null},localPunch:false,forecourt:{driving:false},
     roomChat:{isOpen:()=>false},npcTalkPanel:{isOpen:()=>false},stationHome:null,redCarSeat:()=>-1,
     staffRoomMonitor:stock,checkoutTerminal3D:pos,staffMonitorZoomActive:false,posZoomActive:false,
     checkoutPointerHandled:false, getStaffMonitorFrontView:()=>!!env.front,front:false,
@@ -71,6 +71,9 @@ test('desktop and touch raycasts dispatch only to the active physical monitor wh
   vm.runInContext('handleCheckoutWorldPointerDown({button:0})',env);
   assert.deepEqual(calls,[]);
   assert.equal(env.checkoutPointerHandled,true);
+  env.livingStoryView={id:'story'};env.hits.add(pos.screen);
+  vm.runInContext('handleCheckoutWorldPointerDown({button:0})',env);
+  assert.deepEqual(calls,[]);
 });
 test('POS zoom locks the camera to the actual monitor world pose while picking',()=>{
   const pos=functionBlock('enterPhysicalPosZoom','exitPhysicalPosZoom');

@@ -619,7 +619,7 @@ import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner} from './c
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=cashier-voice1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=preset-only1';
+import {createForecourt} from './forecourt.js?v=livingvoice1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=1';
 import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=cockpit2';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=1';
@@ -640,17 +640,20 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=asphalt-terrain1';
-import {stationRoadPlan} from './station-traffic.mjs?v=scripted1';
+import {stationRoadPlan} from './station-traffic.mjs?v=livingvoice1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=1';
-import {createRoadwalkers} from './roadwalkers.mjs?v=1';
-import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey} from './flashlight-emergency.mjs?v=1';
+import {createRoadwalkers} from './roadwalkers.mjs?v=living1';
+import {createDesertStories} from './desert-stories.mjs?v=1';
+import {createStoryRigPerformance,planStoryShot} from './living-story-view.mjs?v=1';
+import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING} from './flashlight-emergency.mjs?v=rescue2';
+import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v=1';
 import {createFlashlightSocial,readFlashlightSocialPacket} from './flashlight-social.mjs?v=1';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
 import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose} from './station-home.mjs?v=door-cup3';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=1';
 import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=preset-only1';
-import {playNpcDialogue,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=scripted1';
+import {playNpcDialogue,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=living1';
 const npcTextPoint=new THREE.Vector3();
 configureNpcDialogue({
   getAudio:()=>punchAudioContext,getYaw:()=>getViewYaw(),isPlaying:()=>gameActive&&!forecourt?.driving,
@@ -837,7 +840,7 @@ document.addEventListener('pointerlockerror', () => {
 });
 
 function onMouseMove(event) {
-  if (!controls.isLocked || forecourt?.driving) return;
+  if (!controls.isLocked || forecourt?.driving || livingStoryView) return;
 
   const movementX = Number.isFinite(event.movementX) ? event.movementX : 0;
   const movementY = Number.isFinite(event.movementY) ? event.movementY : 0;
@@ -862,7 +865,7 @@ renderer.domElement.addEventListener('pointerdown',handleCheckoutWorldPointerDow
 renderer.domElement.addEventListener('pointermove',handleStaffStockPointerMove,{passive:true});
 renderer.domElement.addEventListener('click',()=>{
   if(checkoutPointerHandled){checkoutPointerHandled=false;return;}
-  if(gameActive && !npcTalkPanel.isOpen() && !roomChat.isOpen() && !posZoomActive && !shiftState.panelMode && !isTouchDevice() && !controls.isLocked)controls.lock();
+  if(gameActive && !livingStoryView && !npcTalkPanel.isOpen() && !roomChat.isOpen() && !posZoomActive && !shiftState.panelMode && !isTouchDevice() && !controls.isLocked)controls.lock();
 });
 
 function movePlayer(strafe, forward, distance) {
@@ -910,7 +913,8 @@ const lightHemi=[0x8293aa,0xffd4b5,0xe1f1ff].map(c=>new THREE.Color(c));
 const lightGround=[0x4a3020,0x7d5540,0xb19072].map(c=>new THREE.Color(c));
 const lightSun=[0x9aabc8,0xffa369,0xfff6df].map(c=>new THREE.Color(c));
 let stationLedger=makeStationLedger(), pumpWorkers={};
-let stationHome=null,roadwalkers=null,businessClosed=false,businessSign=null,homeSeatActive=false;
+let stationHome=null,roadwalkers=null,desertStories=null,businessClosed=false,businessSign=null,homeSeatActive=false;
+let livingStoryView=null,livingRock=null;
 let lastHomeView='walk',sleepWalkView=null;
 const sleepEyelids=document.getElementById('sleep-eyelids');
 const homeViewRotation=new THREE.Euler(0,0,0,'YXZ');
@@ -1459,6 +1463,24 @@ function setCharacterAnimation(instance,clipName) {
   if(controller.current)controller.current.fadeOut(0.18);
   controller.current=next;
 }
+function createLivingActor(ids){
+  const gltf=ids.map(id=>activeCharacters?.get(id)).find(Boolean);
+  if(!gltf)return null;
+  const instance=cloneCharacter(gltf);
+  instance.visible=false;
+  instance.traverse(node=>{if(node.isMesh){node.castShadow=false;node.receiveShadow=false;}});
+  worldMapRoot.add(instance);
+  startCharacterAnimation(instance,gltf,'walk');
+  return instance;
+}
+function disposeLivingActor(actor){
+  const body=actor?.instance??actor,controller=body?.userData?.animationController;
+  if(controller){
+    controller.mixer.stopAllAction();
+    const i=animatedMixers.indexOf(controller);if(i>=0)animatedMixers.splice(i,1);
+  }
+  body?.removeFromParent?.();
+}
 function getLocalBoundsOfRoot(root){
   root.updateWorldMatrix(true,true);
   const inverse=root.matrixWorld.clone().invert();
@@ -1992,7 +2014,7 @@ function pumpNozzleGrip(actor){
   return remote?{position:remote.target.clone().add(new THREE.Vector3(.36,1,-.12))}:null;
 }
 function interactWithWorld() {
-  if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch||stationHome?.riding||stationHome?.action||localEmergencyDown())return;
+  if(livingStoryView||!gameActive || forecourt?.driving || shiftState.panelMode || localPunch||stationHome?.riding||stationHome?.action||localEmergencyDown())return;
   if(manualDoorForActor(manualDoorActor(),performance.now()))return;
   if(homeInteractionAvailable()){
     if(stationHome?.use(playerBody.position,businessContext()))return;
@@ -5818,17 +5840,27 @@ async function loadPolyMollyScene() {
     polyLoader.load('./assets/flashlight-social/caller-phone.glb',gltf=>{
       if(gltf?.scene){npcCallerPhone=gltf.scene;npcCallerPhone.scale.setScalar(.17);}
     },undefined,()=>{});
-    roadwalkers=createRoadwalkers({road:roadPlan,mobile:MOBILE_GPU_MODE,
-      createActor(ids){
-        const gltf=ids.map(id=>activeCharacters?.get(id)).find(Boolean);
-        if(!gltf)return null;
-        const instance=cloneCharacter(gltf);
-        instance.traverse(node=>{if(node.isMesh){node.castShadow=false;node.receiveShadow=false;}});
-        worldMapRoot.add(instance);
-        startCharacterAnimation(instance,gltf,'walk');
-        return instance;
-      },
-      setAnimation:setCharacterAnimation,groundAt:(x,z)=>desertSurface?.walkHeightAt(x,z)??roadPlan?.y??0,play:playNpcDialogue});
+    const groundAt=(x,z)=>desertSurface?.walkHeightAt(x,z)??roadPlan?.y??0;
+    roadwalkers=createRoadwalkers({road:roadPlan,mobile:MOBILE_GPU_MODE,createActor:createLivingActor,
+      setAnimation:setCharacterAnimation,groundAt,play:playNpcDialogue,
+      roadRock(point){
+        polyLoader.load('./assets/station-scenery/rock_smallA.glb',gltf=>{
+          if(!gltf?.scene)return;
+          livingRock?.removeFromParent();
+          const rock=gltf.scene, box=new THREE.Box3().setFromObject(rock);
+          const size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
+          const scale=.52/Math.max(.01,size.x,size.z);
+          rock.scale.multiplyScalar(scale);
+          rock.position.set(point.x-center.x*scale,groundAt(point.x,point.z)-box.min.y*scale,point.z-center.z*scale);
+          rock.name='Yol kenarında fark edilen taş';
+          rock.traverse(node=>{if(node.isMesh){node.castShadow=false;node.receiveShadow=false;}});
+          worldMapRoot.add(rock);livingRock=rock;
+        },undefined,()=>{});
+      },rockReady:()=>Boolean(livingRock)});
+    desertStories=createDesertStories({landmarks:{stationStop:desertHome?.stationStop,homeStop:desertHome?.homeStop,
+      entry:desertHome?.entry,exterior:desertHome?.exterior,storePosition,storeRotation},
+      createActor:createLivingActor,disposeActor:disposeLivingActor,setAnimation:setCharacterAnimation,groundAt,
+      pose:(actor,frame)=>livingStoryPerformance.pose(actor,{...frame,elapsed:performance.now()/1000})});
     void addStationScenery({THREE,root:worldMapRoot,loader:polyLoader,layout,mobile:MOBILE_GPU_MODE,road:roadPlan,bounds:playBounds,home:desertHome,terrain:desertSurface});
     warm.position.set(mapCentre.x,5,mapCentre.z);
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
@@ -6754,7 +6786,7 @@ function exitPhysicalPosZoom(relock=true){
 }
 function handleCheckoutWorldPointerDown(event,fromMobileTap=false){
   checkoutPointerHandled=false;
-  if(roomChat.isOpen()||npcTalkPanel.isOpen()||shiftState.panelMode||stationHome?.riding||stationHome?.sleeping)return;
+  if(livingStoryView||roomChat.isOpen()||npcTalkPanel.isOpen()||shiftState.panelMode||stationHome?.riding||stationHome?.sleeping)return;
   if(!gameActive || forecourt?.driving || redCarSeat()>=0 || localPunch || (!fromMobileTap&&event.button!==0))return;
   setCheckoutRayFromPointer(event);
   if(!posZoomActive&&staffRoomMonitor?.screen){
@@ -7047,6 +7079,7 @@ emergencyCaption.hidden=true;
 let emergencyCaptionUntil=0;
 document.body.append(flashlightWarning,flashlightDaze,emergencyCaption);
 const flashlightEmergency=createFlashlightEmergency();
+const medicTreatment=createMedicTreatment({THREE});
 const flashlightEmergencyView=createFlashlightEmergencyView({
   THREE,root:worldMapRoot,loader:polyLoader,listener:()=>playerBody.position,
   groundAt:(x,z)=>desertSurface?.walkHeightAt(x,z)??0,speechEnabled:npcVoiceEnabled,
@@ -7059,7 +7092,8 @@ const flashlightEmergencyView=createFlashlightEmergencyView({
     startCharacterAnimation(instance,gltf,'walk');
     return instance;
   },
-  setAnimation:(actor,clip)=>setCharacterAnimation(actor,clip==='crouch'?'sit_low':clip),
+  setAnimation:setCharacterAnimation,
+  poseTreatment:(actor,frame)=>medicTreatment.apply(actor,{...frame,weight:medicTreatmentWeight(frame.age,EMERGENCY_TIMING.walkEnd,EMERGENCY_TIMING.careEnd)}),
   getDriver(key,incident,age){
     const entry=(forecourt?.flashlightActors()||[]).find(actor=>actor.key===key);
     if(!entry)return null;
@@ -7332,7 +7366,7 @@ function punchEnvelope(progress){
   return {windup,strike};
 }
 function canUsePunch(){
-  return gameActive&&!flashlightStunned()&&!forecourt?.driving&&!stationHome?.riding&&!stationHome?.action&&redCarSeat()<0&&!staffMonitorZoomActive&&!posZoomActive&&
+  return gameActive&&!livingStoryView&&!flashlightStunned()&&!forecourt?.driving&&!stationHome?.riding&&!stationHome?.action&&redCarSeat()<0&&!staffMonitorZoomActive&&!posZoomActive&&
     !shiftState.panelMode&&!shiftState.carryingCrate&&!shiftState.carryingBox&&
     !firstPersonHands.inventoryAction&&!firstPersonHands.pendingShelfPlacement&&!thiefCarryLocal()&&!forecourt?.holdsNozzle(pumpActor());
 }
@@ -9200,7 +9234,7 @@ function updateMobileMonitorUI(){
   resetMobileInput();
 }
 function mobileWorldInputReady(){
-  return gameActive&&!npcTalkPanel.isOpen()&&!roomChat.isOpen()&&!forecourt?.driving&&!shiftState.panelMode&&innerWidth>=innerHeight;
+  return gameActive&&!livingStoryView&&!npcTalkPanel.isOpen()&&!roomChat.isOpen()&&!forecourt?.driving&&!shiftState.panelMode&&innerWidth>=innerHeight;
 }
 function mobilePointerSample(event){
   const samples=event.getCoalescedEvents?.();
@@ -9493,7 +9527,7 @@ function npcTalkReach(entry,position,checkAim=false){
   return distance;
 }
 function npcTalkAvailable(){
-  return gameActive&&!forecourt?.driving&&!stationHome?.action&&!stationHome?.riding&&!localEmergencyDown()&&redCarSeat()<0&&
+  return gameActive&&!livingStoryView&&!forecourt?.driving&&!stationHome?.action&&!stationHome?.riding&&!localEmergencyDown()&&redCarSeat()<0&&
     !posZoomActive&&!staffMonitorZoomActive&&!shiftState.panelMode&&!roomChat.isOpen();
 }
 function chooseNpcTalkTarget(){
@@ -9606,7 +9640,7 @@ function publishRoomVoiceRoster(){
 function resetRoomChat(){
   localMonitorTouch=null;restoreLocalMonitorTouch();
   npcTalkPanel.close(false);npcTalkLive.clear();npcTalkByPlayer.clear();npcTalkByTarget.clear();
-  roomChat.reset();roomChatThrottle.clear();roomLocalChatThrottle.clear();resetNpcDialogue();roadwalkers?.resetConversation?.();
+  closeLivingStory(false);roomChat.reset();roomChatThrottle.clear();roomLocalChatThrottle.clear();resetNpcDialogue();roadwalkers?.resetConversation?.();desertStories?.reset?.();
 }
 window.addEventListener('pageshow',event=>{
   if(!event.persisted||!online.ready||!online.peer)return;
@@ -9853,7 +9887,7 @@ function snapshotSharedWorldState(){
   const courierPosition=courier.courier?.position;
   const parcelPosition=courier.parcel?.position;
   return {
-    flashlightNpcs:flashlightNpcView,flashlightSocial:flashlightSocial.snapshot(performance.now()),flashlightEmergency:flashlightEmergency.snapshot(performance.now()),fuel:forecourt?.snapshot(),redCar:forecourt?.redCar.snapshot(),homeBus:stationHome?.snapshotBus(),roadwalkers:roadwalkers?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
+    flashlightNpcs:flashlightNpcView,flashlightSocial:flashlightSocial.snapshot(performance.now()),flashlightEmergency:flashlightEmergency.snapshot(performance.now()),fuel:forecourt?.snapshot(),redCar:forecourt?.redCar.snapshot(),homeBus:stationHome?.snapshotBus(),roadwalkers:roadwalkers?.snapshot(),desertStory:desertStories?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
     stage:shiftState.stage,boxCount:shiftState.boxCount,
     stockCartonKinds:[...(shiftState.stockCartonKinds||[])],
     stockCrates:stockSupplyCrates.map(crate=>{
@@ -9975,6 +10009,7 @@ function applySharedWorldState(world){
   forecourt?.redCar.sync(world.redCar);
   stationHome?.syncBus(world.homeBus);
   roadwalkers?.sync(world.roadwalkers);
+  desertStories?.sync(world.desertStory);
   syncManualDoorSnapshot(world.manualDoors);
   shiftState.cash=Number(world.cash)||0;
   shiftState.stock=Number(world.stock)||0;
@@ -13028,6 +13063,11 @@ document.addEventListener('keydown', event => {
     event.preventDefault();return;
   }
   if (!gameActive && !controls.isLocked) return;
+  if(livingStoryView){
+    if(!event.repeat&&(event.code==='Escape'||event.code==='KeyI'))closeLivingStory(true);
+    event.preventDefault();return;
+  }
+  if(event.code==='KeyI'&&!event.repeat&&openLivingStory()){event.preventDefault();return;}
   if(localEmergencyDown()&&event.code!=='Escape'&&event.code!=='KeyT'){event.preventDefault();return;}
   if(npcTalkPanel.isOpen()){
     if(event.code==='Escape'&&!event.repeat){event.preventDefault();npcTalkPanel.close();}
@@ -13373,6 +13413,96 @@ function updatePlayerRig(delta,moving,sprinting) {
   setPlayerAnimation(moving?(sprinting?'run':'walk'):'idle');
   playerRig.mixer.update(delta);
 }
+const livingStoryPerformance=createStoryRigPerformance({THREE,bonesOf:contactBones,solveArm:solveContactArm});
+const storyWatchButton=document.createElement('button');
+storyWatchButton.id='living-story-watch';storyWatchButton.type='button';storyWatchButton.hidden=true;
+Object.assign(storyWatchButton.style,{position:'fixed',zIndex:'12',top:'max(55px,calc(env(safe-area-inset-top) + 38px))',
+  left:'50%',transform:'translateX(-50%)',margin:'0',padding:'5px 9px',font:'600 12px system-ui',
+  color:'#f2e1c4',background:'#161716ec',border:'1px solid #8e7453',borderRadius:'6px',whiteSpace:'nowrap'});
+document.body.append(storyWatchButton);
+storyWatchButton.onclick=event=>{event.stopPropagation();if(livingStoryView)closeLivingStory(true);else openLivingStory();};
+const livingStoryCameraFrom=new THREE.Vector3(),livingStoryCameraTo=new THREE.Vector3(),livingStoryQ=new THREE.Quaternion();
+function storyIsPlayable(){
+  return gameActive&&!forecourt?.driving&&!localEmergencyDown()&&redCarSeat()<0&&
+    !stationHome?.riding&&!stationHome?.action&&!posZoomActive&&!staffMonitorZoomActive&&
+    !shiftState.panelMode&&!npcTalkPanel.isOpen()&&!roomChat.isOpen();
+}
+function getNearbyLivingStory(){
+  const position=playerBody.position;
+  const scene=desertStories?.state();
+  if(scene&&Math.hypot(position.x-scene.x,position.z-scene.z)<Math.min(11,scene.range??13))return scene;
+  const stone=roadwalkers?.timeline?.(position);
+  if(!stone||Math.hypot(position.x-stone.x,position.z-stone.z)>10)return null;
+  const y=livingRock?.position.y??position.y;
+  return {...stone,title:'Yol Kenarındaki Taş',center:{x:stone.x,y,z:stone.z},focus:{x:stone.x,y:y+.58,z:stone.z},
+    actors:roadwalkers?.actors().slice(0,2).map(actor=>actor.instance)};
+}
+function closeLivingStory(relock=false){
+  if(!livingStoryView)return;
+  const saved=livingStoryView;livingStoryView=null;
+  camera.fov=saved.fov;camera.updateProjectionMatrix();
+  if(relock&&gameActive&&!isTouchDevice())controls.lock();
+}
+function openLivingStory(){
+  if(livingStoryView||!storyIsPlayable())return false;
+  const scene=getNearbyLivingStory();if(!scene)return false;
+  livingStoryView={id:scene.id,fov:camera.fov,eye:camera.getWorldPosition(new THREE.Vector3()),aim:null};
+  for(const key in keys)keys[key]=false;
+  resetMobileInput();
+  if(controls.isLocked)controls.unlock();
+  return true;
+}
+function renderLivingStoryCamera(delta){
+  if(!livingStoryView)return false;
+  const scene=getNearbyLivingStory(),view=livingStoryView;
+  if(!storyIsPlayable()||!scene||scene.id!==view.id){closeLivingStory(false);return false;}
+  const center=scene.center??{x:scene.x,y:playerBody.position.y,z:scene.z};
+  const actorPosition=actor=>actor?.position??actor?.instance?.position;
+  const shot=planStoryShot({center,focus:scene.focus,listener:playerBody.position,elapsed:scene.elapsed,
+    actorA:actorPosition(scene.actors?.[0]),actorB:actorPosition(scene.actors?.[1])},
+    (eye,look)=>isBlockedAt(eye.x,eye.z)||lineBlocksStoryEye(eye,look));
+  if(!shot){closeLivingStory(false);return false;}
+  const lerp=1-Math.exp(-Math.max(delta,.004)*4.5);
+  view.eye.lerp(livingStoryCameraFrom.set(shot.pos.x,shot.pos.y,shot.pos.z),lerp);
+  livingStoryCameraTo.set(shot.target.x,shot.target.y,shot.target.z);
+  if(!view.aim)view.aim=livingStoryCameraTo.clone();
+  else view.aim.lerp(livingStoryCameraTo,lerp);
+  if(!isBlockedAt(view.eye.x,view.eye.z)&&!lineBlocksStoryEye(view.eye,view.aim)){
+    livingStoryQ.setFromRotationMatrix(new THREE.Matrix4().lookAt(view.eye,view.aim,camera.up));
+    setLockedSeatCameraPose(view.eye,livingStoryQ);
+    camera.fov=THREE.MathUtils.lerp(camera.fov,shot.fov,lerp);
+    camera.updateProjectionMatrix();
+    return true;
+  }
+  // If the transition itself crosses a wall, use the checked final eye.
+  view.eye.copy(livingStoryCameraFrom);
+  livingStoryQ.setFromRotationMatrix(new THREE.Matrix4().lookAt(view.eye,view.aim,camera.up));
+  setLockedSeatCameraPose(view.eye,livingStoryQ);
+  return true;
+}
+function lineBlocksStoryEye(a,b){
+  return punchLineBlocked(a.x,a.z,b.x,b.z,collisionBoxes.filter(c=>(c.y1??2.2)>.95));
+}
+function tickLivingStory(delta,enabled){
+  const position=playerBody.position,guest=isOnlineGuest(),world=desertStories;
+  const witnesses=enabled?[position]:[];
+  if(!guest&&online.isHost)for(const remote of online.remotePlayers.values()){
+    if(!remote.seated&&remote.activity==='standing')witnesses.push(remote.target);
+  }
+  world?.tick(delta,witnesses,position,{guest,enabled});
+  roadwalkers?.tick(delta,position,{guest,speaking:enabled});
+  const vignette=world?.timeline?.(position),stone=roadwalkers?.timeline?.(position);
+  const near=event=>event&&Math.hypot(event.x-position.x,event.z-position.z)<(event.range??13);
+  syncNpcTimeline(enabled?(near(vignette)?vignette:near(stone)?stone:null):null);
+  const scene=enabled&&storyIsPlayable()?getNearbyLivingStory():null;
+  if(livingStoryView&&(!scene||scene.id!==livingStoryView.id))closeLivingStory(false);
+  storyWatchButton.hidden=!scene;
+  if(scene){
+    const text=livingStoryView?scene.title+' · Çık':MOBILE_GPU_MODE?'Sahneyi izle':'Sahneyi izle · I';
+    if(storyWatchButton.textContent!==text)storyWatchButton.textContent=text;
+    storyWatchButton.title=scene.title;
+  }
+}
 function animate(timestamp=performance.now()) {
   requestAnimationFrame(animate);
   if(document.hidden){
@@ -13410,7 +13540,7 @@ function animate(timestamp=performance.now()) {
   if(online.isHost&&!gameActive)broadcastSharedHomeBus();
   updateManualDoors(now);
   if(gameActive&&mobileLandscape)stationHome?.tick(delta,playerBody.position);
-  roadwalkers?.tick(delta,playerBody.position,{guest:isOnlineGuest(),speaking:gameActive&&mobileLandscape});
+  tickLivingStory(Math.min(frameTime,.12),gameActive&&mobileLandscape);
   const viewMode=gameActive&&stationHome?.actionCamera?'home-action':
     stationViewMode({sleeping:gameActive&&stationHome?.sleeping,bus:gameActive&&stationHome?.riding,redCar:redCarSeat()>=0});
   const riding=viewMode==='bus'||viewMode==='red-car';
@@ -13419,7 +13549,7 @@ function animate(timestamp=performance.now()) {
   let frameSprinting=false;
 
   if(gameActive || controls.isLocked) {
-    const interfaceLocked=Boolean(emergency)||npcTalkPanel.isOpen()||roomChat.isOpen()||posZoomActive||staffMonitorZoomActive||riding||homeSleeping||
+    const interfaceLocked=Boolean(emergency)||Boolean(livingStoryView)||npcTalkPanel.isOpen()||roomChat.isOpen()||posZoomActive||staffMonitorZoomActive||riding||homeSleeping||
       Boolean(manualDoorForActor(manualDoorActor(),now));
     const wantsCrouch=!interfaceLocked && Boolean(keys.KeyC||keys.ControlLeft||keys.ControlRight||mobileCrouch);
     const crouchTarget=wantsCrouch?1:0;
@@ -13529,6 +13659,8 @@ function animate(timestamp=performance.now()) {
     camera.updateProjectionMatrix();
   }else if(posZoomActive&&posZoomView){
     setLockedSeatCameraPose(posZoomView.position,posZoomView.quaternion);
+  }else if(!emergency&&renderLivingStoryCamera(delta)){
+    firstPersonHands.root.visible=false;
   }else{
     updateFirstPersonCamera(delta,frameMoving,frameSprinting);
     if(emergency){
@@ -13549,6 +13681,8 @@ function animate(timestamp=performance.now()) {
   thiefVisual(now);
   renderMarketGuardDog(delta);
   if(!gameActive)renderCharacterPreview(delta);
+  medicTreatment.restore();
+  livingStoryPerformance.restore();
   restoreFlashlightNpcArms();
   restoreNpcTalkBones();
   marketOfficer?.openOfficer?.restore();
@@ -13561,6 +13695,8 @@ function animate(timestamp=performance.now()) {
   for(const entry of animatedMixers)entry.mixer.update(delta);
   applyThiefContactRigs(now);
   forecourt?.lateTrafficPose?.();
+  for(const pose of roadwalkers?.posePlans?.()||[])livingStoryPerformance.pose(pose.instance,{...pose,elapsed:now/1000});
+  desertStories?.applyPoses?.();
   drawStoreCashier(now);
   marketOfficer?.openOfficer?.finish();
   renderCustomerCitation(now);

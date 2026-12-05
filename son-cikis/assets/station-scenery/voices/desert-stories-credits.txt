@@ -1,0 +1,16 @@
+DESERT STORIES — SON ÇIKIŞ
+
+The three prerecorded Turkish conversations are original fictional scenes:
+Son Sefer / Duvarın Arkasındaki Tıkırtı / Rüzgârın Üçüncü Vuruşu.
+No audio recording from a real person and no live speech generator runs in the game.
+
+Voice data: Enpeai/enpe-ai-tts, Apache-2.0, pinned model revision
+daee1703cd9c8b7bdb2307b75448073a8e35bc3d (Turbo 6-step ONNX).
+https://huggingface.co/Enpeai/enpe-ai-tts
+Model attribution: Antalia Voice Corpus; Alania TR 250h CC BY 4.0 subset;
+Charactr Vocos (MIT); normalizer-tr (Apache-2.0).
+Voice presets are the same authored Turkish voices as existing NPC scenes.
+
+Original scenes use Son Çıkış's existing free Poly Molly character assets
+and baked walk/idle clips, no newly modeled geometry.
+https://polymolly.dev/license

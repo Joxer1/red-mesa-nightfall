@@ -63,7 +63,7 @@ jobs:
           PY
           node --check /tmp/red-mesa-son-cikis.mjs
           node --check son-cikis/forecourt.js
-          node --test tools/test_remote_footwear.mjs tools/test_son_cikis_startup.mjs tools/test_son_cikis_mobile.mjs tools/test_mobile_intro_audio.mjs tools/test_remote_interactions.mjs tools/test_player_car.mjs tools/test_customer_punch.mjs tools/test_friends.mjs tools/test_punch_audio.mjs tools/test_market_thief.mjs tools/test_rig_contact.mjs tools/test_police_response.mjs tools/test_truck_cargo.mjs tools/test_police_comedy.mjs tools/test_empty_carton.mjs tools/test_checkout_scanner.mjs tools/test_shop_shelves.mjs tools/test_customer_shopping.mjs tools/test_crouch_carton.mjs tools/test_first_person_hand.mjs tools/test_shift_save.mjs tools/test_guard_dog.mjs tools/test_fuel_service.mjs tools/test_customer_panic.mjs tools/test_customer_citation.mjs tools/test_fuel_visitor_asset.mjs tools/test_store_economy.mjs tools/test_station_ledger.mjs tools/test_pump_workers.mjs tools/test_station_scenery.mjs tools/test_station_traffic.mjs tools/test_station_home.mjs tools/test_home_camera.mjs tools/test_npc_dialogue.mjs tools/test_cockpit_rebuild.mjs tools/test_quiet_prompts.mjs tools/test_traffic_lines.mjs tools/test_door_inside.mjs tools/test_home_cup.mjs tools/test_npc_preset_only.mjs tools/test_checkout_scripted_dialogue.mjs tools/test_roadwalkers.mjs tools/test_flashlight_emergency.mjs tools/test_monitor_touch.mjs tools/test_traffic_skid_crash.mjs tools/test_flashlight_social.mjs
+          node --test tools/test_remote_footwear.mjs tools/test_son_cikis_startup.mjs tools/test_son_cikis_mobile.mjs tools/test_mobile_intro_audio.mjs tools/test_remote_interactions.mjs tools/test_player_car.mjs tools/test_customer_punch.mjs tools/test_friends.mjs tools/test_punch_audio.mjs tools/test_market_thief.mjs tools/test_rig_contact.mjs tools/test_police_response.mjs tools/test_truck_cargo.mjs tools/test_police_comedy.mjs tools/test_empty_carton.mjs tools/test_checkout_scanner.mjs tools/test_shop_shelves.mjs tools/test_customer_shopping.mjs tools/test_crouch_carton.mjs tools/test_first_person_hand.mjs tools/test_shift_save.mjs tools/test_guard_dog.mjs tools/test_fuel_service.mjs tools/test_customer_panic.mjs tools/test_customer_citation.mjs tools/test_fuel_visitor_asset.mjs tools/test_store_economy.mjs tools/test_station_ledger.mjs tools/test_pump_workers.mjs tools/test_station_scenery.mjs tools/test_station_traffic.mjs tools/test_station_home.mjs tools/test_home_camera.mjs tools/test_npc_dialogue.mjs tools/test_cockpit_rebuild.mjs tools/test_quiet_prompts.mjs tools/test_traffic_lines.mjs tools/test_door_inside.mjs tools/test_home_cup.mjs tools/test_npc_preset_only.mjs tools/test_checkout_scripted_dialogue.mjs tools/test_roadwalkers.mjs tools/test_flashlight_emergency.mjs tools/test_monitor_touch.mjs tools/test_traffic_skid_crash.mjs tools/test_flashlight_social.mjs tools/test_desert_stories.mjs tools/test_living_story_view.mjs tools/test_npc_timeline.mjs
           python3 - <<'PY'
           import re
           from pathlib import Path
@@ -293,6 +293,10 @@ jobs:
           if len(valid_models)<max(1,int(len(part_ids)*0.85)):
               raise SystemExit("Too many model downloads failed; refusing to publish a broken map.")
           PY
+      - name: Validate grounded paramedic animation on shipped GLBs
+        run: |
+          npm install --prefix "$RUNNER_TEMP/medic-verify" --no-save --no-audit --no-fund --ignore-scripts three@0.160.0
+          THREE_MODULE_DIR="$RUNNER_TEMP/medic-verify/node_modules/three" node tools/test_medic_treatment.mjs web/son-cikis/assets/polymolly/characters
       - name: Publish RED MESA SON CIKIS web prototype
         run: |
           mkdir -p web/son-cikis/assets
@@ -399,7 +403,7 @@ jobs:
           cp -r son-cikis/assets/station-scenery web/son-cikis/assets/
           cp -r son-cikis/assets/fuel-visitors web/son-cikis/assets/
           cp -r son-cikis/assets/flashlight-social web/son-cikis/assets/
-          for module in checkout-scripted-dialogue flashlight-emergency flashlight-social monitor-touch roadwalkers roadwalkers-clips traffic-skid-crash; do
+          for module in checkout-scripted-dialogue flashlight-emergency flashlight-social monitor-touch roadwalkers roadwalkers-clips traffic-skid-crash desert-stories desert-stories-clips living-story-view medic-treatment; do
             test -s "web/son-cikis/$module.mjs"
           done
           test -s web/son-cikis/assets/flashlight-social/counter-torch.glb

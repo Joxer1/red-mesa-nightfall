@@ -24,3 +24,13 @@ Model attributions: Antalia Voice Corpus, Alania TR 250h CC BY 4.0 subset,
 Charactr Vocos (MIT), and normalizer-tr (Apache-2.0). No recordings of players.
 
 Siren and two pop cues are original synthetic game effects, not field recordings.
+
+Treatment scene source and animation references:
+Poly Molly's existing rigged Paramedic and Paramedic (woman) with native Walk and Idle:
+https://polymolly.dev/characters/paramedic
+https://polymolly.dev/characters/paramedic-f
+Poly Molly Free License: https://polymolly.dev/license
+Quaternius Universal Animation Library (CC0) researched as a ground-level posture reference:
+https://quaternius.com/packs/universalanimationlibrary.html
+Grounded knee/boot contacts, in-game arm poses and transitions are authored against
+the existing character bones; no external treatment procedure or new model is included.
