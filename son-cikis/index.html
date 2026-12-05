@@ -154,7 +154,7 @@ scene.add(playerBody);
 const lookYawPivot = new THREE.Object3D();
 playerBody.add(lookYawPivot);
 const pitchPivot = new THREE.Object3D();
-pitchPivot.position.set(0, 1.66, 0);
+pitchPivot.position.set(0, 1.60, 0);
 lookYawPivot.add(pitchPivot);
 pitchPivot.add(camera);
 const MAX_HEAD_YAW = THREE.MathUtils.degToRad(74);
@@ -183,8 +183,16 @@ let mobileCurrentPixelRatio=mobileBasePixelRatio;
 const renderer = new THREE.WebGLRenderer({
   antialias:false,powerPreference:'high-performance',alpha:false,stencil:false,depth:true
 });
-renderer.setSize(innerWidth,innerHeight);
 renderer.setPixelRatio(MOBILE_GPU_MODE?mobileCurrentPixelRatio:Math.min(devicePixelRatio,1.5));
+renderer.setSize(innerWidth,innerHeight,false);
+// Keep the WebGL canvas tied to the live viewport, not its initial portrait
+// CSS dimensions. This prevents a small canvas after rotating a phone.
+renderer.domElement.style.position='fixed';
+renderer.domElement.style.left='0';
+renderer.domElement.style.top='0';
+renderer.domElement.style.width='100vw';
+renderer.domElement.style.height='100dvh';
+renderer.domElement.style.display='block';
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -477,7 +485,12 @@ let selectedCharacterId='gas-attendant-f';
 let selectedOutfitColor='#a77b4d';
 let pauseMenuRequested=false;
 const shiftState={cash:500,stock:0,served:0,boxCount:0,stockCartonKinds:[],carryingBox:false,carryingCrate:false,restockedShelves:new Set(),customer:null,order:null,stage:'restock',panelMode:'',changeGiven:0,nextCustomerAt:0,nextShipmentAt:0,customerSequence:0,registerPoint:null,customerStand:null};
-const playerRig={model:null,mixer:null,actions:{},head:null,handBone:null,currentAction:null,loaded:false,carriedBox:null,carriedCrate:null,carriedCrateData:null,carriedProduct:null,carriedProductKind:null,characterId:null};
+const playerRig={
+  model:null,mixer:null,actions:{},head:null,neck:null,handBone:null,
+  leftArm:null,rightArm:null,leftHand:null,rightHand:null,
+  currentAction:null,loaded:false,carriedBox:null,carriedCrate:null,
+  carriedCrateData:null,carriedProduct:null,carriedProductKind:null,characterId:null
+};
 
 // First-person arms are camera-space meshes: this prevents the camera from ever
 // entering the avatar's head/torso while keeping a visible hand grip for carried items.
@@ -1165,15 +1178,29 @@ function makePlayerAvatar(characters,id,color){
   if(playerRig.model)playerBody.remove(playerRig.model);
   if(playerRig.carriedBox){playerRig.carriedBox.parent?.remove(playerRig.carriedBox);playerRig.carriedBox=null;}
   if(playerRig.carriedProduct){playerRig.carriedProduct.parent?.remove(playerRig.carriedProduct);playerRig.carriedProduct=null;playerRig.carriedProductKind=null;shiftState.carryingBox=false;}
-  playerRig.actions={};playerRig.currentAction=null;playerRig.head=null;playerRig.handBone=null;
+  playerRig.actions={};playerRig.currentAction=null;
+  playerRig.head=null;playerRig.neck=null;playerRig.handBone=null;
+  playerRig.leftArm=null;playerRig.rightArm=null;playerRig.leftHand=null;playerRig.rightHand=null;
   const avatar=cloneCharacter(gltf);
+  const localBones=new Map();
   avatar.traverse(node=>{
     if(node.isSkinnedMesh){node.castShadow=true;node.receiveShadow=true;}
-    if(node.isBone && /head/i.test(node.name||''))playerRig.head=node;
-    if(node.isBone && /hand/i.test(node.name||''))playerRig.handBone=node;
+    if(node.isBone){
+      const key=String(node.name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+      if(key)localBones.set(key,node);
+    }
   });
-  // Hide the complete local character mesh: only the camera-space arms/hands are rendered.
-  avatar.visible=false;
+  const findLocalBone=(...names)=>names.map(name=>localBones.get(name)).find(Boolean)||null;
+  playerRig.head=findLocalBone('head');
+  playerRig.neck=findLocalBone('neck');
+  playerRig.leftArm=findLocalBone('leftarm','leftupperarm','upperarml');
+  playerRig.rightArm=findLocalBone('rightarm','rightupperarm','upperarmr');
+  playerRig.leftHand=findLocalBone('lefthand','handl');
+  playerRig.rightHand=findLocalBone('righthand','handr');
+  playerRig.handBone=playerRig.rightHand||playerRig.leftHand;
+  // Keep the torso and legs visible in first person. Hide only the head and
+  // the model's duplicate arms; camera-space hands remain the visible arms.
+  avatar.visible=true;
   firstPersonHands.sleeveMaterial.color.set(color);
   firstPersonHands.root.visible=true;
   applyOutfitTint(avatar,color);
@@ -5801,7 +5828,14 @@ function aimRemoteBoneSegmentAtWorldPoint(remote,boneKey,childKey,targetWorld,we
   const parentInverse=bone.parent
     ?bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert()
     :new THREE.Quaternion();
-  bone.quaternion.slerp(parentInverse.multiply(worldTarget),THREE.MathUtils.clamp(weight,0,1));
+  const targetLocal=parentInverse.multiply(worldTarget);
+  const angle=bone.quaternion.angleTo(targetLocal);
+  const maxAngle=boneKey.toLowerCase().includes('fore')
+    ?THREE.MathUtils.degToRad(98)
+    :THREE.MathUtils.degToRad(68);
+  const safeBlend=Math.min(THREE.MathUtils.clamp(weight,0,1),
+    maxAngle/Math.max(angle,0.0001));
+  bone.quaternion.slerp(targetLocal,safeBlend);
   remote.avatar.updateMatrixWorld(true);
 }
 function aimRemoteArmAtPoint(remote,upperKey,foreKey,handKey,targetModelPoint,weight=1,bendSign=1){
@@ -5823,12 +5857,21 @@ function aimRemoteArmAtPoint(remote,upperKey,foreKey,handKey,targetModelPoint,we
   let bend=elbow.clone().sub(shoulder);
   bend.addScaledVector(direction,-bend.dot(direction));
   const avatarWorld=remote.avatar.getWorldQuaternion(new THREE.Quaternion());
-  const preferred=new THREE.Vector3(bendSign,0,0).applyQuaternion(avatarWorld);
+  const shoulderModel=remote.avatar.worldToLocal(shoulder.clone());
+  const sideSign=Math.sign(shoulderModel.x)||bendSign;
+  // Prefer an elbow pole outboard and slightly forward of the ribs. The live
+  // animation bend is blended toward this pole, so the elbow cannot fold over
+  // the chest when the flashlight aim changes.
+  const preferred=new THREE.Vector3(sideSign,0.16,0.30).applyQuaternion(avatarWorld);
   preferred.addScaledVector(direction,-preferred.dot(direction));
+  if(preferred.lengthSq()<1e-6)preferred.set(sideSign,0,0).applyQuaternion(avatarWorld);
+  preferred.normalize();
   if(bend.lengthSq()<1e-6)bend.copy(preferred);
-  if(bend.lengthSq()<1e-6)bend.set(0,1,0).cross(direction);
-  bend.normalize();
-  if(preferred.lengthSq()>1e-6 && bend.dot(preferred)<0)bend.negate();
+  else{
+    bend.normalize();
+    if(bend.dot(preferred)<0)bend.negate();
+    bend.lerp(preferred,0.82).normalize();
+  }
   const along=(upperLength*upperLength+distance*distance-foreLength*foreLength)/(2*distance);
   const height=Math.sqrt(Math.max(0,upperLength*upperLength-along*along));
   const elbowTarget=shoulder.clone().addScaledVector(direction,along).addScaledVector(bend,height);
@@ -5850,17 +5893,17 @@ function applyRemoteFlashlightPose(remote,weight){
   const eased=raw*raw*(3-2*raw);
   const grip=action?.type==='flashlight-draw'?eased:
     action?.type==='flashlight-stow'?1-eased:(remote.flashlightOn?1:0);
-  const {modelDirection}=getRemoteFlashlightAimDirections(remote);
   remote.avatar.updateMatrixWorld(true);
   const shoulderWorld=remote.bones.leftArm.getWorldPosition(new THREE.Vector3());
   const shoulderModel=remote.avatar.worldToLocal(shoulderWorld.clone());
-  const pocketTarget=shoulderModel.clone().add(new THREE.Vector3(-0.25,-0.38,0.08));
-  const raisedTarget=shoulderModel.clone().addScaledVector(modelDirection,0.52)
-    .add(new THREE.Vector3(-0.035,0.025,0));
-  const handTarget=pocketTarget.lerp(raisedTarget,grip);
-  // Aim the complete arm chain at the view vector: down points to the floor,
-  // up raises the torch, and left/right yaw sweeps the beam naturally.
-  aimRemoteArmAtPoint(remote,'leftArm','leftForeArm','leftHand',handTarget,weight,-1);
+  const sideSign=Math.sign(shoulderModel.x)||-1;
+  // Keep the hand in front of and outside the chest. The torch beam itself
+  // follows camera yaw/pitch, so the shoulder does not fold inward when looking
+  // down or sideways.
+  const pocketTarget=shoulderModel.clone().add(new THREE.Vector3(sideSign*0.28,-0.34,0.08));
+  const heldTarget=shoulderModel.clone().add(new THREE.Vector3(sideSign*0.30,-0.16,0.30));
+  const handTarget=pocketTarget.lerp(heldTarget,grip);
+  aimRemoteArmAtPoint(remote,'leftArm','leftForeArm','leftHand',handTarget,weight,sideSign);
 }
 
 function applyRemotePlayerPose(remote){
@@ -6674,10 +6717,25 @@ function setPlayerAnimation(name) {
   if(playerRig.currentAction)playerRig.currentAction.fadeOut(0.18);
   playerRig.currentAction=next;
 }
+function applyLocalFirstPersonBodyMask(){
+  const avatar=playerRig.model;
+  if(!avatar)return;
+  avatar.visible=true;
+  // Collapse head/neck so the camera never enters the face, while preserving
+  // the shoulders, torso and legs below the first-person camera.
+  if(playerRig.head)playerRig.head.scale.setScalar(0.001);
+  if(playerRig.neck)playerRig.neck.scale.setScalar(0.001);
+  // The camera-space forearms/hands are already rendered; hide duplicate rig arms.
+  if(playerRig.leftArm)playerRig.leftArm.scale.setScalar(0.001);
+  if(playerRig.rightArm)playerRig.rightArm.scale.setScalar(0.001);
+}
 function updatePlayerRig(delta,moving,sprinting) {
+  if(!playerRig.model)return;
+  applyLocalFirstPersonBodyMask();
   if(!playerRig.loaded || !playerRig.mixer)return;
   setPlayerAnimation(moving?(sprinting?'run':'walk'):'idle');
   playerRig.mixer.update(delta);
+  applyLocalFirstPersonBodyMask();
 }
 function animate() {
   requestAnimationFrame(animate);
@@ -6776,18 +6834,27 @@ function animate() {
 animate();
 
 function resizeGameViewport(){
-  const width=Math.max(1,Math.round(window.visualViewport?.width||innerWidth));
-  const height=Math.max(1,Math.round(window.visualViewport?.height||innerHeight));
+  // innerWidth/innerHeight describe the live layout viewport on mobile.
+  // visualViewport can briefly report the old portrait area after rotation.
+  const width=Math.max(1,Math.round(window.innerWidth||document.documentElement.clientWidth));
+  const height=Math.max(1,Math.round(window.innerHeight||document.documentElement.clientHeight));
   camera.aspect=width/height;
   camera.updateProjectionMatrix();
   renderer.setSize(width,height,false);
+  renderer.domElement.style.width=width+'px';
+  renderer.domElement.style.height=height+'px';
   updateMobileOrientationGuard();
 }
 window.addEventListener('resize',resizeGameViewport,{passive:true});
 window.addEventListener('orientationchange',()=>{
   resetMobileInput();
-  setTimeout(resizeGameViewport,120);
-  setTimeout(resizeGameViewport,420);
+  requestAnimationFrame(resizeGameViewport);
+  setTimeout(resizeGameViewport,100);
+  setTimeout(resizeGameViewport,300);
+  setTimeout(resizeGameViewport,650);
 },{passive:true});
+window.addEventListener('fullscreenchange',()=>setTimeout(resizeGameViewport,80),{passive:true});
+window.addEventListener('pageshow',()=>setTimeout(resizeGameViewport,80),{passive:true});
 window.visualViewport?.addEventListener('resize',resizeGameViewport,{passive:true});
+resizeGameViewport();
 </script></body></html>
