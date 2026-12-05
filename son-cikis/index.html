@@ -1008,7 +1008,7 @@ const CHARACTER_LABELS={
   'grandma':'Yaşlı kadın','grandpa':'Yaşlı adam','mechanic-f':'Tamirci kadın',
   'office-worker':'Ofis çalışanı','receptionist':'Resepsiyon görevlisi',
   'schoolboy':'Öğrenci erkek','schoolgirl':'Öğrenci kız','student':'Üniversite öğrencisi',
-  'trucker':'Tır şoförü','cashier':'Kasiyer'
+  'trucker':'Tır şoförü','yard-worker':'Kargo görevlisi','cashier':'Kasiyer'
 };
 function applyOutfitTint(model,color){
   if(!model)return;
@@ -2272,8 +2272,8 @@ function applyStaffCourierPose(){
     poseBone('rightUpLeg',-0.60*crouch,0,0);
     poseBone('leftLeg',1.18*crouch,0,0);
     poseBone('rightLeg',1.18*crouch,0,0);
-    poseBone('leftFoot',-0.58*crouch,0,0);
-    poseBone('rightFoot',-0.58*crouch,0,0);
+    // Feet stay in their neutral forward-facing pose; the carry clip no longer
+    // overrides the lower body while crouching or standing back up.
   }
 
   if(carrying || loadingReach>0){
@@ -2342,37 +2342,47 @@ function setStaffCourierAnimation(name){
   const controller=staffDeliveryState.courier?.userData?.animationController;
   if(!controller)return;
   const fade=0.16;
-  const stopCarryWalk=()=>{
+  const stopCarryComposite=()=>{
     for(const action of controller.carryWalkActions||[])action.fadeOut(fade);
     controller.carryWalkActions=null;
   };
-  if(name==='carry-walk'){
-    const walk=chooseClip(controller.animations,'walk');
+  if(name==='carry' || name==='idle-carry' || name==='carry-walk'){
+    const locomotionName=name==='carry-walk'?'walk':'idle';
+    const locomotion=chooseClip(controller.animations,locomotionName);
     const carry=chooseClip(controller.animations,'carry');
-    if(!walk || !carry)return;
-    // Walk drives hips and legs while Carry drives shoulders and arms.
-    // Keeping these tracks separate stops the box from swinging away.
+    if(!locomotion || !carry){setStaffCourierAnimation(locomotionName);return;}
+    // The Carry asset contains full-body keys. Keep only shoulder/arm/hand
+    // tracks from it, and let Idle/Walk own the pelvis, legs and feet.
     const upperBody=/shoulder|arm|forearm|hand/i;
-    const lowerTracks=walk.tracks.filter(track=>!upperBody.test(track.name));
+    const lowerTracks=locomotion.tracks.filter(track=>!upperBody.test(track.name));
     const upperTracks=carry.tracks.filter(track=>upperBody.test(track.name));
     if(!lowerTracks.length || !upperTracks.length){
-      setStaffCourierAnimation('carry');
+      setStaffCourierAnimation(locomotionName);
       return;
     }
+    const key=locomotionName+'-carry-upper';
+    controller.carryComposite=controller.carryComposite||{};
+    let pair=controller.carryComposite[key];
+    if(!pair){
+      const lowerClip=new THREE.AnimationClip('redMesaCourier'+locomotionName+'Lower',locomotion.duration,lowerTracks);
+      const upperClip=new THREE.AnimationClip('redMesaCourierCarryUpper',carry.duration,upperTracks);
+      pair=[
+        controller.mixer.clipAction(lowerClip),
+        controller.mixer.clipAction(upperClip)
+      ];
+      controller.carryComposite[key]=pair;
+    }
     if(controller.current)controller.current.fadeOut(fade);
-    stopCarryWalk();
-    const lowerClip=new THREE.AnimationClip('redMesaCourierWalkLower',walk.duration,lowerTracks);
-    const upperClip=new THREE.AnimationClip('redMesaCourierCarryUpper',carry.duration,upperTracks);
-    const lowerAction=controller.mixer.clipAction(lowerClip);
-    const upperAction=controller.mixer.clipAction(upperClip);
-    lowerAction.reset();upperAction.reset();
-    lowerAction.setEffectiveWeight(1);upperAction.setEffectiveWeight(1);
-    lowerAction.fadeIn(fade).play();upperAction.fadeIn(fade).play();
-    controller.carryWalkActions=[lowerAction,upperAction];
+    stopCarryComposite();
+    for(const action of pair){
+      action.reset();action.enabled=true;action.setEffectiveWeight(1);
+      action.fadeIn(fade).play();
+    }
+    controller.carryWalkActions=pair;
     controller.current=null;
     return;
   }
-  stopCarryWalk();
+  stopCarryComposite();
   const clip=chooseClip(controller.animations,name);
   if(!clip)return;
   let action=controller.actions.get(clip.name);
@@ -4534,7 +4544,9 @@ function localPlayerState() {
     id: online.peer ? online.peer.id : 'local',
     name: online.playerName || 'Gezgin',
     x: playerBody.position.x, y: playerBody.position.y, z: playerBody.position.z,
-    yaw: playerBody.rotation.y, pitch: pitchPivot.rotation.x, flashlight: flashlightOn
+    yaw: playerBody.rotation.y, pitch: pitchPivot.rotation.x, flashlight: flashlightOn,
+    characterId:selectedCharacterId,outfitColor:selectedOutfitColor,
+    sprinting:Boolean(keys.ShiftLeft||keys.ShiftRight||mobileSprint)
   };
 }
 function snapshotAllPlayers() {
@@ -4542,7 +4554,8 @@ function snapshotAllPlayers() {
   for (const remote of online.remotePlayers.values()) {
     players.push({
       id:remote.id, name:remote.name, x:remote.target.x, y:remote.target.y, z:remote.target.z,
-      yaw:remote.targetYaw, pitch:remote.targetPitch, flashlight:remote.flashlightOn
+      yaw:remote.targetYaw, pitch:remote.targetPitch, flashlight:remote.flashlightOn,
+      characterId:remote.characterId,outfitColor:remote.outfitColor,sprinting:remote.sprinting
     });
   }
   return players;
@@ -4566,50 +4579,125 @@ function playerColor(id) {
   const palette=[0x783b36,0x526b68,0x766044,0x4c526f];
   return palette[Math.abs(hash)%palette.length];
 }
+function disposeRemoteAvatar(remote){
+  if(remote.mixer){
+    remote.mixer.stopAllAction();
+    if(remote.avatar)remote.mixer.uncacheRoot(remote.avatar);
+  }
+  if(remote.avatar)remote.group.remove(remote.avatar);
+  remote.avatar=null;remote.mixer=null;remote.actions={};remote.currentAction=null;remote.head=null;
+  if(remote.fallbackVisual){
+    remote.fallbackVisual.traverse(node=>{
+      if(node.isMesh){
+        node.geometry?.dispose();
+        const mats=Array.isArray(node.material)?node.material:[node.material];
+        mats.forEach(material=>material?.dispose());
+      }
+    });
+    remote.group.remove(remote.fallbackVisual);
+    remote.fallbackVisual=null;
+  }
+}
+function buildRemoteAvatar(remote,state){
+  disposeRemoteAvatar(remote);
+  const requestedId=String(state.characterId||selectedCharacterId||'gas-attendant-f');
+  const characterId=activeCharacters?.has(requestedId)?requestedId:
+    (activeCharacters?.has('gas-attendant-f')?'gas-attendant-f':activeCharacters?.keys().next().value);
+  const outfitColor=/^#[0-9a-f]{6}$/i.test(String(state.outfitColor||''))?state.outfitColor:'#a77b4d';
+  const gltf=activeCharacters?.get(characterId);
+  if(gltf){
+    const avatar=cloneCharacter(gltf);
+    avatar.rotation.y=Math.PI;
+    avatar.visible=true;
+    applyOutfitTint(avatar,outfitColor);
+    avatar.traverse(node=>{
+      if(node.isMesh || node.isSkinnedMesh){node.castShadow=true;node.receiveShadow=true;}
+      if(node.isBone && /head/i.test(node.name||''))remote.head=node;
+    });
+    remote.group.add(avatar);
+    remote.avatar=avatar;
+    remote.mixer=new THREE.AnimationMixer(avatar);
+    for(const clip of gltf.animations||[]){
+      const key=clip.name.toLowerCase();
+      if(key.includes('walk'))remote.actions.walk=remote.mixer.clipAction(clip);
+      else if(key.includes('run'))remote.actions.run=remote.mixer.clipAction(clip);
+      else if(key.includes('idle'))remote.actions.idle=remote.mixer.clipAction(clip);
+    }
+    if(!remote.actions.idle && gltf.animations?.length)
+      remote.actions.idle=remote.mixer.clipAction(gltf.animations[0]);
+    remote.currentAction=remote.actions.idle||null;
+    if(remote.currentAction)remote.currentAction.play();
+    remote.characterId=characterId;
+    remote.outfitColor=outfitColor;
+    return;
+  }
+  // Keep the simple fallback only while the character library is unavailable.
+  const fallback=new THREE.Group();
+  const coat=new THREE.Mesh(new THREE.CylinderGeometry(.25,.34,.95,7),new THREE.MeshStandardMaterial({color:playerColor(remote.id),roughness:1,flatShading:true}));
+  coat.position.y=.88;
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.22,7,6),new THREE.MeshStandardMaterial({color:0xb99270,roughness:1,flatShading:true}));
+  head.position.y=1.53;remote.head=head;
+  const backpack=new THREE.Mesh(new THREE.BoxGeometry(.42,.52,.2),new THREE.MeshStandardMaterial({color:0x292b2c,roughness:1,flatShading:true}));
+  backpack.position.set(0,.98,.27);
+  fallback.add(coat,head,backpack);
+  remote.group.add(fallback);remote.fallbackVisual=fallback;
+  remote.characterId=characterId||requestedId;remote.outfitColor=outfitColor;
+}
+function setRemotePlayerAnimation(remote,name){
+  if(!remote?.mixer)return;
+  const next=remote.actions[name]||remote.actions.idle;
+  if(!next || remote.currentAction===next)return;
+  next.reset();next.setEffectiveWeight(1);next.fadeIn(0.16).play();
+  if(remote.currentAction)remote.currentAction.fadeOut(0.16);
+  remote.currentAction=next;
+}
 function createRemotePlayer(state) {
   if(!state || !state.id || (online.peer && state.id===online.peer.id)) return null;
   const existing=online.remotePlayers.get(state.id);
-  if(existing) return existing;
+  if(existing)return existing;
   const group=new THREE.Group();
-  const coat=new THREE.Mesh(new THREE.CylinderGeometry(.25,.34,.95,7),new THREE.MeshStandardMaterial({color:playerColor(state.id),roughness:1,flatShading:true}));
-  coat.position.y=.88;
-  const head=new THREE.Mesh(new THREE.SphereGeometry(.22,7,6),new THREE.MeshStandardMaterial({color:0xb99270,roughness:1,flatShading:true}));
-  head.position.y=1.53;
-  const backpack=new THREE.Mesh(new THREE.BoxGeometry(.42,.52,.2),new THREE.MeshStandardMaterial({color:0x292b2c,roughness:1,flatShading:true}));
-  backpack.position.set(0,.98,.27);
+  const nameSprite=makeNameSprite(state.name);
   const remoteLamp=new THREE.PointLight(0xffe7c2,0,6,2);
-  remoteLamp.position.set(0,1.48,-.28);
-  group.add(coat,head,backpack,makeNameSprite(state.name),remoteLamp);
+  remoteLamp.position.set(0,1.48,-0.28);
+  group.add(nameSprite,remoteLamp);
   scene.add(group);
   const remote={
-    id:state.id,name:state.name||'Gezgin',group,head,
+    id:state.id,name:state.name||'Gezgin',group,nameSprite,head:null,avatar:null,mixer:null,
+    actions:{},currentAction:null,fallbackVisual:null,characterId:null,outfitColor:null,sprinting:false,
     target:new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0),
     targetYaw:Number(state.yaw)||0,targetPitch:Number(state.pitch)||0,
     flashlightOn:Boolean(state.flashlight),remoteLamp,lastSeen:performance.now()
   };
+  buildRemoteAvatar(remote,state);
   group.position.copy(remote.target);
   online.remotePlayers.set(state.id,remote);
   updateRemoteCount();
   return remote;
 }
 function updateRemotePlayer(state) {
-  if(!state || !state.id || (online.peer && state.id===online.peer.id)) return;
+  if(!state || !state.id || (online.peer && state.id===online.peer.id))return;
   const remote=createRemotePlayer(state);
-  if(!remote) return;
+  if(!remote)return;
+  const incomingId=String(state.characterId||selectedCharacterId||'gas-attendant-f');
+  const incomingColor=/^#[0-9a-f]{6}$/i.test(String(state.outfitColor||''))?state.outfitColor:'#a77b4d';
+  if(remote.characterId!==incomingId || remote.outfitColor!==incomingColor)
+    buildRemoteAvatar(remote,state);
+  remote.name=String(state.name||remote.name||'Gezgin').slice(0,16);
   remote.target.set(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0);
   remote.targetYaw=Number(state.yaw)||0;
   remote.targetPitch=THREE.MathUtils.clamp(Number(state.pitch)||0,-MAX_PITCH,MAX_PITCH);
   remote.flashlightOn=Boolean(state.flashlight);
+  remote.sprinting=Boolean(state.sprinting);
   remote.lastSeen=performance.now();
 }
 function removeRemotePlayer(id) {
   const remote=online.remotePlayers.get(id);
-  if(!remote) return;
+  if(!remote)return;
   scene.remove(remote.group);
-  remote.group.traverse(node=>{
-    if(node.isMesh){node.geometry.dispose();node.material.dispose();}
-    if(node.isSprite && node.material.map) node.material.map.dispose();
-  });
+  disposeRemoteAvatar(remote);
+  if(remote.nameSprite?.material?.map)remote.nameSprite.material.map.dispose();
+  remote.nameSprite?.material?.dispose();
+  remote.remoteLamp?.dispose?.();
   online.remotePlayers.delete(id);
   updateRemoteCount();
 }
@@ -4627,7 +4715,11 @@ function hostHandleMessage(connection,message) {
       sendConnection(connection,{type:'room-full'}); connection.close(); return;
     }
     const initial=message.player||{};
-    const player={id:connection.peer,name:String(initial.name||'Gezgin').slice(0,16),x:SPAWN_POSITION.x,y:SPAWN_POSITION.y,z:SPAWN_POSITION.z,yaw:SPAWN_YAW,pitch:0,flashlight:false};
+    const player={
+      ...initial,id:connection.peer,name:String(initial.name||'Gezgin').slice(0,16),
+      x:SPAWN_POSITION.x,y:SPAWN_POSITION.y,z:SPAWN_POSITION.z,
+      yaw:SPAWN_YAW,pitch:0,flashlight:false
+    };
     updateRemotePlayer(player);
     sendConnection(connection,{type:'welcome',host:localPlayerState(),players:snapshotAllPlayers()});
     sendToAllGuests({type:'player-joined',player},connection.peer);
@@ -4685,7 +4777,7 @@ function connectAsGuest(peer,code) {
   const connection=online.hostConnection;
   connection.on('open',()=>{
     setOnlineStatus('Oda bulundu, oyuncular eşleştiriliyor...');
-    sendConnection(connection,{type:'join',player:{name:online.playerName}});
+    sendConnection(connection,{type:'join',player:{...localPlayerState(),name:online.playerName}});
   });
   connection.on('data',handleGuestMessage);
   connection.on('close',()=>{
@@ -4786,10 +4878,14 @@ function sendOnlineState(now) {
 function smoothRemotePlayers(delta) {
   const blend=1-Math.exp(-delta*14);
   for(const remote of online.remotePlayers.values()){
+    const distance=remote.group.position.distanceTo(remote.target);
     remote.group.position.lerp(remote.target,blend);
     const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
     remote.group.rotation.y+=yawDelta*blend;
-    remote.head.rotation.x+=(remote.targetPitch-remote.head.rotation.x)*blend;
+    if(remote.head)remote.head.rotation.x+=(remote.targetPitch-remote.head.rotation.x)*blend;
+    const moving=distance>0.006;
+    setRemotePlayerAnimation(remote,moving?(remote.sprinting?'run':'walk'):'idle');
+    if(remote.mixer)remote.mixer.update(delta);
     remote.remoteLamp.intensity=remote.flashlightOn?2.2:0;
   }
 }
