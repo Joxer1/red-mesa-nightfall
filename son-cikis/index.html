@@ -1221,19 +1221,22 @@ function toggleStaffGarageDoor(){
 }
 function updateStaffGarageDoor(delta){
   if(!staffGarageDoor)return;
-  const blend=1-Math.exp(-delta*4.8);
+  const blend=1-Math.exp(-delta*3.4);
   staffGarageDoor.progress+=(staffGarageDoor.target-staffGarageDoor.progress)*blend;
-  if(Math.abs(staffGarageDoor.progress-staffGarageDoor.target)<0.002)
+  if(Math.abs(staffGarageDoor.progress-staffGarageDoor.target)<0.001)
     staffGarageDoor.progress=staffGarageDoor.target;
+  const progress=THREE.MathUtils.clamp(staffGarageDoor.progress,0,1);
   for(const part of (staffGarageDoor.parts||[])){
-    part.node.position.y=THREE.MathUtils.lerp(
-      part.closedY,part.openY,staffGarageDoor.progress
-    );
+    part.node.position.y=THREE.MathUtils.lerp(part.closedY,part.openY,progress);
+    if(part.node.scale && Number.isFinite(part.closedScaleY) && Number.isFinite(part.openScaleY)){
+      part.node.scale.y=THREE.MathUtils.lerp(part.closedScaleY,part.openScaleY,progress);
+    }
   }
   if(staffGarageDoor.progress>0.12 && staffGarageDoor.collider)
     setStaffGarageDoorCollision(false);
   else if(staffGarageDoor.progress<0.12 && !staffGarageDoor.collider)
     setStaffGarageDoorCollision(true);
+  if(window.__RED_MESA_GARAGE__)window.__RED_MESA_GARAGE__.progress=progress;
 }
 function findPanelDoorLeaf(root){
   let leaf=null;
@@ -1484,10 +1487,12 @@ function createStaffRoom(models){
     room.add(parkingLabel);
   }
 
-  // CC0 roll-up door model, scaled to the full corrected opening.
+  // CC0 roll-up door: its original jambs, sill and overhead barrel remain static.
+  // The moving curtain is rebuilt as direct children of garageRoot so every
+  // panel has a simple, predictable local transform during animation.
   const garageFrameZ=rearZ;
   const garageRoot=new THREE.Group();
-  garageRoot.name='RED MESA CC0 imported roll-up garage door';
+  garageRoot.name='RED MESA CC0 roll-up garage door';
   garageRoot.position.set(0,0,garageFrameZ);
   room.add(garageRoot);
   const garageAsset=models?.get('garage-rollup-door');
@@ -1502,56 +1507,77 @@ function createStaffRoom(models){
     const scaleZ=0.42/Math.max(size.z,0.001);
     assembly.scale.set(scaleX,scaleY,scaleZ);
     assembly.position.set(-center.x*scaleX,-bounds.min.y*scaleY,-center.z*scaleZ);
-    assembly.name='CC0 roll-up garage door scaled to opening';
-    const slats=[],accessories=[];
+    assembly.name='CC0 roll-up garage frame, sill and roller';
     assembly.traverse(node=>{
-      if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
+      if(!node.isMesh)return;
+      node.castShadow=true;node.receiveShadow=true;
       const label=String(node.name||'').toLowerCase();
-      if(label.includes('interlocking slat'))slats.push(node);
-      else if(label.includes('bottom weather seal')||label.includes('lifting handle'))accessories.push(node);
+      if(label.includes('interlocking slat')||label.includes('bottom weather seal')||label.includes('lifting handle'))
+        node.visible=false;
     });
-    slats.sort((a,b)=>a.position.y-b.position.y);
-    // The CC0 asset has 39 separate slats. Keep the jambs, sill and barrel still;
-    // collect only the slats, seal and handles into the overhead barrel zone.
-    const openBaseLocal=garageHeight/scaleY+0.045/scaleY;
-    slats.forEach((node,index)=>{
-      garageDoorParts.push({
-        node,closedY:node.position.y,openY:openBaseLocal+index*0.009
-      });
-    });
-    for(const node of accessories){
-      garageDoorParts.push({
-        node,closedY:node.position.y,openY:openBaseLocal+0.015
-      });
-    }
-    assembly.userData.redMesaSlatCount=slats.length;
     garageRoot.add(assembly);
   }else{
     const garageFrame=new THREE.MeshStandardMaterial({color:0x394542,roughness:0.84,metalness:0.35,flatShading:true});
-    add('Fallback garage left jamb',0.12,garageHeight+0.12,0.18,-garageHalf-0.06,(garageHeight+0.12)*0.5,garageFrameZ,garageFrame);
-    add('Fallback garage right jamb',0.12,garageHeight+0.12,0.18,garageHalf+0.06,(garageHeight+0.12)*0.5,garageFrameZ,garageFrame);
+    add('Fallback garage left jamb',0.12,garageHeight+0.12,0.18,-garageHalf-0.06,(garageHeight+0.12)*0.5,garageFrame);
+    add('Fallback garage right jamb',0.12,garageHeight+0.12,0.18,garageHalf+0.06,(garageHeight+0.12)*0.5,garageFrame);
     add('Fallback garage head casing',garageWidth+0.26,0.20,0.24,0,garageHeight+0.12,garageFrameZ,garageFrame);
-    const fallback=new THREE.Group();
-    const panel=new THREE.Mesh(
-      new THREE.BoxGeometry(garageWidth-0.10,garageHeight-0.08,0.11),
-      new THREE.MeshStandardMaterial({color:0x77817b,roughness:0.72,metalness:0.28,flatShading:true})
-    );
-    panel.position.y=garageHeight*0.5;
-    panel.castShadow=true;panel.receiveShadow=true;fallback.add(panel);
-    const seamMaterial=new THREE.MeshStandardMaterial({color:0x313b38,roughness:0.8,metalness:0.3});
-    for(let i=1;i<12;i++){
-      const seam=new THREE.Mesh(new THREE.BoxGeometry(garageWidth-0.13,0.025,0.125),seamMaterial);
-      seam.position.set(0,garageHeight*i/12,0.012);
-      fallback.add(seam);
-    }
-    garageRoot.add(fallback);
-    garageDoorParts.push({node:fallback,closedY:0,openY:garageHeight+0.55});
   }
+
+  // Functional curtain: full-width horizontal steel sections cover the opening.
+  const curtainMaterial=new THREE.MeshStandardMaterial({
+    color:0x737e79,roughness:0.66,metalness:0.38,flatShading:true
+  });
+  const curtainRibMaterial=new THREE.MeshStandardMaterial({
+    color:0x35413d,roughness:0.78,metalness:0.26,flatShading:true
+  });
+  const panelCount=26;
+  const panelPitch=garageHeight/panelCount;
+  const panelHeight=panelPitch*0.94;
+  const panelWidth=garageWidth-0.16;
+  const panelZ=0.235;
+  for(let i=0;i<panelCount;i++){
+    const closedY=panelPitch*(i+0.5);
+    const openY=garageHeight+0.045+i*0.018;
+    const slat=new THREE.Mesh(
+      new THREE.BoxGeometry(panelWidth,panelHeight,0.055),
+      curtainMaterial
+    );
+    slat.name='Animated garage curtain steel slat '+(i+1);
+    slat.position.set(0,closedY,panelZ);
+    slat.castShadow=true;slat.receiveShadow=true;
+    garageRoot.add(slat);
+    garageDoorParts.push({
+      node:slat,closedY,openY,
+      closedScaleY:1,openScaleY:0.34
+    });
+    const rib=new THREE.Mesh(
+      new THREE.BoxGeometry(panelWidth,0.018,0.012),
+      curtainRibMaterial
+    );
+    rib.name='Animated garage slat seam '+(i+1);
+    rib.position.set(0,closedY-panelHeight*0.5+0.009,panelZ+0.034);
+    rib.castShadow=true;garageRoot.add(rib);
+    // Ribs are child nodes of the moving slat, so they follow without separate state.
+    slat.add(rib);
+    rib.position.set(0,-panelHeight*0.5+0.009,0.034);
+  }
+  const bottomBar=new THREE.Mesh(
+    new THREE.BoxGeometry(panelWidth,0.09,0.09),
+    new THREE.MeshStandardMaterial({color:0x424d48,roughness:0.72,metalness:0.36,flatShading:true})
+  );
+  bottomBar.name='Animated garage shutter bottom bar';
+  bottomBar.position.set(0,panelPitch*0.5,panelZ+0.015);
+  bottomBar.castShadow=true;bottomBar.receiveShadow=true;garageRoot.add(bottomBar);
+  garageDoorParts.push({
+    node:bottomBar,closedY:panelPitch*0.5,openY:garageHeight+0.015,
+    closedScaleY:1,openScaleY:0.52
+  });
   staffGarageDoor={
     root:garageRoot,parts:garageDoorParts,
     position:rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,garageHeight*0.5,depth-wallThickness*0.5)),
     width:garageWidth,height:garageHeight,open:false,progress:0,target:0,collider:null
   };
+  window.__RED_MESA_GARAGE__={panelCount:garageDoorParts.length,progress:0,model:'CC0 roll-up garage door'};
   setStaffGarageDoorCollision(true);
 
   // Open floor only: yellow square delivery marking, no shelves or loose starter stock.
