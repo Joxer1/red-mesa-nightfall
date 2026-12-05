@@ -1,0 +1,14 @@
+Red Mesa outdoor scenery
+All included art in this folder is by Kenney (https://kenney.nl/) under CC0 1.0 Universal.
+Full legal text: https://creativecommons.org/publicdomain/zero/1.0/legalcode.en
+
+Nature Kit 2.1: tree_oak, tree_thin, cactus_tall, rock_smallA, crops_dirtSingle and grass.
+Creator's page: https://kenney.nl/assets/nature-kit
+Creator's archive: https://opengameart.org/content/nature-kit
+
+Car Kit 3.1: wheel-dark.glb and its colormap.png.
+Creator's page: https://kenney.nl/assets/car-kit
+Creator's archive: https://opengameart.org/content/car-kit
+
+The above model files are unmodified. The game recolors and instances the nature geometry
+at runtime to fit the desert palette. The colormap is local and retains the source path.

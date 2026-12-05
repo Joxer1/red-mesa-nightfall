@@ -1,5 +1,8 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
+import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=1';
+import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=2';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump} from './fuel-service.mjs?v=fuel-driver-choice1';
 import {createFuelCustomerCar,fuelWindowInteraction} from './fuel-customer-car.mjs?v=kenney-window';
@@ -37,12 +40,8 @@ function sedan(model, color) {
 }
 
 // Build repeated roadside details in batches so the desert also fits the mobile renderer.
-function dressApproach(root, models, road, collisionBoxes) {
-  const [lastX, y, z] = road.position;
-  const length = road.params.length;
-  const width = road.params.width;
-  const east = lastX + length * 9.5;
-  const west = -lastX - length * 5.5;
+function dressApproach(root, models, highway, collisionBoxes) {
+  const {last:lastX,z,length,width,east,west}=highway;
   const shapes = {
     box: new THREE.BoxGeometry(1,1,1),
     stone: new THREE.CylinderGeometry(.74,1,1,7),
@@ -57,19 +56,8 @@ function dressApproach(root, models, road, collisionBoxes) {
   }
   function block(x,depth,halfX,halfZ) { collisionBoxes.push({x,z:depth,halfX,halfZ}); }
 
-  // Continue both ends with the same asphalt the player sees at the station.
-  const tile = models.get('road-tile')?.scene;
-  for (let x=west+length/2; x<east; x+=length) {
-    if (Math.abs(x)<=lastX) continue;
-    if (tile) {
-      const slab=tile.clone(true);
-      slab.position.set(x,y,z); slab.rotation.y=THREE.MathUtils.degToRad(road.rotY);
-      root.add(slab);
-    } else {
-      put('box',x,y-.02,z,length,.04,width,0x424349);
-    }
-    put('box',x,.009,z,2.8,.014,.1,0xd0bc82);
-  }
+  buildRoadExtension(THREE,root,models.get('road-tile')?.scene,highway);
+  for(const x of highway.tiles)put('box',x,.009,z,2.8,.014,.1,0xd0bc82);
   for (const side of [-1,1]) {
     const start = side<0 ? lastX+length/2 : west;
     const shoulderZ=z+side*(width/2+.8);
@@ -334,7 +322,7 @@ function createMobileRadioMedia(){
   }catch{return null;}
 }
 
-export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, mobile=false}) {
+export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, trafficAudio=()=>null, trafficListener=()=>null, mobile=false}) {
   const items = new Map(layout.items.map(item => [item.id,item]));
   const at = id => new THREE.Vector3().fromArray(items.get(id).position);
   const bay = at('bay-patio-0'), adjacent = at('bay-patio-1');
@@ -347,12 +335,13 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     root.add(line);
   }
 
-  const roadZ = at('road-sedan').z;
+  const highway=stationRoadPlan(layout);
+  const roadZ=highway.near;
   const entryX = at('kerb-4').x;
   const exitX = at('kerb-1').x;
   const startX = at('road-6').x;
   const approachStart = startX+68;
-  dressApproach(root,models,items.get('road-6'),collisionBoxes);
+  dressApproach(root,models,highway,collisionBoxes);
   const drive = route(point(approachStart,roadZ),point(startX+8,roadZ),point(entryX+6,roadZ),point(entryX,roadZ-2),
     point(entryX-1,9),point(bay.x,1),point(bay.x,bay.z));
   const fuelStops=new Map();
@@ -360,10 +349,12 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     const pump=new THREE.Vector3().fromArray(item.position);
     const dock=point(pump.x,pump.z+2.65);
     const lane=dock.z;
-    const inbound=route(point(startX,roadZ),point(entryX+6,roadZ),point(entryX,roadZ-2),
+    // The same car first slows and stops in the road pocket; the bay
+    // approach begins at that exact pose with the same west-facing tangent.
+    const inbound=route(point(highway.pullEnd,highway.holdZ),point(entryX+.4,highway.holdZ),
       point(entryX-3,lane+1),point(1,lane),dock);
     const outbound=route(dock,point(exitX+5,lane),point(exitX,lane+2),
-      point(exitX,roadZ-3),point(exitX-4,roadZ),point(at('road-0').x-2,roadZ));
+      point(exitX,roadZ-3),point(exitX-4,roadZ),point(highway.first-48,roadZ));
     fuelStops.set(item.id,{id:item.id,label:item.id.slice(5).toUpperCase(),pump,dock,inbound,outbound,
       rack:new THREE.Vector3(pump.x+.57,1.11,pump.z+.39),monitor:new THREE.Vector3(pump.x-.10,1.83,pump.z+.44)});
   }
@@ -383,6 +374,16 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   positionOnRoute(owner,drive,1);
   visitor.visible = false;
   const redCar=createRedCar({x:owner.position.x,z:owner.position.z,yaw:owner.rotation.y});
+  const traffic=createStationTraffic({THREE,root,models,plan:highway,collisionBoxes,
+    makeVisitor:()=>createFuelCustomerCar(THREE,{getCharacters:getFuelCharacters}),
+    getAudioContext:trafficAudio,getListener:trafficListener,
+    isBlocked:(_car,x,z)=>{
+      if(!redCar.ready)return false;
+      const p=redCar.pose,b=redCarExtent(p.yaw);
+      return Math.abs(x-p.x)<b.halfX+1.4&&Math.abs(z-p.z)<b.halfZ+.95;
+    }});
+  let trafficFrameAt=null;
+
   const ownerBlock={x:bay.x,z:bay.z,...redCarExtent(owner.rotation.y)};
   const playerHose=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({color:0x292a2e,roughness:.9}));
   playerHose.visible=false;
@@ -484,13 +485,100 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       texture.needsUpdate=true;
     }
   }
+  const workerVisuals=new Map();
+  const workerRoster=['gas-attendant-f','yard-worker','office-worker','cashier'];
+  const workerGoal=new THREE.Vector3(),workerLook=new THREE.Vector3(),workerRight=new THREE.Vector3();
+  const workerHandPose={position:new THREE.Vector3(),rotation:new THREE.Quaternion()};
+  let lastWorkerAt=-1;
+  function updateWorkers(now){
+    const elapsed=lastWorkerAt<0?0:Math.max(0,Math.min(.07,(now-lastWorkerAt)/1000));
+    lastWorkerAt=now;
+    const workers=getPumpWorkers();
+    for(const [index,slot] of PUMP_WORKER_SLOTS.entries()){
+      const stop=fuelStops.get(slot.id);
+      if(!stop)continue;
+      let unit=workerVisuals.get(slot.id);
+      const operating=sale.pumpId===slot.id&&sale.operator===pumpWorkerActor(slot.id);
+      if(workers?.[slot.id]!==true&&!operating){
+        if(unit)unit.rig.visible=false;
+        continue;
+      }
+      if(!unit){
+        const models=getFuelCharacters();
+        const gltf=models?.get(workerRoster[index])||models?.get('gas-attendant-f');
+        if(!gltf)continue;
+        const rig=cloneSkinned(gltf.scene);
+        rig.name='Pompacı '+slot.label;
+        rig.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=true;}});
+        const mixer=new THREE.AnimationMixer(rig);
+        const clip=name=>gltf.animations?.find(c=>c.name.toLowerCase()===name)||gltf.animations?.find(c=>c.name.toLowerCase().includes(name));
+        const idle=clip('idle'),walk=clip('walk');
+        const idleAction=idle?mixer.clipAction(idle):null,walkAction=walk?mixer.clipAction(walk):null;
+        idleAction?.play();
+        const home=new THREE.Vector3(stop.pump.x+1.17,.014,stop.pump.z+.83);
+        rig.position.copy(home);
+        let hand;
+        rig.traverse(o=>{if(o.isBone&&o.name.toLowerCase().replace(/[^a-z]/g,'').endsWith('righthand'))hand=o;});
+        root.add(rig);
+        unit={rig,home,mixer,idleAction,walkAction,active:idleAction,hand};
+        workerVisuals.set(slot.id,unit);
+      }
+      unit.rig.visible=true;
+      workerGoal.copy(unit.home);
+      workerLook.copy(stop.dock);
+      if(operating&&sale.phase!=='arriving'){
+        // Stop on the pump side of the car; the attendant never traverses
+        // the parked sedan. Animate nozzle travel from its rack to its cap.
+        workerRight.copy(rack).sub(cap).setY(0).normalize();
+        if(sale.nozzle==='hand'||sale.nozzle==='tank'){
+          workerGoal.copy(cap).addScaledVector(workerRight,.47);workerGoal.y=.014;
+          workerLook.copy(cap);
+          if(sale.phase==='filled'&&sale.nozzle==='hand'){
+            workerGoal.copy(cap).lerp(unit.home,Math.min(1,sale.time/1.4));workerGoal.y=.014;
+            workerLook.copy(rack);
+          }
+        }
+      }
+      const p=unit.rig.position,dist=p.distanceTo(workerGoal);
+      const moving=dist>.065;
+      if(moving&&elapsed>0){p.lerp(workerGoal,Math.min(1,elapsed*2.5/Math.max(dist,.002)));}
+      const angle=moving?Math.atan2(workerGoal.x-p.x,workerGoal.z-p.z):
+        Math.atan2(workerLook.x-p.x,workerLook.z-p.z);
+      const delta=angle-unit.rig.rotation.y;
+      unit.rig.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,elapsed*11);
+      const next=moving?(unit.walkAction||unit.idleAction):unit.idleAction;
+      if(next&&next!==unit.active){
+        unit.active?.fadeOut(.16);next.reset().fadeIn(.16).play();unit.active=next;
+      }
+      unit.mixer.update(elapsed);
+    }
+  }
+  function attendantGrip(actor){
+    if(!isPumpWorker(actor))return null;
+    const unit=workerVisuals.get(sale.pumpId);
+    if(!unit?.rig.visible)return null;
+    if(unit.hand){
+      unit.hand.getWorldPosition(workerHandPose.position);
+      unit.hand.getWorldQuaternion(workerHandPose.rotation);
+      root.worldToLocal(workerHandPose.position);
+      return workerHandPose;
+    }
+    workerHandPose.position.copy(unit.rig.position);workerHandPose.position.y+=.86;
+    workerHandPose.rotation.setFromAxisAngle(up,unit.rig.rotation.y);
+    return workerHandPose;
+  }
   function updateServiceVisual(now){
-    customerCar.update(docked(),sale.id,sale.windowAge,sale.speechLeft>0,sale.driverIndex);
+    updateWorkers(now);
+    if(Number.isFinite(now)){
+      traffic.interpolate(Math.min(.1,Math.max(0,(now-(trafficFrameAt??now))/1000)));
+      trafficFrameAt=now;
+    }
+    customerCar.update(docked(),sale.roadDriverId||sale.id,sale.windowAge,sale.speechLeft>0,sale.driverIndex);
     if(sale.nozzle==='tank'){
       nozzle.position.copy(cap).addScaledVector(nozzleToTank,-.27);
       nozzle.rotation.set(-.08,capYaw,0);
     }else if(sale.nozzle==='hand'){
-      const hand=handPosition(sale.operator);
+      const hand=attendantGrip(sale.operator)||handPosition(sale.operator);
       if(hand){
         nozzle.position.copy(hand.position);
         if(hand.rotation)nozzle.quaternion.copy(hand.rotation);
@@ -587,13 +675,30 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     else positionOnRoute(visitor,stop.inbound,sale.phase==='arriving'?sale.time/8:1);
   }
   function tick(dt){
-    const events=tickCustomerFuel(sale,dt,Math.random,last=>nextCustomerPump(pumpOrder,last,id=>{
+    traffic.tick(dt);
+    const originPhase=sale.phase, waiting=originPhase==='idle'?traffic.waiting():null;
+    // Let the arriving car use an open pump immediately. When there is an
+    // active sale, the trailing customer stays safely clear of the lanes.
+    if(waiting)sale.time=Math.max(sale.time,11);
+    tickPumpWorker(sale,getPumpWorkers());
+    const events=tickCustomerFuel(sale,dt,Math.random,last=>waiting&&nextCustomerPump(pumpOrder,last,id=>{
       const stop=fuelStops.get(id),pose=redCar.pose;
       const extent=redCarExtent(pose.yaw);
       const blocked=Math.abs(pose.x-stop.dock.x)<2.20+extent.halfX&&Math.abs(pose.z-stop.dock.z)<1.02+extent.halfZ;
       return redCar.fueling!==id&&!blocked;
     }));
-    if(events?.arrived)notice('Pompa '+fuelStops.get(sale.pumpId).label+' · Sürücünün yanına git, kaç litre istediğini sor.');
+    if(originPhase==='idle'&&sale.phase==='arriving'&&waiting){
+      sale.roadDriverId=traffic.claim()?.id||waiting.id;
+      sale.driverIndex=(sale.roadDriverId-1)%4;
+    }
+    if(originPhase==='leaving'&&sale.phase==='idle'&&sale.roadDriverId){
+      traffic.release(highway.first-48,roadZ,sale.roadDriverId);
+      sale.roadDriverId=null;
+    }
+    if(events?.arrived){
+      const staffed=getPumpWorkers()?.[sale.pumpId]===true;
+      notice('Pompa '+fuelStops.get(sale.pumpId).label+' · '+(staffed?'Pompacı sürücüyü karşılıyor.':'Sürücünün yanına git, kaç litre istediğini sor.'));
+    }
     if(events?.departed)notice('Bekleyen sürücü yakıt almadan ayrıldı.');
     if(events?.paid){
       credit(events.paid,true);
@@ -606,6 +711,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     const atRack=close(position,rack),atScreen=close(position,monitor,1.7),atTank=close(position,cap);
     const atWindow=sale.windowAge>=.34&&close(position,windowPoint,1.35);
     if(!atRack&&!atScreen&&!atTank&&!atWindow)return null;
+    if(isPumpWorker(sale.operator)&&sale.phase!=='filling')return {label:'POMPACI MÜŞTERİYLE İLGİLENİYOR'};
     if(sale.phase==='waiting'&&!sale.orderKnown){
       if(atWindow)return {action:'talk',label:'AÇIK CAMDAN SÜRÜCÜYLE KONUŞ'};
       return {label:'ÖNCE AÇIK CAMDAN SÜRÜCÜYE KAÇ LİTRE İSTEDİĞİNİ SOR'};
@@ -627,12 +733,47 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     return null;
   }
   function act(id,actor,action,position,litres){
+    if(isPumpWorker(sale.operator))return 'busy';
     const target={take:rack,attach:cap,start:monitor,detach:cap,return:rack,talk:windowPoint};
     const location={take:'rack',attach:'tank',start:'screen',detach:'tank',return:'rack',talk:'window'};
     if(!target[action]||!close(position,target[action],action==='start'?1.7:action==='talk'?1.35:1.55))return 'far';
     if(action==='talk'&&sale.windowAge<.34)return 'ask';
     const result=customerFuelAction(sale,{id,actor,action,location:location[action],litres});
     renderSale();return result;
+  }
+  const playerHits=new Map(),driverProbe=new THREE.Vector3();
+  function driverTarget(actor,inArc,lineBlocked){
+    if(!actor||typeof inArc!=='function'||typeof lineBlocked!=='function')return null;
+    const queued=traffic.waitingVisual;
+    const targets=[];
+    if(docked()&&sale.windowAge>=.34)targets.push({object:visitor,collider:visitorBlock,x:cap.x,z:cap.z,active:true,id:sale.id});
+    if(queued)targets.push({...queued,active:false,id:queued.target.id});
+    let best=null,distance=Infinity;
+    for(const target of targets){
+      target.object.updateWorldMatrix(true,false);
+      target.object.worldToLocal(driverProbe.set(actor.x,1.23,actor.z));
+      if(driverProbe.x>-.54)continue; // driver-side window only
+      const p=target.object.localToWorld(new THREE.Vector3(-1.01,1.23,.22));
+      const d=Math.hypot(p.x-actor.x,p.z-actor.z);
+      if(d>=distance||!inArc(actor.x,actor.z,actor.yaw+(actor.headYaw||0),p.x,p.z)||
+        lineBlocked(actor.x,actor.z,p.x,p.z,collisionBoxes,target.collider))continue;
+      distance=d;best={...target,point:p};
+    }
+    return best;
+  }
+  function hitFuelDriver(actor,now,inArc,lineBlocked){
+    const hit=driverTarget(actor,inArc,lineBlocked);
+    if(!hit)return false;
+    const key=(hit.active?'pump':'queue')+':'+hit.id;
+    if(now<(playerHits.get(key)||0)+420)return false;
+    if(playerHits.size>12)playerHits.clear();
+    playerHits.set(key,now);
+    if(hit.active){
+      sale.speechLeft=Math.max(sale.speechLeft,1.35);
+      traffic.soundAt(hit.point.x,hit.point.z);
+    }else traffic.agitate();
+    notice('Sürücü tepki gösterdi!');
+    return true;
   }
   renderSale();
   updateServiceVisual(0);
@@ -668,15 +809,21 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     get saleId(){return sale.id;},
     get pumpLabel(){return currentStop.label;},
     get status(){
+      if(isPumpWorker(sale.operator)&&sale.phase!=='filling'&&docked())return 'Pompa '+currentStop.label+' · Pompacı görevde';
       if(sale.phase==='waiting')return 'Pompa '+currentStop.label+' · '+(sale.orderKnown?sale.request+' L bekleniyor':'Sürücüyle konuş');
       if(sale.phase==='filling')return 'Dolum · '+sale.litres.toFixed(1)+' / '+sale.amount+' L';
       if(sale.phase==='filled')return 'Pompa '+currentStop.label+' · Tabancayı geri as';
       return '';
     },
-    interaction,act,updateServiceVisual,
+    interaction,act,updateServiceVisual,hitFuelDriver,
+    driverPunchPoint(actor,inArc,lineBlocked){return driverTarget(actor,inArc,lineBlocked)?.point||null;},
     holdsNozzle(actor){return sale.nozzle==='hand'&&sale.operator===actor;},
     releaseCustomerPump(actor){releaseCustomerPump(sale,actor);renderSale();},
-    snapshot:()=>({...sale}),
-    sync(snapshot){if(snapshot){Object.assign(sale,snapshot);renderSale();}}
+    snapshot:()=>({...sale,traffic:traffic.snapshot()}),
+    sync(snapshot){
+      if(!snapshot)return;
+      const {traffic:packet,...fuel}=snapshot;
+      Object.assign(sale,fuel);traffic.sync(packet);renderSale();
+    }
   };
 }
