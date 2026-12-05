@@ -1155,6 +1155,7 @@ function createPanelDoor(models,door,worldDoor){
   const assembly=source.scene.clone(true);
   const bounds=getLocalBoundsOfRoot(assembly);
   const size=bounds.getSize(new THREE.Vector3());
+  const center=bounds.getCenter(new THREE.Vector3());
   if(size.x<0.2 || size.y<0.5 || size.z<0.02)return null;
   const scaleX=door.width/size.x;
   const scaleY=door.height/size.y;
@@ -1164,7 +1165,7 @@ function createPanelDoor(models,door,worldDoor){
   root.rotation.y=storeRotation;
   worldMapRoot.add(root);
   assembly.scale.set(scaleX,scaleY,1);
-  assembly.position.set(-bounds.min.x*scaleX,-bounds.min.y*scaleY,-bounds.getCenter(new THREE.Vector3()).z);
+  assembly.position.set(-center.x*scaleX,-bounds.min.y*scaleY,-center.z);
   root.add(assembly);
   assembly.traverse(node=>{
     if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
