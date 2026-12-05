@@ -509,6 +509,7 @@ const firstPersonHands={
   root:new THREE.Group(),leftAnchor:new THREE.Group(),rightAnchor:new THREE.Group(),
   sleeveMaterial:null,skinMaterial:null,scannerRoot:null,scannerBeam:null,scanPulseUntil:0,
   leftArm:null,rightArm:null,flashlightRoot:null,flashlightProgress:0,flashlightTarget:0,
+  flashlightBaseLeftArm:null,flashlightBaseLeftAnchor:null,
   crateCarryProgress:0,crateCarryTarget:0,inventoryAction:null,queuedE:0,
   networkAction:null,networkActionSeq:0
 };
@@ -528,6 +529,7 @@ function initializeFirstPersonHands(){
   };
   firstPersonHands.leftArm=addArm(-0.48,-0.58);
   firstPersonHands.rightArm=addArm(0.48,0.58);
+  firstPersonHands.flashlightBaseLeftArm=firstPersonHands.leftArm.position.clone();
   const addHand=(anchor)=>{
     const palm=new THREE.Mesh(new THREE.BoxGeometry(0.15,0.085,0.17),firstPersonHands.skinMaterial);
     palm.castShadow=true;palm.receiveShadow=true;anchor.add(palm);
@@ -541,6 +543,7 @@ function initializeFirstPersonHands(){
     thumb.rotation.z=-0.35;thumb.castShadow=true;anchor.add(thumb);
   };
   firstPersonHands.leftAnchor.position.set(-0.34,-0.37,-0.78);
+  firstPersonHands.flashlightBaseLeftAnchor=firstPersonHands.leftAnchor.position.clone();
   firstPersonHands.rightAnchor.position.set(0.34,-0.37,-0.78);
   firstPersonHands.root.add(firstPersonHands.leftAnchor,firstPersonHands.rightAnchor);
   addHand(firstPersonHands.leftAnchor);
@@ -659,8 +662,11 @@ function cloneCharacter(gltf) {
   const sourceY=Number(instance.position.y)||0;
   let lift=0;
   if(Number.isFinite(bounds.min.y) && size.y>0.5 && size.y<3.5){
+    // Lift only when the complete skinned character is just below the floor.
+    // A large corrective shift can hide feet/shoes inside trousers and distort
+    // every remote player's apparent ground contact.
     const needed=0.012-bounds.min.y;
-    if(needed>0.008 && needed<0.45)lift=needed;
+    if(needed>0.008 && needed<0.12)lift=needed;
   }
   instance.userData.characterGroundOffsetY=sourceY+lift;
   instance.position.y=sourceY+lift;
@@ -4904,19 +4910,22 @@ function updateFlashlightAnimation(delta){
 
   // The left wrist and sleeve move down to the jacket pocket before the torch
   // disappears; drawing reverses that same motion and brings it into the palm.
+  const readyHand=hands.flashlightBaseLeftAnchor||new THREE.Vector3(-0.34,-0.37,-0.78);
   const pocketHand=new THREE.Vector3(-0.31,-0.70,-0.39);
-  const readyHand=new THREE.Vector3(-0.34,-0.37,-0.78);
   hands.leftAnchor.position.lerpVectors(pocketHand,readyHand,eased);
+  // Keep the flashlight wrist neutral at the end of the transition. The old
+  // hard-coded offsets left a permanent wrist twist after repeated toggles.
   hands.leftAnchor.rotation.set(
-    THREE.MathUtils.lerp(0.24,0.02,eased),
-    THREE.MathUtils.lerp(-0.10,0.02,eased),
-    THREE.MathUtils.lerp(0.32,0.02,eased)
+    THREE.MathUtils.lerp(0.24,0,eased),
+    THREE.MathUtils.lerp(-0.10,0,eased),
+    THREE.MathUtils.lerp(0.32,0,eased)
   );
   if(hands.leftArm){
+    const base=hands.flashlightBaseLeftArm||new THREE.Vector3(-0.48,-0.63,-0.66);
     hands.leftArm.position.set(
-      -0.48,
-      THREE.MathUtils.lerp(-0.72,-0.63,eased),
-      THREE.MathUtils.lerp(-0.43,-0.66,eased)
+      base.x,
+      THREE.MathUtils.lerp(-0.72,base.y,eased),
+      THREE.MathUtils.lerp(-0.43,base.z,eased)
     );
     hands.leftArm.rotation.z=THREE.MathUtils.lerp(-0.30,-0.58,eased);
   }
@@ -5561,6 +5570,17 @@ function playerColor(id) {
   return palette[Math.abs(hash)%palette.length];
 }
 function disposeRemoteAvatar(remote){
+  for(const boot of remote.footwear||[]){
+    boot.parent?.remove(boot);
+    boot.traverse(node=>{
+      if(node.isMesh){
+        node.geometry?.dispose();
+        const materials=Array.isArray(node.material)?node.material:[node.material];
+        materials.forEach(material=>material?.dispose());
+      }
+    });
+  }
+  remote.footwear=[];
   if(remote.mixer){
     remote.mixer.stopAllAction();
     if(remote.avatar)remote.mixer.uncacheRoot(remote.avatar);
@@ -5583,6 +5603,104 @@ function disposeRemoteAvatar(remote){
     });
     remote.group.remove(remote.fallbackVisual);
     remote.fallbackVisual=null;
+  }
+}
+const remoteFootScratch={
+  worldPosition:new THREE.Vector3(),
+  localPosition:new THREE.Vector3(),
+  forward:new THREE.Vector3(),
+  groupWorldQuaternion:new THREE.Quaternion(),
+  inverseGroupQuaternion:new THREE.Quaternion(),
+  footWorldQuaternion:new THREE.Quaternion(),
+  bounds:new THREE.Box3()
+};
+function createRemoteFootwear(remote){
+  if(!remote?.avatar || !remote.bones)return;
+  remote.footwear=[];
+  remote.avatar.updateMatrixWorld(true);
+  const bounds=new THREE.Box3().setFromObject(remote.avatar);
+  const height=Math.max(1,bounds.getSize(new THREE.Vector3()).y);
+  const unit=THREE.MathUtils.clamp(height/1.72,0.78,1.18);
+  const width=0.155*unit,length=0.265*unit,heightShoe=0.10*unit;
+  const makeMaterial=color=>new THREE.MeshStandardMaterial({
+    color,roughness:0.94,metalness:0,flatShading:true
+  });
+  const materials={
+    sole:makeMaterial(0x171513),
+    welt:makeMaterial(0x66513a),
+    upper:makeMaterial(0x38291f),
+    toe:makeMaterial(0x493629)
+  };
+  const box=(name,size,material)=>{
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(size.x,size.y,size.z),material);
+    mesh.name=name;mesh.castShadow=true;mesh.receiveShadow=true;return mesh;
+  };
+  for(const key of ['leftFoot','rightFoot']){
+    const foot=remote.bones[key];
+    if(!foot)continue;
+    const boot=new THREE.Group();
+    boot.name='RED MESA low-poly work boot '+key;
+    const sole=box('Boot sole',new THREE.Vector3(width*1.08,heightShoe*0.20,length*1.04),materials.sole);
+    sole.position.set(0,-heightShoe*0.28,length*0.42);
+    const welt=box('Boot welt',new THREE.Vector3(width*1.10,heightShoe*0.09,length*1.00),materials.welt);
+    welt.position.set(0,-heightShoe*0.13,length*0.42);
+    const upper=new THREE.Mesh(new THREE.SphereGeometry(1,10,6),materials.upper);
+    upper.name='Boot upper';upper.scale.set(width*0.51,heightShoe*0.43,length*0.57);
+    upper.position.set(0,-heightShoe*0.015,length*0.43);
+    const toe=new THREE.Mesh(new THREE.SphereGeometry(1,10,6),materials.toe);
+    toe.name='Boot toe';toe.scale.set(width*0.47,heightShoe*0.35,length*0.29);
+    toe.position.set(0,-heightShoe*0.045,length*0.73);
+    for(const mesh of [sole,welt,upper,toe]){mesh.castShadow=true;mesh.receiveShadow=true;boot.add(mesh);}
+    // Keep the footwear outside the animated foot bone. The animated ankle
+    // supplies horizontal position and heading; the sole is independently
+    // clamped to the player's ground plane during crouch and seated poses.
+    boot.userData.followBone=foot;
+    boot.userData.anchorOffsetY=-heightShoe*0.26;
+    boot.userData.anchorOffsetZ=length*0.10;
+    boot.userData.groundClearance=0.014;
+    remote.group.add(boot);
+    remote.footwear.push(boot);
+  }
+  updateRemoteFootwearTransforms(remote);
+}
+function updateRemoteFootwearTransforms(remote){
+  if(!remote?.avatar || !remote.group || !remote.footwear?.length)return;
+  const scratch=remoteFootScratch;
+  remote.avatar.updateMatrixWorld(true);
+  remote.group.updateMatrixWorld(true);
+  remote.group.getWorldQuaternion(scratch.groupWorldQuaternion);
+  scratch.inverseGroupQuaternion.copy(scratch.groupWorldQuaternion).invert();
+  const floorY=(Number(remote.group.position.y)||0);
+  for(const boot of remote.footwear){
+    const foot=boot.userData.followBone;
+    if(!foot?.parent)continue;
+    foot.getWorldPosition(scratch.worldPosition);
+    scratch.localPosition.copy(scratch.worldPosition);
+    remote.group.worldToLocal(scratch.localPosition);
+    boot.position.set(
+      scratch.localPosition.x,
+      scratch.localPosition.y+(boot.userData.anchorOffsetY||0),
+      scratch.localPosition.z+(boot.userData.anchorOffsetZ||0)
+    );
+    foot.getWorldQuaternion(scratch.footWorldQuaternion);
+    scratch.forward.set(0,0,1).applyQuaternion(
+      scratch.inverseGroupQuaternion.clone().multiply(scratch.footWorldQuaternion)
+    );
+    // Keep work-boot soles level even when the crouch animation folds the
+    // ankle. Only yaw follows the foot, avoiding a toe/heel digging into floor.
+    scratch.forward.y=0;
+    if(scratch.forward.lengthSq()<0.0001)scratch.forward.set(0,0,1);
+    scratch.forward.normalize();
+    boot.rotation.set(0,Math.atan2(scratch.forward.x,scratch.forward.z),0);
+    remote.group.updateMatrixWorld(true);
+    scratch.bounds.setFromObject(boot);
+    const targetSoleY=floorY+(boot.userData.groundClearance||0.014);
+    if(scratch.bounds.min.y<targetSoleY){
+      // group is translated but not vertically scaled, so world-space lift
+      // can be applied directly to this local Y offset.
+      boot.position.y+=targetSoleY-scratch.bounds.min.y;
+      remote.group.updateMatrixWorld(true);
+    }
   }
 }
 function buildRemoteAvatar(remote,state){
@@ -5675,6 +5793,7 @@ function buildRemoteAvatar(remote,state){
       rightForeArm:findBone(['rightforearm','lowerarmr','rightlowerarm','forearmr','armlowerr','lowerarmright']),
       rightHand:findBone(['righthand','handr','handright','wristr'])
     };
+    createRemoteFootwear(remote);
     remote.restBones={};
     remote.restBonePositions={};
     for(const [key,bone] of Object.entries(remote.bones)){
@@ -5809,6 +5928,7 @@ function syncRemoteHeldItems(remote){
     torch.rotation.set(0.14,0,0);
     remote.group.add(torch);
     remote.flashlightVisual=torch;
+    remote.flashlightHandLocalOffset=new THREE.Vector3(0,-0.005,-0.035);
   }else if(!showFlashlight && remote.flashlightVisual){
     disposeRemoteHeldItem(remote.flashlightVisual);
     remote.flashlightVisual=null;
@@ -5874,7 +5994,7 @@ function aimRemoteBoneSegmentAtWorldPoint(remote,boneKey,childKey,targetWorld,we
   bone.quaternion.slerp(targetLocal,safeBlend);
   remote.avatar.updateMatrixWorld(true);
 }
-function aimRemoteArmAtPoint(remote,upperKey,foreKey,handKey,targetModelPoint,weight=1,bendSign=1){
+function aimRemoteArmAtPoint(remote,upperKey,foreKey,handKey,targetModelPoint,weight=1,bendSign=1,bendVertical=0.16){
   const upper=remote.bones?.[upperKey],fore=remote.bones?.[foreKey],hand=remote.bones?.[handKey];
   if(!upper||!fore||!hand||weight<=0.001)return;
   remote.avatar.updateMatrixWorld(true);
@@ -5898,7 +6018,7 @@ function aimRemoteArmAtPoint(remote,upperKey,foreKey,handKey,targetModelPoint,we
   // Prefer an elbow pole outboard and slightly forward of the ribs. The live
   // animation bend is blended toward this pole, so the elbow cannot fold over
   // the chest when the flashlight aim changes.
-  const preferred=new THREE.Vector3(sideSign,0.16,0.30).applyQuaternion(avatarWorld);
+  const preferred=new THREE.Vector3(sideSign,bendVertical,0.30).applyQuaternion(avatarWorld);
   preferred.addScaledVector(direction,-preferred.dot(direction));
   if(preferred.lengthSq()<1e-6)preferred.set(sideSign,0,0).applyQuaternion(avatarWorld);
   preferred.normalize();
@@ -5965,32 +6085,19 @@ function applyRemoteFlashlightPose(remote,weight){
   const pitch=THREE.MathUtils.clamp(
     remote.currentHeadPitch??remote.targetPitch??0,-MAX_HEAD_PITCH,MAX_HEAD_PITCH
   );
-  // Make the complete arm follow a useful portion of the view angle.
-  // The wrist still aims the torch precisely; shoulder and elbow follow a
-  // reduced, anatomically limited arc instead of remaining fixed.
-  const armYaw=THREE.MathUtils.clamp(yaw*0.68,-0.62,0.62);
-  const armPitch=THREE.MathUtils.clamp(pitch*0.70,-0.52,0.52);
+  // Keep the flashlight hand around lower-chest height. Strong head-pitch
+  // coupling and a large shoulder/clavicle swing made the whole left arm lift
+  // toward the face after the draw animation finished.
+  const armYaw=THREE.MathUtils.clamp(yaw*0.42,-0.38,0.38);
+  const armPitch=THREE.MathUtils.clamp(pitch*0.24,-0.18,0.18);
 
   remote.avatar.updateMatrixWorld(true);
   const shoulderWorld=remote.bones.leftArm.getWorldPosition(new THREE.Vector3());
   const shoulderModel=remote.avatar.worldToLocal(shoulderWorld.clone());
   const side=Math.sign(shoulderModel.x)||-1;
-
-  if(remote.bones.leftShoulder){
-    const shoulderAim=new THREE.Vector3(
-      side*0.88,
-      -0.12+Math.sin(armPitch)*0.28,
-      0.36+Math.sin(armYaw)*0.30
-    ).normalize();
-    aimRemoteBoneToward(remote,'leftShoulder','leftArm',shoulderAim,weight*0.48);
-    remote.avatar.updateMatrixWorld(true);
-  }
-
-  const shoulderNow=remote.avatar.worldToLocal(
-    remote.bones.leftArm.getWorldPosition(new THREE.Vector3())
-  );
+  const shoulderNow=shoulderModel.clone();
   const pocketTarget=shoulderNow.clone().add(
-    new THREE.Vector3(side*0.27,-0.34,0.08)
+    new THREE.Vector3(side*0.24,-0.34,0.07)
   );
 
   const lookForward=new THREE.Vector3(
@@ -5999,20 +6106,20 @@ function applyRemoteFlashlightPose(remote,weight){
     Math.cos(armYaw)*Math.cos(armPitch)
   ).normalize();
 
-  // The wrist target follows yaw and pitch far enough to visibly move the arm.
-  // Keep the hand outboard of the ribs even when looking across the body.
-  const targetSide=side*Math.max(0.22,Math.abs(shoulderNow.x)+0.16);
+  // Hold the torch close to the torso instead of raising the wrist to shoulder
+  // height. The elbow pole is deliberately slightly downward for a relaxed bend.
+  const targetSide=side*Math.max(0.17,Math.abs(shoulderNow.x)+0.08);
   const heldTarget=shoulderNow.clone().add(new THREE.Vector3(
-    targetSide+lookForward.x*0.19,
-    -0.08+lookForward.y*0.22,
-    0.10+lookForward.z*0.34
+    targetSide+lookForward.x*0.08,
+    -0.24+lookForward.y*0.10,
+    0.12+lookForward.z*0.25
   ));
-  if(heldTarget.x*side<Math.abs(shoulderNow.x)+0.14)
-    heldTarget.x=side*(Math.abs(shoulderNow.x)+0.14);
+  if(heldTarget.x*side<Math.abs(shoulderNow.x)+0.10)
+    heldTarget.x=side*(Math.abs(shoulderNow.x)+0.10);
 
   const handTarget=pocketTarget.lerp(heldTarget,grip);
   aimRemoteArmAtPoint(
-    remote,'leftArm','leftForeArm','leftHand',handTarget,weight,side
+    remote,'leftArm','leftForeArm','leftHand',handTarget,weight,side,-0.10
   );
 }
 
@@ -6211,7 +6318,7 @@ function createRemotePlayer(state) {
     animation:'idle',activity:'standing',seated:false,seatBlend:0,seatPosition:null,seatYaw:null,
     targetCrouching:Boolean(state.crouching),crouchBlend:0,
     proceduralFallback:false,animationClock:0,walkClip:null,carryClip:null,
-    bones:null,restBones:null,restBonePositions:null,hasProceduralPose:false,carryCrateVisual:null,heldProduct:null,
+    bones:null,restBones:null,restBonePositions:null,hasProceduralPose:false,carryCrateVisual:null,heldProduct:null,footwear:[],
     flashlightVisual:null,scannerVisual:null,carryingCrate:false,carryingProduct:false,carriedProductKind:null,
     action:null,actionToken:0,actionPacket:null,actionProgress:0,
     target:new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0),
@@ -6594,7 +6701,11 @@ function updateRemoteHeldPropTransforms(remote){
     const handWorld=remote.bones.leftHand.getWorldPosition(new THREE.Vector3());
     const handLocal=remote.group.worldToLocal(handWorld.clone());
     remote.flashlightVisual.position.copy(handLocal);
-    remote.flashlightVisual.position.add(new THREE.Vector3(0,-0.005,-0.035));
+    const offset=remote.flashlightHandLocalOffset||new THREE.Vector3(0,-0.005,-0.035);
+    remote.flashlightVisual.position.add(offset);
+    // Local hand/arm pose changes with the draw animation; preserve the same
+    // compact wrist mount for every character without scaling the prop.
+    remote.flashlightVisual.scale.setScalar(1);
     // The root follows the avatar forward axis; the flashlight's cylinder
     // points forward instead of inheriting a twisted wrist-bone orientation.
     const {groupDirection}=getRemoteFlashlightAimDirections(remote);
@@ -6683,6 +6794,7 @@ function smoothRemotePlayers(delta) {
     applyRemotePlayerPose(remote);
     syncRemoteHeldItems(remote);
     updateRemoteHeldPropTransforms(remote);
+    updateRemoteFootwearTransforms(remote);
     // Apply look pitch after the animation mixer so the selected rig keeps it.
     if(remote.head){
       // Smoothly apply replicated horizontal and vertical head look on top of
