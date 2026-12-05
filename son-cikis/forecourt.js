@@ -5,8 +5,10 @@ import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=cockpit1';
 import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=1';
-import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump} from './fuel-service.mjs?v=fuel-driver-choice1';
-import {createFuelCustomerCar,fuelWindowInteraction} from './fuel-customer-car.mjs?v=road-rage1';
+import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines,freshFuelConversation} from './fuel-service.mjs?v=fuel-dialogue1';
+import {createFuelCustomerCar,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=fuel-dialogue1';
+
+import {playNpcDialogue} from './assets/station-scenery/npc-dialogue.mjs?v=2';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
@@ -552,6 +554,50 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   }
   const workerVisuals=new Map();
   const workerRoster=['gas-attendant-f','yard-worker','office-worker','cashier'];
+  // Fictional cast-specific voices. Match the same asset wherever it appears.
+  function castVoice(id){return id==='gas-attendant-f'||id==='office-worker'?'f':'m';}
+  const voiceSession=(Math.random().toString(36).slice(2,11)||'station');
+  let heardConversation=null,heardConversationAt=-1;
+  function pumpWorkerVoice(pumpId=sale.pumpId){
+    return castVoice(workerRoster[PUMP_WORKER_SLOTS.findIndex(slot=>slot.id===pumpId)]);
+  }
+  function pumpDriverVoice(){
+    return castVoice(fuelDriverRoster[sale.driverIndex]||fuelDriverForSale(sale.roadDriverId||sale.id));
+  }
+  function updateFuelDialogue(now){
+    const event=sale.dialogue;
+    if(!event||!Number.isFinite(now))return false;
+    if(heardConversation!==event.id){
+      heardConversation=event.id;heardConversationAt=now-event.elapsed*1000;
+      // An old packet (e.g. room joined midway) must not restart a conversation.
+      if(freshFuelConversation(event)&&docked()){
+        const listener=trafficListener(),pumpId=sale.pumpId,saleId=sale.id;
+        const anchorPoint=new THREE.Vector3(),driverStart=windowPoint.clone(),workerStart=currentStop.pump.clone();
+        const lines=fuelConversationLines(event.kind,sale.request,pumpWorkerVoice(),pumpDriverVoice()).map(line=>{
+          const driver=line.name==='Sürücü';
+          const anchor=()=>{
+            if(driver){
+              if(sale.id===saleId&&visitor.visible)customerCar.flashlightFace(anchorPoint);
+              else anchorPoint.copy(driverStart).setY(1.37);
+            }else{
+              const unit=workerVisuals.get(pumpId);
+              if(unit?.head&&unit.rig.visible)unit.head.getWorldPosition(anchorPoint);
+              else anchorPoint.copy(workerStart).add(new THREE.Vector3(1.17,1.55,.83));
+            }
+            anchorPoint.y+=.23;
+            return anchorPoint;
+          };
+          return {...line,anchor};
+        });
+        if(listener&&lines.length)playNpcDialogue({id:event.id,lines,x:windowPoint.x,z:windowPoint.z,listener});
+      }
+    }
+    const elapsed=(now-heardConversationAt)/1000;
+    // Align a subtle talking pose with the driver's turn rather than nodding
+    // from the moment the attendant asks. Audio is played independently.
+    const [start,end]=event.kind==='order'?[1.30,3.75]:event.kind==='thanks'?[1.22,3.55]:[0,2.75];
+    return elapsed>=start&&elapsed<end;
+  }
   const workerGoal=new THREE.Vector3(),workerLook=new THREE.Vector3(),workerRight=new THREE.Vector3();
   const workerHandPose={position:new THREE.Vector3(),rotation:new THREE.Quaternion()};
   let lastWorkerAt=-1;
@@ -582,10 +628,15 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
         idleAction?.play();
         const home=new THREE.Vector3(stop.pump.x+1.17,.014,stop.pump.z+.83);
         rig.position.copy(home);
-        let hand;
-        rig.traverse(o=>{if(o.isBone&&o.name.toLowerCase().replace(/[^a-z]/g,'').endsWith('righthand'))hand=o;});
+        let hand,head;
+        rig.traverse(o=>{
+          if(!o.isBone)return;
+          const key=o.name.toLowerCase().replace(/[^a-z]/g,'');
+          if(key.endsWith('righthand'))hand=o;
+          else if(key==='head'||key==='mixamorighead')head=o;
+        });
         root.add(rig);
-        unit={rig,home,mixer,idleAction,walkAction,active:idleAction,hand};
+        unit={rig,home,mixer,idleAction,walkAction,active:idleAction,hand,head};
         workerVisuals.set(slot.id,unit);
       }
       unit.rig.visible=true;
@@ -638,7 +689,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       traffic.interpolate(Math.min(.1,Math.max(0,(now-(trafficFrameAt??now))/1000)));
       trafficFrameAt=now;
     }
-    customerCar.update(docked(),sale.roadDriverId||sale.id,sale.windowAge,sale.speechLeft>0,sale.driverIndex);
+    const talking=updateFuelDialogue(now)||(!sale.dialogue&&sale.speechLeft>0);
+    customerCar.update(docked(),sale.roadDriverId||sale.id,sale.windowAge,talking,sale.driverIndex);
     if(sale.nozzle==='tank'){
       nozzle.position.copy(cap).addScaledVector(nozzleToTank,-.27);
       nozzle.rotation.set(-.08,capYaw,0);
@@ -745,7 +797,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     // Let the arriving car use an open pump immediately. When there is an
     // active sale, the trailing customer stays safely clear of the lanes.
     if(waiting)sale.time=Math.max(sale.time,11);
-    tickPumpWorker(sale,getPumpWorkers());
+    const workerAction=tickPumpWorker(sale,getPumpWorkers());
     const events=tickCustomerFuel(sale,dt,Math.random,last=>waiting&&nextCustomerPump(pumpOrder,last,id=>{
       const stop=fuelStops.get(id),pose=redCar.pose;
       const extent=redCarExtent(pose.yaw);
@@ -760,12 +812,14 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       traffic.release(highway.first-48,roadZ,sale.roadDriverId);
       sale.roadDriverId=null;
     }
+    if(workerAction==='take')startFuelConversation(sale,'order',voiceSession);
     if(events?.arrived){
       const staffed=getPumpWorkers()?.[sale.pumpId]===true;
       notice('Pompa '+fuelStops.get(sale.pumpId).label+' · '+(staffed?'Pompacı sürücüyü karşılıyor.':'Sürücünün yanına git, kaç litre istediğini sor.'));
     }
     if(events?.departed)notice('Bekleyen sürücü yakıt almadan ayrıldı.');
     if(events?.paid){
+      if(isPumpWorker(sale.operator))startFuelConversation(sale,'thanks',voiceSession);
       credit(events.paid,true);
       notice('Yakıt fişi · '+events.litres+' L · ₺'+events.paid+' kasaya girdi.');
     }
@@ -804,6 +858,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     if(!target[action]||!close(position,target[action],action==='start'?1.7:action==='talk'?1.35:1.55))return 'far';
     if(action==='talk'&&sale.windowAge<.34)return 'ask';
     const result=customerFuelAction(sale,{id,actor,action,location:location[action],litres});
+    if(result==='ok'&&action==='talk')startFuelConversation(sale,'manual-order',voiceSession);
     renderSale();return result;
   }
   const playerHits=new Map(),driverProbe=new THREE.Vector3();
@@ -886,10 +941,10 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     flashlightActors(){
       const actors=[];
       for(const [id,unit] of workerVisuals){
-        if(unit.rig.visible)actors.push({key:'pump-worker:'+id,rig:unit.rig,freeArm:unit.hand?'left':null});
+        if(unit.rig.visible)actors.push({key:'pump-worker:'+id,rig:unit.rig,freeArm:unit.hand?'left':null,voice:pumpWorkerVoice(id)});
       }
       if(docked()&&sale.windowAge>=.34&&visitor.visible)
-        actors.push({key:'fuel-driver:'+sale.id,vehicle:customerCar,collider:visitorBlock});
+        actors.push({key:'fuel-driver:'+sale.id,vehicle:customerCar,collider:visitorBlock,voice:pumpDriverVoice()});
       for(const entry of traffic.waitingVisuals){
         if(entry.vis&&entry.target.age>=0)
           actors.push({key:'queued-driver:'+entry.target.id,vehicle:entry.vis,collider:entry.collider});

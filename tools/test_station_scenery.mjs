@@ -37,9 +37,9 @@ test('licenses and GLB geometry ship with local texture dependencies and capped 
     assert.ok((json.buffers||[]).every(b=>!b.uri));
   }
   bytes+=readFileSync(new URL('Textures/colormap.png',assets)).length;
-  assert.ok(bytes<153000)
+  assert.ok(bytes<153000);
   const albedo=readFileSync(new URL('gravelly-sand.jpg',assets));
-  assert.ok(albedo[0]===0xff&&albedo[1]===0xd8&&albedo.length<100000);;
+  assert.ok(albedo[0]===0xff&&albedo[1]===0xd8&&albedo.length<100000);
   for(const kit of ['CAR','NATURE']){
     assert.match(readFileSync(new URL('KENNEY-'+kit+'-LICENSE.txt',assets),'utf8'),/Creative Commons Zero, CC0/);
   }
@@ -61,18 +61,36 @@ test('distant ridge meshes clear the extended road, stops, home and entire walki
   }
 });
 
-test('sand road has shallow ruts but flush joins and an uninterrupted center line',async()=>{
-  const {sandRoadSurface}=await import('../son-cikis/station-scenery.mjs');
-  for(let x=-4;x<=4;x+=.1){
-    const a=sandRoadSurface(x,-5),b=sandRoadSurface(x,5);
-    assert.equal(a.y,b.y);
-    for(let z=-5;z<=5;z+=.2){
-      const {y,tint}=sandRoadSurface(x,z);
-      assert.ok(y>0&&y<.055);assert.ok(Number.isFinite(tint));
-      assert.equal(sandRoadSurface(0,z).y,.011);
+test('asphalt tile GLB survives and sandy shoulders stay strictly off the travel lanes',()=>{
+  const main=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
+  const terrain=readFileSync(new URL('../son-cikis/station-scenery.mjs',import.meta.url),'utf8');
+  const court=readFileSync(new URL('../son-cikis/forecourt.js',import.meta.url),'utf8');
+  assert.doesNotMatch(main,/models\.set\('road-tile'/);
+  assert.match(court,/buildRoadExtension\(THREE,root,models\.get\('road-tile'\)\?\.scene,highway\)/);
+  assert.match(terrain,/side\*\(road\.width\*\.5\+l\)/);
+});
+
+test('actual ground mesh includes dunes and low basins and walks on the same triangle height',async()=>{
+  const {createDesertHeightfield}=await import('../son-cikis/station-scenery.mjs');
+  const road={first:-30,last:30,z:18,width:8,west:-215,east:215};
+  const bounds={minX:-222,maxX:222,minZ:-115,maxZ:126};
+  const home={exterior:{x:-201,z:-7},homeStop:{x:-201,z:25.1},stationStop:{x:-40,z:10.9}};
+  for(const mobile of [false,true]){
+    const mesh=createDesertHeightfield(bounds,road,home,{mobile});
+    const peak=Math.max(...mesh.heights),lowest=Math.min(...mesh.heights);
+    assert.ok(peak>1.25&&lowest<-.45,'there is genuine 3D relief');
+    assert.ok(mesh.heights.length<(mobile?4500:11500));
+    for(const p of [[0,18],[-168,15],[-200,-6],[-201,25.1],[-40,10.9],[20,-16]])
+      assert.equal(Math.abs(mesh.walkHeightAt(...p)),0,'flat routes do not change height');
+    for(const [ix,iz] of [[20,16],[21,44],[33,9]]){
+      const x=mesh.minX+(ix+.25)*mesh.dx,z=mesh.minZ+(iz+.32)*mesh.dz;
+      const i=iz*(mesh.nx+1)+ix,j=i+mesh.nx+1;
+      const h=(ix+iz)%2===0
+        ?mesh.heights[i]*.43+mesh.heights[i+1]*.25+mesh.heights[j]*.32
+        :mesh.heights[i]*.68+mesh.heights[j]*.07+mesh.heights[j+1]*.25;
+      assert.ok(Math.abs(mesh.heightAt(x,z)-h)<1e-7);
     }
   }
-  assert.ok(sandRoadSurface(2.72,0).track>.98&&sandRoadSurface(0,0).track===0);
 });
 
 test('additional cactus and dune batches keep both travel lanes and the porch clear',async()=>{
@@ -82,7 +100,7 @@ test('additional cactus and dune batches keep both travel lanes and the porch cl
   const home={exterior:{x:-201,z:-7},homeStop:{x:-201,z:25.1},stationStop:{x:-40,z:10.9}};
   for(const [x,z] of [[0,18],[-168,15],[-200,-6],[-201,25.1],[-40,10.9],[20,-16]])
     assert.equal(desertHeightAt(x,z,road,home),-.16);
-  assert.ok(desertHeightAt(-60,50,road,home)>-.16);
+  assert.notEqual(desertHeightAt(-60,50,road,home),-.16);
   for(const mobile of [false,true]){
     const points=planRoadsideDetails(road,bounds,home,{mobile});
     assert.deepEqual(points,planRoadsideDetails(road,bounds,home,{mobile}));

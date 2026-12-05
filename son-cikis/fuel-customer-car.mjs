@@ -402,5 +402,14 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     update(previous.parked,previous.id,previous.time,previous.talking,previous.driverIndex,previous.frame);
     return true;
   }).catch(()=>false);
-  return {root,ready,update,flashlightFace,flashlightAtWindow,flashlightPose,get driverGlass(){return pane||fallback.driverGlass;}};
+  function socialPose(gesture,progress){
+    if(!previous.parked||previous.time<.34||!Number.isFinite(progress)||progress<0||progress>1)return;
+    const head=driver?.head||fallback.head;
+    if(!head)return;
+    const weight=Math.sin(progress*Math.PI)**2;
+    if(gesture==='nod')head.rotateX(.18*weight*Math.sin(progress*Math.PI*4));
+    else if(gesture==='shake')head.rotateY(.32*weight*Math.sin(progress*Math.PI*5));
+  }
+  return {root,ready,update,flashlightFace,flashlightAtWindow,flashlightPose,socialPose,
+    get driverGlass(){return pane||fallback.driverGlass;}};
 }
