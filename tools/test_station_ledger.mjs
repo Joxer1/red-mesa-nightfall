@@ -61,3 +61,17 @@ test('a time advance crossing multiple cutoffs includes pending police only on t
   assert.equal(result.cash,700);
   assert.deepEqual(result.invoices.map(i=>[i.day,i.police]),[[30,100],[60,0]]);
 });
+
+test('one full light cycle is twenty foreground minutes and old saves retain their hour',()=>{
+  assert.equal(DAY,20*60*1000);
+  const legacy=makeStationLedger({day:12,elapsedMs:135000,due:600,pendingPolice:35});
+  assert.equal(legacy.day,12);
+  assert.equal(legacy.elapsedMs,15*60*1000);
+  assert.deepEqual(makeStationLedger(JSON.parse(JSON.stringify(legacy))),legacy);
+  tickStationLedger(legacy,5*60*1000-1,700);
+  assert.equal(legacy.day,12);
+  tickStationLedger(legacy,1,700);
+  assert.equal(legacy.day,13);
+  assert.equal(legacy.due,600);
+  assert.equal(legacy.pendingPolice,35);
+});

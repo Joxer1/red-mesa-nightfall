@@ -214,7 +214,13 @@
  .mobile-game #online-controls{padding:0;border:0}
 }
 </style>
-</head><body><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>C / CTRL — ÇÖMEL (BASILI TUT)<br>E — ETKİLEŞİM<br>SOL TIK — BARKOD / POS<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><aside id="game-hud-dock" aria-label="Oyun bilgileri">
+<style>
+#sleep-eyelids{position:fixed;inset:0;z-index:31;pointer-events:none;overflow:hidden;visibility:hidden;--eye-close:0}
+#sleep-eyelids span{position:absolute;display:block;left:0;right:0;height:51%;background:#050405;will-change:transform}
+#sleep-eyelids span:first-child{top:0;transform:translateY(calc((-101%)*(1 - var(--eye-close))));box-shadow:0 8px 23px #050405aa}
+#sleep-eyelids span:last-child{bottom:0;transform:translateY(calc(101%*(1 - var(--eye-close))));box-shadow:0 -8px 23px #050405aa}
+.station-bus-riding :is(#cross,#hud,#mobile-joystick,#mobile-actions),.station-bed-sleeping :is(#cross,#hud,#mobile-joystick,#mobile-actions){display:none!important}
+</style></head><body><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>C / CTRL — ÇÖMEL (BASILI TUT)<br>E — ETKİLEŞİM<br>SOL TIK — BARKOD / POS<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><aside id="game-hud-dock" aria-label="Oyun bilgileri">
   <div id="net-hud" class="net-hud-collapsed">
     <button id="net-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="net-hud-content" aria-expanded="false" aria-label="Odayı göster" aria-keyshortcuts="J"><span class="hud-dock-icon" aria-hidden="true">▸</span> ODA <kbd aria-hidden="true">J</kbd></button>
     <div id="net-hud-content">
@@ -334,12 +340,13 @@ import {createFirstPersonHand} from './first-person-hand.mjs?v=1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH,normalizeShelfLayout,shelfLayoutAction} from './shop-shelves.mjs?v=1';
 import {GUARD_DOG_COST,GUARD_DOG_REACH,createGuardDogState,buyGuardDog,commandGuardDog,releaseGuardDogFollower,stepGuardDog,snapshotGuardDog,createGuardDogVisual} from './guard-dog.mjs?v=1';
-import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker,shiftResumeMode,projectShiftInventory} from './shift-save.mjs?v=station-home1';
+import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker,shiftResumeMode,projectShiftInventory} from './shift-save.mjs?v=walkin2';
 import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBill,STATION_DAY_MS,
-  STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs';
+  STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {addStationScenery} from './station-scenery.mjs';
-import {createStationHome} from './station-home.mjs';
+import {createStationHome} from './station-home.mjs?v=walkin2';
+import {createBusHeadLook,stationViewMode,relocateLegacyHomeSave} from './home-camera.mjs';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 
@@ -366,6 +373,7 @@ let playBounds = {minX:-60,maxX:60,minZ:-60,maxZ:60};
 let mapReady = false;
 let forecourt = null;
 const redCarLook=createRedCarLook();
+const busHeadLook=createBusHeadLook();
 let lastRedCarSeat=-1, redCarRequestUntil=0, redCarSendAt=0, redCarHudUntil=0, redCarHudText='';
 playerBody.position.copy(SPAWN_POSITION);
 playerBody.rotation.y = SPAWN_YAW;
@@ -507,6 +515,8 @@ function onMouseMove(event) {
   const movementX = Number.isFinite(event.movementX) ? event.movementX : 0;
   const movementY = Number.isFinite(event.movementY) ? event.movementY : 0;
 
+  if(stationHome?.sleeping)return;
+  if(stationHome?.riding){busHeadLook.move(movementX,movementY,MOUSE_SENSITIVITY);return;}
   if(redCarSeat()>=0){
     redCarLook.move(THREE.MathUtils.clamp(movementX,-140,140),THREE.MathUtils.clamp(movementY,-140,140),MOUSE_SENSITIVITY);
     return;
@@ -561,7 +571,43 @@ const lightHemi=[0x8293aa,0xffd4b5,0xe1f1ff].map(c=>new THREE.Color(c));
 const lightGround=[0x4a3020,0x7d5540,0xb19072].map(c=>new THREE.Color(c));
 const lightSun=[0x9aabc8,0xffa369,0xfff6df].map(c=>new THREE.Color(c));
 let stationLedger=makeStationLedger(), pumpWorkers={};
-let stationHome=null, businessClosed=false, businessSign=null, homeSeatActive=false;
+let stationHome=null,businessClosed=false,businessSign=null,homeSeatActive=false;
+let lastHomeView='walk',sleepWalkView=null;
+const sleepEyelids=document.getElementById('sleep-eyelids');
+const homeViewRotation=new THREE.Euler(0,0,0,'YXZ');
+const homeViewQuaternion=new THREE.Quaternion();
+function updateHomeView(mode,delta){
+  firstPersonHands.root.visible=mode==='walk';
+  if(lastHomeView!==mode){
+    const activeBus=mode==='bus',sleeping=mode==='sleep';
+    document.documentElement.classList.toggle('station-bus-riding',activeBus);
+    document.documentElement.classList.toggle('station-bed-sleeping',sleeping);
+    if(activeBus)busHeadLook.reset();
+    if(sleeping)sleepWalkView={yaw:getViewYaw(),pitch:pitchPivot.rotation.x};
+    if(activeBus||sleeping){
+      if(flashlightOn)toggleFlashlightOffForCar();
+      firstPersonHands.flashlightProgress=0;flashlight.intensity=0;viewBobStrength=0;
+    }
+    else if(lastHomeView==='sleep'&&sleepWalkView){
+      playerBody.rotation.y=sleepWalkView.yaw;lookYawPivot.rotation.set(0,0,0);
+      pitchPivot.rotation.set(sleepWalkView.pitch,0,0);sleepWalkView=null;
+    }
+    camera.near=activeBus?.062:.1;
+    if(mode==='bus'||mode==='sleep'||mode==='walk')camera.fov=mode==='bus'?69:72;
+    camera.updateProjectionMatrix();
+    lastHomeView=mode;
+  }
+  const pose=mode==='bus'?stationHome?.rideCamera:mode==='sleep'?stationHome?.sleepCamera:null;
+  const blink=mode==='sleep'?THREE.MathUtils.clamp(pose?.blink||0,0,1):0;
+  sleepEyelids.style.visibility=blink>.012?'visible':'hidden';
+  if(blink>.012)sleepEyelids.style.setProperty('--eye-close',blink.toFixed(3));
+  if(!pose?.position)return false;
+  const look=mode==='bus'?busHeadLook.step(delta):{yaw:0,pitch:0};
+  homeViewRotation.set((pose.pitch||0)+look.pitch,(pose.yaw||0)+look.yaw,pose.roll||0,'YXZ');
+  homeViewQuaternion.setFromEuler(homeViewRotation);
+  setLockedSeatCameraPose(pose.position,homeViewQuaternion);
+  return true;
+}
 function businessNight(){const hour=stationDisplayHour();return hour>=20||hour<6;}
 function businessContext(){return {night:businessNight(),closed:businessClosed};}
 function openCloseBusiness(position){
@@ -608,11 +654,11 @@ function sleepAtHome(actorPosition){
 }
 function teleportHomeTrip(pose,{riding}={}){
   playerBody.position.set(pose.x,pose.y,pose.z);
+  if(Number.isFinite(pose.yaw))playerBody.rotation.y=pose.yaw;
   if(homeSeatActive!==Boolean(riding)||!riding){
-    playerBody.rotation.y=pose.yaw;
     lookYawPivot.rotation.y=0;
     pitchPivot.rotation.x=0;
-    pitchPivot.position.y=riding?1.1:1.66;
+    pitchPivot.position.y=1.66;
     if(MOBILE_GPU_MODE)resetMobileInput();
   }
   homeSeatActive=Boolean(riding);
@@ -1595,6 +1641,7 @@ function currentInteractionPrompt() {
   if(performance.now()<interactionToastUntil)return interactionToastText;
   const useText=isTouchDevice()?'[ KULLAN ] ':'[ E ] ';
   if(stationHome?.riding)return 'OTOBÜS YOLCULUĞU';
+  if(stationHome?.sleeping)return '';
   if(homeInteractionAvailable()){
     const home=stationHome?.prompt(playerBody.position,businessContext());
     if(home)return isTouchDevice()?home.replace('[ E ]','[ KULLAN ]'):home;
@@ -1663,7 +1710,7 @@ function currentInteractionPrompt() {
   return '';
 }
 function interactWithWorld() {
-  if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch||stationHome?.riding)return;
+  if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch||stationHome?.riding||stationHome?.sleeping)return;
   if(homeInteractionAvailable()){
     if(stationHome?.use(playerBody.position,businessContext()))return;
     if(businessSign&&distanceTo(businessSign.position)<1.90){
@@ -5059,7 +5106,8 @@ async function loadPolyMollyScene() {
     createBusinessSign();
     stationHome=createStationHome({THREE,root:worldMapRoot,loader:polyLoader,layout,collisionBoxes,mobile:MOBILE_GPU_MODE,
       notice:text=>citationNotice(text,performance.now(),3100),teleport:teleportHomeTrip,onSleep:()=>sleepAtHome(playerBody.position),
-      sound:key=>playGameSound(key==='slideEnd'?'slideStop':key)});
+      sound:key=>playGameSound(key==='slideEnd'?'slideStop':key),
+      getPlayerView:()=>({yaw:getViewYaw(),pitch:pitchPivot.rotation.x})});
     void addStationScenery({THREE,root:worldMapRoot,loader:polyLoader,layout,mobile:MOBILE_GPU_MODE});
     warm.position.set(mapCentre.x,5,mapCentre.z);
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
@@ -5962,6 +6010,7 @@ function exitPhysicalPosZoom(relock=true){
   if(relock && !isTouchDevice())controls.lock();
 }
 function handleCheckoutWorldPointerDown(event,fromMobileTap=false){
+  if(stationHome?.riding||stationHome?.sleeping)return;
   checkoutPointerHandled=false;
   if(!gameActive || forecourt?.driving || redCarSeat()>=0 || localPunch || (!fromMobileTap&&event.button!==0))return;
   setCheckoutRayFromPointer(event);
@@ -6148,7 +6197,7 @@ function punchEnvelope(progress){
   return {windup,strike};
 }
 function canUsePunch(){
-  return gameActive&&!forecourt?.driving&&!stationHome?.riding&&redCarSeat()<0&&!staffMonitorZoomActive&&!posZoomActive&&
+  return gameActive&&!forecourt?.driving&&!stationHome?.riding&&!stationHome?.sleeping&&redCarSeat()<0&&!staffMonitorZoomActive&&!posZoomActive&&
     !shiftState.panelMode&&!shiftState.carryingCrate&&!shiftState.carryingBox&&
     !firstPersonHands.inventoryAction&&!firstPersonHands.pendingShelfPlacement&&!thiefCarryLocal()&&!forecourt?.holdsNozzle(pumpActor());
 }
@@ -7852,7 +7901,7 @@ function tryInteract() {
   interactWithWorld();
 }
 function toggleFlashlight() {
-  if(redCarSeat()>=0||localPunch)return;
+  if(redCarSeat()>=0||localPunch||stationHome?.riding||stationHome?.sleeping)return;
   if(shiftState.carryingCrate || shiftState.carryingBox){
     interactionToastText='KOLİ TAŞIRKEN EL FENERİ KULLANILAMAZ.';
     interactionToastUntil=performance.now()+1600;
@@ -7998,6 +8047,8 @@ function applyTouchLook(dx,dy) {
   const stepLimit=Math.max(32,Math.min(innerWidth,innerHeight)*.36);
   const yawStep=THREE.MathUtils.clamp(dx,-stepLimit,stepLimit);
   const pitchStep=THREE.MathUtils.clamp(dy,-stepLimit,stepLimit);
+  if(stationHome?.sleeping)return;
+  if(stationHome?.riding){busHeadLook.move(yawStep,pitchStep,TOUCH_LOOK_SENSITIVITY);return;}
   if(redCarSeat()>=0){
     redCarLook.move(yawStep,pitchStep,TOUCH_LOOK_SENSITIVITY);
     return;
@@ -10905,7 +10956,7 @@ function captureGameShiftSave(){
     player:{position:{x,y,z},yaw:getViewYaw(),pitch:pitchPivot.rotation.x,
       character:deferredShiftCharacter||selectedCharacterId,color:selectedOutfitColor},
     world:{
-      cash:savedCash,stock:inventory.stock,served:shiftState.served,stationLedger:safeLedger,pumpWorkers,businessClosed,houseNeeds:stationHome?.needs,
+      cash:savedCash,stock:inventory.stock,served:shiftState.served,stationLedger:safeLedger,pumpWorkers,businessClosed,houseNeeds:stationHome?.needs,homeRevision:2,
       shopOpened:customerShopOpened,generatorFound,guardDog:guardDog.owned||undefined,cashier:storeCashierStatus,
       shelfLayout:base.shelfLayout,shelves:inventory.shelves,crates:inventory.crates,
       supplier:base.supplierCart,redCar:{x:car.x,z:car.z,yaw:car.yaw,fuel:car.fuel},
@@ -10990,11 +11041,12 @@ function resumeGameShift(choice='saved'){
   forecourt.resumeParked();
   forecourt.redCar.sync({ready:true,...world.redCar,speed:0,fueling:null,seats:[null,null,null,null]});
   forecourt.updateRedCar(0,false,playBounds,performance.now());
-  const x=THREE.MathUtils.clamp(player.position.x,playBounds.minX,playBounds.maxX);
-  const z=THREE.MathUtils.clamp(player.position.z,playBounds.minZ,playBounds.maxZ);
+  const spawn=relocateLegacyHomeSave(player.position,world.homeRevision,stationHome?.points?.entry);
+  const x=THREE.MathUtils.clamp(spawn.x,playBounds.minX,playBounds.maxX);
+  const z=THREE.MathUtils.clamp(spawn.z,playBounds.minZ,playBounds.maxZ);
   const safe=pushOutOfColliders(x,z);
   if(isBlockedAt(safe.x,safe.z))playerBody.position.copy(SPAWN_POSITION);
-  else playerBody.position.set(safe.x,player.position.y,safe.z);
+  else playerBody.position.set(safe.x,spawn.y,safe.z);
   playerBody.rotation.y=player.yaw;
   lookYawPivot.rotation.set(0,0,0);pitchPivot.rotation.set(THREE.MathUtils.clamp(player.pitch,-MAX_PITCH,MAX_PITCH),0,0);
   selectedOutfitColor=player.color;
@@ -11410,12 +11462,14 @@ function animate(timestamp=performance.now()) {
   const now=performance.now();
   if(forecourt?.parked)updateRedCarSession(delta,now);
   if(gameActive&&mobileLandscape)stationHome?.tick(delta,playerBody.position);
-  const riding=redCarSeat()>=0||Boolean(stationHome?.riding);
+  const viewMode=stationViewMode({sleeping:gameActive&&stationHome?.sleeping,bus:gameActive&&stationHome?.riding,redCar:redCarSeat()>=0});
+  const riding=viewMode==='bus'||viewMode==='red-car';
+  const homeSleeping=viewMode==='sleep';
   let frameMoving=false;
   let frameSprinting=false;
 
   if(gameActive || controls.isLocked) {
-    const interfaceLocked=posZoomActive||staffMonitorZoomActive||riding;
+    const interfaceLocked=posZoomActive||staffMonitorZoomActive||riding||homeSleeping;
     const wantsCrouch=!interfaceLocked && Boolean(keys.KeyC||keys.ControlLeft||keys.ControlRight||mobileCrouch);
     const crouchTarget=wantsCrouch?1:0;
     crouchBlend+=(crouchTarget-crouchBlend)*(1-Math.exp(-delta*10));
@@ -11492,7 +11546,10 @@ function animate(timestamp=performance.now()) {
     if(firstPersonHands.scannerBeam)
       firstPersonHands.scannerBeam.visible=scannerActive && scanPulsing;
   }
-  if(riding){
+  const useHomeCamera=updateHomeView(viewMode,delta);
+  if(useHomeCamera){
+    // The bus eye/bed pose was applied in world space, not through the car chase rig.
+  }else if(viewMode==='red-car'){
     updateRedCarCamera(delta);
   }else if(staffMonitorZoomActive && staffMonitorZoomView){
     if(staffMonitorSeatTransition){

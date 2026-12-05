@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {HOME_DURATIONS,HOME_ASSETS,homePlan,homeTravelState,startHomeBus,
-  boardHomeBus,stepHomeBus,normalizeHomeNeeds,applyHomeAction} from '../son-cikis/station-home.mjs';
+  boardHomeBus,stepHomeBus,normalizeHomeNeeds,applyHomeAction,sleepFrame,HOME_SLEEP} from '../son-cikis/station-home.mjs';
 
 test('station departures need night, closed shop and an actually loaded bus',()=>{
   const state=homeTravelState();
@@ -36,11 +36,12 @@ test('shelters are outside the highway carriageway and the home fits the extende
   const plan=homePlan({items:[
     {part:'road-tile',position:[-30,-.012,18]},{part:'road-tile',position:[30,-.012,18]},
   ]});
-  assert.ok(plan.stationStop.x<-35&&plan.homeStop.x<-75);
+  assert.ok(plan.stationStop.x<-35&&plan.homeStop.x<=-200);
+  assert.ok(plan.stationStop.x-plan.homeStop.x>=160);
   assert.ok(plan.stationStop.z<14&&plan.homeStop.z>22);
-  assert.ok(Math.abs(plan.inside.x)<185&&Math.abs(plan.inside.z)<75);
-  assert.notEqual(plan.exterior.x,plan.inside.x);
-  assert.match(HOME_ASSETS.bus,/quaternius-bus\.glb$/);
+  assert.ok(Math.abs(plan.inside.x)<215&&Math.abs(plan.inside.z)<75);
+  assert.deepEqual(plan.exterior,plan.inside);
+  assert.match(HOME_ASSETS.bus,/replacement-bus\.glb$/);
   assert.match(HOME_ASSETS.house,/kenney-house\.glb$/);
 });
 test('rest, food, water, toilet and handwash affect their relevant needs',()=>{
@@ -51,4 +52,14 @@ test('rest, food, water, toilet and handwash affect their relevant needs',()=>{
   applyHomeAction(n,'toilet');
   assert.equal(n.toilet,0);assert.equal(n.clean,25);
   applyHomeAction(n,'wash');assert.equal(n.clean,100);
+});
+
+test('sleep lies down first, advances only at complete eye closure, then opens eyes before standing',()=>{
+  assert.deepEqual(sleepFrame(0),{lying:0,blink:0,morning:false});
+  assert.ok(sleepFrame(.8).lying>0&&sleepFrame(.8).lying<1);
+  assert.deepEqual(sleepFrame(HOME_SLEEP.black),{lying:1,blink:1,morning:false});
+  assert.deepEqual(sleepFrame(HOME_SLEEP.morning),{lying:1,blink:1,morning:true});
+  assert.deepEqual(sleepFrame(HOME_SLEEP.open),{lying:1,blink:0,morning:true});
+  assert.ok(sleepFrame(HOME_SLEEP.stand+.85).lying<1);
+  assert.deepEqual(sleepFrame(HOME_SLEEP.duration),{lying:0,blink:0,morning:true});
 });
