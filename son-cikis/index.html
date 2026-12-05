@@ -1485,12 +1485,7 @@ function createStaffRoom(models){
   }
 
   // CC0 roll-up door model, scaled to the full corrected opening.
-  const garageFrame=new THREE.MeshStandardMaterial({color:0x394542,roughness:0.84,metalness:0.35,flatShading:true});
   const garageFrameZ=rearZ;
-  add('Garage shutter left steel jamb',0.12,garageHeight+0.12,0.18,-garageHalf-0.06,(garageHeight+0.12)*0.5,garageFrameZ,garageFrame);
-  add('Garage shutter right steel jamb',0.12,garageHeight+0.12,0.18,garageHalf+0.06,(garageHeight+0.12)*0.5,garageFrameZ,garageFrame);
-  add('Garage shutter head casing',garageWidth+0.26,0.20,0.24,0,garageHeight+0.12,garageFrameZ,garageFrame);
-
   const garageRoot=new THREE.Group();
   garageRoot.name='RED MESA CC0 imported roll-up garage door';
   garageRoot.position.set(0,0,garageFrameZ);
@@ -1518,6 +1513,10 @@ function createStaffRoom(models){
     closedGarageY=assembly.position.y;
     openGarageY=closedGarageY+garageHeight+0.55;
   }else{
+    const garageFrame=new THREE.MeshStandardMaterial({color:0x394542,roughness:0.84,metalness:0.35,flatShading:true});
+    add('Fallback garage left jamb',0.12,garageHeight+0.12,0.18,-garageHalf-0.06,(garageHeight+0.12)*0.5,garageFrameZ,garageFrame);
+    add('Fallback garage right jamb',0.12,garageHeight+0.12,0.18,garageHalf+0.06,(garageHeight+0.12)*0.5,garageFrameZ,garageFrame);
+    add('Fallback garage head casing',garageWidth+0.26,0.20,0.24,0,garageHeight+0.12,garageFrameZ,garageFrame);
     const fallback=new THREE.Group();
     const panel=new THREE.Mesh(
       new THREE.BoxGeometry(garageWidth-0.10,garageHeight-0.08,0.11),
