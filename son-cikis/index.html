@@ -2058,6 +2058,7 @@ function touchStaffStockMonitor(hit){
     playGameSound('button');
     const next=Math.max(0,Math.min(3,(staffSupplyCart[button.id]||0)+button.delta));
     staffSupplyCart[button.id]=next;
+    if(isOnlineGuest())sendSharedAction('supplier-cart',{id:button.id,quantity:next});
     updateStaffStockMonitor(true);return true;
   }
   if(button.action==='order'){playGameSound('button');requestStaffStockDelivery();return true;}
@@ -2566,6 +2567,38 @@ function beginStaffCourierReturn(){
   staffDeliveryState.crouchProgress=0;
   setStaffCourierAnimation('walk');
 }
+function attachStaffCourierParcel(state=staffDeliveryState){
+  if(!state || !state.truckCargoItems.length || !state.courier)return false;
+  const parcel=state.truckCargoItems.shift();
+  if(!parcel)return false;
+  applyStaffCourierPose();
+  staffDepotRoot.updateMatrixWorld(true);
+  state.courier.updateMatrixWorld(true);
+  const worldPosition=parcel.getWorldPosition(new THREE.Vector3());
+  const worldQuaternion=parcel.getWorldQuaternion(new THREE.Quaternion());
+  parcel.parent?.remove(parcel);
+  const grip=state.courier.userData?.staffCourierRig?.gripAnchor;
+  if(!grip){
+    state.phase='truck_departing';state.tailgateTarget=0;
+    return false;
+  }
+  grip.updateWorldMatrix(true,false);
+  grip.add(parcel);
+  grip.updateWorldMatrix(true,false);
+  parcel.position.copy(grip.worldToLocal(worldPosition.clone()));
+  const inverseGrip=grip.getWorldQuaternion(new THREE.Quaternion()).invert();
+  parcel.quaternion.copy(inverseGrip.multiply(worldQuaternion));
+  state.loadingParcelStartLocal=parcel.position.clone();
+  state.parcel=parcel;
+  state.loadingParcel=null;
+  state.loadingGrabbed=true;
+  if(state.courier.userData.characterId==='yard-worker')setStaffCourierAnimation('carry');
+  if(window.__RED_MESA_DELIVERY__)
+    window.__RED_MESA_DELIVERY__.truckBedCount=state.truckCargoItems.length;
+  playGameSound('pickup');
+  return true;
+}
+
 function startStaffStockDelivery(models){
   const truckSource=models?.get('pickup-truck');
   if(!staffDepotRoot || !staffGarageDoor || !truckSource?.scene){
@@ -2658,33 +2691,7 @@ function updateStaffDelivery(delta){
     // Leave the parcel in the truck while the courier bends down.
     // At the grab point, preserve its world transform while attaching it to the courier.
     if(state.loadingProgress>=0.46 && !state.loadingGrabbed){
-      const parcel=state.truckCargoItems.shift();
-      if(parcel && state.courier){
-        // Pose the hands at the carton before reparenting it. This prevents the
-        // old root-origin anchor from pulling the parcel across the truck bed.
-        applyStaffCourierPose();
-        staffDepotRoot.updateMatrixWorld(true);
-        state.courier.updateMatrixWorld(true);
-        const worldPosition=parcel.getWorldPosition(new THREE.Vector3());
-        const worldQuaternion=parcel.getWorldQuaternion(new THREE.Quaternion());
-        parcel.parent?.remove(parcel);
-        const grip=state.courier.userData?.staffCourierRig?.gripAnchor;
-        if(!grip){state.phase='truck_departing';state.tailgateTarget=0;return;}
-        grip.updateWorldMatrix(true,false);
-        grip.add(parcel);
-        grip.updateWorldMatrix(true,false);
-        parcel.position.copy(grip.worldToLocal(worldPosition.clone()));
-        const inverseGrip=grip.getWorldQuaternion(new THREE.Quaternion()).invert();
-        parcel.quaternion.copy(inverseGrip.multiply(worldQuaternion));
-        state.loadingParcelStartLocal=parcel.position.clone();
-        state.parcel=parcel;
-        state.loadingParcel=null;
-        state.loadingGrabbed=true;
-        if(state.courier.userData.characterId==='yard-worker')setStaffCourierAnimation('carry');
-        if(window.__RED_MESA_DELIVERY__)
-          window.__RED_MESA_DELIVERY__.truckBedCount=state.truckCargoItems.length;
-        playGameSound('pickup');
-      }else{
+      if(!attachStaffCourierParcel(state)){
         state.phase='truck_departing';state.tailgateTarget=0;return;
       }
     }
@@ -4611,6 +4618,7 @@ const online = {
   roomCode: '', isHost: false, ready: false, playerName: '', lastSend: 0
 };
 const MAX_PLAYERS = 4;
+let lastSharedStockSignature='';
 const roomStatus = document.getElementById('room-status');
 const netHud = document.getElementById('net-hud');
 const netHudLine = document.getElementById('net-hud-line');
