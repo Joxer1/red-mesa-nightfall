@@ -6604,7 +6604,11 @@ function updateRemoteHeldPropTransforms(remote){
     const handWorld=remote.bones.leftHand.getWorldPosition(new THREE.Vector3());
     const handLocal=remote.group.worldToLocal(handWorld.clone());
     remote.flashlightVisual.position.copy(handLocal);
-    remote.flashlightVisual.position.add(remote.flashlightHandLocalOffset||new THREE.Vector3(0,-0.005,-0.035));
+    const offset=remote.flashlightHandLocalOffset||new THREE.Vector3(0,-0.005,-0.035);
+    remote.flashlightVisual.position.add(offset);
+    // Local hand/arm pose changes with the draw animation; preserve the same
+    // compact wrist mount for every character without scaling the prop.
+    remote.flashlightVisual.scale.setScalar(1);
     // The root follows the avatar forward axis; the flashlight's cylinder
     // points forward instead of inheriting a twisted wrist-bone orientation.
     const {groupDirection}=getRemoteFlashlightAimDirections(remote);
