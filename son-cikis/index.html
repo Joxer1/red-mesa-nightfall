@@ -300,6 +300,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {createForecourt} from './forecourt.js?v=red-car-1';
 import {RED_CAR_SEATS,redCarOffset,redCarSeatPosition,redCarExitPosition} from './player-car.mjs?v=1';
+import {contactTriangle,contactWindow,easeContact} from './rig-contact.mjs?v=1';
+import {createPoliceDispatch,createPoliceResponseVisual,policeTransition,POLICE_TIMING} from './police-response.mjs?v=1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -3429,7 +3431,10 @@ function getPlayerNetworkActionState(){
   return {
     type:action.type,token:action.token,
     progress:THREE.MathUtils.clamp(elapsed/action.duration,0,1),
-    duration:action.duration
+    duration:action.duration,targetWorld:action.targetWorld?.toArray?{
+      x:action.targetWorld.x,y:action.targetWorld.y,z:action.targetWorld.z
+    }:null,
+    contactLocked:action.contactLocked===true
   };
 }
 function pickUpStockCrate(){
@@ -3468,6 +3473,7 @@ function pickUpStockCrate(){
   interactionToastUntil=performance.now()+2500;
 }
 function dropStockCrate(){
+  if(firstPersonHands.inventoryAction)return false;
   const root=playerRig.carriedCrate;
   const data=playerRig.carriedCrateData;
   if(!root || !data || !shiftState.carryingCrate)return false;
@@ -3531,15 +3537,13 @@ function pickUpStockBox(){
     interactionToastUntil=performance.now()+2200;return;
   }
   if(!attachProductToPlayer(item.kind))return;
-  crate.items.shift();
-  item.mesh.parent?.remove(item.mesh);
-  // The right hand reaches down into the open carton, closes around the item,
-  // and returns to the carrying position. The crate stays supported by both hands.
+  // Keep the original mesh in the carton until the hand meets it. The
+  // carried duplicate is hidden until the same contact frame.
+  const point=new THREE.Box3().setFromObject(item.mesh).getCenter(new THREE.Vector3());
   firstPersonHands.inventoryAction={
-    type:'pickup',elapsed:0,duration:0.24,committed:false,
-    networkToken:markPlayerNetworkAction('take-product',0.24)
+    type:'pickup',elapsed:0,duration:.36,committed:false,crate,crateItem:item,targetWorld:point,
+    networkToken:markPlayerNetworkAction('take-product',.36)
   };
-  playGameSound('pickup');
 }
 
 function nearestTrashPoint(maxDistance=3.0){
@@ -4366,9 +4370,9 @@ function restockShelf(shelf){
   if(slot<0)return;
   const targetWorld=getShelfProductWorldTarget(shelf,slot);
   firstPersonHands.inventoryAction={
-    type:'place',shelf,elapsed:0,duration:0.34,committed:false,
+    type:'place',shelf,elapsed:0,duration:.48,committed:false,
     targetWorld:targetWorld?.clone()||null,
-    networkToken:markPlayerNetworkAction('place-product',0.34)
+    networkToken:markPlayerNetworkAction('place-product',.48)
   };
 }
 function updateFirstPersonInventoryAnimation(delta){
@@ -4381,7 +4385,6 @@ function updateFirstPersonInventoryAnimation(delta){
   hands.crateCarryProgress+=(target-hands.crateCarryProgress)*(1-Math.exp(-delta*8.5));
   if(Math.abs(hands.crateCarryProgress-target)<0.001)hands.crateCarryProgress=target;
   const crateT=hands.crateCarryProgress;
-  const smooth=t=>t*t*(3-2*t);
 
   const punch=localPunch?punchEnvelope((performance.now()-localPunch.startedAt)/1000/PUNCH_DURATION):null;
   if(hands.rightFist)hands.rightFist.visible=Boolean(punch);
@@ -4402,11 +4405,21 @@ function updateFirstPersonInventoryAnimation(delta){
     action.elapsed=Math.min(action.duration,action.elapsed+delta);
     const t=THREE.MathUtils.clamp(action.elapsed/action.duration,0,1);
     if(action.type==='pickup'){
-      const dip=new THREE.Vector3(-0.43,-0.27,-1.23);
-      const reach=t<0.48?smooth(t/0.48):1-smooth((t-0.48)/0.52);
+      if(!action.committed&&action.crateItem?.mesh?.parent)
+        new THREE.Box3().setFromObject(action.crateItem.mesh).getCenter(action.targetWorld);
+      const dip=action.targetWorld?camera.worldToLocal(action.targetWorld.clone()):new THREE.Vector3(-.43,-.27,-1.23);
+      dip.z+=.105;
+      const reach=contactWindow(t,.48,.065);
       rightTarget.lerpVectors(rightHold,dip,reach);
       rightRotation=THREE.MathUtils.lerp(0.02,0.52,reach);
-      if(t>=0.48 && playerRig.carriedProduct)playerRig.carriedProduct.visible=true;
+      if(t>=.48&&!action.committed && playerRig.carriedProduct){
+        action.committed=true;
+        const index=action.crate.items.indexOf(action.crateItem);
+        if(index>=0)action.crate.items.splice(index,1);
+        action.crateItem.mesh.parent?.remove(action.crateItem.mesh);
+        playerRig.carriedProduct.visible=true;
+        playGameSound('pickup');
+      }
       if(t>=1){
         shiftState.carryingBox=true;
         hands.inventoryAction=null;
@@ -4417,8 +4430,11 @@ function updateFirstPersonInventoryAnimation(delta){
         interactionToastUntil=performance.now()+1700;
       }
     }else if(action.type==='place'){
-      const reach=t<0.62?smooth(t/0.62):1-smooth((t-0.62)/0.38);
-      const shelfReach=new THREE.Vector3(0.06,-0.22,-1.42);
+      const reach=contactWindow(t,.62,.045);
+      const shelfReach=action.targetWorld?camera.worldToLocal(action.targetWorld.clone()):new THREE.Vector3(.06,-.22,-1.42);
+      shelfReach.z+=.105;
+      if(shelfReach.z>-.25)shelfReach.z=-.25; // keep the hand in front of the view plane
+      shelfReach.clampLength(.3,2.35);
       rightTarget.lerpVectors(rightHold,shelfReach,reach);
       rightRotation=THREE.MathUtils.lerp(-0.14,0.38,reach);
       if(t>=0.62 && !action.committed){
@@ -4433,18 +4449,25 @@ function updateFirstPersonInventoryAnimation(delta){
     rightTarget.x-=.23*punch.strike;
     rightTarget.y+=.21*punch.strike+.07*punch.windup;
     rightTarget.z-=.69*punch.strike-.20*punch.windup;
+    const point=localPunch.point?.clone();
+    if(point){
+      const near=camera.worldToLocal(point);
+      near.z+=.12; // knuckle mesh extends forward from the wrist
+      if(near.z<-.22&&near.z>-2.15&&Math.abs(near.x)<1.4)
+        rightTarget.lerp(near,punch.strike);
+    }
     rightRotation=.02+.40*punch.strike-.24*punch.windup;
   }
   const follow=1-Math.exp(-delta*15);
   updateLeftHandPose(delta,crateT);
-  hands.rightAnchor.position.lerp(rightTarget,punch?1:follow);
+  hands.rightAnchor.position.lerp(rightTarget,punch||action?1:follow);
   hands.rightAnchor.rotation.z+=(rightRotation-hands.rightAnchor.rotation.z)*follow;
 
   if(hands.rightArm){
     const reachT=action?.type==='pickup'
-      ?(action.elapsed/action.duration<0.48?smooth(action.elapsed/action.duration/0.48):1-smooth((action.elapsed/action.duration-0.48)/0.52))
+      ?contactWindow(action.elapsed/action.duration,.48,.065)
       :action?.type==='place'
-        ?(action.elapsed/action.duration<0.62?smooth(action.elapsed/action.duration/0.62):1-smooth((action.elapsed/action.duration-0.62)/0.38))
+        ?contactWindow(action.elapsed/action.duration,.62,.045)
         :0;
     const armTarget=new THREE.Vector3(
       0.48-0.14*reachT-.13*(punch?.strike||0),
@@ -5151,13 +5174,46 @@ function canUsePunch(){
     !shiftState.panelMode&&!shiftState.carryingCrate&&!shiftState.carryingBox&&
     !firstPersonHands.inventoryAction&&!firstPersonHands.pendingShelfPlacement&&!thiefCarryLocal();
 }
+function choosePunchVisualTarget(actor){
+  const candidates=[
+    ['thief',marketThief,['escaping','cornered','stunned','waiting-exit'].includes(marketThief?.phase)],
+    ['customer',shiftState.customer,!customerStunned(shiftState.customer)]
+  ];
+  for(const [key,npc,eligible] of candidates){
+    if(!npc?.instance||!eligible)continue;
+    const root=npc.instance.getWorldPosition(new THREE.Vector3());
+    if(!inPunchArc(actor.x,actor.z,actor.yaw+(actor.headYaw||0),root.x,root.z)||
+      punchLineBlocked(actor.x,actor.z,root.x,root.z,collisionBoxes,npc.collider))continue;
+    return {key,npc};
+  }
+  return null;
+}
+function punchVisualPoint(target,actorPosition){
+  if(!target?.instance)return null;
+  const bones=contactBones(target.instance),chest=bones.spine2||bones.spine1||bones.spine;
+  const point=chest?.getWorldPosition(new THREE.Vector3())||target.instance.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,1.18,0));
+  // Put the knuckles on the visible near side of the avatar, not inside
+  // the chest joint. The game still validates hits with its host rules.
+  const near=actorPosition.clone().sub(point);near.y=0;
+  if(near.lengthSq()>.00001)point.addScaledVector(near.normalize(),.22);
+  return point;
+}
+function currentPunchPoint(punch){
+  const live=punch?.targetKey==='thief'?marketThief:punch?.targetKey==='customer'?shiftState.customer:null;
+  if(live?.instance&&live.instance===punch.actor&&!punch.impact)
+    return punchVisualPoint(live,playerBody.position);
+  return punch?.point||null;
+}
 function startPunch(){
   const now=performance.now();
   if(!canUsePunch()||localPunch||now<nextPunchAt)return false;
   preparePunchAudio();
   nextPunchAt=now+PUNCH_INTERVAL;
   const token=markPlayerNetworkAction('punch',PUNCH_DURATION);
-  localPunch={token,startedAt:now,impact:false};
+  const selected=choosePunchVisualTarget(localPlayerState());
+  localPunch={token,startedAt:now,impact:false,targetKey:selected?.key||null,
+    actor:selected?.npc.instance||null,point:punchVisualPoint(selected?.npc,playerBody.position)};
+  firstPersonHands.networkAction.targetWorld=localPunch.point;
   sendOnlineState(now,true);
   return true;
 }
@@ -5165,8 +5221,13 @@ function updatePunch(now){
   if(!localPunch)return;
   if(!canUsePunch()){localPunch=null;return;}
   const age=(now-localPunch.startedAt)/1000;
+  if(!localPunch.impact){
+    localPunch.point=currentPunchPoint(localPunch);
+    firstPersonHands.networkAction.targetWorld=localPunch.point;
+  }
   if(!localPunch.impact&&age>=PUNCH_IMPACT){
     localPunch.impact=true;
+    firstPersonHands.networkAction.contactLocked=true;
     if(isOnlineGuest()){
       sendOnlineState(now,true);
       sendSharedAction('punch-customer',{token:localPunch.token});
@@ -5268,6 +5329,8 @@ function updateCustomerStunVisual(customer,now=performance.now()){
 // One host-owned theft incident. Recovery is independent of the NPC lifecycle.
 let marketThief=null, marketOfficer=null, stolenItem=null, thiefLooseProduct=null, thiefHandProduct=null;
 let nextTheftAt=0, theftSerial=0, thiefPromptUntil=0;
+let marketPolice=null,policeRemote=null,policeRemoteAt=0,policeVisual=null;
+let policeCarCollider=null;
 const THEFT_HITS=3, THEFT_STUN_MS=1150;
 function thiefLocalId(){return online.peer?.id||'local';}
 function thiefCarryLocal(){return stolenItem?.phase==='carried'&&stolenItem.carrier===thiefLocalId();}
@@ -5289,7 +5352,7 @@ function thiefNotice(text){
   interactionToastText=text;interactionToastUntil=performance.now()+2200;
 }
 function thiefNPC(role){
-  const roster=role==='officer'?['detective','yard-worker','office-worker']:['camper','office-worker','gas-attendant-f'];
+  const roster=role==='officer'?['detective','yard-worker','office-worker','gas-attendant-f']:['camper','office-worker','gas-attendant-f'];
   const characterId=roster.find(id=>activeCharacters?.has(id));
   if(!characterId)return null;
   const src=activeCharacters.get(characterId), instance=cloneCharacter(src);
@@ -5409,6 +5472,35 @@ function tryHitThief(actor,now=performance.now()){
   }else thiefSetPhase(npc,'stunned',now);
   return true;
 }
+function clearPoliceResponse(){
+  marketPolice=policeRemote=null;
+  policeVisual?.update(null,performance.now());
+  if(policeCarCollider){
+    const index=collisionBoxes.indexOf(policeCarCollider);
+    if(index>=0)collisionBoxes.splice(index,1);
+    policeCarCollider=null;
+  }
+}
+function policeVisualFrame(now){
+  const guest=isOnlineGuest();
+  const state=guest&&policeRemote?{...policeRemote,age:policeRemote.age+Math.max(0,now-policeRemoteAt)}:
+    marketPolice?.snapshot(now);
+  if(state&&!policeVisual)policeVisual=createPoliceResponseVisual(THREE,{
+    root:worldMapRoot,camera,getAudioContext:()=>punchAudioContext,mobile:MOBILE_GPU_MODE
+  });
+  policeVisual?.update(state,now,{liveAudio:gameActive&&!document.hidden,mirror:guest});
+  const parked=state&&!['incoming','departing'].includes(state.mode);
+  if(parked){
+    const c=Math.abs(Math.cos(state.yaw)),sin=Math.abs(Math.sin(state.yaw));
+    policeCarCollider??={x:state.x,z:state.z,halfX:c*.96+sin*2.14,halfZ:c*2.14+sin*.96};
+    if(!collisionBoxes.includes(policeCarCollider))collisionBoxes.push(policeCarCollider);
+  }else if(policeCarCollider){
+    const index=collisionBoxes.indexOf(policeCarCollider);
+    if(index>=0)collisionBoxes.splice(index,1);
+    policeCarCollider=null;
+  }
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)policeVisual?.silence();});
 function thiefProcess(delta,now){
   if(!marketThief){
     if(stolenItem&&!['returned','lost'].includes(stolenItem.phase))return;
@@ -5437,15 +5529,39 @@ function thiefProcess(delta,now){
   }else if(npc.phase==='cornered'&&age>=28000){
     // A thief already interrupted remains catchable, without trapping the game.
     thiefSetPhase(npc,'escaping',now);npc.route=[npc.aisle,npc.entry,npc.outside];npc.step=0;thiefMode(npc,'walk');
-  }else if(npc.phase==='collapsed'&&age>=2100){
+  }else if(npc.phase==='collapsed'&&age>=1150){
+    marketPolice=createPoliceDispatch(THREE,storePosition,storeRotation,now);
+    marketPolice.step(0);
+    thiefSetPhase(npc,'police-vehicle-arrival',now);
+    thiefNotice('POLİS EKİBİ SİRENLERLE GELİYOR.');
+  }else if(npc.phase==='police-vehicle-arrival'&&marketPolice.step(delta)){
+    marketPolice.set('officer-exit',now);
     marketOfficer=thiefNPC('officer');
-    if(marketOfficer){
-      marketOfficer.instance.position.copy(thiefWorld(0,11.1));marketOfficer.instance.position.y=.15;
-      const arrestPoint=npc.instance.position.clone().add(new THREE.Vector3(.58,0,.1));
-      marketOfficer.route=[npc.entry,npc.aisle,thiefLaneFor(arrestPoint),arrestPoint];
-      if(thiefDistance(npc.instance.position,npc.outside)<3.5)marketOfficer.route=marketOfficer.route.slice(-1);
-      marketOfficer.step=0;
-      thiefSetPhase(marketOfficer,'approach',now);
+    if(!marketOfficer)return;
+    marketOfficer.instance.position.copy(marketPolice.anchors.driverSeat);
+    marketOfficer.instance.position.y=-.48;marketOfficer.instance.visible=false;
+    marketOfficer.instance.rotation.y=marketPolice.park.yaw-Math.PI/2;
+    thiefMode(marketOfficer,'idle');
+    thiefSetPhase(marketOfficer,'exiting-car',now);
+    thiefSetPhase(npc,'police-officer-exit',now);
+  }else if(npc.phase==='police-officer-exit'&&marketOfficer){
+    const officer=marketOfficer,step=policeTransition(age,205,625);
+    const {driverSeat,driverDoor}=marketPolice.anchors;
+    officer.instance.position.lerpVectors(driverSeat,driverDoor,step);
+    officer.instance.position.y=THREE.MathUtils.lerp(-.48,.15,step);
+    officer.instance.visible=step>.18;
+    if(age>=POLICE_TIMING.exit){
+      marketPolice.set('parked',now);
+      const yaw=npc.instance.rotation.y;
+      const side=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+      const back=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+      const behind=npc.instance.position.clone().addScaledVector(back,.43);
+      const arrestPoint=behind.clone().addScaledVector(side,.34);
+      if(isBlockedAt(arrestPoint.x,arrestPoint.z))arrestPoint.copy(behind).addScaledVector(side,-.34);
+      officer.route=[npc.entry,npc.aisle,thiefLaneFor(arrestPoint),arrestPoint];
+      if(thiefDistance(npc.instance.position,npc.outside)<3.5)officer.route=officer.route.slice(-1);
+      officer.step=0;thiefMode(officer,'walk');
+      thiefSetPhase(officer,'approach',now);
       thiefSetPhase(npc,'police-arrival',now);
       storeDoor.open=true;storeDoor.target=1;
     }
@@ -5453,14 +5569,21 @@ function thiefProcess(delta,now){
     const officer=marketOfficer;
     if(thiefMoveNPC(officer,officer.route[officer.step],delta,3.3))officer.step++;
     if(officer.step>=officer.route.length){
-      const d=npc.instance.position.clone().sub(officer.instance.position);
+      // End the approach at the grip mark rather than the usual navigation
+      // tolerance. Both peers receive the same pose, with a reachable wrist.
+      const mark=officer.route.at(-1);
+      officer.instance.position.x=mark.x;
+      officer.instance.position.z=mark.z;
+      const yaw=npc.instance.rotation.y;
+      const d=npc.instance.position.clone().add(new THREE.Vector3(-Math.sin(yaw)*.23,0,-Math.cos(yaw)*.23))
+        .sub(officer.instance.position);
       officer.instance.rotation.y=Math.atan2(d.x,d.z);
       thiefSetPhase(npc,'arresting',now);thiefSetPhase(officer,'arrest',now);
       thiefMode(officer,'idle');
       thiefNotice('Polis hırsızı gözaltına alıyor.');
     }
   }else if(npc.phase==='arresting'&&age>=1350){
-    npc.route=[thiefLaneFor(npc.instance.position),npc.aisle,npc.entry,thiefWorld(0,11.1)];
+    npc.route=[thiefLaneFor(npc.instance.position),npc.aisle,npc.entry,marketPolice.anchors.rearDoor];
     if(thiefDistance(npc.instance.position,npc.outside)<3.5)npc.route=npc.route.slice(-1);
     npc.step=0;thiefSetPhase(npc,'escorted',now);
     thiefSetPhase(marketOfficer,'escort',now);thiefMode(npc,'walk');thiefMode(marketOfficer,'walk');
@@ -5468,40 +5591,81 @@ function thiefProcess(delta,now){
   }else if(npc.phase==='escorted'){
     if(thiefMoveNPC(npc,npc.route[npc.step],delta,1.85))npc.step++;
     const heading=npc.instance.rotation.y,mark=npc.instance.position.clone()
-      .add(new THREE.Vector3(-Math.cos(heading)*.64-Math.sin(heading)*.64,0,Math.sin(heading)*.64-Math.cos(heading)*.64));
+      .add(new THREE.Vector3(-Math.cos(heading)*.40-Math.sin(heading)*.50,0,Math.sin(heading)*.40-Math.cos(heading)*.50));
     thiefMoveNPC(marketOfficer,mark,delta,2.9);
     if(npc.step>=npc.route.length){
-      thiefRemoveNPC(npc);thiefRemoveNPC(marketOfficer);
-      marketThief=null;marketOfficer=null;nextTheftAt=now+60000;
-      thiefNotice('Polis hırsızı götürdü.');
+      marketPolice.set('boarding',now);
+      npc.boardFrom=npc.instance.position.clone();
+      marketOfficer.boardAt=0;marketOfficer.boardFrom=null;
+      thiefSetPhase(npc,'police-boarding',now);thiefSetPhase(marketOfficer,'boarding-car',now);
+      thiefMode(npc,'idle');
     }
+  }else if(npc.phase==='police-boarding'&&marketOfficer){
+    const officer=marketOfficer,anchors=marketPolice.anchors;
+    const rear=policeTransition(age,255,625);
+    marketPolice.doors.rear=policeTransition(age,0,265)*(1-policeTransition(age,875,370));
+    npc.instance.position.lerpVectors(npc.boardFrom,anchors.rearSeat,rear);
+    npc.instance.position.y=THREE.MathUtils.lerp(.15,-.58,rear);
+    npc.instance.rotation.y=marketPolice.park.yaw+Math.PI/2;
+    npc.instance.visible=rear<.91;
+    if(!officer.boardAt&&age>=650){
+      if(thiefMoveNPC(officer,anchors.driverDoor,delta,2.2)){
+        officer.boardAt=now;officer.boardFrom=officer.instance.position.clone();thiefMode(officer,'idle');
+      }
+    }
+    if(officer.boardAt){
+      const driverAge=now-officer.boardAt,driver=policeTransition(driverAge,240,630);
+      marketPolice.doors.driver=policeTransition(driverAge,0,250)*(1-policeTransition(driverAge,850,370));
+      officer.instance.position.lerpVectors(officer.boardFrom,anchors.driverSeat,driver);
+      officer.instance.position.y=THREE.MathUtils.lerp(.15,-.56,driver);
+      officer.instance.rotation.y=marketPolice.park.yaw+Math.PI/2;
+      officer.instance.visible=driver<.91;
+      if(driverAge>=POLICE_TIMING.enter+350){
+        marketPolice.doors.driver=marketPolice.doors.rear=0;
+        marketPolice.set('departing',now);
+        thiefSetPhase(npc,'police-departure',now);thiefSetPhase(officer,'riding-away',now);
+        thiefNotice('Polis hırsızı araçla götürüyor.');
+      }
+    }
+  }else if(npc.phase==='police-departure'&&marketPolice.step(delta)){
+    thiefRemoveNPC(npc);thiefRemoveNPC(marketOfficer);
+    marketThief=null;marketOfficer=null;clearPoliceResponse();nextTheftAt=now+60000;
+    thiefNotice('Polis hırsızı götürdü.');
   }
 }
 function thiefActorSnapshot(npc,now){
-  return npc?{x:npc.instance.position.x,z:npc.instance.position.z,yaw:npc.instance.rotation.y,mode:npc.mode,
+  return npc?{x:npc.instance.position.x,y:npc.instance.position.y,z:npc.instance.position.z,yaw:npc.instance.rotation.y,mode:npc.mode,
+    hidden:!npc.instance.visible,
     phase:npc.phase,age:Math.max(0,now-npc.phaseAt),hits:npc.hits,stun:Math.max(0,(npc.stunUntil||0)-now)}:null;
 }
 function thiefSnapshot(now=performance.now()){
   const item=stolenItem?{serial:stolenItem.serial,kind:stolenItem.kind,shelfId:stolenItem.shelfId,slot:stolenItem.slot,
     phase:stolenItem.phase,carrier:stolenItem.carrier,x:stolenItem.x,z:stolenItem.z}:null;
-  return {thief:thiefActorSnapshot(marketThief,now),officer:thiefActorSnapshot(marketOfficer,now),item};
+  const thief=thiefActorSnapshot(marketThief,now);
+  const grip=thief?.phase==='scanning'?takeThiefGripPoint(marketThief):null;
+  if(grip)thief.grip={x:grip.x,y:grip.y,z:grip.z};
+  return {thief,officer:thiefActorSnapshot(marketOfficer,now),police:marketPolice?.snapshot(now)||null,item};
 }
 function thiefActorSync(npc,role,data,now){
   if(!data){thiefRemoveNPC(npc);return null;}
   npc??=thiefNPC(role);
   if(!npc)return null;
-  npc.instance.position.set(data.x,.15,data.z);
+  npc.instance.position.set(data.x,data.y??.15,data.z);
+  npc.instance.visible=!data.hidden;
   npc.instance.rotation.y=data.yaw;
   npc.phase=data.phase;npc.phaseAt=now-data.age;
   npc.hits=data.hits;
   npc.stunUntil=now+data.stun;
   npc.stunBegan=npc.stunUntil-THEFT_STUN_MS;
+  npc.gripPoint=data.grip&&[data.grip.x,data.grip.y,data.grip.z].every(Number.isFinite)?
+    new THREE.Vector3(data.grip.x,data.grip.y,data.grip.z):null;
   thiefMode(npc,data.mode);
   return npc;
 }
 function thiefSync(world,now=performance.now()){
   if(!world)return;
   const prev=stolenItem;
+  policeRemote=world.police||null;policeRemoteAt=now;
   stolenItem=world.item;
   if(prev?.phase!==stolenItem?.phase)thiefPromptUntil=0;
   marketThief=thiefActorSync(marketThief,'thief',world.thief,now);
@@ -5516,6 +5680,118 @@ function thiefProp(kind){
   prop.scale.multiplyScalar(kind==='product-bottle'?.54:.66);
   return prop;
 }
+function takeThiefGripPoint(npc){
+  const shelf=shelfInteractionPoints.find(s=>s.id===npc.shelfId);
+  const prop=shelf?.generatedProducts?.find(p=>Number.isInteger(p.userData?.sharedShelfSlot)&&activeModels?.has(p.userData?.sharedShelfKind));
+  if(!prop)return null;
+  const bounds=new THREE.Box3().setFromObject(prop);
+  return bounds.isEmpty()?null:bounds.getCenter(new THREE.Vector3());
+}
+function restoreActorContact(npc){
+  for(const pose of npc?.contactPose||[]){
+    pose.bone.quaternion.copy(pose.rotation);
+    if(pose.position)pose.bone.position.copy(pose.position);
+  }
+}
+function takeContactPose(npc,bones){
+  const joints=[bones.leftarm,bones.leftforearm,bones.rightarm,bones.rightforearm,bones.spine1,bones.hips].filter(Boolean);
+  npc.contactPose??=joints.map(bone=>({bone,rotation:bone.quaternion.clone(),
+    position:bone===bones.hips?bone.position.clone():null}));
+  for(const {bone,rotation,position} of npc.contactPose){
+    rotation.copy(bone.quaternion);
+    if(position)position.copy(bone.position);
+  }
+}
+function solveActorHand(npc,bones,hand,target,weight){
+  const arm=bones[hand+'arm'];
+  if(!arm)return;
+  const side=Math.sign(npc.instance.worldToLocal(arm.getWorldPosition(new THREE.Vector3())).x)||1;
+  return solveContactArm(npc.instance,arm,bones[hand+'forearm'],bones[hand+'hand'],target,weight,side);
+}
+function applyThiefContactRigs(now){
+  const npc=marketThief;
+  if(!npc?.instance||!npc.instance.visible)return;
+  const bones=contactBones(npc.instance);
+  takeContactPose(npc,bones);
+  const age=Math.max(0,now-npc.phaseAt);
+  if(npc.phase==='scanning'){
+    const target=isOnlineGuest()?npc.gripPoint:takeThiefGripPoint(npc);
+    if(target){
+      const direction=target.clone().sub(npc.instance.position);
+      if(direction.lengthSq()>1e-5)npc.instance.rotation.y=Math.atan2(direction.x,direction.z);
+      const drive=easeContact((age-210)/600);
+      bones.spine1?.rotateX(-.12*drive);
+      const palm=target.clone();
+      const near=npc.instance.position.clone().sub(palm);near.y=0;
+      if(near.lengthSq()>1e-6)palm.addScaledVector(near.normalize(),.06);
+      solveActorHand(npc,bones,'right',palm,drive);
+    }
+  }else if(stolenItem?.phase==='stolen'&&['escaping','waiting-exit','cornered'].includes(npc.phase)){
+    const chest=bones.spine1?.getWorldPosition(new THREE.Vector3())||npc.instance.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,1.12,0));
+    const grip=chest.add(new THREE.Vector3(.19,-.21,.31).applyQuaternion(npc.instance.getWorldQuaternion(new THREE.Quaternion())));
+    const grasp=npc.phase==='escaping'?easeContact(age/200):1;
+    solveActorHand(npc,bones,'right',grip,grasp);
+  }
+  const officer=marketOfficer;
+  const arrest=npc.phase==='arresting',escort=npc.phase==='escorted';
+  if(!officer?.instance?.visible||(!arrest&&!escort))return;
+  const lift=arrest?easeContact((age-260)/740):1;
+  const targetStrength=arrest?easeContact((age-95)/500):1;
+  const waist=bones.hips?.getWorldPosition(new THREE.Vector3())||npc.instance.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,.92,0));
+  const q=npc.instance.getWorldQuaternion(new THREE.Quaternion());
+  for(const [hand,offset] of [['left',-.08],['right',.08]]){
+    const cuff=waist.clone().add(new THREE.Vector3(offset,.02,-.24).applyQuaternion(q));
+    solveActorHand(npc,bones,hand,cuff,lift);
+  }
+  const copBones=contactBones(officer.instance);
+  takeContactPose(officer,copBones);
+  const wrists=[bones.lefthand,bones.righthand].filter(Boolean);
+  if(!wrists.length)return;
+  // Choose the nearer arm pair once. Re-selecting on every walk frame
+  // produces a visible left/right grip switch as the characters overlap.
+  if(!officer.gripPair){
+    let distance=Infinity;
+    for(const hand of ['left','right'])for(const wrist of wrists){
+      const upper=copBones[hand+'arm'];
+      if(!upper)continue;
+      const d=upper.getWorldPosition(new THREE.Vector3()).distanceTo(wrist.getWorldPosition(new THREE.Vector3()));
+      if(d<distance){distance=d;officer.gripPair={hand,wrist};}
+    }
+  }
+  if(!officer.gripPair)return;
+  const target=officer.gripPair.wrist.getWorldPosition(new THREE.Vector3());
+  const officerQ=officer.instance.getWorldQuaternion(new THREE.Quaternion());
+  const toward=target.clone().sub(officer.instance.position);toward.y=0;
+  if(toward.lengthSq()>1e-5){
+    // Lean from the spine instead of sliding the feet during the escort.
+    const bodyForward=new THREE.Vector3(0,0,1).applyQuaternion(officerQ);
+    if(bodyForward.dot(toward)>0)copBones.spine1?.rotateX(-.19*targetStrength);
+  }
+  const upper=copBones[officer.gripPair.hand+'arm'],fore=copBones[officer.gripPair.hand+'forearm'];
+  const wrist=copBones[officer.gripPair.hand+'hand'],hip=copBones.hips;
+  if(upper&&fore&&wrist&&hip?.parent){
+    const shoulder=upper.getWorldPosition(new THREE.Vector3()),elbow=fore.getWorldPosition(new THREE.Vector3());
+    const gap=target.clone().sub(shoulder);
+    const excess=gap.length()-shoulder.distanceTo(elbow)-elbow.distanceTo(wrist)+.015;
+    if(excess>0&&gap.lengthSq()>1e-6){
+      const lean=gap.normalize().multiplyScalar(Math.min(excess,arrest?.31:.16)*targetStrength);
+      lean.y=THREE.MathUtils.clamp(lean.y,-.18,.07);
+      const pelvis=hip.getWorldPosition(new THREE.Vector3());
+      const before=hip.parent.worldToLocal(pelvis.clone());
+      const after=hip.parent.worldToLocal(pelvis.add(lean));
+      hip.position.add(after.sub(before));
+      officer.instance.updateWorldMatrix(true,true);
+    }
+  }
+  const reached=solveActorHand(officer,copBones,officer.gripPair.hand,target,targetStrength);
+  if(arrest&&reached&&lift>.1){
+    // During the cuff motion, meet the officer's grip halfway with the
+    // suspect's wrist as well. Neither skeleton needs a stretched arm.
+    const suspectHand=officer.gripPair.wrist===bones.lefthand?'left':'right';
+    const meeting=target.clone().lerp(reached,.92*lift);
+    solveActorHand(npc,bones,suspectHand,meeting,targetStrength);
+  }
+}
 function thiefVisual(now){
   const npc=marketThief;
   if(npc){
@@ -5524,9 +5800,11 @@ function thiefVisual(now){
       const age=Math.max(0,(now-npc.stunBegan)/1000);
       if(consumeCustomerStunSound(npc,age))playCustomerStunSound(npc.instance,age);
     }
-    const down=['collapsed','police-arrival','arresting'].includes(npc.phase);
+    const down=['collapsed','police-vehicle-arrival','police-officer-exit','police-arrival','arresting'].includes(npc.phase);
     const t=down?Math.min(1,(now-npc.phaseAt)/530):0;
-    const tilt=down?(npc.phase==='collapsed'?t:1):0;
+    // The cuff sequence includes a lift from the ground into the escort.
+    const lift=npc.phase==='arresting'?easeContact((now-npc.phaseAt-260)/740):0;
+    const tilt=down?(npc.phase==='collapsed'?easeContact(t):1-lift):0;
     if(down||npc.phase==='escorted'){
       npc.instance.rotation.z=down?Math.max(0,tilt)*1.46:0;
       npc.badge.visible=!down;
@@ -5536,7 +5814,10 @@ function thiefVisual(now){
     }
   }
   const officer=marketOfficer;
-  if(officer)officer.instance.rotation.x=officer.phase==='arrest'?.22:0;
+  if(officer){
+    const a=Math.max(0,now-officer.phaseAt);
+    officer.instance.rotation.x=officer.phase==='arrest'?.32*contactWindow(a/1350,.28,.13):0;
+  }
   const propPhase=stolenItem?.phase, showGround=propPhase==='dropped', showHeld=propPhase==='stolen'&&npc,
     showLocal=thiefCarryLocal();
   if(!showGround&&!showHeld){thiefLooseProduct?.parent?.remove(thiefLooseProduct);thiefLooseProduct=null;}
@@ -5550,10 +5831,13 @@ function thiefVisual(now){
       }
     }
     if(thiefLooseProduct){
-      const parent=showGround?worldMapRoot:npc.instance;
+      const hand=showHeld?contactBones(npc.instance).righthand:null;
+      const parent=showGround?worldMapRoot:hand||npc.instance;
       if(thiefLooseProduct.parent!==parent)parent.add(thiefLooseProduct);
-      thiefLooseProduct.position.set(showGround?stolenItem.x:-.22,showGround?.13:.96,showGround?stolenItem.z:.38);
-      thiefLooseProduct.rotation.y=showGround?now*.0015:0;
+      if(showGround)thiefLooseProduct.position.set(stolenItem.x,.13,stolenItem.z);
+      else if(hand)thiefLooseProduct.position.set(0,-.06,-.09);
+      else thiefLooseProduct.position.set(-.22,.96,.38);
+      thiefLooseProduct.rotation.set(0,showGround?now*.0015:0,0);
       thiefLooseProduct.userData.thiefMarker.visible=showGround;
     }
   }
@@ -6922,6 +7206,10 @@ function syncRemoteHeldItems(remote){
     remote.carryCrateVisual.rotation.x=-0.06+0.10*dropEase;
   }
   const productKind=remote.carriedProductKind||'product-box';
+  if(remote.heldProduct&&remote.heldProduct.userData.heldKind!==productKind){
+    disposeRemoteHeldItem(remote.heldProduct,false);
+    remote.heldProduct=null;
+  }
   const productPulledOut=remote.action?.type==='take-product' && remote.actionProgress>=0.48;
   const showProduct=Boolean((remote.carryingProduct||productPulledOut) && remote.characterId &&
     !(remote.action?.type==='place-product' && remote.actionProgress>=0.62));
@@ -6929,6 +7217,7 @@ function syncRemoteHeldItems(remote){
   if(showProduct && !remote.heldProduct && source){
     const product=source.scene.clone(true);
     product.name='Remote player carried product';
+    product.userData.heldKind=productKind;
     product.scale.setScalar(productKind==='product-bottle'?0.34:productKind==='product-box'?0.40:0.36);
     product.traverse(node=>{if(node.isMesh||node.isSkinnedMesh){node.castShadow=true;node.receiveShadow=true;}});
     const hand=remote.bones?.rightHand;
@@ -7101,6 +7390,86 @@ function aimRemoteArmAtPoint(remote,upperKey,foreKey,handKey,targetModelPoint,we
   elbowTarget.copy(elbowModel.applyMatrix4(remote.avatar.matrixWorld));
   aimRemoteBoneSegmentAtWorldPoint(remote,upperKey,foreKey,elbowTarget,weight);
   aimRemoteBoneSegmentAtWorldPoint(remote,foreKey,handKey,targetWorld,weight);
+}
+const contactBoneMaps=new WeakMap();
+function contactBones(root){
+  if(!root)return {};
+  if(contactBoneMaps.has(root))return contactBoneMaps.get(root);
+  const found={};
+  root.traverse(bone=>{
+    if(!bone.isBone)return;
+    const name=(bone.name||'').toLowerCase().replace(/^mixamorig:?/,'').replace(/[^a-z0-9]/g,'');
+    if(name)found[name]=bone;
+  });
+  contactBoneMaps.set(root,found);
+  return found;
+}
+function swingJointToWorld(bone,child,target,weight){
+  const start=bone.getWorldPosition(new THREE.Vector3());
+  const current=child.getWorldPosition(new THREE.Vector3()).sub(start);
+  const wanted=target.clone().sub(start);
+  if(current.lengthSq()<1e-8||wanted.lengthSq()<1e-8)return;
+  const rotation=new THREE.Quaternion().setFromUnitVectors(current.normalize(),wanted.normalize())
+    .multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
+  if(bone.parent)rotation.premultiply(bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+  bone.quaternion.slerp(rotation,THREE.MathUtils.clamp(weight,0,1));
+  bone.updateWorldMatrix(true,true);
+}
+function solveContactArm(root,upper,fore,hand,target,weight=1,side=1){
+  if(!root||!upper||!fore||!hand||!target||weight<=.001)return null;
+  const shoulder=upper.getWorldPosition(new THREE.Vector3());
+  const elbow=fore.getWorldPosition(new THREE.Vector3());
+  const wrist=hand.getWorldPosition(new THREE.Vector3());
+  const upperLength=shoulder.distanceTo(elbow),lowerLength=elbow.distanceTo(wrist);
+  const ray=target.clone().sub(shoulder),distance=ray.length();
+  const triangle=contactTriangle(upperLength,lowerLength,distance);
+  if(!triangle||distance<1e-6)return null;
+  ray.divideScalar(distance);
+  // Choose a stable outboard elbow plane, even with a stationary target or
+  // an almost straight arm. Preserve limb lengths rather than stretching.
+  const q=root.getWorldQuaternion(new THREE.Quaternion());
+  const pole=new THREE.Vector3(side,-.32,.14).applyQuaternion(q);
+  pole.addScaledVector(ray,-pole.dot(ray));
+  if(pole.lengthSq()<1e-6){
+    pole.set(0,1,0);
+    pole.addScaledVector(ray,-pole.dot(ray));
+  }
+  if(pole.lengthSq()<1e-6) pole.set(1,0,0);
+  const joint=shoulder.clone().addScaledVector(ray,triangle.along).addScaledVector(pole.normalize(),triangle.bend);
+  const contact=shoulder.clone().addScaledVector(ray,triangle.distance);
+  swingJointToWorld(upper,fore,joint,weight);
+  swingJointToWorld(fore,hand,contact,weight);
+  return hand.getWorldPosition(new THREE.Vector3());
+}
+function resetContactRoot(remote){
+  if(!remote.avatar||!remote.contactRootReturn)return;
+  remote.avatar.position.x=remote.contactRootReturn.x;
+  remote.avatar.position.z=remote.contactRootReturn.z;
+  remote.contactRootReturn=null;
+}
+function setRemoteContactArm(remote,side,target,amount,leanLimit=0){
+  const keys=side==='left'?['leftArm','leftForeArm','leftHand']:['rightArm','rightForeArm','rightHand'];
+  const [upper,fore,hand]=keys.map(key=>remote.bones?.[key]);
+  if(!upper||!fore||!hand||!target||amount<=.001)return;
+  const root=remote.avatar,parent=root.parent;
+  if(leanLimit&&parent){
+    const shoulder=upper.getWorldPosition(new THREE.Vector3()),elbow=fore.getWorldPosition(new THREE.Vector3());
+    const wrist=hand.getWorldPosition(new THREE.Vector3()),direction=target.clone().sub(shoulder);
+    const over=direction.length()-shoulder.distanceTo(elbow)-elbow.distanceTo(wrist)+.025;
+    if(over>0){
+      direction.y=0;
+      if(direction.lengthSq()>.000001){
+        direction.normalize().multiplyScalar(Math.min(leanLimit,over)*amount);
+        const rootWorld=root.getWorldPosition(new THREE.Vector3());
+        const offset=parent.worldToLocal(rootWorld.clone().add(direction)).sub(parent.worldToLocal(rootWorld));
+        remote.contactRootReturn??={x:root.position.x,z:root.position.z};
+        root.position.x+=offset.x;root.position.z+=offset.z;
+        root.updateWorldMatrix(true,true);
+      }
+    }
+  }
+  const shoulderLocal=root.worldToLocal(upper.getWorldPosition(new THREE.Vector3()));
+  return solveContactArm(root,upper,fore,hand,target,amount,Math.sign(shoulderLocal.x)||1);
 }
 function getRemoteFlashlightAimDirections(remote){
   const yaw=THREE.MathUtils.clamp(remote.currentHeadYaw??remote.targetHeadYaw??0,-MAX_HEAD_YAW,MAX_HEAD_YAW);
@@ -7288,9 +7657,8 @@ function applyRemotePlayerPose(remote){
   }
   if(action?.type==='lift-crate' && remote.carryCrateVisual){
     for(const [side,sign] of [['left',-1],['right',1]]){
-      const handWorld=remote.carryCrateVisual.localToWorld(new THREE.Vector3(sign*0.37,0.10,0));
-      const handTarget=remote.avatar.worldToLocal(handWorld);
-      aimRemoteArmAtPoint(remote,side+'Arm',side+'ForeArm',side+'Hand',handTarget,1-progress,sign);
+      const handWorld=remote.carryCrateVisual.localToWorld(new THREE.Vector3(sign*.37,.10,0));
+      setRemoteContactArm(remote,side,handWorld,contactWindow(progress,.44,.08),side==='left'?.21:0);
     }
   }
   if(action?.type==='punch'&&!carrying&&!holdingProduct&&remote.bones.rightArm){
@@ -7301,27 +7669,34 @@ function applyRemotePlayerPose(remote){
     const side=Math.sign(shoulder.x)||1;
     const aim=shoulder.clone().add(new THREE.Vector3(-side*(.08+.23*strike),
       -.19+.15*strike,.32+.34*strike-.21*windup));
-    aimRemoteArmAtPoint(remote,'rightArm','rightForeArm','rightHand',aim,Math.max(strike,windup*.85),side);
+    const base=remote.avatar.localToWorld(aim);
+    const actual=action.targetWorld?.clone();
+    if(actual){
+      const wrist=remote.bones.rightHand.getWorldPosition(new THREE.Vector3());
+      const direction=actual.clone().sub(wrist);
+      if(direction.lengthSq()>1e-6)actual.addScaledVector(direction.normalize(),-.10);
+    }
+    setRemoteContactArm(remote,'right',actual?base.lerp(actual,strike):base,
+      Math.max(strike,windup*.85),actual?.isVector3 ? .62 : 0);
+
   }
-  const take=action?.type==='take-product'?Math.sin(progress*Math.PI):0;
+  const take=action?.type==='take-product'?contactWindow(progress,.48,.065):0;
   const place=action?.type==='place-product'?Math.sin(progress*Math.PI):0;
   const scan=action?.type==='scan-product'?Math.sin(progress*Math.PI):0;
   if(take&&remote.carryCrateVisual){
-    const target=remote.carryCrateVisual.localToWorld(new THREE.Vector3(0,0.32,0));
-    aimRemoteArmAtPoint(remote,'rightArm','rightForeArm','rightHand',remote.avatar.worldToLocal(target),take,1);
+    const target=remote.carryCrateVisual.localToWorld(new THREE.Vector3(-.13,.25,.035));
+    setRemoteContactArm(remote,'right',target,take,.25);
   }
   if(scan){
     overlay('rightArm',0,0.20*scan,0.06*scan,scan);
     overlay('rightForeArm',0,0.14*scan,-0.03*scan,scan);
   }
   if(place>0.001 && action?.targetWorld){
-    const t=THREE.MathUtils.clamp(progress,0,1);
-    const reach=t<0.62
-      ?(()=>{const v=t/0.62;return v*v*(3-2*v);})()
-      :(1-(()=>{const v=(t-0.62)/0.38;return v*v*(3-2*v);})());
-    remote.avatar.updateMatrixWorld(true);
-    const targetModel=remote.avatar.worldToLocal(action.targetWorld.clone());
-    aimRemoteArmAtPoint(remote,'rightArm','rightForeArm','rightHand',targetModel,reach,1);
+    const reach=contactWindow(progress,.62,.045);
+    const target=action.targetWorld.clone();
+    const near=remote.group.position.clone().sub(target);near.y=0;
+    if(near.lengthSq()>1e-6)target.addScaledVector(near.normalize(),.08);
+    setRemoteContactArm(remote,'right',target,reach,.52);
   }
   if(flashlightWeight>0.001 && !carrying)
     applyRemoteFlashlightPose(remote,flashlightWeight);
@@ -7425,15 +7800,16 @@ function acceptRemoteAction(remote,packet,now=performance.now()){
     remote.actionToken=token;
     remote.actionProgress=progress;
     remote.action={
-      type:String(packet.type||''),duration,startedAt:now-progress*duration*1000,
+      type:String(packet.type||''),duration,startedAt:now-progress*duration*1000,contactLocked:packet.contactLocked===true,
       targetWorld:validTarget?new THREE.Vector3(target.x,target.y,target.z):null
     };
   }else if(remote.action){
     // Sender frame pacing and network jitter can produce a stale sample.
     // Catch up if needed, but never rewind a reach or re-show a placed item.
     remote.action.startedAt=Math.min(remote.action.startedAt,now-progress*remote.action.duration*1000);
-    if(validTarget&&!remote.action.targetWorld)
+    if(validTarget&&(!remote.action.targetWorld||(remote.action.type==='punch'&&!remote.action.contactLocked)))
       remote.action.targetWorld=new THREE.Vector3(target.x,target.y,target.z);
+    if(packet.contactLocked===true)remote.action.contactLocked=true;
   }
   updateRemoteActionProgress(remote,now);
 }
@@ -7778,6 +8154,7 @@ function leaveOnline(unlock=true) {
   if(isOnlineGuest()){
     thiefRemoveNPC(marketThief);thiefRemoveNPC(marketOfficer);
     marketThief=marketOfficer=stolenItem=null;
+    clearPoliceResponse();
   }else releaseThiefCarrier(thiefLocalId(),playerBody.position);
   clearRedCarRoom();
   if(firstPersonHands.pendingShelfPlacement)
@@ -8245,6 +8622,7 @@ function smoothRemotePlayers(delta) {
     // Undo procedural pose and look overlays without overwriting tracks
     // the mixer may leave unchanged this frame.
     restoreRemoteMixerPose(remote);
+    resetContactRoot(remote);
     remote.group.position.lerp(remote.target,blend);
     const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
     remote.group.rotation.y+=yawDelta*blend;
@@ -8812,11 +9190,15 @@ function animate(timestamp=performance.now()) {
   updateCustomerStunVisual(shiftState.customer,now);
   thiefVisual(now);
   if(!gameActive)renderCharacterPreview(delta);
+  restoreActorContact(marketThief);
+  restoreActorContact(marketOfficer);
   for(const entry of animatedMixers)entry.mixer.update(delta);
+  applyThiefContactRigs(now);
   applyStaffCourierPose();
   updateCustomerCarriedBags();
   sendOnlineState(performance.now());
   smoothRemotePlayers(delta);
+  policeVisualFrame(now);
   if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape))renderer.render(scene,camera);
 }
 animate();
