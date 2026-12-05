@@ -5907,9 +5907,9 @@ function getRemoteFlashlightAimDirections(remote){
 }
 function resetRemoteProceduralPose(remote){
   if(!remote?.bones || !remote.restBones)return;
-  // Reset every joint modified by procedural crouch/seat/flashlight IK
-  // before the GLTF mixer evaluates this frame. This prevents additive poses
-  // from accumulating into a full spin when a clip has no track for a joint.
+  // Restore every joint modified by procedural crouch/seat/IK before the
+  // GLTF mixer runs. Also restore pelvis translation so the crouch drop is
+  // applied once per frame rather than accumulating over time.
   const keys=[
     'hips','spine','spine1','spine2',
     'leftUpLeg','rightUpLeg','leftLeg','rightLeg','leftFoot','rightFoot',
@@ -5920,6 +5920,9 @@ function resetRemoteProceduralPose(remote){
     const bone=remote.bones[key],rest=remote.restBones[key];
     if(bone&&rest)bone.quaternion.copy(rest);
   }
+  const hips=remote.bones.hips;
+  const restHipPosition=remote.restBonePositions?.hips;
+  if(hips&&restHipPosition)hips.position.copy(restHipPosition);
 }
 function applyRemoteFlashlightPose(remote,weight){
   if(weight<=0.001 || !remote.bones?.leftArm ||
@@ -6024,17 +6027,42 @@ function applyRemotePlayerPose(remote){
     bone.quaternion.multiply(offset).normalize();
   };
   if(crouch>0.001){
-    // Controlled half-squat: hips and thighs lower the body, knees bend,
-    // and the chest leans only slightly forward. This is additive to locomotion.
-    overlay('hips',0.16,0,0,crouch);
-    overlay('spine',-0.11,0,0,crouch);
-    overlay('spine1',-0.045,0,0,crouch);
-    overlay('leftUpLeg',-0.62,0,0,crouch);
-    overlay('rightUpLeg',-0.62,0,0,crouch);
-    overlay('leftLeg',0.96,0,0,crouch);
-    overlay('rightLeg',0.96,0,0,crouch);
-    overlay('leftFoot',-0.18,0,0,crouch);
-    overlay('rightFoot',-0.18,0,0,crouch);
+    // Full crouch: drop the pelvis, fold both legs, pitch the torso forward,
+    // then place both hands lower and slightly ahead of the knees.
+    const hips=remote.bones.hips;
+    if(hips){
+      hips.position.y-=0.28*crouch;
+      hips.position.z-=0.07*crouch;
+    }
+    overlay('hips',0.22,0,0,crouch);
+    overlay('spine',-0.34,0,0,crouch);
+    overlay('spine1',-0.22,0,0,crouch);
+    overlay('spine2',-0.10,0,0,crouch);
+    overlay('leftUpLeg',-0.98,0,0,crouch);
+    overlay('rightUpLeg',-0.98,0,0,crouch);
+    overlay('leftLeg',1.50,0,0,crouch);
+    overlay('rightLeg',1.50,0,0,crouch);
+    overlay('leftFoot',-0.34,0,0,crouch);
+    overlay('rightFoot',-0.34,0,0,crouch);
+
+    // IK keeps the hands in front of the thighs instead of leaving the arms
+    // hanging in the standing pose while the pelvis and chest move down.
+    remote.avatar.updateMatrixWorld(true);
+    const placeCrouchHand=(upperKey,foreKey,handKey)=>{
+      const upper=remote.bones[upperKey];
+      if(!upper||!remote.bones[foreKey]||!remote.bones[handKey])return;
+      const shoulderWorld=upper.getWorldPosition(new THREE.Vector3());
+      const shoulderModel=remote.avatar.worldToLocal(shoulderWorld.clone());
+      const side=Math.sign(shoulderModel.x)||(upperKey==='leftArm'?-1:1);
+      const handTarget=shoulderModel.clone().add(
+        new THREE.Vector3(side*0.10,-0.43,0.27)
+      );
+      aimRemoteArmAtPoint(
+        remote,upperKey,foreKey,handKey,handTarget,crouch*0.78,side
+      );
+    };
+    placeCrouchHand('leftArm','leftForeArm','leftHand');
+    placeCrouchHand('rightArm','rightForeArm','rightHand');
   }
   if(seated>0.001){
     // Stronger seated posture: rotate the thighs forward at the hips and fold
