@@ -6031,13 +6031,17 @@ function applyRemotePlayerPose(remote){
     // then place both hands lower and slightly ahead of the knees.
     const hips=remote.bones.hips;
     if(hips){
+      // This character rig faces +Z in avatar-local space. Move the pelvis
+      // slightly forward, never backward, while lowering it for the crouch.
       hips.position.y-=0.28*crouch;
-      hips.position.z-=0.07*crouch;
+      hips.position.z+=0.07*crouch;
     }
-    overlay('hips',0.22,0,0,crouch);
-    overlay('spine',-0.34,0,0,crouch);
-    overlay('spine1',-0.22,0,0,crouch);
-    overlay('spine2',-0.10,0,0,crouch);
+    // Positive local X pitches the Mixamo torso toward the character's
+    // forward (+Z) direction. The previous negative values leaned backward.
+    overlay('hips',0.18,0,0,crouch);
+    overlay('spine',0.36,0,0,crouch);
+    overlay('spine1',0.24,0,0,crouch);
+    overlay('spine2',0.12,0,0,crouch);
     overlay('leftUpLeg',-0.98,0,0,crouch);
     overlay('rightUpLeg',-0.98,0,0,crouch);
     overlay('leftLeg',1.50,0,0,crouch);
