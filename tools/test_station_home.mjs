@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {HOME_DURATIONS,HOME_ASSETS,homePlan,homeTravelState,startHomeBus,
-  boardHomeBus,stepHomeBus,homeBusStopAt,homeBusSnapshot,syncHomeBusSnapshot,releaseHomeBusSeat,normalizeHomeNeeds,applyHomeAction,sleepFrame,HOME_SLEEP,homeActivityFrame} from '../son-cikis/station-home.mjs';
+  boardHomeBus,stepHomeBus,homeBusStopAt,homeBusSnapshot,syncHomeBusSnapshot,releaseHomeBusSeat,normalizeHomeNeeds,applyHomeAction,sleepFrame,HOME_SLEEP,homeActivityFrame,HOME_BUS_SEATS} from '../son-cikis/station-home.mjs';
 
 test('station departures need night, closed shop and an actually loaded bus',()=>{
   const state=homeTravelState();
@@ -123,4 +123,16 @@ test('house water and toilet effects happen in a readable authored order',()=>{
   assert.equal(homeActivityFrame('toilet',2.30).flush,0);
   assert.ok(homeActivityFrame('toilet',3.13).flush>0);
   assert.equal(homeActivityFrame('toilet',4.15).flush,1);
+});
+
+test('each passenger and eye has a distinct measured authored bus seat anchor',()=>{
+  assert.deepEqual(HOME_BUS_SEATS.map(({x,z})=>[x,z]),[
+    [-.33,.48],[.33,.48],[-.33,-.24],[.33,-.24]
+  ]);
+  for(const seat of HOME_BUS_SEATS){
+    const rear=seat.z>0?.238:-.482;
+    assert.ok(seat.z>rear+.17&&seat.z<rear+.46);
+    assert.ok(seat.eyeY>1.853&&seat.eyeY<2.58);
+    assert.ok(seat.floorY<seat.cushionY&&seat.cushionY<seat.eyeY);
+  }
 });

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {stationRoadPlan,newHighwayState,stepHighway,waitingHighwayDriver,
-  claimHighwayDriver,highwaySnapshot,waitingDriverTarget,queueDriverFrame} from '../son-cikis/station-traffic.mjs';
+  claimHighwayDriver,highwaySnapshot,waitingDriverTarget,queueDriverFrame,QUEUE_MELTDOWN} from '../son-cikis/station-traffic.mjs';
 const input={items:[...Array.from({length:7},(_,i)=>({part:'road-tile',
   position:[10*i-30,-.012,18],params:{length:10,width:8},rotY:90})),
   {id:'road-sedan',position:[-4,0,16]}, {id:'road-pickup',position:[26,0,20]},
@@ -130,4 +130,42 @@ test('polite queued drivers can honk without making the rude gesture',()=>{
   assert.equal(visitor.reaction.kind,'horn');
   assert.equal(queueDriverFrame(visitor.reaction).flip,0);
   assert.equal(state.horn.id,1);
+});
+
+test('only a rare long-wait driver bonks the wheel once on its last scheduled horn',()=>{
+  const ready=(id,wait)=>{
+    const state=newHighwayState();next(state,11);
+    const car=waitingHighwayDriver(state,road);
+    state.queue=[id];car.id=id;car.honks=2;car.wait=wait;
+    state.nextEast=state.nextWest=Infinity;
+    return [state,car];
+  };
+  const [state,car]=ready(4,QUEUE_MELTDOWN.wait-.2);
+  const near=[{id:'neighbor',x:car.x,z:car.z-1.8}];
+  stepHighway(state,road,.1,()=>.59,()=>false,near);
+  assert.equal(car.reaction,undefined);
+  stepHighway(state,road,.11,()=>.59,()=>false,near);
+  assert.equal(car.reaction.kind,'meltdown');
+  assert.equal(state.horn,null);
+  next(state,.6);
+  assert.ok(queueDriverFrame(car.reaction).bonk>.5);
+  assert.equal(state.horn,null);
+  stepHighway(state,road,.13,()=>.59);
+  const packet=highwaySnapshot(state);
+  assert.equal(packet.cars.find(c=>c.id===4).reaction.kind,'meltdown');
+  assert.ok(queueDriverFrame(car.reaction).bonk>.9);
+  assert.equal(packet.horn.kind,'meltdown');
+  assert.equal(packet.horn.repeat,false);
+  assert.equal(packet.horn.id,1);
+  stepHighway(state,road,.45,()=>.59);
+  const recoil=queueDriverFrame(car.reaction);
+  assert.ok(recoil.bonk<.01&&recoil.yell>.9);
+  next(state,6);
+  assert.equal(car.reaction,null);
+  assert.equal(state.horn.id,1);
+
+  const [ordinary,other]=ready(5,QUEUE_MELTDOWN.wait+.1);
+  next(ordinary,.5);
+  assert.equal(other.reaction.kind,'horn');
+  assert.equal(ordinary.horn.kind,undefined);
 });

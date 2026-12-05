@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {SCENERY_MODELS,planStationScenery} from '../son-cikis/station-scenery.mjs';
+import {SCENERY_MODELS,planStationScenery,planDesertRidges} from '../son-cikis/station-scenery.mjs';
 
 const assets=new URL('../son-cikis/assets/station-scenery/',import.meta.url);
 const layout={items:[
@@ -40,5 +40,21 @@ test('licenses and GLB geometry ship with local texture dependencies and capped 
   assert.ok(bytes<110000);
   for(const kit of ['CAR','NATURE']){
     assert.match(readFileSync(new URL('KENNEY-'+kit+'-LICENSE.txt',assets),'utf8'),/Creative Commons Zero, CC0/);
+  }
+});
+
+test('distant ridge meshes clear the extended road, stops, home and entire walking area',()=>{
+  for(const {bounds,center} of [
+    {bounds:{minX:-222,maxX:222,minZ:-121,maxZ:132},center:{x:0,z:5.5}},
+    {bounds:{minX:-255,maxX:222,minZ:-110,maxZ:134},center:{x:-16.5,z:12}}
+  ])for(const mobile of [false,true]){
+    const poses=planDesertRidges(center,bounds,{mobile});
+    assert.equal(poses.length,mobile?12:28);
+    assert.deepEqual(poses,planDesertRidges(center,bounds,{mobile}));
+    for(const {x,z,width} of poses){
+      // Conservative cylinder-base radius, regardless of the ridge rotation.
+      assert.ok(x+width<bounds.minX||x-width>bounds.maxX||
+        z+width<bounds.minZ||z-width>bounds.maxZ,'the backdrop is entirely outside playable bounds');
+    }
   }
 });

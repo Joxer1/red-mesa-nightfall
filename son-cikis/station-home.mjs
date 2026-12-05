@@ -5,6 +5,11 @@ export const HOME_ASSETS=Object.freeze({
 });
 export const HOME_DURATIONS=Object.freeze({approach:4.8,board:24,departure:10,ride:21});
 export const HOME_BUS_CAPACITY=4;
+// Centered minibus GLB measurements. The two forward passenger benches
+// have separate .552 m cushions; their raised floor is just below the seat.
+export const HOME_BUS_SEATS=Object.freeze([
+  [-.33,.48],[.33,.48],[-.33,-.24],[.33,-.24],
+].map(([x,z])=>Object.freeze({x,z,cushionY:1.390,floorY:1.270,eyeY:2.06})));
 const SLEEP_ACTION={duration:6.9,label:'YATAĞA UZAN',hint:'UYKU'};
 export const HOME_SLEEP={lying:1.62,black:2.60,morning:3.38,reopen:3.83,open:4.56,stand:5.18,duration:6.90};
 export function sleepFrame(time){
@@ -238,7 +243,6 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   let busPhase='',busTrip=-1,curve=null,busScale=1,rideCamera=null,sleepCamera=null;
   let visualBusElapsed=0,lastBusFrame=null;
   const dir=new THREE.Vector3(),point=new THREE.Vector3(),seat=new THREE.Vector3();
-  const seatOffsets=[[-.62,1.79,.10],[.62,1.79,.10],[-.62,1.79,-.93],[.62,1.79,-.93]];
   const localSlot=()=>state.seats.indexOf(getBusActor());
   const dockKey=()=>`${state.trip}:${state.phase}`;
   const doorPosition=spot(plan.exterior.x,plan.exterior.z+FRONT_Z);
@@ -697,9 +701,10 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   function passengerPose(actor){
     const slot=state.seats.indexOf(actor);
     if(slot<0||!busGroup.visible)return null;
-    const [x,y,z]=seatOffsets[slot];
-    busGroup.localToWorld(seat.set(x*busScale,y*busScale,z*busScale));
-    return {position:seat.clone(),yaw:busGroup.rotation.y+Math.PI,pitch:-.027,roll:0};
+    const {x,z,cushionY,floorY,eyeY}=HOME_BUS_SEATS[slot];
+    const point=(y,advance=0)=>busGroup.localToWorld(seat.set(x*busScale,y*busScale,(z+advance)*busScale)).clone();
+    return {position:point(eyeY,.07),cushion:point(cushionY),floor:point(floorY),
+      yaw:busGroup.rotation.y+Math.PI,pitch:-.027,roll:0};
   }
   function ridePose(t){
     curve.getPointAt(clamp(t,0,1),point);
@@ -733,8 +738,8 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     }
     rideCamera=passengerPose(getBusActor());
     if(rideCamera){
-      const {position,yaw}=rideCamera;
-      teleport({x:position.x,y:position.y-1.13,z:position.z,yaw},{riding:true});
+      const {floor,yaw}=rideCamera;
+      teleport({x:floor.x,y:floor.y,z:floor.z,yaw},{riding:true});
     }
   }
   function disembark(previous){

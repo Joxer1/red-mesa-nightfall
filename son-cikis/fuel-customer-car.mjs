@@ -62,12 +62,14 @@ function buildFallbackCar(T){
     else for(const part of parts)root.add(new T.Mesh(part,material));
   }
   const colors=[0x547c7a,0x6b7696,0xa48245,0x74465a];
-  return {root,driverGlass,occupant,update(parked,id,time,talking,lookYaw){
+  return {root,driverGlass,occupant,head,update(parked,id,time,talking,lookYaw,bonk=0){
     paint.color.setHex(colors[Math.max(0,id-1)%colors.length]);
     driverGlass.position.y=1.17-.57*(parked?Math.min(1,time*3.1):0);
     driverGlass.visible=!parked||time<.34;
     head.rotation.y=lookYaw??(parked?-.85+.1*Math.sin(time*2.1):0);
     head.rotation.z=talking?Math.sin(time*5)*.08:0;
+    head.rotation.x=.32*bonk;
+    head.position.set(-.39,1.328-.185*bonk,.17+.105*bonk);
   }};
 }
 
@@ -154,11 +156,27 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
   const sleeveGeo=new T.BoxGeometry(.095,1,.10);
   const armUpper=new T.Mesh(sleeveGeo,sleeveMaterial),armLower=new T.Mesh(sleeveGeo,sleeveMaterial);
   fallbackArm.add(armUpper,armLower);
-  root.add(leftGesture,wheelContact,fallbackArm);
+  const comicStars=new T.Group();comicStars.name='Wheel bonk cartoon stars';
+  const starOutline=new T.Shape();
+  for(let n=0;n<10;n++){
+    const r=n%2?.033:.070,a=(n/5)*Math.PI+Math.PI/2;
+    const x=r*Math.cos(a),y=r*Math.sin(a);
+    if(n===0)starOutline.moveTo(x,y);else starOutline.lineTo(x,y);
+  }
+  starOutline.closePath();
+  const starGeo=new T.ShapeGeometry(starOutline),starMat=new T.MeshBasicMaterial({color:0xffd35b,side:T.DoubleSide});
+  for(let i=0;i<3;i++)comicStars.add(new T.Mesh(starGeo,starMat));
+  const comicMouth=new T.Mesh(new T.SphereGeometry(1,9,6),
+    new T.MeshBasicMaterial({color:0x3a171c}));
+  comicMouth.name='Cartoon yell mouth';comicMouth.scale.set(.037,.040,.009);
+  root.add(leftGesture,wheelContact,fallbackArm,comicStars,comicMouth);
+  comicStars.visible=comicMouth.visible=false;
   const vertical=new T.Vector3(0,1,0),viewPoint=new T.Vector3(),wrist=new T.Vector3();
   const handTarget=new T.Vector3(),lowerWrist=new T.Vector3(),kinetic=new T.Vector3();
   const handLocalDirection=new T.Vector3(),armOrigin=new T.Vector3(),armElbow=new T.Vector3();
   const hue=[0xc59a80,0xbc8d70,0xa06a4d,0xd0a98c];
+  const bonkHead=new T.Vector3(),facePoint=new T.Vector3(),pitchAxis=new T.Vector3(1,0,0);
+  const faceDirection=new T.Vector3(),faceForward=new T.Vector3(0,0,1);
   function removeDriver(){if(driver){cabin.remove(driver.rig);driver=null;}}
   function aimBone(joint,child,location,weight=1){
     const pivot=joint.getWorldPosition(a),vectorA=child.getWorldPosition(b).sub(pivot);
@@ -194,7 +212,9 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
       return up&&fore&&hand?{up,fore,hand,rest:[up.quaternion.clone(),fore.quaternion.clone(),hand.quaternion.clone()],
         posed:false,side:root.worldToLocal(up.getWorldPosition(new T.Vector3())).x}:null;
     }).filter(Boolean).sort((a,b)=>a.side-b.side);
-    return {rig,head:bones.head,rest:bones.head.quaternion.clone(),arms};
+    const spine=bones.spine1||bones.spine||bones.spine2;
+    return {rig,head:bones.head,rest:bones.head.quaternion.clone(),arms,
+      spine,spineRest:spine?.quaternion.clone(),origin:rig.position.clone(),bonked:false};
   }
   function articulate(arm,point,weight){
     if(!arm||weight<=.001&&!arm.posed)return null;
@@ -225,7 +245,9 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
       const dx=viewPoint.x+.40,dz=viewPoint.z-.016;
       lookYaw=Math.max(-1.48,Math.min(-.62,Math.atan2(dx,dz)))*frame.look;
     }
-    fallback.update(parked,id,time,talking,lookYaw);
+    const bonk=parked?(frame?.bonk||0):0,stars=parked?(frame?.stars||0):0,yell=parked?(frame?.yell||0):0;
+    if(yell>.001)lookYaw=-.80*yell;
+    fallback.update(parked,id,time,talking,lookYaw,bonk);
     if(!asset&&!root.visible)return;
     if(paintMaterial){
       const shade=Math.max(0,id-1)%sedanPaintColors.length;
@@ -250,11 +272,34 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     if(driver){
       const head=driver.head;
       root.getWorldQuaternion(carRotation);
+      const reactionActive=Math.abs(bonk)>.001;
+      if(reactionActive||driver.bonked){
+        driver.rig.position.copy(driver.origin);
+        if(driver.spine){
+          driver.spine.quaternion.copy(driver.spineRest);
+          driver.spine.parent.getWorldQuaternion(parentRotation).invert();
+          axis.copy(pitchAxis).applyQuaternion(carRotation).applyQuaternion(parentRotation);
+          turn.setFromAxisAngle(axis,.62*bonk);
+          driver.spine.quaternion.premultiply(turn);
+        }
+        if(reactionActive){
+          // Take the forehead to the steering wheel without stretching the
+          // neck. A small seat-to-wheel lean completes the torso rotation.
+          root.worldToLocal(head.getWorldPosition(bonkHead));
+          driver.rig.position.z+=Math.max(-.08,Math.min(.12,.232*bonk-(bonkHead.z-.016)));
+          driver.rig.position.y+=Math.max(-.14,Math.min(.09,-.151*bonk-(bonkHead.y-1.287)));
+        }
+        driver.bonked=reactionActive;
+      }
       head.parent.getWorldQuaternion(parentRotation).invert();
       axis.copy(rootUp).applyQuaternion(carRotation).applyQuaternion(parentRotation);
       turn.setFromAxisAngle(axis,lookYaw??(parked?-.95*Math.min(1,Math.max(0,time)*3):0));
       head.quaternion.copy(driver.rest).premultiply(turn);
       if(parked&&talking)head.rotateZ(Math.sin(time*12)*.065);
+      if(Math.abs(bonk)>.001){
+        axis.copy(pitchAxis).applyQuaternion(carRotation).applyQuaternion(parentRotation);
+        turn.setFromAxisAngle(axis,.21*bonk);head.quaternion.premultiply(turn);
+      }
     }
     const flip=parked?(frame?.flip||0):0,hornArm=parked?(frame?.hornArm||0):0;
     const press=parked?(frame?.hornPress||0):0;
@@ -262,6 +307,26 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     wheelContact.visible=hornArm>.36;
     fallbackArm.visible=!driver&&(leftGesture.visible||wheelContact.visible);
     wheel.scale.y=1-.05*press;
+    comicStars.visible=stars>.025;
+    if(comicStars.visible){
+      const age=Math.min(.63,Math.max(0,(frame?.elapsed||0)-.72));
+      for(const [i,star] of comicStars.children.entries()){
+        star.position.set(-.70-.11*i,1.24+.075*i+age*.20,.45-.16*i+age*(i-1)*.42);
+        star.rotation.set(.08*i,-Math.PI/2+.45*i,.38*i+age*4);
+        star.scale.setScalar(.45+.58*stars);
+      }
+    }
+    comicMouth.visible=yell>.055;
+    if(comicMouth.visible){
+      const head=driver?.head||fallback.head;
+      root.worldToLocal(head.getWorldPosition(facePoint));
+      const mouthYaw=lookYaw||0;
+      faceDirection.copy(faceForward).applyAxisAngle(vertical,mouthYaw);
+      comicMouth.position.copy(facePoint).addScaledVector(faceDirection,driver?.094:.150);
+      comicMouth.position.y-=driver?.037:.047;
+      comicMouth.rotation.y=mouthYaw;
+      comicMouth.scale.set(.026+.018*yell,.017+.036*yell,.009);
+    }
     gestureColor.color.setHex(hue[Math.max(0,id-1)%hue.length]);
     // Upper wrist is slightly inside the open pane so the knuckles remain
     // readable underneath the roof and don't float outside the door.

@@ -1,8 +1,8 @@
 // Shared timing for the playful arrest scene: anticipation, cuff click, settle.
 const clamp=v=>Math.max(0,Math.min(1,v));
 const smooth=v=>{const t=clamp(v);return t*t*(3-2*t);};
-export const COMIC_ARREST_MS=1920;
-export const COMIC_CUFF_MS=1140;
+export const COMIC_ARREST_MS=2380;
+export const COMIC_CUFF_MS=1670;
 export function comicBeat(phase,elapsed){
   const age=Math.max(0,Number(elapsed)||0);
   if(phase==='exiting-car'){
@@ -10,7 +10,7 @@ export function comicBeat(phase,elapsed){
     return {peek:Math.sin(t*Math.PI)*.31,bounce:Math.sin(t*Math.PI)**2*.15,shrug:0,cue:age>=270&&age<770?'HOP!':''};
   }
   if(phase==='arresting'){
-    const shrug=smooth((age-660)/270)*(1-smooth((age-1370)/360));
+    const shrug=smooth((age-1110)/260)*(1-smooth((age-1880)/360));
     const click=age>=COMIC_CUFF_MS&&age<COMIC_CUFF_MS+545;
     return {peek:-.12*shrug,bounce:0,shrug,cue:click?'TIK!':''};
   }

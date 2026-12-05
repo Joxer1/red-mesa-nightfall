@@ -1,0 +1,22 @@
+Son Çıkış — authored motion for the fictional arrest scene
+========================================================
+
+Quaternius — Universal Animation Library and Universal Animation Library 2
+License: CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Universal Animation Library: PickUp_Kneeling (officer's crouch/reach)
+Creator: https://quaternius.com/packs/universalanimationlibrary.html
+Verified original-format mirror:
+https://raw.githubusercontent.com/tilakpatell/tilakverse-assets/main/quaternius/universal-animation-library/Unreal-Godot/UAL1.glb
+Source SHA-256: d1cb4537efa4c06a953ca951e5935062f88c2580ac68e45045592d587bddb43d
+
+Universal Animation Library 2: Hit_Knockback and LayToIdle (fall and rise)
+Creator: https://quaternius.com/packs/universalanimationlibrary2.html
+Verified original-format mirror:
+https://raw.githubusercontent.com/tilakpatell/tilakverse-assets/main/quaternius/universal-animation-library-2/Unreal-Godot/UAL2.glb
+Source SHA-256: ad3ae049c7d3d4846133b59dba6218fdabebe05d3aec646caef6665f6c540684
+
+Only the selected motion data is redistributed. The source transforms have been sampled
+and converted to local quaternion deltas for use with the game's separate character rigs.
+See tools/bake_staged_arrest.py for the conversion.

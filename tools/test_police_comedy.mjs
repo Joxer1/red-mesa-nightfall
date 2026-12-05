@@ -39,3 +39,20 @@ test('open assets ship with rig data and primary license attribution',()=>{
   const credits=readFileSync(new URL('../son-cikis/assets/police-open/CREDITS.txt',import.meta.url),'utf8');
   for(const token of ['J-Toastie','creativecommons.org/licenses/by/3.0','3DAssets.dev','publicdomain/zero/1.0','Kenney'])assert.ok(credits.includes(token));
 });
+
+test('the three CC0 movements pack normalized full-rig keys and a floor-to-standing recovery',async()=>{
+  const {ARREST_BONES:b,ARREST_MOTIONS:m}=await import('../son-cikis/assets/police-open/staged-arrest-data.mjs');
+  assert.ok(['hips','leftleg','rightfoot','lefthand','head'].every(n=>b.includes(n)));
+  for(const frames of Object.values(m))for(const f of frames){
+    assert.equal(f.length,3+b.length*4);
+    for(let i=3;i<f.length;i+=4)assert.ok(Math.abs(Math.hypot(...f.slice(i,i+4))-10000)<3);
+  }
+  assert.ok(m.fall.at(-1)[1]<-7000);
+  assert.ok(m.rise[0][1]<-7000&&m.rise.at(-1)[1]>-1500);
+  assert.ok(Math.min(...m.reach.map(f=>f[1]))<-4000);
+  assert.match(game,/applyStagedBodyMotion/);
+  assert.doesNotMatch(game,/tilt\)\*1\.46/);
+  assert.match(game,/shiftSceneJointY\(copBones\.spine1,-.*bend\)/);
+  const credits=readFileSync(new URL('../son-cikis/assets/police-open/STAGED-ARREST-CREDITS.txt',import.meta.url),'utf8');
+  assert.match(credits,/Quaternius[\s\S]*CC0[\s\S]*Hit_Knockback/);
+});
