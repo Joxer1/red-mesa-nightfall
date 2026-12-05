@@ -1,5 +1,21 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>RED MESA: NIGHT SHIFT</title>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>RED MESA: NIGHT SHIFT</title>
+<script id="mobile-game-profile">
+(() => {
+  function usePhoneProfile({agent='',platform='',touch=0,mobileHint=false,coarse=false,handheldWidth=Infinity}){
+    if(mobileHint||/Android|iPhone|iPad|iPod|Windows Phone/i.test(agent))return true;
+    if(/Mac/i.test(platform)&&touch>1&&coarse)return true; // iPad Safari with desktop user agent.
+    if(/Windows NT|Macintosh|X11|CrOS/i.test(agent))return false;
+    return touch>0&&coarse&&handheldWidth<=900;
+  }
+  const coarse=Boolean(window.matchMedia?.('(pointer:coarse) and (hover:none)').matches);
+  document.documentElement.classList.toggle('mobile-game',usePhoneProfile({
+    agent:navigator.userAgent,platform:navigator.platform,touch:navigator.maxTouchPoints,
+    mobileHint:navigator.userAgentData?.mobile,coarse,
+    handheldWidth:Math.min(screen.width||Infinity,screen.height||Infinity)
+  }));
+})();
+</script>
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08090b;color:#e8dfce;font-family:Consolas,monospace}canvas{display:block}#overlay{position:fixed;z-index:1;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 35%,#050607b8 100%)}#title{position:fixed;z-index:2;top:20px;left:24px;letter-spacing:4px;font-size:18px;color:#c6a16d;text-shadow:0 2px 8px #000}#hud{position:fixed;z-index:2;left:24px;bottom:22px;font-size:12px;line-height:1.8;color:#ddd2be;text-shadow:0 2px 5px #000}#prompt{position:fixed;z-index:2;bottom:22%;left:50%;transform:translateX(-50%);font-size:14px;background:#090b0ddd;border:1px solid #8c6a42;padding:10px 16px;display:none}#cross{position:fixed;z-index:2;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#e8dfceaa;box-shadow:0 0 4px #000;transform:translate(-50%,-50%)}#start{position:fixed;inset:0;background:linear-gradient(#07090bd9,#07090bf2),radial-gradient(ellipse at 50% 60%,#49331e,#08090b 65%);display:grid;place-items:center;pointer-events:auto;z-index:5}#panel{width:min(560px,90vw);border:1px solid #80613d;background:#0b0d0eeF;padding:34px;box-shadow:0 20px 80px #000;text-align:center}h1{font-size:clamp(30px,7vw,54px);letter-spacing:7px;color:#c18b55;margin:0 0 8px}#sub{letter-spacing:4px;color:#9b8a72;font-size:12px;margin-bottom:26px}p{color:#c6bba9;line-height:1.6;font-size:13px}button{pointer-events:auto;border:1px solid #a57a4c;background:#8b4d2d;color:#fff1df;padding:13px 26px;font:inherit;letter-spacing:2px;cursor:pointer;margin-top:15px}button:hover{background:#a65c35}#note{font-size:11px;color:#817766;margin-top:18px}
 
@@ -72,14 +88,86 @@
 #drive-dial{color:#ffcd83;letter-spacing:2px}#drive-caption{margin:.55em 0;color:#fff3de;font-size:clamp(13px,2vw,17px)}
 #drive-ui button{padding:8px 12px;margin:0 5px 0 0;font-size:11px}
 #fuel-status{color:#a9dfcf}
-</style></head><body><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>C / CTRL — ÇÖMEL (BASILI TUT)<br>E — ETKİLEŞİM<br>SOL TIK — BARKOD / POS<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><div id="net-hud">
+</style>
+<style id="mobile-game-style">
+/* Phone-only overrides. Keep the PC layout and controls independent. */
+.mobile-game body{overscroll-behavior:none}
+.mobile-game :is(#hud,#mobile-hint,#title,#overlay){display:none}
+.mobile-game #cross{width:4px;height:4px;box-shadow:none}
+.mobile-game #start{padding:8px; padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+.mobile-game #panel{width:min(520px,100%);max-height:100%;padding:14px;box-shadow:none;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.mobile-game #panel h1{font-size:clamp(23px,7vw,34px);letter-spacing:3px;margin:0 0 3px}
+.mobile-game #sub{font-size:10px;letter-spacing:2px;margin-bottom:8px}
+.mobile-game #panel>p{display:none}
+.mobile-game #character-setup{margin:8px 0;padding:7px;gap:8px;grid-template-columns:76px minmax(0,1fr)}
+.mobile-game #character-preview{width:76px;height:90px}
+.mobile-game #character-options{gap:5px}
+.mobile-game #character-options label{letter-spacing:.5px;font-size:10px;gap:2px}
+.mobile-game #character-options select{font-size:16px;padding:3px 5px;min-height:34px}
+.mobile-game #character-options input[type=color]{height:28px}
+.mobile-game #character-help{display:none}
+.mobile-game #character-help.mobile-preview-unavailable{display:block;font-size:10px}
+.mobile-game #online-controls{margin:8px 0 0;padding-top:8px}
+.mobile-game #online-title{margin-bottom:5px;font-size:10px;letter-spacing:1px}
+.mobile-game #online-controls input{font-size:16px;padding:7px;letter-spacing:0}
+.mobile-game #player-name{margin-bottom:5px}
+.mobile-game #online-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.mobile-game :is(#online-actions,#join-row) button{min-height:42px;font-size:10px;letter-spacing:.25px;padding:5px}
+.mobile-game #join-row{margin-top:5px}
+.mobile-game #room-status{min-height:0;margin-top:5px;font-size:10px;line-height:1.25}
+.mobile-game #room-status:empty{display:none}
+.mobile-game #note{margin-top:7px;font-size:10px;line-height:1.25}
+.mobile-game #retry-startup{padding:6px 10px;margin-top:5px;min-height:40px;font-size:11px}
+.mobile-game #touch-look-area{width:63vw}
+.mobile-game #mobile-joystick{left:max(9px,env(safe-area-inset-left));bottom:max(9px,env(safe-area-inset-bottom));width:clamp(78px,22dvh,112px);height:clamp(78px,22dvh,112px);box-shadow:none;border-width:1px}
+.mobile-game #joystick-thumb{width:38%;height:38%;box-shadow:none;border-width:1px}
+.mobile-game #mobile-actions{right:max(9px,env(safe-area-inset-right));bottom:max(9px,env(safe-area-inset-bottom));grid-template-columns:repeat(2,clamp(46px,12dvh,58px));gap:5px;pointer-events:none}
+.mobile-game #mobile-actions button{width:100%;height:clamp(44px,11dvh,54px);font-size:10px;letter-spacing:0;border-radius:8px;padding:2px;pointer-events:auto}
+.mobile-game #mobile-actions #mobile-menu{position:absolute;right:0;bottom:calc(100% + 5px);width:max(46px,50%);height:44px}
+.mobile-game #shift-hud{top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));right:auto;width:min(46vw,260px);padding:5px 7px;background:#090c0ecb;box-shadow:none;font-size:11px;line-height:1.25}
+.mobile-game #shift-hud>strong{display:none}
+.mobile-game #mobile-shift-toggle{display:inline-block;min-height:30px;margin:0;padding:2px 5px;font-size:10px;letter-spacing:0}
+.mobile-game #shift-stats{display:none;margin:3px 0}
+.mobile-game #shift-hud.mobile-stats-open #shift-stats{display:block}
+.mobile-game #shift-hud .shift-stat{gap:4px;padding-top:2px}
+.mobile-game :is(#shift-task,#fuel-status){margin:4px 0 0;overflow-wrap:anywhere}
+.mobile-game #fuel-status:empty{display:none}
+.mobile-game :is(#shift-task,#fuel-status):not(:empty){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.mobile-game #shift-hud.mobile-stats-open :is(#shift-task,#fuel-status):not(:empty){display:block;overflow:visible}
+.mobile-game #net-hud{top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));width:auto;max-width:min(35vw,190px);padding:4px 6px;font-size:9px;line-height:1.2;box-shadow:none}
+.mobile-game #net-hud strong{display:none}
+.mobile-game #net-hud button{min-height:32px;padding:2px 4px;margin:1px 2px 0 0;letter-spacing:0;font-size:9px}
+.mobile-game #room-code-display{font-size:12px;letter-spacing:1px}
+.mobile-game #prompt{bottom:max(16px,env(safe-area-inset-bottom));width:max-content;max-width:44vw;padding:4px 6px;font-size:11px;line-height:1.25;text-align:center;overflow-wrap:anywhere;pointer-events:none}
+.mobile-game #shift-panel{bottom:max(8px,env(safe-area-inset-bottom));width:min(540px,calc(100vw - 32px));max-height:75dvh;padding:10px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;box-shadow:none}
+.mobile-game #shift-panel h2{font-size:14px;margin-bottom:4px;letter-spacing:.5px}
+.mobile-game #shift-panel-copy{font-size:11px;line-height:1.35}
+.mobile-game #shift-panel-hint{display:none}
+.mobile-game #shift-panel-actions{gap:4px;margin-top:5px}
+.mobile-game #shift-panel-actions button{padding:4px 6px;min-height:40px;font-size:10px;letter-spacing:0}
+.mobile-game #drive-ui{padding:10px max(18px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+.mobile-game #drive-dial,.mobile-game #drive-caption{font-size:11px;line-height:1.3;letter-spacing:0}
+.mobile-game #drive-ui button{padding:4px 8px;min-height:40px;font-size:10px;letter-spacing:0}
+.mobile-game #mobile-orientation-guard{padding:12px}
+.mobile-game #mobile-orientation-guard .orientation-card{padding:12px}
+.mobile-game #mobile-orientation-guard .orientation-icon{font-size:34px;margin-bottom:4px}
+.mobile-game #mobile-orientation-guard strong{font-size:13px;margin-bottom:4px}
+.mobile-game #mobile-orientation-guard p{font-size:11px;margin:4px 0}
+@media (orientation:landscape) and (max-height:520px){
+ .mobile-game #panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:5px 9px;align-items:center;width:min(680px,100%);padding:9px 10px}
+ .mobile-game #panel>h1,.mobile-game #sub,.mobile-game #note,.mobile-game #retry-startup{grid-column:1/-1;margin:0}
+ .mobile-game #character-setup,.mobile-game #online-controls{margin:0}
+ .mobile-game #online-controls{padding:0;border:0}
+}
+</style>
+</head><body><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>C / CTRL — ÇÖMEL (BASILI TUT)<br>E — ETKİLEŞİM<br>SOL TIK — BARKOD / POS<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><div id="net-hud">
   <div><strong>RED MESA ONLINE</strong></div>
   <div id="net-hud-line">Bağlantı hazırlanıyor...</div>
   <div>ODA: <span id="room-code-display">------</span></div>
   <button id="copy-room-code">KODU KOPYALA</button>
   <button id="leave-online">ODADAN ÇIK</button>
 </div><div id="overlay"></div>
-<div id="shift-hud"><strong>RED MESA · GECE VARDİYASI</strong><div class="shift-stat"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Depo kutusu</span><b id="shift-boxes">3 kutu</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div><div id="fuel-status"></div><div id="shift-task">Görev: Rafları doldur</div></div>
+<div id="shift-hud"><strong>RED MESA · GECE VARDİYASI</strong><button id="mobile-shift-toggle" hidden type="button" aria-controls="shift-stats" aria-expanded="false">VARDİYA ▾</button><div id="shift-stats"><div class="shift-stat"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Depo kutusu</span><b id="shift-boxes">3 kutu</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div></div><div id="fuel-status"></div><div id="shift-task">Görev: Rafları doldur</div></div>
 <div id="drive-ui"><strong id="drive-dial"></strong><p id="drive-caption"></p>
 <button type="button" id="drive-radio">R · Frekansı değiştir</button><button type="button" id="drive-skip">Boşluk · Sahneyi geç</button></div>
 <div id="shift-panel"><h2 id="shift-panel-title">MÜŞTERİ</h2><div id="shift-panel-copy"></div><div id="shift-panel-actions"></div><div id="shift-panel-hint">Seçim yapmak için düğmelere tıkla veya klavyeyi kullan.</div></div>
@@ -151,11 +239,12 @@ import {createForecourt} from './forecourt.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 
+const MOBILE_GPU_MODE=document.documentElement.classList.contains('mobile-game');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x11151a);
-scene.fog = new THREE.FogExp2(0x11151a, 0.0065);
+scene.fog = new THREE.FogExp2(0x11151a,MOBILE_GPU_MODE?0.009:0.0065);
 
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 220);
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, MOBILE_GPU_MODE?160:220);
 camera.up.set(0, 1, 0);
 
 // FPS camera rig (the same yaw/pitch hierarchy used by first-person games):
@@ -203,10 +292,8 @@ function rotateCameraYaw(deltaYaw){
 camera.position.set(0,0,0);
 camera.rotation.set(0,0,0);
 
-const MOBILE_GPU_MODE = navigator.maxTouchPoints>0 ||
-  (window.matchMedia && window.matchMedia('(pointer:coarse)').matches);
-const mobileBasePixelRatio=Math.min(window.devicePixelRatio||1,1.0);
-let mobileCurrentPixelRatio=mobileBasePixelRatio;
+const mobileBasePixelRatio=Math.min(window.devicePixelRatio||1,0.88);
+let mobileCurrentPixelRatio=Math.min(mobileBasePixelRatio,0.78);
 function createStartupRenderer(Renderer,mobile){
   const attempts=mobile?['low-power','default']:['high-performance','default','low-power'];
   let lastError;
@@ -1299,17 +1386,20 @@ function refreshCharacterPreview(){
     try{
       const canvas=document.getElementById('character-preview');
       characterPreviewRenderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:false,powerPreference:'low-power'});
-      characterPreviewRenderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
-      characterPreviewRenderer.setSize(150,178,false);
+      characterPreviewRenderer.setPixelRatio(MOBILE_GPU_MODE?1:Math.min(devicePixelRatio,1.5));
+      const previewWidth=MOBILE_GPU_MODE?76:150,previewHeight=MOBILE_GPU_MODE?90:178;
+      characterPreviewRenderer.setSize(previewWidth,previewHeight,false);
       characterPreviewRenderer.outputColorSpace=THREE.SRGBColorSpace;
       characterPreviewScene=new THREE.Scene();
-      characterPreviewCamera=new THREE.PerspectiveCamera(35,150/178,0.1,30);
+      characterPreviewCamera=new THREE.PerspectiveCamera(35,previewWidth/previewHeight,0.1,30);
       characterPreviewCamera.position.set(0,1.0,3.45);characterPreviewCamera.lookAt(0,0.9,0);
       characterPreviewScene.add(new THREE.HemisphereLight(0xe8e0cf,0x483525,2.0));
       const key=new THREE.DirectionalLight(0xffd4a0,2.2);key.position.set(-2,4,4);characterPreviewScene.add(key);
     }catch(error){
       console.warn('Karakter önizlemesi açılamadı:',error);
-      document.getElementById('character-help').textContent='3D önizleme kullanılamıyor. Karakteri listeden seçip oyuna başlayabilirsin.';
+      const help=document.getElementById('character-help');
+      help.textContent='3D önizleme yok. Listeden karakter seçebilirsin.';
+      if(MOBILE_GPU_MODE)help.classList.add('mobile-preview-unavailable');
       return;
     }
   }
@@ -3549,8 +3639,9 @@ function createNightDesertHorizon(center){
     new THREE.MeshStandardMaterial({color:0x302e28,roughness:1,flatShading:true}),
     new THREE.MeshStandardMaterial({color:0x51402c,roughness:1,flatShading:true})
   ];
-  for(let i=0;i<28;i++){
-    const angle=(i/28)*Math.PI*2+Math.sin(i*2.31)*0.045;
+  const ridgeCount=MOBILE_GPU_MODE?12:28;
+  for(let i=0;i<ridgeCount;i++){
+    const angle=(i/ridgeCount)*Math.PI*2+Math.sin(i*2.31)*0.045;
     const radius=145+(i%5)*13;
     const width=15+(i%4)*5;
     const height=12+(i%6)*3.1;
@@ -3622,7 +3713,7 @@ async function loadPolyMollyScene() {
       if(!response.ok)throw new Error('HTTP '+response.status);
       return polyLoader.parseAsync(await response.arrayBuffer(),new URL('.',path).href);
     }
-    const modelTask=mapStartupAssets(partEntries,8,async([id,entry])=>{
+    const modelTask=mapStartupAssets(partEntries,MOBILE_GPU_MODE?5:8,async([id,entry])=>{
       try{return [id,await loadStartupModel(entry.file)];}
       catch(error){console.warn('Low-poly model yüklenemedi:',id,error);return [id,null];}
       finally{loadedParts++;updateProgress();}
@@ -3885,7 +3976,7 @@ async function loadPolyMollyScene() {
     for(const id of ['play','create-room','join-room'])document.getElementById(id).disabled=false;
     // Menu and gameplay no longer await the rest of the 3D character library.
     setTimeout(()=>{
-      void mapStartupAssets(background,3,async entry=>{
+      void mapStartupAssets(background,MOBILE_GPU_MODE?1:3,async entry=>{
         await loadCharacter(entry);
         populateCharacterSelection(characters,false);
       }).catch(error=>console.warn('Ek karakterler yüklenemedi:',error));
@@ -3903,7 +3994,7 @@ loadPolyMollyScene();
 // Çöl yıldızları
 const starGeometry = new THREE.BufferGeometry();
 const starPositions = [];
-for (let i = 0; i < 500; i++) {
+for (let i = 0; i < (MOBILE_GPU_MODE?140:500); i++) {
   starPositions.push((Math.random() - 0.5) * 180, 12 + Math.random() * 60, (Math.random() - 0.5) * 180);
 }
 starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
@@ -3920,10 +4011,7 @@ const keys = Object.create(null);
 let flashlightOn = false;
 let generatorFound = false;
 
-const isTouchDevice = () =>
-  navigator.maxTouchPoints > 0 ||
-  ('ontouchstart' in window) ||
-  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+const isTouchDevice=()=>MOBILE_GPU_MODE;
 const mobileControlsElement = document.getElementById('mobile-controls');
 const touchLookArea = document.getElementById('touch-look-area');
 const joystickElement = document.getElementById('mobile-joystick');
@@ -3970,12 +4058,30 @@ const shiftPanelTitle=document.getElementById('shift-panel-title');
 const shiftPanelCopy=document.getElementById('shift-panel-copy');
 const shiftPanelActions=document.getElementById('shift-panel-actions');
 const shiftPanelHint=document.getElementById('shift-panel-hint');
+const mobileShiftToggle=document.getElementById('mobile-shift-toggle');
+if(MOBILE_GPU_MODE){
+  mobileShiftToggle.hidden=false;
+  mobileShiftToggle.addEventListener('click',()=>{
+    const expanded=shiftHudElement.classList.toggle('mobile-stats-open');
+    mobileShiftToggle.setAttribute('aria-expanded',String(expanded));
+    mobileShiftToggle.textContent=expanded?'VARDİYA ▴':'VARDİYA ▾';
+  });
+  document.getElementById('drive-radio').textContent='RADYO';
+  document.getElementById('drive-skip').textContent='SAHNEYİ GEÇ';
+}
+function useMobilePrompt(text){
+  return String(text||'').replace(/^\[\s*[^\]]+\]\s*/,'');
+}
+function setShiftHudText(id,value){
+  const element=document.getElementById(id);
+  if(!MOBILE_GPU_MODE||element.textContent!==value)element.textContent=value;
+}
 function updateShiftHud(){
   const completed=syncShelfCompletion();
-  document.getElementById('shift-cash').textContent=formatCash(shiftState.cash);
-  document.getElementById('shift-stock').textContent=shiftState.stock+' ürün';
-  document.getElementById('shift-served').textContent=shiftState.served+' müşteri';
-  document.getElementById('shift-boxes').textContent=shiftState.boxCount+' kutu'+(shiftState.carryingCrate?' · koli taşınıyor':(shiftState.carryingBox?' · ürün elde':''));
+  setShiftHudText('shift-cash',formatCash(shiftState.cash));
+  setShiftHudText('shift-stock',shiftState.stock+' ürün');
+  setShiftHudText('shift-served',shiftState.served+' müşteri');
+  setShiftHudText('shift-boxes',shiftState.boxCount+' kutu'+(shiftState.carryingCrate?' · koli taşınıyor':(shiftState.carryingBox?' · ürün elde':'')));
   let task='Görev: Personel odasındaki tedarik bilgisayarından koli sipariş et ('+completed+'/3 raf)';
   if(shiftState.carryingCrate && playerRig.carriedCrateData?.items.length)
     task='Görev: Koli elinde · E ile içinden ürün al ('+completed+'/3 raf)';
@@ -3987,8 +4093,13 @@ function updateShiftHud(){
   if(shiftState.stage==='checkout')task='Görev: Müşteri ürünlerini kasada tek tek okut, sonra para üstünü ver';
   if(shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 && !shiftState.carryingCrate && !shiftState.carryingBox)
     task=staffStockDeliveryPending?'Görev: Ödenmiş kargo siparişinin teslimatını bekle':'Görev: Personel odasındaki bilgisayardan ürün sipariş et';
-  document.getElementById('shift-task').textContent=task;
-  document.getElementById('fuel-status').textContent=forecourt?.status||'';
+  if(MOBILE_GPU_MODE)task=task.replace(/^Görev: /,'')
+    .replace('Personel odasındaki tedarik bilgisayarından koli sipariş et','Personel PC’sinden koli sipariş et')
+    .replace('Personel odasındaki bilgisayardan ürün sipariş et','Personel PC’sinden ürün sipariş et')
+    .replace('Koli elinde · E ile içinden ürün al','Koliden ürün al')
+    .replace('Müşteri ürünlerini kasada tek tek okut, sonra para üstünü ver','Ürünleri okut, para üstünü ver');
+  setShiftHudText('shift-task',task);
+  setShiftHudText('fuel-status',forecourt?.status||'');
 }
 function closeShiftPanel(){
   if(shiftState.panelMode)markPlayerNetworkAction('interact',0.26);
@@ -5007,7 +5118,8 @@ function applyTouchLook(dx,dy) {
 }
 function updateJoystick(event) {
   const rect=joystickRect||joystickElement.getBoundingClientRect();
-  const cx=rect.left+rect.width/2, cy=rect.top+rect.height/2, radius=48;
+  const cx=rect.left+rect.width/2, cy=rect.top+rect.height/2;
+  const radius=MOBILE_GPU_MODE?Math.max(24,rect.width*.32):48;
   let dx=event.clientX-cx, dy=event.clientY-cy;
   const length=Math.hypot(dx,dy);
   if(length>radius){dx=dx/length*radius;dy=dy/length*radius;}
@@ -5068,7 +5180,9 @@ document.getElementById('mobile-interact').addEventListener('pointerdown',event=
 const sprintButton=document.getElementById('mobile-sprint');
 function releaseSprint(){mobileSprint=false;sprintButton.classList.remove('pressed');}
 sprintButton.addEventListener('pointerdown',event=>{
-  event.preventDefault();mobileSprint=true;sprintButton.classList.add('pressed');
+  event.preventDefault();if(!gameActive)return;
+  mobileSprint=true;sprintButton.classList.add('pressed');
+  sprintButton.setPointerCapture?.(event.pointerId);
 });
 sprintButton.addEventListener('pointerup',releaseSprint);
 sprintButton.addEventListener('pointercancel',releaseSprint);
@@ -5089,7 +5203,11 @@ crouchButton.addEventListener('pointerup',releaseCrouch);
 crouchButton.addEventListener('pointercancel',releaseCrouch);
 crouchButton.addEventListener('lostpointercapture',releaseCrouch);
 document.getElementById('mobile-menu').addEventListener('pointerdown',event=>{
-  event.preventDefault();gameActive=false;shiftHudElement.style.display='none';closeShiftPanel();showMobileControls(false);
+  event.preventDefault();
+  if(MOBILE_GPU_MODE&&staffMonitorZoomActive){exitStaffMonitorZoom(true);return;}
+  if(MOBILE_GPU_MODE&&posZoomActive){exitPhysicalPosZoom(true);return;}
+  if(MOBILE_GPU_MODE&&shiftState.panelMode){closeShiftPanel();return;}
+  gameActive=false;shiftHudElement.style.display='none';closeShiftPanel();showMobileControls(false);
   playButton.textContent=online.peer?'OYUNA DÖN':'TEK OYUNCULU OYNA';
   startScreen.style.display='grid';
 });
@@ -7046,22 +7164,45 @@ document.addEventListener('visibilitychange',()=>{
 });
 
 const clock=new THREE.Clock();
-let mobileQualityElapsed=0,mobileQualityFrames=0,mobileQualityFrameTime=0;
-function updateMobileRenderQuality(delta){
+let mobileQualityElapsed=0,mobileQualityFrames=0;
+const mobileFrameState={next:NaN,last:NaN,interval:0};
+function nextMobileFrame(timestamp,state,interval){
+  // Align the budget to real timestamps so 60/90/120 Hz screens don't drift
+  // into a lower divisor, and use elapsed time rather than discarded RAF ticks.
+  if(state.interval!==interval||!Number.isFinite(state.next)){
+    state.interval=interval;state.last=timestamp;state.next=timestamp+interval;
+    return interval/1000;
+  }
+  if(timestamp+0.8<state.next)return 0;
+  const delta=(timestamp-state.last)/1000;
+  state.last=timestamp;
+  state.next+=interval;
+  if(state.next<timestamp+interval*.25)state.next=timestamp+interval;
+  return delta;
+}
+function nextMobilePixelRatio(current,ceiling,secondsPerFrame){
+  if(secondsPerFrame>.043)return Math.max(.50,current-.12);
+  if(secondsPerFrame>.037)return Math.max(.50,current-.06);
+  if(secondsPerFrame<.035)return Math.min(ceiling,current+.025);
+  return current;
+}
+function updateMobileRenderQuality(frameTime){
   if(!MOBILE_GPU_MODE)return;
-  mobileQualityElapsed+=delta;mobileQualityFrames++;mobileQualityFrameTime+=delta;
-  if(mobileQualityElapsed<1.8)return;
-  const average=mobileQualityFrameTime/Math.max(1,mobileQualityFrames);
-  let next=mobileCurrentPixelRatio;
-  if(average>0.030)next=Math.max(0.62,mobileCurrentPixelRatio-0.12);
-  else if(average>0.024)next=Math.max(0.62,mobileCurrentPixelRatio-0.07);
-  else if(average<0.018)next=Math.min(mobileBasePixelRatio,mobileCurrentPixelRatio+0.04);
-  if(Math.abs(next-mobileCurrentPixelRatio)>0.015){
+  mobileQualityElapsed+=Math.min(frameTime,.125);mobileQualityFrames++;
+  if(mobileQualityElapsed<2.2)return;
+  const next=nextMobilePixelRatio(mobileCurrentPixelRatio,mobileBasePixelRatio,mobileQualityElapsed/mobileQualityFrames);
+  if(Math.abs(next-mobileCurrentPixelRatio)>.015){
     mobileCurrentPixelRatio=next;
     renderer.setPixelRatio(mobileCurrentPixelRatio);
     renderer.setSize(innerWidth,innerHeight,false);
   }
-  mobileQualityElapsed=0;mobileQualityFrames=0;mobileQualityFrameTime=0;
+  mobileQualityElapsed=0;mobileQualityFrames=0;
+}
+function renderCharacterPreview(delta){
+  if(!characterPreviewRenderer||!characterPreviewScene)return;
+  if(characterPreviewMixer)characterPreviewMixer.update(delta);
+  if(characterPreviewModel)characterPreviewModel.rotation.y+=delta*.12;
+  characterPreviewRenderer.render(characterPreviewScene,characterPreviewCamera);
 }
 // Shared state used by the first-person head-bob and recorded footstep cadence.
 let footstepDistance=0;
@@ -7138,16 +7279,29 @@ function updatePlayerRig(delta,moving,sprinting) {
   setPlayerAnimation(moving?(sprinting?'run':'walk'):'idle');
   playerRig.mixer.update(delta);
 }
-function animate() {
+function animate(timestamp=performance.now()) {
   requestAnimationFrame(animate);
-  if(document.hidden){clock.getDelta();return;}
-  const frameTime=clock.getDelta();
-  const delta=Math.min(frameTime,0.05);
-  updateMobileRenderQuality(delta);
+  if(document.hidden){
+    clock.getDelta();mobileFrameState.next=NaN;
+    return;
+  }
+  let frameTime=clock.getDelta();
+  const mobileLandscape=!MOBILE_GPU_MODE||innerWidth>=innerHeight;
+  if(MOBILE_GPU_MODE){
+    const mobilePlaying=gameActive&&mobileLandscape;
+    frameTime=nextMobileFrame(timestamp,mobileFrameState,1000/(mobilePlaying?30:15));
+    if(frameTime<=0)return;
+    if(!mobilePlaying&&!online.peer){
+      if(!gameActive)renderCharacterPreview(Math.min(frameTime,.075));
+      return; // Menu and rotate overlay do not redraw the hidden game world.
+    }
+    if(mobilePlaying)updateMobileRenderQuality(frameTime);
+  }
+  const delta=Math.min(frameTime,MOBILE_GPU_MODE ? .075 : .05);
   if(gameActive && forecourt?.driving){
     forecourt.updateDrive(Math.min(frameTime,.25),camera.aspect);
     if(forecourt.driving){
-      renderer.render(scene,forecourt.camera);
+      if(mobileLandscape)renderer.render(scene,forecourt.camera);
       return;
     }
   }
@@ -7186,8 +7340,9 @@ function animate() {
 
     const interactionText=staffMonitorZoomActive?'[ ESC ] SANDALYEDEN KALK / TEDARİK SİTESİNDEN ÇIK':(posZoomActive?'[ ESC ] POS YAKIN GÖRÜNÜMÜNDEN ÇIK':currentInteractionPrompt());
     document.getElementById('mobile-interact').classList.toggle('pressed',Boolean(interactionText));
-    prompt.textContent=interactionText;
-    prompt.style.display=interactionText?'block':'none';
+    const label=MOBILE_GPU_MODE?useMobilePrompt(interactionText):interactionText;
+    if(!MOBILE_GPU_MODE||prompt.textContent!==label)prompt.textContent=label;
+    prompt.style.display=label?'block':'none';
     updateSlidingDoor(delta);
     updateStaffRoomDoor(delta);
     updateStaffGarageDoor(delta);
@@ -7237,17 +7392,13 @@ function animate() {
     updateFirstPersonCamera(delta,frameMoving,frameSprinting);
   }
   updateFirstPersonInventoryAnimation(delta);
-  if(!gameActive && characterPreviewRenderer && characterPreviewScene){
-    if(characterPreviewMixer)characterPreviewMixer.update(delta);
-    if(characterPreviewModel)characterPreviewModel.rotation.y+=delta*0.12;
-    characterPreviewRenderer.render(characterPreviewScene,characterPreviewCamera);
-  }
+  if(!gameActive)renderCharacterPreview(delta);
   for(const entry of animatedMixers)entry.mixer.update(delta);
   applyStaffCourierPose();
   updateCustomerCarriedBags();
   sendOnlineState(performance.now());
   smoothRemotePlayers(delta);
-  renderer.render(scene,camera);
+  if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape))renderer.render(scene,camera);
 }
 animate();
 
