@@ -1,14 +1,14 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=traffic-voice2';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=scripted1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=cockpit2';
 import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=steering3';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines,freshFuelConversation} from './fuel-service.mjs?v=fuel-dialogue1';
-import {createFuelCustomerCar,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=fuel-dialogue1';
+import {createFuelCustomerCar,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=emergency1';
 
-import {playNpcDialogue} from './assets/station-scenery/npc-dialogue.mjs?v=2';
+import {playNpcDialogue} from './assets/station-scenery/npc-dialogue.mjs?v=scripted1';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
@@ -333,7 +333,7 @@ function createMobileRadioMedia(){
   }catch{return null;}
 }
 
-export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, pumpWorkerManual=()=>false, trafficAudio=()=>null, trafficListener=()=>null, getPlayerCarOccupant=()=>null, clonePlayerCarOccupant=()=>null, mobile=false}) {
+export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, trafficAudio=()=>null, trafficListener=()=>null, makeCrashDriver=()=>null, setCrashDriverAnimation=()=>{}, getPlayerCarOccupant=()=>null, clonePlayerCarOccupant=()=>null, mobile=false}) {
   const items = new Map(layout.items.map(item => [item.id,item]));
   const at = id => new THREE.Vector3().fromArray(items.get(id).position);
   const bay = at('bay-patio-0'), adjacent = at('bay-patio-1');
@@ -440,7 +440,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   const redCar=createRedCar({x:owner.position.x,z:owner.position.z,yaw:owner.rotation.y});
   const traffic=createStationTraffic({THREE,root,models,plan:highway,collisionBoxes,
     makeVisitor:()=>createFuelCustomerCar(THREE,{getCharacters:getFuelCharacters}),
-    getAudioContext:trafficAudio,getListener:trafficListener,
+    getAudioContext:trafficAudio,getListener:trafficListener,makeCrashDriver,setCrashDriverAnimation,
     isBlocked:(_car,x,z)=>{
       if(!redCar.ready)return false;
       const p=redCar.pose,b=redCarExtent(p.yaw);
@@ -797,7 +797,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     // Let the arriving car use an open pump immediately. When there is an
     // active sale, the trailing customer stays safely clear of the lanes.
     if(waiting)sale.time=Math.max(sale.time,11);
-    const workerAction=pumpWorkerManual()&&!sale.operator?null:tickPumpWorker(sale,getPumpWorkers());
+    const workerAction=tickPumpWorker(sale,getPumpWorkers());
     const events=tickCustomerFuel(sale,dt,Math.random,last=>waiting&&nextCustomerPump(pumpOrder,last,id=>{
       const stop=fuelStops.get(id),pose=redCar.pose;
       const extent=redCarExtent(pose.yaw);
@@ -928,6 +928,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     },
     get saleId(){return sale.id;},
     get pumpLabel(){return currentStop.label;},
+    trafficRageHit:()=>traffic.rageHit(),
+    lateTrafficPose:()=>traffic.latePose?.(),
     get status(){
       let text='';
       if(isPumpWorker(sale.operator)&&sale.phase!=='filling'&&docked())text='Pompa '+currentStop.label+' · Pompacı görevde';
@@ -936,20 +938,6 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       else if(sale.phase==='filled')text='Pompa '+currentStop.label+' · Tabancayı geri as';
       const count=traffic.queueCount;
       return text+(count?(text?' · ':'')+'Yakıt sırasında '+count+' araç':'');
-    },
-    voiceWorkerOrder(pumpId){
-      if(!getPumpWorkers()?.[pumpId])return null;
-      if(sale.pumpId!==pumpId||sale.phase!=='waiting'||sale.windowAge<.40)return null;
-      return {id:sale.id,pumpId,litres:sale.request,busy:!!sale.operator};
-    },
-    voiceWorkerServe(task){
-      const active=this.voiceWorkerOrder(task.pumpId);
-      if(!active||active.id!==task.id||active.litres!==task.litres||active.busy||sale.nozzle!=='rack')return false;
-      const actor=pumpWorkerActor(task.pumpId);
-      if(!actor)return false;
-      if(!sale.orderKnown&&customerFuelAction(sale,{id:sale.id,actor,action:'talk',location:'window'})!=='ok')return false;
-      if(customerFuelAction(sale,{id:sale.id,actor,action:'take',location:'rack'})!=='ok')return false;
-      startFuelConversation(sale,'order',voiceSession);renderSale();return true;
     },
     interaction,act,updateServiceVisual,hitFuelDriver,
     flashlightActors(){

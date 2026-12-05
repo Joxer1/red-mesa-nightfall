@@ -65,7 +65,7 @@ export function flashlightThumbRings(side='left',press=0){
 // A low-poly, anatomically tapered hand, with wrist bevel, metacarpal ridge,
 // unequal finger lengths, bent phalanges, and an opposed/mirrored thumb.
 export function firstPersonHandData(side='right',pose='open',press=0){
-  const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight';
+  const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight',tap=pose==='tap';
   const position=[], color=[], index=[];
   function point(v,light){
     const id=position.length/3;position.push(...v);color.push(light,light*.993,light*.982);return id;
@@ -121,7 +121,18 @@ export function firstPersonHandData(side='right',pose='open',press=0){
         [x,-.018,-.122,radius*.87,thick*.97,.94],
         [x,-.029,-.100,radius*.62,thick*.71,.91]
       ],7);
-    }else if(clasp){
+    }else if(tap&&i===0){
+      // Pointing is another pose of the same anatomical hand and its existing
+      // index length. The other digits use the existing cylinder-grip curl.
+      shell([
+        [x,0,z+.016,radius,thick,.95],
+        [x,-.003,z-.018,radius*.96,thick*.97,.98],
+        [x,-.005,z-length*.46,radius*.87,thick*.90,1],
+        [x,-.006,z-length*.70,radius*.76,thick*.81,.97],
+        [x,-.006,z-length*.91,radius*.55,thick*.68,.95],
+        [x,-.006,z-length,radius*.19,thick*.24,.94]
+      ],7);
+    }else if(clasp||tap){
       shell([
         [x,0,z+.016,radius,thick,.95],
         [x+spread*.18,-.009,z-.018,radius*.96,thick*.97,.98],

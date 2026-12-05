@@ -1,0 +1,26 @@
+Son Çıkış road emergency sequence — asset credits
+
+Emergency ambulance: Kenney, Car Kit 3.1, ambulance.glb, unmodified original model.
+Author's release: https://opengameart.org/content/car-kit
+Original archive: https://opengameart.org/sites/default/files/kenney_car-kit_3.1.zip
+License: CC0 1.0; see EMERGENCY-KENNEY-CAR-LICENSE.txt.
+
+Fictional toy-like blaster prop: Kenney, Blaster Kit 2.1, blaster-h.glb, unmodified original model.
+Author's release: https://opengameart.org/content/blaster-kit
+Original archive: https://opengameart.org/sites/default/files/kenney_blaster-kit_2.1.zip
+License: CC0 1.0; see EMERGENCY-KENNEY-BLASTER-LICENSE.txt.
+
+EMS character models and rigs: Poly Molly, Paramedic and Paramedic (woman).
+https://polymolly.dev/characters/paramedic
+https://polymolly.dev/characters/paramedic-f
+Poly Molly Free License: https://polymolly.dev/license
+Integrated as part of the finished game, not as a standalone model pack.
+Fallbacks, if an EMS rig is not loaded, are already credited game character rigs.
+
+Turkish male/female driver line and female medic line: authors' written
+fictional dialogue, rendered offline using Enpe AI TTS v1 Turbo6
+(Apache-2.0, https://huggingface.co/Enpeai/enpe-ai-tts).
+Model attributions: Antalia Voice Corpus, Alania TR 250h CC BY 4.0 subset,
+Charactr Vocos (MIT), and normalizer-tr (Apache-2.0). No recordings of players.
+
+Siren and two pop cues are original synthetic game effects, not field recordings.

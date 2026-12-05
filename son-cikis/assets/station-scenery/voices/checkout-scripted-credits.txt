@@ -1,0 +1,15 @@
+Original Turkish dialogue for Son Çıkış. All in-game clips are synthetic character voices; no live service or voice model is included in the game.
+Generated offline with Enpe AI TTS v1 Turbo6 (Apache-2.0), using its built-in synthetic male and female speaker presets.
+Model and required attribution: https://huggingface.co/Enpeai/enpe-ai-tts
+Training sources as credited by the publisher:
+- Antalia Voice Corpus (CC BY 4.0), https://huggingface.co/datasets/cloud0day3/antalia-voice-corpus
+- Alania TR 250h 24k, CC BY subset (CC BY 4.0), https://huggingface.co/datasets/alperiox/alania-tr-250h-24k
+Model vocoder: Vocos, Charactr (MIT), https://huggingface.co/charactr/vocos-mel-24khz
+Turkish normalization acknowledged by the publisher: normalizer-tr, Erdem Tuna (Apache-2.0).
+Edited for levels and short silence; encoded as local mono MP3 audio sprite banks.
+
+Checkout-scripted banks contain original, fictional Turkish lines authored for
+Son Çıkış and recorded offline with four built-in synthetic speaker presets:
+shopper f=kadin_4, shopper m=erkek_2; cashier f=kadin_1, cashier m=erkek_4.
+No person was recorded or cloned. See tools/checkout-scripted-turkish.json
+for the script and tools/generate-checkout-scripted-audio.py for authoring.
