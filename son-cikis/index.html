@@ -6727,7 +6727,10 @@ function applyLocalFirstPersonBodyMask(){
   avatar.visible=true;
   // Keys use the same normalized form as bodyMeshes (punctuation removed).
   const hiddenFirstPersonParts=[
-    'head','neck',
+    // The upper torso sits directly underneath the eye camera. Hide those
+    // mesh sections in first person to prevent the chest filling the screen;
+    // keep pelvis, trousers, legs and feet visible when looking down.
+    'head','neck','spine','chest','upperchest',
     'upperarml','upperarmr',
     'lowerarml','lowerarmr',
     'handl','handr'
