@@ -1,3 +1,4 @@
+import {remoteStockPose,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT} from "../son-cikis/stock-animation.mjs";
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
@@ -13,7 +14,7 @@ function gestures(){
   class Vector3 {constructor(x,y,z){ Object.assign(this,{x,y,z}); }}
   return runInNewContext(production('acceptRemoteAction')+'\n'+
     production('updateRemoteActionProgress')+'\n({acceptRemoteAction,updateRemoteActionProgress})',
-    {THREE:{Vector3,MathUtils:{clamp:(v,l,h)=>Math.max(l,Math.min(h,v))}}});
+    {STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT,THREE:{Vector3,MathUtils:{clamp:(v,l,h)=>Math.max(l,Math.min(h,v))}}});
 }
 test('delayed packets cannot rewind a reach or restore a released item',()=>{
   const {acceptRemoteAction,updateRemoteActionProgress}=gestures(),remote={};
@@ -73,4 +74,69 @@ test('a rejected shelf placement restores the original held product',()=>{
   assert.equal(hands.queuedE,0);
   assert.ok(product.visible);
   assert.ok(state.carryingBox);
+});
+
+test('host preserves the animated shelf slot if it is still free',()=>{
+  const choose=runInNewContext('('+production('nextAvailableShelfSlot')+')',{
+    PRODUCTS_PER_SHELF:6,thiefReservedSlot:(_s,slot)=>slot===3,customerShelfSlotReserved:()=>false
+  });
+  const shelf={generatedProducts:[{userData:{sharedShelfSlot:2}}]};
+  assert.equal(choose(shelf,4),4);
+  assert.equal(choose(shelf,2),0);
+  assert.equal(choose(shelf,3),0);
+  assert.equal(choose(shelf,'4'),0);
+});
+
+test('a late pending packet cannot undo an accepted handoff or its shelf slot',()=>{
+  const {acceptRemoteAction}=gestures(),remote={};
+  const place={token:1,type:'place-product',duration:.48,productKind:'product-bottle'};
+  acceptRemoteAction(remote,{...place,progress:0,handoff:'waiting',targetWorld:{x:0,y:1,z:0}},1000);
+  acceptRemoteAction(remote,{...place,progress:.66,handoff:'done',targetWorld:{x:.3,y:1,z:0}},1330);
+  acceptRemoteAction(remote,{...place,progress:.5,handoff:'waiting',targetWorld:{x:0,y:1,z:0}},1340);
+  assert.equal(remote.action.handoff,'done');
+  assert.equal(remote.action.productKind,'product-bottle');
+  assert.equal(remote.action.targetWorld.x,.3);
+});
+
+test('the same item is transferred at the reach, not at an early state packet',()=>{
+  const take={type:'take-product',handoff:'done'},place={type:'place-product',handoff:'done'};
+  assert.equal(remoteStockPose(take,STOCK_TAKE_CONTACT-.01,true).holding,false);
+  assert.equal(remoteStockPose(take,STOCK_TAKE_CONTACT,false).holding,true);
+  assert.equal(remoteStockPose(place,STOCK_PLACE_CONTACT-.01,false).holding,true);
+  assert.equal(remoteStockPose(place,STOCK_PLACE_CONTACT,true).holding,false);
+  assert.equal(remoteStockPose(place,STOCK_PLACE_CONTACT,true).reach,1);
+});
+
+test('waiting or rejected placement does not flicker the held item',()=>{
+  for(const handoff of ['waiting','failed']){
+    const place={type:'place-product',handoff};
+    for(const t of [0,.3,STOCK_PLACE_CONTACT,.8,1]){
+      const frame=remoteStockPose(place,t,true);
+      assert.equal(frame.holding,true);
+      assert.equal(frame.handoffMix,0);
+    }
+  }
+  assert.equal(remoteStockPose({type:'take-product',handoff:'waiting'},.9,false).holding,false);
+});
+
+test('starting a product reach does not interrupt the separate carton lift',()=>{
+  const {acceptRemoteAction}=gestures(),remote={};
+  acceptRemoteAction(remote,{token:5,type:'lift-crate',duration:.48,progress:.1},1000);
+  acceptRemoteAction(remote,{token:6,type:'take-product',duration:.36,progress:.1},1090);
+  assert.equal(remote.action.type,'take-product');
+  assert.equal(remote.stockCartonLift.startedAt,952);
+  assert.equal(remote.stockCartonLift.duration,.48);
+});
+
+test('a slow client does not finish the shelf reach before its handoff',()=>{
+  const {acceptRemoteAction,updateRemoteActionProgress}=gestures(),remote={};
+  const place={token:1,type:'place-product',duration:.48,handoff:'waiting'};
+  acceptRemoteAction(remote,{...place,progress:.23},1000);
+  updateRemoteActionProgress(remote,1400);
+  assert.ok(remote.actionProgress>.23&&remote.actionProgress<STOCK_PLACE_CONTACT);
+  acceptRemoteAction(remote,{...place,progress:.65,handoff:'done'},1420);
+  assert.equal(remote.action.handoff,'done');
+  assert.ok(remote.actionProgress>=STOCK_PLACE_CONTACT);
+  updateRemoteActionProgress(remote,2050);
+  assert.equal(remote.action,null);
 });

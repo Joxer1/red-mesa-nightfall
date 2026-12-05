@@ -333,6 +333,7 @@ import {createForecourt} from './forecourt.js?v=visible-fuel-queue1';
 import {RED_CAR_SEATS,RED_CAR_TANK,createRedCarLook,redCarOffset,redCarSeatPosition,redCarExitPosition} from './player-car.mjs?v=2';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact} from './rig-contact.mjs?v=1';
+import {STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT,remoteStockPose,stockInventoryPhase} from './stock-animation.mjs';
 import {createPoliceDispatch,createPoliceResponseVisual,policeTransition,POLICE_TIMING} from './police-response.mjs?v=kenney-2';
 import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=1';
@@ -4275,6 +4276,8 @@ function getPlayerNetworkActionState(){
       token:inventory.networkToken||0,
       progress:THREE.MathUtils.clamp(inventory.elapsed/inventory.duration,0,1),
       duration:inventory.duration,
+      productKind:inventory.productKind,
+      handoff:inventory.handoff,
       targetWorld:inventory.targetWorld?{
         x:inventory.targetWorld.x,y:inventory.targetWorld.y,z:inventory.targetWorld.z
       }:null
@@ -4282,6 +4285,7 @@ function getPlayerNetworkActionState(){
   }
   const action=firstPersonHands.networkAction;
   if(!action)return null;
+  if(action.stockEnd)return performance.now()<action.stockEnd.until?action.stockEnd.packet:null;
   const elapsed=(performance.now()-action.startedAt)/1000;
   if(elapsed>=action.duration)return null;
   return {
@@ -4292,6 +4296,11 @@ function getPlayerNetworkActionState(){
     }:null,
     contactLocked:action.contactLocked===true
   };
+}
+function finishStockNetworkAction(action){
+  const network=firstPersonHands.networkAction;
+  if(network?.token!==action.networkToken)return;
+  network.stockEnd={packet:getPlayerNetworkActionState(),until:performance.now()+180};
 }
 const truckCargoId=parcel=>parcel?.userData?.truckCargoId||'';
 let pendingTruckCargo=null,truckCargoRequestSeq=0;
@@ -4519,6 +4528,7 @@ function pickUpStockBox(){
   const point=new THREE.Box3().setFromObject(item.mesh).getCenter(new THREE.Vector3());
   firstPersonHands.inventoryAction={
     type:'pickup',elapsed:0,duration:.36,committed:false,crate,crateItem:item,targetWorld:point,
+    productKind:item.kind,handoff:'waiting',
     networkToken:markPlayerNetworkAction('take-product',.36)
   };
 }
@@ -4713,20 +4723,25 @@ function placeProductOnShelfSlot(shelf,product,kind,slot){
   shelf.generatedProducts.push(product);
   return true;
 }
-function nextAvailableShelfSlot(shelf){
+function nextAvailableShelfSlot(shelf,preferred=-1){
   if(!shelf)return -1;
   const filled=new Set((shelf.generatedProducts||[]).map(
     (product,index)=>product.userData?.sharedShelfSlot??index
   ));
-  for(let slot=0;slot<PRODUCTS_PER_SHELF;slot++)if(!filled.has(slot)&&!thiefReservedSlot(shelf,slot)&&!customerShelfSlotReserved(shelf,slot))return slot;
+  const available=slot=>Number.isInteger(slot)&&slot>=0&&slot<PRODUCTS_PER_SHELF&&
+    !filled.has(slot)&&!thiefReservedSlot(shelf,slot)&&!customerShelfSlotReserved(shelf,slot);
+  if(available(preferred))return preferred;
+  for(let slot=0;slot<PRODUCTS_PER_SHELF;slot++)if(available(slot))return slot;
   return -1;
 }
 function placeCarriedBoxOnShelf(shelf){
   const product=playerRig.carriedProduct;
   const kind=playerRig.carriedProductKind;
   if(!product || !shelf)return false;
-  const slot=nextAvailableShelfSlot(shelf);
+  const action=firstPersonHands.inventoryAction;
+  const slot=nextAvailableShelfSlot(shelf,action?.slot);
   if(slot<0)return false;
+  if(action)action.targetWorld=getShelfProductWorldTarget(shelf,slot);
   if(isOnlineGuest()){
     if(firstPersonHands.pendingShelfPlacement)return false;
     const token=firstPersonHands.inventoryAction?.networkToken||0;
@@ -5319,11 +5334,23 @@ function finishRestockShelf(shelf){
   if(shiftState.stage==='ready' && !shiftState.customer)shiftState.nextCustomerAt=performance.now()+1400;
   return true;
 }
-function settleGuestShelfPlacement(token,accepted){
+function settleGuestShelfPlacement(token,accepted,target){
   const pending=firstPersonHands.pendingShelfPlacement;
   if(!pending || pending.token!==token)return;
   firstPersonHands.pendingShelfPlacement=null;
   if(pending.product!==playerRig.carriedProduct)return;
+  const hands=firstPersonHands,inventory=hands.inventoryAction,network=hands.networkAction;
+  const handoff=accepted?'done':'failed';
+  const actualTarget=accepted&&target&&[target.x,target.y,target.z].every(Number.isFinite)?target:null;
+  if(inventory?.networkToken===token){
+    inventory.handoff=handoff;
+    if(actualTarget)inventory.targetWorld=new THREE.Vector3(actualTarget.x,actualTarget.y,actualTarget.z);
+  }
+  if(network?.token===token&&network.stockEnd){
+    network.stockEnd.packet.handoff=handoff;
+    if(actualTarget)network.stockEnd.packet.targetWorld=actualTarget;
+    network.stockEnd.until=performance.now()+180;
+  }
   if(accepted){
     pending.product.parent?.remove(pending.product);
     playerRig.carriedProduct=null;
@@ -5369,7 +5396,8 @@ function restockShelf(shelf){
   if(slot<0)return;
   const targetWorld=getShelfProductWorldTarget(shelf,slot);
   firstPersonHands.inventoryAction={
-    type:'place',shelf,elapsed:0,duration:.48,committed:false,
+    type:'place',shelf,slot,elapsed:0,duration:.48,committed:false,
+    productKind:playerRig.carriedProductKind,handoff:'waiting',
     targetWorld:targetWorld?.clone()||null,
     networkToken:markPlayerNetworkAction('place-product',.48)
   };
@@ -5387,6 +5415,9 @@ function updateFirstPersonCartonPose(crate,hands,carryAmount,crouch){
   crate.rotation.set(THREE.MathUtils.lerp(-.12,-.10-.03*crouch,carryAmount),
     THREE.MathUtils.lerp(.10,.08,carryAmount),0);
   crate.updateWorldMatrix(true,false);
+}
+function remoteStockCrouch(remote){
+  return THREE.MathUtils.clamp(remote.crouchBlend||0,0,1)*(1-(remote.stockBend||0))+(remote.stockBend||0);
 }
 function remoteCartonHeight(crouch,lower){
   return Math.max(.19,1.02-.36*crouch-.70*lower);
@@ -5441,19 +5472,21 @@ function updateFirstPersonInventoryAnimation(delta){
         new THREE.Box3().setFromObject(action.crateItem.mesh).getCenter(action.targetWorld);
       const dip=action.targetWorld?camera.worldToLocal(action.targetWorld.clone()):new THREE.Vector3(-.43,-.27,-1.23);
       dip.z+=.105;
-      const reach=contactWindow(t,.48,.065);
+      const reach=contactWindow(t,STOCK_TAKE_CONTACT,.065);
       rightTarget.lerpVectors(rightHold,dip,reach);
       rightRotation=THREE.MathUtils.lerp(0.02,0.52,reach);
-      if(t>=.48&&!action.committed && playerRig.carriedProduct){
+      if(t>=STOCK_TAKE_CONTACT&&!action.committed && playerRig.carriedProduct){
         action.committed=true;
         const index=action.crate.items.indexOf(action.crateItem);
         if(index>=0)action.crate.items.splice(index,1);
         action.crateItem.mesh.parent?.remove(action.crateItem.mesh);
         playerRig.carriedProduct.visible=true;
+        action.handoff='done';
         playGameSound('pickup');
       }
       if(t>=1){
         shiftState.carryingBox=true;
+        finishStockNetworkAction(action);
         hands.inventoryAction=null;
         updateShiftHud();
         interactionToastText=playerRig.carriedCrateData?.items.length===0
@@ -5462,18 +5495,22 @@ function updateFirstPersonInventoryAnimation(delta){
         interactionToastUntil=performance.now()+1700;
       }
     }else if(action.type==='place'){
-      const reach=contactWindow(t,.62,.045);
+      const reach=contactWindow(t,STOCK_PLACE_CONTACT,.045);
       const shelfReach=action.targetWorld?camera.worldToLocal(action.targetWorld.clone()):new THREE.Vector3(.06,-.22,-1.42);
       shelfReach.z+=.105;
       if(shelfReach.z>-.25)shelfReach.z=-.25; // keep the hand in front of the view plane
       shelfReach.clampLength(.3,2.35);
       rightTarget.lerpVectors(rightHold,shelfReach,reach);
       rightRotation=THREE.MathUtils.lerp(-0.14,0.38,reach);
-      if(t>=0.62 && !action.committed){
+      if(t>=STOCK_PLACE_CONTACT && !action.committed){
         action.committed=true;
-        finishRestockShelf(action.shelf);
+        const placed=finishRestockShelf(action.shelf);
+        action.handoff=!placed?'failed':hands.pendingShelfPlacement?'waiting':'done';
       }
-      if(t>=1)hands.inventoryAction=null;
+      if(t>=1){
+        finishStockNetworkAction(action);
+        hands.inventoryAction=null;
+      }
     }
   }
 
@@ -5498,9 +5535,9 @@ function updateFirstPersonInventoryAnimation(delta){
 
   if(hands.rightArm){
     const reachT=action?.type==='pickup'
-      ?contactWindow(action.elapsed/action.duration,.48,.065)
+      ?contactWindow(action.elapsed/action.duration,STOCK_TAKE_CONTACT,.065)
       :action?.type==='place'
-        ?contactWindow(action.elapsed/action.duration,.62,.045)
+        ?contactWindow(action.elapsed/action.duration,STOCK_PLACE_CONTACT,.045)
         :0;
     const armTarget=new THREE.Vector3(
       0.48-0.14*reachT-.13*(punch?.strike||0),
@@ -8742,7 +8779,8 @@ function localPlayerState() {
     carryingCrate:Boolean(shiftState.carryingCrate),carriedCrateId:playerRig.carriedCrateData?.id||null,
     shiftCrate:isOnlineGuest()&&playerRig.carriedCrateData?{id:playerRig.carriedCrateData.id,
       kind:playerRig.carriedCrateData.kind,items:playerRig.carriedCrateData.items.map(item=>item.kind)}:null,
-    carryingProduct:Boolean(shiftState.carryingBox&&!firstPersonHands.pendingShelfPlacement)||thiefCarryLocal(),
+    // A guest still owns the product until the host confirms shelf placement.
+    carryingProduct:Boolean(shiftState.carryingBox||playerRig.carriedProduct?.visible)||thiefCarryLocal(),
     carriedProductKind:playerRig.carriedProductKind||(thiefCarryLocal()?stolenItem.kind:null),
     crouching:crouchBlend>0.45,
     action:getPlayerNetworkActionState()
@@ -8964,7 +9002,7 @@ function updateRemoteFootwearGrounding(remote){
   remote.avatar.position.y=remote.footwearBaseY;
   remote.avatar.updateWorldMatrix(true,true);
   const scratch=remoteFootGrounding;
-  const crouch=remote.seated?0:Math.max(0,Math.min(1,remote.crouchBlend||0));
+  const crouch=remote.seated?0:Math.max(0,Math.min(1,remote.renderCrouch??remote.crouchBlend??0));
   for(const {shoe,bindPosition,bindRotation} of remote.footwear){
     if(!shoe||!bindRotation)continue;
     shoe.position.copy(bindPosition);
@@ -9150,23 +9188,27 @@ function syncRemoteHeldItems(remote){
     const dropProgress=remote.action &&
       (remote.action.type==='drop-crate'||remote.action.type==='trash-crate')
       ?THREE.MathUtils.clamp(remote.actionProgress,0,1):0;
-    const liftProgress=remote.action?.type==='lift-crate'?remote.actionProgress:1;
-    const raise=1-liftProgress*liftProgress*(3-2*liftProgress);
-    const dropEase=Math.max(raise,dropProgress*dropProgress*(3-2*dropProgress));
-    const brace=remote.seated?0:THREE.MathUtils.clamp(remote.crouchBlend||0,0,1);
+    // Lifting the carton is a separate motion from the right-hand gesture.
+    // A quick next press must not raise the carton instantly.
+    const lift=remote.stockCartonLift;
+    const liftProgress=lift?THREE.MathUtils.clamp((performance.now()-lift.startedAt)/(lift.duration*1000),0,1):1;
+    remote.stockLiftProgress=liftProgress;
+    if(liftProgress>=1)remote.stockCartonLift=null;
+    const dropEase=Math.max(1-easeContact(liftProgress),easeContact(dropProgress));
+    const brace=remote.seated?0:remoteStockCrouch(remote);
     remote.carryCrateVisual.position.set(
       0,remoteCartonHeight(brace,dropEase),-.36-.13*brace-.18*dropEase
     );
     remote.carryCrateVisual.rotation.x=-.06-.035*brace+.10*dropEase;
   }
-  const productKind=remote.carriedProductKind||'product-box';
+  const stock=remoteStockPose(remote.action,remote.actionProgress,remote.carryingProduct);
+  const productKind=stock.holding&&isStoreProduct(remote.action?.productKind)
+    ?remote.action.productKind:remote.carriedProductKind||'product-box';
   if(remote.heldProduct&&remote.heldProduct.userData.heldKind!==productKind){
     disposeRemoteHeldItem(remote.heldProduct,false);
     remote.heldProduct=null;
   }
-  const productPulledOut=remote.action?.type==='take-product' && remote.actionProgress>=0.48;
-  const showProduct=Boolean((remote.carryingProduct||productPulledOut) && remote.characterId &&
-    !(remote.action?.type==='place-product' && remote.actionProgress>=0.62));
+  const showProduct=Boolean(stock.holding&&remote.characterId);
   const source=activeModels?.get(baseProductKind(productKind));
   if(showProduct && !remote.heldProduct && source){
     const product=cloneStockProduct(source,productKind);
@@ -9174,16 +9216,16 @@ function syncRemoteHeldItems(remote){
     product.userData.heldKind=productKind;
     product.scale.setScalar(baseProductKind(productKind)==='product-bottle'?0.34:baseProductKind(productKind)==='product-box'?0.40:0.36);
     product.traverse(node=>{if(node.isMesh||node.isSkinnedMesh){node.castShadow=true;node.receiveShadow=true;}});
-    const hand=remote.bones?.rightHand;
-    if(hand){
-      hand.add(product);
-      product.position.set(0,-0.025,-0.105);
-      product.rotation.set(0,0,0);
-    }else{
-      remote.group.add(product);
-      product.position.set(0.30,0.98,-0.50);
-    }
-    remote.heldProduct=product;
+    // Mount the centered prop in world-sized player space, not in the
+    // differently scaled wrist coordinate system of each character rig.
+    const grip=new THREE.Group();
+    grip.name=product.name;
+    grip.userData.heldKind=productKind;
+    product.position.sub(new THREE.Box3().setFromObject(product).getCenter(new THREE.Vector3()));
+    grip.add(product);
+    remote.group.add(grip);
+    grip.position.set(.30,.98,-.50);
+    remote.heldProduct=grip;
   }else if(!showProduct && remote.heldProduct){
     disposeRemoteHeldItem(remote.heldProduct,false);
     remote.heldProduct=null;
@@ -9506,7 +9548,7 @@ function applyRemotePlayerPose(remote){
   const action=remote.action;
   const progress=remote.actionProgress||0;
   const seated=remote.seated?THREE.MathUtils.clamp(remote.seatBlend||0,0,1):0;
-  const crouch=remote.seated?0:THREE.MathUtils.clamp(remote.crouchBlend||0,0,1);
+  const crouch=remote.seated?0:remoteStockCrouch(remote);
   const activity=remote.activity||'standing';
   const carrying=Boolean(remote.carryingCrate);
   const holdingProduct=Boolean(remote.carryingProduct);
@@ -9607,18 +9649,6 @@ function applyRemotePlayerPose(remote){
     overlay('rightArm',0,0.22,0.10,0.7);
     overlay('rightForeArm',0,0.14,0,0.65);
   }
-  if(!remote.seated&&remote.carryCrateVisual){
-    const letGo=action&&['drop-crate','trash-crate'].includes(action.type)?1-easeContact(progress/.68):1;
-    const engage=action?.type==='lift-crate'?easeContact(progress/.47):1;
-    const activeRight=holdingProduct||['take-product','place-product','scan-product'].includes(action?.type);
-    // The left hand keeps the box supported; when crouched the free right
-    // hand braces the opposite side without stealing the shelf action.
-    setRemoteContactArm(remote,'left',cartonContactGrip(remote.carryCrateVisual,-1),letGo*engage,.15);
-    if(!activeRight){
-      const brace=action?.type==='lift-crate'?Math.max(.76*crouch,contactWindow(progress,.44,.12)):crouch;
-      setRemoteContactArm(remote,'right',cartonContactGrip(remote.carryCrateVisual,1),brace*letGo);
-    }
-  }
   if(action?.type==='punch'&&!carrying&&!holdingProduct&&remote.bones.rightArm){
     const {windup,strike}=punchEnvelope(progress);
     overlay('spine1',-.12*strike,.20*strike-.12*windup,0);
@@ -9638,27 +9668,49 @@ function applyRemotePlayerPose(remote){
       Math.max(strike,windup*.85),actual?.isVector3 ? .62 : 0);
 
   }
-  const take=action?.type==='take-product'?contactWindow(progress,.48,.065):0;
-  const place=action?.type==='place-product'?Math.sin(progress*Math.PI):0;
   const scan=action?.type==='scan-product'?Math.sin(progress*Math.PI):0;
-  if(take&&remote.carryCrateVisual){
-    const target=remote.carryCrateVisual.localToWorld(new THREE.Vector3(-.13,.25,.035));
-    setRemoteContactArm(remote,'right',target,take,.25);
-  }
   if(scan){
     overlay('rightArm',0,0.20*scan,0.06*scan,scan);
     overlay('rightForeArm',0,0.14*scan,-0.03*scan,scan);
   }
-  if(place>0.001 && action?.targetWorld){
-    const reach=contactWindow(progress,.62,.045);
-    const target=action.targetWorld.clone();
-    const near=remote.group.position.clone().sub(target);near.y=0;
-    if(near.lengthSq()>1e-6)target.addScaledVector(near.normalize(),.08);
-    setRemoteContactArm(remote,'right',target,reach,.52);
-  }
   if(flashlightWeight>0.001 && !carrying)
     applyRemoteFlashlightPose(remote,flashlightWeight);
   remote.lastRemotePose=activity;
+}
+function applyRemoteStockContact(remote,delta){
+  if(remote.seated||!remote.bones)return;
+  const carton=remote.carryCrateVisual,action=remote.action,progress=remote.actionProgress;
+  const pose=remoteStockPose(action,progress,remote.carryingProduct);
+  if(!carton&&!pose.place){
+    remote.stockHandBlend=0;
+    return;
+  }
+  const drop=action&&['drop-crate','trash-crate'].includes(action.type)?1-easeContact(progress/.68):1;
+  const lift=carton?easeContact((remote.stockLiftProgress??1)/.47):1;
+  const grip=drop*lift;
+  const freeRight=!action||['take-product','place-product','lift-crate','drop-crate','trash-crate'].includes(action.type);
+  const target=remote.group.localToWorld(new THREE.Vector3(.26,1.12-.34*remoteStockCrouch(remote),-.51));
+  const productHold=pose.take?pose.handoffMix:pose.place?1-pose.handoffMix:Number(pose.holding);
+  const holdGoal=carton?cartonContactGrip(carton,1).lerp(target,productHold):target;
+  let reach=0,reachTarget=null;
+  if(pose.take&&carton){
+    reach=pose.reach;
+    reachTarget=carton.localToWorld(new THREE.Vector3(.15,.40,.035));
+  }else if(pose.place&&action.targetWorld){
+    reach=pose.reach;
+    reachTarget=action.targetWorld.clone();
+    const towardsPlayer=remote.group.getWorldPosition(new THREE.Vector3()).sub(reachTarget);towardsPlayer.y=0;
+    if(towardsPlayer.lengthSq()>1e-6)reachTarget.addScaledVector(towardsPlayer.normalize(),.07);
+  }
+  const desired=freeRight?(carton?grip:Number(pose.holding)):0;
+  remote.stockHandBlend=THREE.MathUtils.lerp(remote.stockHandBlend||0,desired,1-Math.exp(-delta*20));
+  if(freeRight){
+    if(reachTarget)holdGoal.lerp(reachTarget,reach);
+    setRemoteContactArm(remote,'right',holdGoal,Math.max(remote.stockHandBlend,reach),pose.place ? .32*reach : 0);
+  }
+  // Grounding and the shelf reach can move the torso. Solve the supporting
+  // arm last so those changes cannot pull the left hand off the carton.
+  if(carton)setRemoteContactArm(remote,'left',cartonContactGrip(carton,-1),grip);
 }
 function setRemotePlayerAnimation(remote,name){
   if(!remote?.mixer)return;
@@ -9759,22 +9811,47 @@ function acceptRemoteAction(remote,packet,now=performance.now()){
     remote.actionProgress=progress;
     remote.action={
       type:String(packet.type||''),duration,startedAt:now-progress*duration*1000,contactLocked:packet.contactLocked===true,
+      productKind:typeof packet.productKind==='string'?packet.productKind:null,
+      handoff:['waiting','done','failed'].includes(packet.handoff)?packet.handoff:null,
+      sampleProgress:progress,lastSampleAt:now,
       targetWorld:validTarget?new THREE.Vector3(target.x,target.y,target.z):null
+    };
+    if(remote.action.type==='lift-crate')remote.stockCartonLift={
+      startedAt:remote.action.startedAt,duration:remote.action.duration
     };
   }else if(remote.action){
     // Sender frame pacing and network jitter can produce a stale sample.
     // Catch up if needed, but never rewind a reach or re-show a placed item.
     remote.action.startedAt=Math.min(remote.action.startedAt,now-progress*remote.action.duration*1000);
-    if(validTarget&&(!remote.action.targetWorld||(remote.action.type==='punch'&&!remote.action.contactLocked)))
-      remote.action.targetWorld=new THREE.Vector3(target.x,target.y,target.z);
+    const current=remote.action;
+    const fresh=progress>=current.sampleProgress;
+    if(fresh){
+      current.sampleProgress=progress;
+      current.lastSampleAt=now;
+      if(current.handoff!=='done'&&current.handoff!=='failed'&&['waiting','done','failed'].includes(packet.handoff))
+        current.handoff=packet.handoff;
+    }
+    if(validTarget&&(!current.targetWorld||(current.type==='punch'&&!current.contactLocked)||
+       (current.type==='place-product'&&fresh)))
+      current.targetWorld=new THREE.Vector3(target.x,target.y,target.z);
     if(packet.contactLocked===true)remote.action.contactLocked=true;
   }
   updateRemoteActionProgress(remote,now);
 }
 function updateRemoteActionProgress(remote,now=performance.now()){
   if(!remote.action){remote.actionProgress=0;return;}
-  remote.actionProgress=Math.max(remote.actionProgress||0,
-    THREE.MathUtils.clamp((now-remote.action.startedAt)/(remote.action.duration*1000),0,1));
+  const action=remote.action,ms=action.duration*1000;
+  let progress=THREE.MathUtils.clamp((now-action.startedAt)/ms,0,1);
+  if(action.handoff!==null&&now-action.lastSampleAt<620){
+    // Inventory animation runs on the sender's render clock. Limit prediction
+    // when a slow phone or a delayed packet hasn't reached contact yet.
+    progress=Math.min(progress,action.sampleProgress+65/ms);
+    if(action.handoff==='waiting'){
+      const contact=action.type==='take-product'?STOCK_TAKE_CONTACT:STOCK_PLACE_CONTACT;
+      progress=Math.min(progress,contact+.025);
+    }
+  }
+  remote.actionProgress=Math.max(remote.actionProgress||0,progress);
   if(remote.actionProgress>=1)remote.action=null;
 }
 function updateRemotePlayer(state) {
@@ -9831,7 +9908,7 @@ function removeRemotePlayer(id) {
   }
   disposeRemoteAvatar(remote);
   disposeRemoteHeldItem(remote.carryCrateVisual);
-  disposeRemoteHeldItem(remote.heldProduct);
+  disposeRemoteHeldItem(remote.heldProduct,false);
   disposeRemoteHeldItem(remote.flashlightVisual);
   disposeRemoteHeldItem(remote.scannerVisual);
   if(remote.nameSprite?.material?.map)remote.nameSprite.material.map.dispose();
@@ -9931,12 +10008,13 @@ function applySharedAction(action,payload={},peerId){
     case 'shelf-place':{
       const shelf=shelfInteractionPoints.find(entry=>entry.id===String(payload.shelfId||''));
       const kind=String(payload.kind||'product-box');
-      const slot=nextAvailableShelfSlot(shelf);
+      const slot=nextAvailableShelfSlot(shelf,payload.slot);
       const placed=slot>=0 && isStoreProduct(kind) &&
         addSharedShelfProduct(shelf.id,kind,slot);
       const token=Number(payload.token);
+      const target=placed?getShelfProductWorldTarget(shelf,slot):null;
       if(Number.isSafeInteger(token)&&token>0)sendConnection(online.connections.get(peerId),{
-        type:'shelf-place-result',token,accepted:placed
+        type:'shelf-place-result',token,accepted:placed,target:target?{x:target.x,y:target.y,z:target.z}:null
       });
       if(placed){
         shiftState.stock=Math.min(30,shiftState.stock+1);
@@ -10102,7 +10180,7 @@ function handleGuestMessage(message) {
   } else if(message.type==='shop-shelf-result'){
     showShopShelfResult(message.code,message.monitor===true);
   } else if(message.type==='shelf-place-result'){
-    settleGuestShelfPlacement(Number(message.token),message.accepted===true);
+    settleGuestShelfPlacement(Number(message.token),message.accepted===true,message.target);
   } else if(message.type==='world'){
     applySharedWorldState(message.world);
   } else if(message.type==='player-left') {
@@ -10687,9 +10765,11 @@ function updateRedCarCamera(delta){
 function sendOnlineState(now,force=false) {
   if(!online.peer || !online.ready || !gameActive)return;
   const actionToken=firstPersonHands.networkActionSeq;
-  if(!force && now-online.lastSend<65 && actionToken===online.lastActionSent)return;
+  const inventoryPhase=stockInventoryPhase(firstPersonHands);
+  if(!force && now-online.lastSend<65 && actionToken===online.lastActionSent&&inventoryPhase===online.lastStockPhaseSent)return;
   online.lastSend=now;
   online.lastActionSent=actionToken;
+  online.lastStockPhaseSent=inventoryPhase;
   const message={
     type:'state',player:localPlayerState(),
     ...(online.isHost?{world:snapshotSharedWorldState()}: {})
@@ -10699,6 +10779,13 @@ function sendOnlineState(now,force=false) {
 }
 function updateRemoteHeldPropTransforms(remote){
   if(!remote?.avatar || !remote.group)return;
+  if(remote.heldProduct&&remote.bones?.rightHand){
+    const wrist=remote.bones.rightHand.getWorldPosition(new THREE.Vector3());
+    const fore=remote.bones.rightForeArm?.getWorldPosition(new THREE.Vector3());
+    if(fore&&wrist.distanceToSquared(fore)>1e-6)
+      wrist.addScaledVector(wrist.clone().sub(fore).normalize(),.052);
+    remote.heldProduct.position.copy(remote.group.worldToLocal(wrist));
+  }
   if(remote.flashlightVisual && remote.bones?.leftHand){
     remote.avatar.updateMatrixWorld(true);
     const handWorld=remote.bones.leftHand.getWorldPosition(new THREE.Vector3());
@@ -10741,6 +10828,12 @@ function smoothRemotePlayers(delta) {
       remote.currentHeadPitch??remote.targetPitch,remote.targetPitch,lookBlend
     );
     updateRemoteActionProgress(remote);
+    const shelfTarget=remote.action?.type==='place-product'?remote.action.targetWorld:null;
+    const lowShelf=shelfTarget&&!remote.seated
+      ?easeContact((1.23-(shelfTarget.y-remote.group.position.y))/.92)*
+        contactWindow(remote.actionProgress,STOCK_PLACE_CONTACT,.045)*.85:0;
+    remote.stockBend=lowShelf;
+    remote.renderCrouch=remoteStockCrouch(remote);
     const dropping=remote.action && ['drop-crate','trash-crate'].includes(remote.action.type) && remote.actionProgress<0.88;
     const carrying=remote.carryingCrate || remote.carryingProduct || dropping;
     const moving=remote.animation==='walk'||remote.animation==='run';
@@ -10793,6 +10886,7 @@ function smoothRemotePlayers(delta) {
     syncRemoteHeldItems(remote);
     applyRemotePlayerPose(remote);
     updateRemoteFootwearGrounding(remote);
+    applyRemoteStockContact(remote,delta);
     updateRemoteHeldPropTransforms(remote);
     // Apply look pitch after the animation mixer so the selected rig keeps it.
     if(remote.head){
