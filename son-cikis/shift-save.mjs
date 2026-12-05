@@ -1,3 +1,4 @@
+import {normalizeHomeNeeds} from './station-home.mjs';
 import {makeStationLedger} from './station-ledger.mjs';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {isStoreProduct,cashierStatus,SUPPLIER_IDS} from './store-economy.mjs';
@@ -76,6 +77,8 @@ export function cleanShiftSave(raw){
         ...(w.stationLedger===undefined?{}:{stationLedger:makeStationLedger(w.stationLedger)}),
         ...(w.pumpWorkers===undefined?{}:{pumpWorkers:Object.fromEntries(PUMP_WORKER_SLOTS
           .filter(slot=>w.pumpWorkers?.[slot.id]===true).map(slot=>[slot.id,true]))}),
+        ...(w.businessClosed===undefined?{}:{businessClosed:boolean(w.businessClosed)}),
+        ...(w.houseNeeds===undefined?{}:{houseNeeds:normalizeHomeNeeds(w.houseNeeds)}),
         shelfLayout:{installed,available:number(l.available,0,80,true)},shelves,crates,
         supplier:Object.fromEntries(SUPPLIER_IDS.filter((key,i)=>i<3||w.supplier[key]!==undefined)
           .map(key=>[key,number(w.supplier[key],0,3,true)])),

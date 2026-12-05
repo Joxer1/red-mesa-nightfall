@@ -61,7 +61,7 @@ test('the patrol waits for the thief and the thief waits for a citation patrol',
   const state={customerCitationQueue:queue,marketThief:{},marketOfficer:null,marketPolice:null,
     marketCitation:null,storePosition:{},storeRotation:0,THREE:{},citationSerial:0,citationNotice:()=>{},
     createPoliceDispatch:()=>({step:()=>{}}),thiefPlayMs:0,thiefCanAppear:()=>{throw Error('thief must be deferred')},
-    citationOfficer:null};
+    citationOfficer:null,businessClosed:false};
   const api=load(['tickCustomerCitation','thiefProcess'],state);
   api.tickCustomerCitation(.1,1000);
   assert.equal(state.marketCitation,null);

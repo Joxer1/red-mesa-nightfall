@@ -1,0 +1,19 @@
+SON ÇIKIŞ — Home and shuttle models
+
+quaternius-bus.glb
+  "Bus", from the Public Transport Pack by Quaternius (February 2017)
+  Creator: https://quaternius.com/packs/publictransport
+  Creator's archive: https://opengameart.org/content/lowpoly-public-transport
+  License: Creative Commons CC0 1.0 Universal
+  https://creativecommons.org/publicdomain/zero/1.0/
+  Format conversion from the author's original Bus.blend to portable GLB:
+  original geometry and colors retained, materials translated to glTF,
+  center/ground/scale normalized for the game.
+
+kenney-house.glb
+  "building-type-a", from City Kit (Suburban) 2.0 by Kenney (April 2025)
+  Creator: https://kenney.nl/assets/city-kit-suburban
+  Creator's archive: https://opengameart.org/content/city-kit-suburban
+  License: Creative Commons CC0 1.0 Universal
+  https://creativecommons.org/publicdomain/zero/1.0/
+  Original mesh and texture; texture embedded and the front faces local +Z.
