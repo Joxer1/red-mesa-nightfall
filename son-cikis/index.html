@@ -67,6 +67,11 @@
 #shift-panel-actions button{margin:0;padding:10px 13px;font-size:11px;letter-spacing:1px}
 #shift-panel-hint{margin-top:10px;color:#9c907e;font-size:10px}
 @media(max-width:600px){#shift-hud{top:44px;right:8px;width:205px;padding:8px 10px;font-size:10px}#shift-panel{bottom:16%;padding:14px}#shift-panel h2{font-size:15px}#shift-panel-copy{font-size:12px}#shift-panel-actions button{padding:9px 10px;font-size:10px}}
+#drive-ui{display:none;position:fixed;inset:auto 0 0;z-index:9;padding:24px max(6vw,20px);background:linear-gradient(transparent,#08090bf5 35%);text-shadow:0 2px 4px #000}
+.driving #drive-ui{display:block}.driving :is(#shift-hud,#hud,#cross,#prompt,#mobile-controls,#touch-look-area){display:none!important}
+#drive-dial{color:#ffcd83;letter-spacing:2px}#drive-caption{margin:.55em 0;color:#fff3de;font-size:clamp(13px,2vw,17px)}
+#drive-ui button{padding:8px 12px;margin:0 5px 0 0;font-size:11px}
+#fuel-status{color:#a9dfcf}
 </style></head><body><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>C / CTRL — ÇÖMEL (BASILI TUT)<br>E — ETKİLEŞİM<br>SOL TIK — BARKOD / POS<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><div id="net-hud">
   <div><strong>RED MESA ONLINE</strong></div>
   <div id="net-hud-line">Bağlantı hazırlanıyor...</div>
@@ -74,7 +79,9 @@
   <button id="copy-room-code">KODU KOPYALA</button>
   <button id="leave-online">ODADAN ÇIK</button>
 </div><div id="overlay"></div>
-<div id="shift-hud"><strong>RED MESA · GECE VARDİYASI</strong><div class="shift-stat"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Depo kutusu</span><b id="shift-boxes">3 kutu</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div><div id="shift-task">Görev: Rafları doldur</div></div>
+<div id="shift-hud"><strong>RED MESA · GECE VARDİYASI</strong><div class="shift-stat"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Depo kutusu</span><b id="shift-boxes">3 kutu</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div><div id="fuel-status"></div><div id="shift-task">Görev: Rafları doldur</div></div>
+<div id="drive-ui"><strong id="drive-dial"></strong><p id="drive-caption"></p>
+<button type="button" id="drive-radio">R · Frekansı değiştir</button><button type="button" id="drive-skip">Boşluk · Sahneyi geç</button></div>
 <div id="shift-panel"><h2 id="shift-panel-title">MÜŞTERİ</h2><div id="shift-panel-copy"></div><div id="shift-panel-actions"></div><div id="shift-panel-hint">Seçim yapmak için düğmelere tıkla veya klavyeyi kullan.</div></div>
 
 <div id="touch-look-area" aria-label="Kamerayı döndürmek için sürükle"></div>
@@ -123,6 +130,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import {createForecourt} from './forecourt.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 
@@ -146,6 +154,7 @@ let shopDoorWorldPosition = null;
 let cashierWorldPosition = null;
 let playBounds = {minX:-60,maxX:60,minZ:-60,maxZ:60};
 let mapReady = false;
+let forecourt = null;
 playerBody.position.copy(SPAWN_POSITION);
 playerBody.rotation.y = SPAWN_YAW;
 scene.add(playerBody);
@@ -252,7 +261,7 @@ document.addEventListener('pointerlockerror', () => {
 });
 
 function onMouseMove(event) {
-  if (!controls.isLocked) return;
+  if (!controls.isLocked || forecourt?.driving) return;
 
   const movementX = Number.isFinite(event.movementX) ? event.movementX : 0;
   const movementY = Number.isFinite(event.movementY) ? event.movementY : 0;
@@ -1026,6 +1035,9 @@ function hasActiveCheckoutOrder(){
 function currentInteractionPrompt() {
   if(performance.now()<interactionToastUntil)return interactionToastText;
   if(shiftState.panelMode)return '';
+  const fuel=forecourt?.prompt(playerBody.position);
+  if(fuel && !shiftState.carryingBox && !shiftState.carryingCrate)
+    return forecourt.waiting ? (isTouchDevice()?'[ KULLAN ] ':'[ E ] ')+fuel : fuel;
   if(staffGarageDoor && distanceTo(staffGarageDoor.position)<3.8)
     return staffGarageDoor.open?'[ E ] GARAJ KAPISINI KAPAT':'[ E ] DIŞ TESLİMAT GARAJINI AÇ';
   if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5)
@@ -1062,7 +1074,12 @@ function currentInteractionPrompt() {
   return '';
 }
 function interactWithWorld() {
-  if(!gameActive || shiftState.panelMode)return;
+  if(!gameActive || forecourt?.driving || shiftState.panelMode)return;
+  if(!shiftState.carryingBox && !shiftState.carryingCrate && forecourt?.prompt(playerBody.position)){
+    if(isOnlineGuest())sendSharedAction('fuel-start',{id:forecourt.saleId});
+    else forecourt.startFuel(forecourt.saleId,playerBody.position);
+    return;
+  }
   if(staffMonitorZoomActive)return;
   if(staffGarageDoor && distanceTo(staffGarageDoor.position)<3.8){toggleStaffGarageDoor();return;}
   if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5){toggleStaffRoomDoor();return;}
@@ -3548,7 +3565,6 @@ async function loadPolyMollyScene() {
     activeCharacters=characters;activeModels=models;
     populateCharacterSelection(characters);
 
-    const itemById=new Map((layout.items||[]).map(item=>[item.id,item]));
     const castByReplacement=new Map();
     for(const cast of layout.cast||[]) if(cast.replaces)castByReplacement.set(cast.replaces,cast);
 
@@ -3557,6 +3573,8 @@ async function loadPolyMollyScene() {
       if(!ACTIVE_SCENE_PARTS.has(item.part))continue;
       // The coffee station was floating on the wall behind the checkout; omit this prop from the playable scene.
       if(item.part==='coffee-station')continue;
+      // Keep the driveway and its return to the road flush with the forecourt.
+      if(item.id==='kerb-4' || item.id==='kerb-1')continue;
       if(['product-box','product-bottle','product-bag'].includes(item.part) || /^(product|counter-product)-/i.test(item.id||''))continue;
       if(item.part==='ground-marking' && !(/^road-line-\\d+$/.test(item.id)||item.id==='arrow-in'||item.id==='arrow-out'))continue;
       if(item.part==='potted-plant' && item.id!=='store-plant')continue;
@@ -3642,38 +3660,6 @@ async function loadPolyMollyScene() {
         scene.add(light);
       }
       placed++;
-    }
-
-    let characterCount=0;
-    for(const cast of layout.cast||[]) {
-      if(!['attendant-1','attendant-2'].includes(cast.replaces))continue;
-      const item=cast.replaces?itemById.get(cast.replaces):null;
-      const charId=(cast.replaces==='cashier' && characters.has('cashier'))?'cashier':cast.char;
-      const gltf=characters.get(charId);
-      if(!gltf)continue;
-      const placement={
-        id:cast.replaces||cast.id,
-        position:cast.position || item?.position || [0,0,0],
-        rotY:cast.rotY ?? item?.rotY ?? 0
-      };
-      const requestedClip=String(cast.clip||'idle').toLowerCase();
-      const character=addCharacterInstance(gltf,placement,requestedClip,charId);
-      if(cast.replaces==='cashier')cashierPosition=character.position.clone();
-      if(cast.replaces==='patio-walk-1')addWalkingAgent(character,[[9.2,-11.9],[12.2,-10.4],[15.0,-10.7],[15.4,-8.8],[11.0,-8.5],[7.0,-9.4],[9.2,-11.9]],0.95);
-      if(cast.replaces==='patio-walk-2')addWalkingAgent(character,[[10.0,-11.6],[13.2,-10.1],[16.1,-10.6],[16.0,-8.8],[12.0,-8.1],[8.2,-9.2],[10.0,-11.6]],1.05);
-      if(cast.replaces==='diner-guest-walk-1') {
-        character.position.set(31.2,placement.position[1]||0,-9.4);
-        addWalkingAgent(character,[[31.2,-9.4],[27.5,-9.4],[23.0,-9.1],[20.8,-10.2],[24.4,-10.4],[29.5,-10.0],[31.2,-9.4]],1.0);
-      }
-      if(cast.replaces==='diner-guest-walk-2') {
-        character.position.set(32.8,placement.position[1]||0,-11.3);
-        addWalkingAgent(character,[[32.8,-11.3],[29.3,-11.2],[25.2,-10.8],[21.7,-11.5],[24.0,-12.0],[29.0,-12.1],[32.8,-11.3]],0.9);
-      }
-      if(character.userData.collider) {
-        character.userData.collider.x=character.position.x;
-        character.userData.collider.z=character.position.z;
-      }
-      characterCount++;
     }
 
     // The authored sample delivery-pallet is intentionally omitted: paid stock cartons are delivered loose into the yellow floor bay.
@@ -3778,6 +3764,18 @@ async function loadPolyMollyScene() {
     lookYawPivot.rotation.set(0,0,0);
     pitchPivot.position.set(0,1.66,0);
     createPhysicalCheckoutTerminal();
+    forecourt=createForecourt({
+      layout,models,root:worldMapRoot,collisionBoxes,credit:recordSale,
+      notice:text=>{interactionToastText=text;interactionToastUntil=performance.now()+3700;},
+      onPark:position=>{
+        const clear=pushOutOfColliders(position.x,position.z);
+        playerBody.position.set(clear.x,0,clear.z);
+        playerBody.rotation.y=Math.atan2(clear.x-storeDoor.position.x,clear.z-storeDoor.position.z);
+        lookYawPivot.rotation.set(0,0,0);pitchPivot.rotation.set(0,0,0);
+        interactionToastText='Vardiya başladı. Ön pompa ile market kasası sende.';
+        interactionToastUntil=performance.now()+3500;
+      }
+    });
 
     playBounds={
       minX:sceneBounds.minX-85,maxX:sceneBounds.maxX+85,
@@ -3791,7 +3789,7 @@ async function loadPolyMollyScene() {
     createNightDesertHorizon(mapCentre);
     warm.position.set(mapCentre.x,5,mapCentre.z);
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
-    note.textContent='Market ve kasa hazır · '+placed+' özgün yerleşim · '+characterCount+' karakter · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
+    note.textContent='Market ve kasa hazır · '+placed+' yerleşim · yol ve pompalar hazır · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
     mapReady=true;
   } catch(error) {
     console.error('Low-poly harita yüklenemedi:',error);
@@ -3890,6 +3888,7 @@ function updateShiftHud(){
   if(shiftState.stage==='restock' && shiftState.stock<4 && shiftState.boxCount===0 && !shiftState.carryingCrate && !shiftState.carryingBox)
     task=staffStockDeliveryPending?'Görev: Ödenmiş kargo siparişinin teslimatını bekle':'Görev: Personel odasındaki bilgisayardan ürün sipariş et';
   document.getElementById('shift-task').textContent=task;
+  document.getElementById('fuel-status').textContent=forecourt?.status||'';
 }
 function closeShiftPanel(){
   if(shiftState.panelMode)markPlayerNetworkAction('interact',0.26);
@@ -4563,7 +4562,7 @@ function exitPhysicalPosZoom(relock=true){
 }
 function handleCheckoutWorldPointerDown(event){
   checkoutPointerHandled=false;
-  if(!gameActive || event.button!==0)return;
+  if(!gameActive || forecourt?.driving || event.button!==0)return;
   setCheckoutRayFromPointer(event);
   if(staffRoomMonitor?.screen){
     const stockHits=checkoutRaycaster.intersectObject(staffRoomMonitor.screen,false);
@@ -4675,6 +4674,10 @@ function addChange(value){
   updateCheckoutTerminal(true);
 }
 
+function recordSale(amount,completed){
+  shiftState.cash+=amount;
+  if(completed)shiftState.served++;
+}
 function confirmCashPayment(){
   if(isOnlineGuest())sendSharedAction('checkout-pay');
   const order=shiftState.order;
@@ -4690,9 +4693,8 @@ function confirmCashPayment(){
   const customer=shiftState.customer;
   clearCheckoutOrderItems();
   deliverCheckoutBagToCustomer(customer);
-  shiftState.cash+=order.total;
+  recordSale(order.total,true);
   shiftState.stock=Math.max(0,shiftState.stock-order.units);
-  shiftState.served++;
   shiftState.order=null;
   shiftState.stage=shiftState.stock<4?'restock':'ready';
   if(shiftState.stage==='restock' && shiftState.boxCount===0 && !shiftState.carryingBox && !shiftState.carryingCrate)
@@ -4848,6 +4850,7 @@ function startGame() {
   if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   gameActive = true;
   startScreen.style.display = 'none';
+  forecourt?.begin();
   shiftHudElement.style.display='block';updateShiftHud();
   if (isTouchDevice()) {
     showMobileControls(true);
@@ -5219,7 +5222,7 @@ function snapshotSharedWorldState(){
   const courierPosition=courier.courier?.position;
   const parcelPosition=courier.parcel?.position;
   return {
-    cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
+    fuel:forecourt?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
     stage:shiftState.stage,boxCount:shiftState.boxCount,
     stockCartonKinds:[...(shiftState.stockCartonKinds||[])],
     stockCrates:stockSupplyCrates.map(crate=>{
@@ -5310,6 +5313,7 @@ function removeSharedCustomer(){
 }
 function applySharedWorldState(world){
   if(!world || online.isHost)return;
+  forecourt?.sync(world.fuel);
   shiftState.cash=Number(world.cash)||0;
   shiftState.stock=Number(world.stock)||0;
   shiftState.served=Number(world.served)||0;
@@ -6299,9 +6303,10 @@ function updateRemoteCount() {
 function sendToAllGuests(message,exceptPeerId='') {
   for(const [id,connection] of online.connections) if(id!==exceptPeerId) sendConnection(connection,message);
 }
-function applySharedAction(action,payload={}){
+function applySharedAction(action,payload={},peerId){
   if(!online.isHost)return;
   switch(action){
+    case 'fuel-start':forecourt?.startFuel(payload.id,online.remotePlayers.get(peerId)?.target);break;
     case 'toggle-shop-door':toggleShopDoor();break;
     case 'toggle-staff-room-door':toggleStaffRoomDoor();break;
     case 'toggle-staff-garage-door':toggleStaffGarageDoor();break;
@@ -6415,7 +6420,7 @@ function hostHandleMessage(connection,message) {
       hostGrantNextMonitorLock(kind);
     }
   } else if(message.type==='shared-action'){
-    applySharedAction(message.action,message.payload||{});
+    applySharedAction(message.action,message.payload||{},connection.peer);
     sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
   } else if(message.type==='objective' && message.name==='generator') {
     generatorFound=true;
@@ -6740,7 +6745,14 @@ controls.addEventListener('lock', () => {
   if (online.peer) playButton.textContent = 'OYUN DEVAM EDİYOR';
 });
 
+document.getElementById('drive-radio').onclick=()=>forecourt?.tune();
+document.getElementById('drive-skip').onclick=()=>forecourt?.finish();
 document.addEventListener('keydown', event => {
+  if(gameActive && forecourt?.driving){
+    if(!event.repeat && event.code==='KeyR')forecourt.tune();
+    if(!event.repeat && ['Space','Escape'].includes(event.code))forecourt.finish();
+    event.preventDefault();return;
+  }
   if (!gameActive && !controls.isLocked) return;
   if(event.code==='Escape' && !event.repeat && staffMonitorZoomActive){
     event.preventDefault();exitStaffMonitorZoom(true);return;
@@ -6887,8 +6899,16 @@ function updatePlayerRig(delta,moving,sprinting) {
 function animate() {
   requestAnimationFrame(animate);
   if(document.hidden){clock.getDelta();return;}
-  const delta=Math.min(clock.getDelta(),0.05);
+  const frameTime=clock.getDelta();
+  const delta=Math.min(frameTime,0.05);
   updateMobileRenderQuality(delta);
+  if(gameActive && forecourt?.driving){
+    forecourt.updateDrive(Math.min(frameTime,.25),camera.aspect);
+    if(forecourt.driving){
+      renderer.render(scene,forecourt.camera);
+      return;
+    }
+  }
   let frameMoving=false;
   let frameSprinting=false;
 
@@ -6939,7 +6959,10 @@ function animate() {
 
   updateWalkingAgents(delta);
   updateTraffic(delta);
-  if(gameActive)updateShiftSimulation(delta);
+  if(gameActive){
+    if(!online.peer || online.isHost)forecourt?.tick(delta);
+    updateShiftSimulation(delta);
+  }
   updateTrashTosses(delta);
   updateCheckoutTerminal();
   updateStaffStockMonitor();
