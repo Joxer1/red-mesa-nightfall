@@ -558,6 +558,7 @@ const staffDeliveryState={
 let staffRoomWidth=0,staffRoomDepth=0,staffRoomHeight=0,staffRoomDoorRoomX=0;
 let staffMonitorZoomActive=false;
 let staffMonitorZoomReturn=null;
+let staffMonitorZoomView=null;
 const staffSupplyCart={bottle:0,bag:0,box:0};
 const STAFF_SUPPLY_PRODUCTS=[
   {id:'bottle',kind:'product-bottle',name:'İÇECEK KOLİSİ',detail:'6 adet · Su / soda / içecek',price:80,color:'#668da0'},
@@ -941,7 +942,14 @@ function interactWithWorld() {
   if(staffMonitorZoomActive)return;
   if(staffGarageDoor && distanceTo(staffGarageDoor.position)<3.8){toggleStaffGarageDoor();return;}
   if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5){toggleStaffRoomDoor();return;}
-  if(staffRoomMonitor && distanceTo(staffRoomMonitor.root.position)<3.4){enterStaffMonitorZoom();return;}
+  if(staffRoomMonitor && distanceTo(staffRoomMonitor.root.position)<3.4){
+    if(getStaffMonitorFrontView(3.4))enterStaffMonitorZoom();
+    else{
+      interactionToastText='TEDARİK BİLGİSAYARINI ÖNDEN KULLAN.';
+      interactionToastUntil=performance.now()+2200;
+    }
+    return;
+  }
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
      distanceTo(shiftState.customer.instance.position)<4.0){openCustomerConversation();return;}
   if(hasActiveCheckoutOrder() && shiftState.registerPoint &&
@@ -1401,12 +1409,10 @@ function createStaffRoom(models){
   const floorMat=new THREE.MeshStandardMaterial({color:0xbcbab2,roughness:0.98,flatShading:true});
   const ceilingMat=new THREE.MeshStandardMaterial({color:0xc6bda9,roughness:0.98,flatShading:true});
   const add=(name,w,h,d,x,y,z,material)=>{
+    // One wall shell meets one raised concrete slab; do not bury separate trim parts in it.
     if(/wall/i.test(name)){
-      h=Math.max(0.04,h-0.018);
-      y+=0.009;
-    }else if(/base/i.test(name)){
-      h=Math.max(0.04,h-0.018);
-      y+=0.009;
+      h=Math.max(0.04,h-0.02);
+      y+=0.01;
     }
     if(!Number.isFinite(w+h+d+x+y+z) || w<0.04 || h<0.04 || d<0.04)return null;
     const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
@@ -1431,15 +1437,16 @@ function createStaffRoom(models){
   const rearRightWidth=Math.max(0,wallMaxX-garageHalf);
   const sideWallThickness=Math.max(0.38,Math.min(0.48,(door.roomLeftThickness+door.roomRightThickness)*0.5));
   // Keep the wall opening almost flush with the imported door's outer frame.
-  const doorHalf=door.width*0.5+0.015;
+  // Let the imported door frame overlap the wall by 25 mm on both sides.
+  const doorHalf=Math.max(0.48,door.width*0.5-0.025);
   const openingX=staffRoomDoorRoomX;
   const openingLeft=openingX-doorHalf;
   const openingRight=openingX+doorHalf;
   const leftWidth=Math.max(0,openingLeft-wallMinX);
   const rightWidth=Math.max(0,wallMaxX-openingRight);
 
-  // A 15 mm raised finish sits just below the adjusted wall toe-kicks.
-  add('Depot concrete floor',width,0.12,depth,0,-0.045,depth*0.5,floorMat);
+  // One continuous slab; its top is 20 mm above the original outdoor ground.
+  add('Depot concrete floor',width,0.08,depth,0,-0.02,depth*0.5,floorMat);
 
   // The original shop rear wall is replaced by two short wall sections and one header.
   // The single opening lines up with the built-in socket_back_door.
@@ -1449,11 +1456,7 @@ function createStaffRoom(models){
     (openingRight+wallMaxX)*0.5,height*0.5,0,exterior);
   add('Depot entrance wall header',door.width+0.03,height-door.height,wallThickness,
     openingX,(height+door.height)*0.5,0,exterior);
-  add('Depot entrance base left',leftWidth,0.18,0.16,
-    (wallMinX+openingLeft)*0.5,0.09,0.045,dark);
-  add('Depot entrance base right',rightWidth,0.18,0.16,
-    (openingRight+wallMaxX)*0.5,0.09,0.045,dark);
-  add('Depot personnel door threshold',door.width+0.10,0.035,0.24,
+  add('Depot personnel door threshold',door.width+0.08,0.025,0.22,
     openingX,0.0325,0.055,dark);
 
   // Side walls match the shop. The outer rear wall has a vehicle-sized opening.
@@ -1468,25 +1471,9 @@ function createStaffRoom(models){
   add('Depot garage opening header',garageWidth,height-garageHeight,wallThickness,
     0,garageHeight+(height-garageHeight)*0.5,rearZ,exterior);
 
-  // Interior finish also stops at the garage opening; no hidden wall blocks the passage.
-  add('Depot left interior finish',0.035,height-0.12,depth-0.45,
-    door.roomLeftX+sideWallThickness*0.5-0.035,height*0.5,depth*0.5,interior);
-  add('Depot right interior finish',0.035,height-0.12,depth-0.45,
-    door.roomRightX-sideWallThickness*0.5+0.035,height*0.5,depth*0.5,interior);
-  add('Depot back interior finish left',Math.max(0.2,rearLeftWidth-0.30),height-0.12,0.035,
-    (wallMinX-garageHalf)*0.5,height*0.5,depth-0.45,interior);
-  add('Depot back interior finish right',Math.max(0.2,rearRightWidth-0.30),height-0.12,0.035,
-    (wallMaxX+garageHalf)*0.5,height*0.5,depth-0.45,interior);
-  add('Depot back interior finish header',garageWidth,height-garageHeight-0.12,0.035,
-    0,garageHeight+(height-garageHeight-0.12)*0.5,depth-0.45,interior);
-  add('Depot side base left',sideWallThickness,0.20,depth,
-    door.roomLeftX,0.10,depth*0.5,dark);
-  add('Depot side base right',sideWallThickness,0.20,depth,
-    door.roomRightX,0.10,depth*0.5,dark);
-  add('Depot back base left',rearLeftWidth,0.20,wallThickness,
-    (wallMinX-garageHalf)*0.5,0.10,rearZ,dark);
-  add('Depot back base right',rearRightWidth,0.20,wallThickness,
-    (wallMaxX+garageHalf)*0.5,0.10,rearZ,dark);
+  // Interior is the reverse face of the same wall shell.
+  // Duplicate inset sheets and buried base strips caused the visible intersections.
+
 
   // The roof matches the actual shop roof's width and upper height; red fascia ties both together.
   const roofTop=door.roofTop;
@@ -1658,14 +1645,14 @@ function createStaffRoom(models){
   if(door.rearWallNode)door.rearWallNode.visible=false;
 
   // Room collision: the shop rear-wall collider is already split around this door.
-  addRoomCollider(new THREE.Vector3(door.roomLeftX,height*0.5+0.009,depth*0.5),
-    new THREE.Vector3(sideWallThickness,height-0.018,depth));
-  addRoomCollider(new THREE.Vector3(door.roomRightX,height*0.5+0.009,depth*0.5),
-    new THREE.Vector3(sideWallThickness,height-0.018,depth));
-  addRoomCollider(new THREE.Vector3((wallMinX-garageHalf)*0.5,height*0.5+0.009,rearZ),
-    new THREE.Vector3(rearLeftWidth,height-0.018,wallThickness));
-  addRoomCollider(new THREE.Vector3((wallMaxX+garageHalf)*0.5,height*0.5+0.009,rearZ),
-    new THREE.Vector3(rearRightWidth,height-0.018,wallThickness));
+  addRoomCollider(new THREE.Vector3(door.roomLeftX,height*0.5+0.01,depth*0.5),
+    new THREE.Vector3(sideWallThickness,height-0.02,depth));
+  addRoomCollider(new THREE.Vector3(door.roomRightX,height*0.5+0.01,depth*0.5),
+    new THREE.Vector3(sideWallThickness,height-0.02,depth));
+  addRoomCollider(new THREE.Vector3((wallMinX-garageHalf)*0.5,height*0.5+0.01,rearZ),
+    new THREE.Vector3(rearLeftWidth,height-0.02,wallThickness));
+  addRoomCollider(new THREE.Vector3((wallMaxX+garageHalf)*0.5,height*0.5+0.01,rearZ),
+    new THREE.Vector3(rearRightWidth,height-0.02,wallThickness));
 
   staffRoomWidth=width;
   staffRoomDepth=depth;
@@ -1678,22 +1665,44 @@ function createStaffRoom(models){
   return true;
 }
 
+function getStaffMonitorFrontView(maxDistance=4.8){
+  if(!staffRoomMonitor?.screen)return false;
+  const screen=staffRoomMonitor.screen;
+  screen.updateWorldMatrix(true,false);
+  const center=screen.getWorldPosition(new THREE.Vector3());
+  const q=screen.getWorldQuaternion(new THREE.Quaternion());
+  const normal=new THREE.Vector3(0,0,1).applyQuaternion(q).normalize();
+  const toScreen=center.clone().sub(camera.position);
+  const distance=toScreen.length();
+  if(distance>maxDistance || distance<0.25)return false;
+  toScreen.normalize();
+  const facing=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).normalize();
+  return normal.dot(toScreen)<-0.72 && facing.dot(toScreen)>0.72;
+}
 function enterStaffMonitorZoom(){
   if(staffMonitorZoomActive || !staffRoomMonitor?.screen || !gameActive)return;
+  if(!getStaffMonitorFrontView(4.8)){
+    interactionToastText='TEDARİK EKRANININ TAM KARŞISINA GEÇ.';
+    interactionToastUntil=performance.now()+2200;
+    return;
+  }
   const screen=staffRoomMonitor.screen;
   screen.updateWorldMatrix(true,false);
   const center=screen.getWorldPosition(new THREE.Vector3());
   const q=screen.getWorldQuaternion(new THREE.Quaternion());
   const outward=new THREE.Vector3(0,0,1).applyQuaternion(q).normalize();
   staffMonitorZoomReturn={
-    position:camera.position.clone(),quaternion:camera.quaternion.clone(),
-    fov:camera.fov
+    position:camera.position.clone(),quaternion:camera.quaternion.clone(),fov:camera.fov
   };
   staffMonitorZoomActive=true;
   if(!isTouchDevice() && controls.isLocked)controls.unlock();
-  camera.position.copy(center).addScaledVector(outward,1.55);
+  camera.position.copy(center).addScaledVector(outward,1.28).add(new THREE.Vector3(0,0.025,0));
+  camera.up.set(0,1,0);
   camera.lookAt(center);
-  camera.fov=48;camera.updateProjectionMatrix();
+  camera.fov=42;camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+  staffMonitorZoomView={
+    position:camera.position.clone(),quaternion:camera.quaternion.clone(),fov:camera.fov
+  };
   for(const key in keys)keys[key]=false;
   staffRoomMonitor.cursorInside=false;
   updateStaffStockMonitor(true);
@@ -1701,11 +1710,12 @@ function enterStaffMonitorZoom(){
 function exitStaffMonitorZoom(relock=true){
   if(!staffMonitorZoomActive || !staffMonitorZoomReturn)return;
   const saved=staffMonitorZoomReturn;
-  staffMonitorZoomActive=false;staffMonitorZoomReturn=null;
+  staffMonitorZoomActive=false;staffMonitorZoomReturn=null;staffMonitorZoomView=null;
   camera.position.copy(saved.position);camera.quaternion.copy(saved.quaternion);
   camera.fov=saved.fov;camera.updateProjectionMatrix();
   if(relock && gameActive && !isTouchDevice())controls.lock();
 }
+
 function getStaffSupplyTotals(){
   const cartons=STAFF_SUPPLY_PRODUCTS.reduce((sum,p)=>sum+(staffSupplyCart[p.id]||0),0);
   const subtotal=STAFF_SUPPLY_PRODUCTS.reduce((sum,p)=>sum+(staffSupplyCart[p.id]||0)*p.price,0);
@@ -1724,7 +1734,7 @@ function createStaffStockMonitor(){
   const trim=new THREE.MeshStandardMaterial({color:0x927957,roughness:0.72,metalness:0.18});
   const black=new THREE.MeshStandardMaterial({color:0x121817,roughness:0.7,metalness:0.24});
   const keyMaterial=new THREE.MeshStandardMaterial({color:0xb6b3a6,roughness:0.9});
-  const screenGlow=new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide,toneMapped:false});
+  const screenGlow=new THREE.MeshBasicMaterial({map:texture,toneMapped:false});
   const addBox=(name,w,h,d,x,y,z,material)=>{
     const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
     mesh.name=name;mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
@@ -3606,7 +3616,7 @@ function handleCheckoutWorldPointerDown(event){
   setCheckoutRayFromPointer(event);
   if(staffRoomMonitor?.screen){
     const stockHits=checkoutRaycaster.intersectObject(staffRoomMonitor.screen,false);
-    if(stockHits.length && stockHits[0].distance<4.8){
+    if(stockHits.length && stockHits[0].distance<4.8 && getStaffMonitorFrontView(4.8)){
       checkoutPointerHandled=true;
       if(!staffMonitorZoomActive)enterStaffMonitorZoom();
       else touchStaffStockMonitor(stockHits[0]);
@@ -4465,8 +4475,16 @@ function animate() {
     if(firstPersonHands.scannerBeam)
       firstPersonHands.scannerBeam.visible=scannerActive && performance.now()<firstPersonHands.scanPulseUntil;
   }
-  if(posZoomActive){camera.position.set(0,0,0);camera.rotation.set(0,0,0);}
-  else updateFirstPersonCamera(delta,frameMoving,frameSprinting);
+  if(staffMonitorZoomActive && staffMonitorZoomView){
+    camera.position.copy(staffMonitorZoomView.position);
+    camera.quaternion.copy(staffMonitorZoomView.quaternion);
+    camera.fov=staffMonitorZoomView.fov;
+    camera.updateProjectionMatrix();
+  }else if(posZoomActive){
+    camera.position.set(0,0,0);camera.rotation.set(0,0,0);
+  }else{
+    updateFirstPersonCamera(delta,frameMoving,frameSprinting);
+  }
   updateFlashlightAnimation(delta);
   if(!gameActive && characterPreviewRenderer && characterPreviewScene){
     if(characterPreviewMixer)characterPreviewMixer.update(delta);
