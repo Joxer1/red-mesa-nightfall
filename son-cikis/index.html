@@ -444,7 +444,7 @@ const playerRig={model:null,mixer:null,actions:{},head:null,handBone:null,curren
 const firstPersonHands={
   root:new THREE.Group(),leftAnchor:new THREE.Group(),rightAnchor:new THREE.Group(),
   sleeveMaterial:null,skinMaterial:null,scannerRoot:null,scannerBeam:null,scanPulseUntil:0,
-  flashlightRoot:null,flashlightProgress:0,flashlightTarget:0
+  leftArm:null,rightArm:null,flashlightRoot:null,flashlightProgress:0,flashlightTarget:0
 };
 firstPersonHands.root.name='First-person hands';
 camera.add(firstPersonHands.root);
@@ -458,9 +458,10 @@ function initializeFirstPersonHands(){
     arm.rotation.z=angle;
     arm.castShadow=true;arm.receiveShadow=true;
     firstPersonHands.root.add(arm);
+    return arm;
   };
-  addArm(-0.48,-0.58);
-  addArm(0.48,0.58);
+  firstPersonHands.leftArm=addArm(-0.48,-0.58);
+  firstPersonHands.rightArm=addArm(0.48,0.58);
   const addHand=(anchor)=>{
     const palm=new THREE.Mesh(new THREE.BoxGeometry(0.15,0.085,0.17),firstPersonHands.skinMaterial);
     palm.castShadow=true;palm.receiveShadow=true;anchor.add(palm);
@@ -560,6 +561,7 @@ let staffRoomWidth=0,staffRoomDepth=0,staffRoomHeight=0,staffRoomDoorRoomX=0;
 let staffMonitorZoomActive=false;
 let staffMonitorZoomReturn=null;
 let staffMonitorZoomView=null;
+let staffMonitorSeatTransition=null;
 const staffSupplyCart={bottle:0,bag:0,box:0};
 const STAFF_SUPPLY_PRODUCTS=[
   {id:'bottle',kind:'product-bottle',name:'İÇECEK KOLİSİ',detail:'6 adet · Su / soda / içecek',price:80,color:'#668da0'},
@@ -1706,25 +1708,33 @@ function enterStaffMonitorZoom(){
   }
   const screen=staffRoomMonitor.screen;
   screen.updateWorldMatrix(true,false);
-  const center=screen.getWorldPosition(new THREE.Vector3());
-  const q=screen.getWorldQuaternion(new THREE.Quaternion());
-  const outward=new THREE.Vector3(0,0,1).applyQuaternion(q).normalize();
+  const lookTarget=staffRoomMonitor.seatedLookTarget.clone();
   camera.updateMatrixWorld(true);
+  const startPosition=camera.getWorldPosition(new THREE.Vector3());
+  const startQuaternion=camera.getWorldQuaternion(new THREE.Quaternion());
   staffMonitorZoomReturn={
-    position:camera.getWorldPosition(new THREE.Vector3()),
-    quaternion:camera.getWorldQuaternion(new THREE.Quaternion()),fov:camera.fov
+    position:startPosition.clone(),quaternion:startQuaternion.clone(),fov:camera.fov
   };
   staffMonitorZoomActive=true;
   if(!isTouchDevice() && controls.isLocked)controls.unlock();
-  const fixedPosition=center.clone().addScaledVector(outward,1.28).add(new THREE.Vector3(0,0.025,0));
-  setCameraWorldPose(fixedPosition,camera.getWorldQuaternion(new THREE.Quaternion()));
-  camera.up.set(0,1,0);
-  camera.lookAt(center);
-  camera.fov=42;camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+
+  // Sit the player on the office chair: eye height is aligned with the chair
+  // cushion, and the fixed target is the supplier screen.
+  const seatPosition=staffRoomMonitor.chairSeatCamera.clone();
+  const lookRig=new THREE.Object3D();
+  lookRig.position.copy(seatPosition);
+  lookRig.up.set(0,1,0);
+  lookRig.lookAt(lookTarget);
+  const targetQuaternion=lookRig.quaternion.clone();
   staffMonitorZoomView={
-    position:camera.getWorldPosition(new THREE.Vector3()),
-    quaternion:camera.getWorldQuaternion(new THREE.Quaternion()),fov:camera.fov
+    position:seatPosition.clone(),quaternion:targetQuaternion.clone(),fov:42
   };
+  staffMonitorSeatTransition={
+    startPosition,startQuaternion,
+    targetPosition:seatPosition.clone(),targetQuaternion:targetQuaternion.clone(),
+    progress:0,duration:0.58
+  };
+  camera.fov=42;camera.updateProjectionMatrix();
   for(const key in keys)keys[key]=false;
   staffRoomMonitor.cursorInside=false;
   updateStaffStockMonitor(true);
@@ -1732,7 +1742,10 @@ function enterStaffMonitorZoom(){
 function exitStaffMonitorZoom(relock=true){
   if(!staffMonitorZoomActive || !staffMonitorZoomReturn)return;
   const saved=staffMonitorZoomReturn;
-  staffMonitorZoomActive=false;staffMonitorZoomReturn=null;staffMonitorZoomView=null;
+  staffMonitorZoomActive=false;
+  staffMonitorZoomReturn=null;
+  staffMonitorZoomView=null;
+  staffMonitorSeatTransition=null;
   setCameraWorldPose(saved.position,saved.quaternion);
   camera.fov=saved.fov;camera.updateProjectionMatrix();
   if(relock && gameActive && !isTouchDevice())controls.lock();
@@ -1820,8 +1833,13 @@ function createStaffStockMonitor(){
   root.position.copy(worldPosition);
   root.rotation.y=staffRoomRotation-Math.PI/2;
   worldMapRoot.add(root);
+  root.updateMatrixWorld(true);
+  const chairSeatCamera=root.localToWorld(new THREE.Vector3(0,1.25,1.24));
+  screen.updateWorldMatrix(true,false);
+  const seatedLookTarget=screen.getWorldPosition(new THREE.Vector3());
   staffRoomMonitor={
-    root,screen,canvas,ctx,texture,buttonRects:[],lastSignature:'',
+    root,screen,chair,chairSeatCamera,seatedLookTarget,
+    canvas,ctx,texture,buttonRects:[],lastSignature:'',
     cursorInside:false,cursorX:512,cursorY:384,notice:'',noticeUntil:0
   };
   updateStaffStockMonitor(true);
@@ -2109,9 +2127,11 @@ function setupStaffCourierRig(courier){
   if(!courier)return null;
   const bone=name=>courier.getObjectByName('mixamorig:'+name);
   const bones={
-    leftArm:bone('LeftArm'),leftForeArm:bone('LeftForeArm'),leftHand:bone('LeftHand'),
-    rightArm:bone('RightArm'),rightForeArm:bone('RightForeArm'),rightHand:bone('RightHand'),
-    hips:bone('Hips'),spine:bone('Spine'),spine1:bone('Spine1'),
+    leftShoulder:bone('LeftShoulder'),leftArm:bone('LeftArm'),
+    leftForeArm:bone('LeftForeArm'),leftHand:bone('LeftHand'),
+    rightShoulder:bone('RightShoulder'),rightArm:bone('RightArm'),
+    rightForeArm:bone('RightForeArm'),rightHand:bone('RightHand'),
+    hips:bone('Hips'),spine:bone('Spine'),spine1:bone('Spine1'),spine2:bone('Spine2'),
     leftUpLeg:bone('LeftUpLeg'),rightUpLeg:bone('RightUpLeg'),
     leftLeg:bone('LeftLeg'),rightLeg:bone('RightLeg')
   };
@@ -2128,39 +2148,48 @@ function applyStaffCourierPose(){
   const carrying=Boolean(state.parcel && state.parcel.parent===courier);
   const loading=state.phase==='courier_loading';
   const placement=state.phase==='courier_placing'?THREE.MathUtils.clamp(state.placeProgress,0,1):0;
-  const loadingReach=loading && !carrying ? 1-THREE.MathUtils.clamp(state.loadingProgress/0.46,0,1):0;
+  const loadingReach=loading && !carrying
+    ?1-THREE.MathUtils.clamp(state.loadingProgress/0.46,0,1):0;
+  const crouch=(state.phase==='courier_placing' || loading)
+    ?THREE.MathUtils.clamp(state.crouchProgress,0,1):0;
   const poseBone=(key,x=0,y=0,z=0)=>{
     const bone=rig.bones[key],base=rig.rest[key];
     if(!bone || !base)return;
     const offset=new THREE.Quaternion().setFromEuler(new THREE.Euler(x,y,z,'XYZ'));
     bone.quaternion.copy(base).multiply(offset);
   };
+
   if(carrying || loadingReach>0){
-    // Calibrated on the real Mixamo trucker rig: the two palms finish about
-    // 0.42 m apart around the 0.46 m carton.
-    const armY=THREE.MathUtils.lerp(1.25,1.12,loadingReach);
-    const forearmY=THREE.MathUtils.lerp(0.95,0.78,loadingReach);
-    const armDrop=placement*0.46;
-    const upperDrop=THREE.MathUtils.lerp(0.35,0.68,loadingReach)+armDrop*0.45;
-    const lowerDrop=THREE.MathUtils.lerp(0.25,0.48,loadingReach)+armDrop*0.65;
-    poseBone('leftArm',0,-armY,-upperDrop);
-    poseBone('leftForeArm',0,-forearmY,-lowerDrop);
-    poseBone('leftHand',0,-0.04,-0.04);
-    poseBone('rightArm',0,armY,upperDrop);
-    poseBone('rightForeArm',0,forearmY,lowerDrop);
-    poseBone('rightHand',0,0.04,0.04);
+    // Trucker GLB arm bones extend along +/-X. These mirrored rotations turn
+    // both arms forward (+Z) and leave the wrists about 41 cm apart around
+    // the 46 cm carton. The previous forearm rotation folded the wrists inward.
+    const reach=loadingReach;
+    const upper=1.25;
+    const lower=0.32;
+    const drop=placement*0.34;
+    const reachTilt=reach*0.12;
+    poseBone('leftShoulder',0,-0.03,0);
+    poseBone('rightShoulder',0,0.03,0);
+    poseBone('leftArm',0,-upper,-0.035-drop*0.35-reachTilt);
+    poseBone('leftForeArm',0,-lower,-0.04-drop*0.65-reachTilt*0.5);
+    poseBone('leftHand',0,-0.02,-0.02);
+    poseBone('rightArm',0,upper,0.035+drop*0.35+reachTilt);
+    poseBone('rightForeArm',0,lower,0.04+drop*0.65+reachTilt*0.5);
+    poseBone('rightHand',0,0.02,0.02);
   }
-  const crouch=(state.phase==='courier_placing' || loading)
-    ?THREE.MathUtils.clamp(state.crouchProgress,0,1):0;
+
   if(crouch>0){
-    poseBone('hips',0.34*crouch,0,0);
-    poseBone('spine',0.20*crouch,0,0);
-    poseBone('spine1',0.11*crouch,0,0);
-    poseBone('leftUpLeg',-0.34*crouch,0,0);
-    poseBone('rightUpLeg',-0.34*crouch,0,0);
-    poseBone('leftLeg',0.66*crouch,0,0);
-    poseBone('rightLeg',0.66*crouch,0,0);
+    // A clear forward bend with knee flexion; do not lower the character root.
+    poseBone('hips',0.38*crouch,0,0);
+    poseBone('spine',0.24*crouch,0,0);
+    poseBone('spine1',0.14*crouch,0,0);
+    poseBone('spine2',0.07*crouch,0,0);
+    poseBone('leftUpLeg',-0.31*crouch,0,0);
+    poseBone('rightUpLeg',-0.31*crouch,0,0);
+    poseBone('leftLeg',0.62*crouch,0,0);
+    poseBone('rightLeg',0.62*crouch,0,0);
   }
+
   if(carrying){
     courier.updateMatrixWorld(true);
     const left=rig.bones.leftHand?.getWorldPosition(new THREE.Vector3());
@@ -2169,6 +2198,7 @@ function applyStaffCourierPose(){
       const leftLocal=courier.worldToLocal(left.clone());
       const rightLocal=courier.worldToLocal(right.clone());
       const middle=leftLocal.clone().add(rightLocal).multiplyScalar(0.5);
+      // Parcel origin is its bottom face; wrist midpoint is its vertical centre.
       const gripPosition=new THREE.Vector3(middle.x,middle.y-0.17,middle.z);
       if(loading && state.loadingParcelStartLocal){
         const t=THREE.MathUtils.clamp((state.loadingProgress-0.46)/0.32,0,1);
@@ -2185,31 +2215,34 @@ function applyStaffCourierPose(){
       courier.updateMatrixWorld(true);
     }
   }
-  // Feet stay planted; hips, spine and knees provide the crouch.
+  // Idle/walk clips remain active for the legs; arm IK is applied after the mixer.
 }
 function loadTruckCargo(truck,kinds){
-  const slots=[];
-  const columns=[-0.49,0,0.49];
-  const rows=[-2.48,-2.06,-1.64,-1.22];
-  for(const z of rows)for(const x of columns)slots.push([x,z]);
+  // The pickup GLB's actual cargo-bed walking surface is Y=0.845.
+  // Three compact rear-to-front rows keep the cartons above the body shell.
+  const rows=[-2.48,-1.95,-1.42];
   const cargo=[];
   kinds.forEach((kind,index)=>{
     const parcel=createCourierParcel(index,kind);
-    const slot=slots[index%slots.length];
-    const layer=Math.floor(index/slots.length);
-    // The pickup bed floor is at local Y=0.50 in the GLB.
-    parcel.position.set(slot[0],0.505+layer*0.35,slot[1]);
-    parcel.rotation.y=((index%3)-1)*0.035;
+    const row=index%3;
+    const layer=Math.floor(index/3);
+    parcel.position.set(
+      0.58,
+      0.855+layer*0.35,
+      rows[row]
+    );
+    parcel.rotation.y=((index%3)-1)*0.018;
     truck.add(parcel);
     cargo.push(parcel);
   });
   truck.updateMatrixWorld(true);
   window.__RED_MESA_DELIVERY__={
     orderedCount:kinds.length,truckBedCount:cargo.length,
-    tailgate:'closed',courierCarry:'two-hand rig'
+    bedFloorY:0.845,tailgate:'closed',courierCarry:'two-hand rig'
   };
   return cargo;
 }
+
 function setStaffCourierAnimation(name){
   const controller=staffDeliveryState.courier?.userData?.animationController;
   if(!controller)return;
@@ -2282,8 +2315,23 @@ function finalizeStaffStockProducts(){
 }
 function beginStaffCourierTrip(){
   const state=staffDeliveryState;
-  const start=staffDepotPoint(0,0.025,staffRoomDepth+2.65);
+  const nextParcel=state.truckCargoItems[0];
+  if(!nextParcel){
+    state.phase='truck_departing';state.tailgateTarget=0;return;
+  }
+  staffDepotRoot.updateMatrixWorld(true);
+  const parcelWorld=nextParcel.getWorldPosition(new THREE.Vector3());
+  const parcelLocal=staffDepotRoot.worldToLocal(parcelWorld.clone());
+  // Stand outside the pickup's passenger-side edge. X=1.20 clears the 1.89 m
+  // tailgate width; Z follows the current carton row, so the courier never
+  // spawns inside the folding tailgate or chassis.
+  const startLocal=new THREE.Vector3(1.20,0.025,parcelLocal.z-0.45);
+  const start=staffDepotRoot.localToWorld(startLocal.clone());
+  const pickupYaw=staffRoomRotation+Math.atan2(
+    parcelLocal.x-startLocal.x,parcelLocal.z-startLocal.z
+  );
   state.courierStart=start.clone();
+
   if(!state.courier){
     const gltf=activeCharacters?.get('trucker');
     if(!gltf){
@@ -2298,7 +2346,7 @@ function beginStaffCourierTrip(){
     }
     state.courierGltf=gltf;
     const courier=addCharacterInstance(gltf,{
-      position:[start.x,start.y,start.z],rotY:0
+      position:[start.x,start.y,start.z],rotY:THREE.MathUtils.radToDeg(pickupYaw)
     },'idle','trucker');
     courier.name='RED MESA delivery courier';
     if(courier.userData.collider){
@@ -2313,8 +2361,8 @@ function beginStaffCourierTrip(){
     state.phase='truck_departing';state.tailgateTarget=0;return;
   }
   state.courier.position.copy(start);
-  state.courier.rotation.y=staffRoomRotation;
-  state.loadingParcel=state.truckCargoItems[0];
+  state.courier.rotation.y=pickupYaw;
+  state.loadingParcel=nextParcel;
   state.loadingParcelStartLocal=null;
   state.loadingProgress=0;
   state.loadingGrabbed=false;
@@ -2324,7 +2372,7 @@ function beginStaffCourierTrip(){
   state.parcel=null;
   state.phase='courier_loading';
   setStaffCourierAnimation('idle');
-  showStaffSupplyNotice('KARGOCU KASAYA YAKLAŞIYOR · KOLİYİ İKİ ELİYLE ALACAK');
+  showStaffSupplyNotice('KARGOCU KASANIN YANINA GEÇİYOR · KOLİYİ İKİ ELİYLE ALACAK');
 }
 function beginStaffCourierReturn(){
   staffDeliveryState.path=[staffDeliveryState.courierStart.clone()];
@@ -2350,7 +2398,7 @@ function startStaffStockDelivery(models){
   staffDepotRoot.add(truck);
   staffDepotRoot.updateMatrixWorld(true);
   staffDeliveryState.truck=truck;
-  staffDeliveryState.parkZ=staffRoomDepth+5.8;
+  staffDeliveryState.parkZ=staffRoomDepth+5.2;
   staffDeliveryState.exitZ=staffRoomDepth+25.5;
   staffDeliveryState.total=staffStockPendingKinds.length;
   staffDeliveryState.delivered=0;
@@ -3986,28 +4034,51 @@ function toggleFlashlight() {
 }
 function updateFlashlightAnimation(delta){
   const hands=firstPersonHands;
-  if(!hands.flashlightRoot)return;
-  const blend=1-Math.exp(-delta*8.5);
+  if(!hands.flashlightRoot || !hands.leftAnchor)return;
+  const blend=1-Math.exp(-delta*6.8);
   hands.flashlightProgress+=(hands.flashlightTarget-hands.flashlightProgress)*blend;
   if(Math.abs(hands.flashlightProgress-hands.flashlightTarget)<0.001)
     hands.flashlightProgress=hands.flashlightTarget;
   const t=THREE.MathUtils.clamp(hands.flashlightProgress,0,1);
   const eased=t*t*(3-2*t);
+
+  // The left wrist and sleeve move down to the jacket pocket before the torch
+  // disappears; drawing reverses that same motion and brings it into the palm.
+  const pocketHand=new THREE.Vector3(-0.31,-0.70,-0.39);
+  const readyHand=new THREE.Vector3(-0.34,-0.37,-0.78);
+  hands.leftAnchor.position.lerpVectors(pocketHand,readyHand,eased);
+  hands.leftAnchor.rotation.set(
+    THREE.MathUtils.lerp(0.24,0.02,eased),
+    THREE.MathUtils.lerp(-0.10,0.02,eased),
+    THREE.MathUtils.lerp(0.32,0.02,eased)
+  );
+  if(hands.leftArm){
+    hands.leftArm.position.set(
+      -0.48,
+      THREE.MathUtils.lerp(-0.72,-0.63,eased),
+      THREE.MathUtils.lerp(-0.43,-0.66,eased)
+    );
+    hands.leftArm.rotation.z=THREE.MathUtils.lerp(-0.30,-0.58,eased);
+  }
+
   const torch=hands.flashlightRoot;
   torch.position.set(
-    0.015,
-    THREE.MathUtils.lerp(-0.48,-0.025,eased),
-    THREE.MathUtils.lerp(0.02,-0.105,eased)
+    0,
+    THREE.MathUtils.lerp(-0.30,-0.025,eased),
+    THREE.MathUtils.lerp(0.13,-0.105,eased)
   );
   torch.rotation.set(
-    THREE.MathUtils.lerp(0.10,0.02,eased),
+    THREE.MathUtils.lerp(0.38,0.02,eased),
     THREE.MathUtils.lerp(0.02,-0.08,eased),
-    THREE.MathUtils.lerp(0.18,0.08,eased)
+    THREE.MathUtils.lerp(0.28,0.08,eased)
   );
-  torch.scale.setScalar(THREE.MathUtils.lerp(0.86,1,eased));
-  torch.visible=eased>0.006;
-  flashlight.intensity=45*eased;
+  torch.scale.setScalar(THREE.MathUtils.lerp(0.62,1,eased));
+  torch.visible=eased>0.42;
+  const lightT=THREE.MathUtils.clamp((eased-0.58)/0.42,0,1);
+  const lightEase=lightT*lightT*(3-2*lightT);
+  flashlight.intensity=45*lightEase;
 }
+
 function applyTouchLook(dx,dy) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
   playerBody.rotation.y -= dx * TOUCH_LOOK_SENSITIVITY;
@@ -4534,7 +4605,7 @@ function animate() {
     }else footstepDistance=0;
     updatePlayerRig(delta,moved,sprinting);
 
-    const interactionText=staffMonitorZoomActive?'[ ESC ] TEDARİK SİTESİNDEN ÇIK':(posZoomActive?'[ ESC ] POS YAKIN GÖRÜNÜMÜNDEN ÇIK':currentInteractionPrompt());
+    const interactionText=staffMonitorZoomActive?'[ ESC ] SANDALYEDEN KALK / TEDARİK SİTESİNDEN ÇIK':(posZoomActive?'[ ESC ] POS YAKIN GÖRÜNÜMÜNDEN ÇIK':currentInteractionPrompt());
     document.getElementById('mobile-interact').classList.toggle('pressed',Boolean(interactionText));
     prompt.textContent=interactionText;
     prompt.style.display=interactionText?'block':'none';
@@ -4560,7 +4631,19 @@ function animate() {
       firstPersonHands.scannerBeam.visible=scannerActive && performance.now()<firstPersonHands.scanPulseUntil;
   }
   if(staffMonitorZoomActive && staffMonitorZoomView){
-    setCameraWorldPose(staffMonitorZoomView.position,staffMonitorZoomView.quaternion);
+    if(staffMonitorSeatTransition){
+      const transition=staffMonitorSeatTransition;
+      transition.progress=THREE.MathUtils.clamp(
+        transition.progress+delta/transition.duration,0,1
+      );
+      const t=transition.progress,eased=t*t*(3-2*t);
+      const position=transition.startPosition.clone().lerp(transition.targetPosition,eased);
+      const quaternion=transition.startQuaternion.clone().slerp(transition.targetQuaternion,eased);
+      setCameraWorldPose(position,quaternion);
+      if(t>=1)staffMonitorSeatTransition=null;
+    }else{
+      setCameraWorldPose(staffMonitorZoomView.position,staffMonitorZoomView.quaternion);
+    }
     camera.fov=staffMonitorZoomView.fov;
     camera.updateProjectionMatrix();
   }else if(posZoomActive){
