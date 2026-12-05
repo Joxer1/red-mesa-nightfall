@@ -119,7 +119,8 @@ jobs:
           char_ids=sorted({x.get("char") for x in cast if x.get("char")})
           for required_character in ("cashier","yard-worker","gas-attendant-f"):
               if required_character not in char_ids: char_ids.append(required_character)
-          required_character_clips=["idle","walk","run","wave","carry","sit","sit_desk"]
+          base_character_clips=["idle","walk","run","wave","carry"]
+          seated_character_clips=base_character_clips+["sit","sit_desk"]
           published_base="https://joxer1.github.io/red-mesa-nightfall/son-cikis/assets/polymolly/"
           old_manifest={}
           try:
@@ -170,21 +171,28 @@ jobs:
           for index,char_id in enumerate(char_ids,1):
               old=old_manifest.get("characters",{}).get(char_id)
               file_name=f"characters/{char_id}.glb"
-              has_required_clips=set(required_character_clips).issubset(set(old.get("animations",[]))) if old else False
-              cached=reuse_assets(old,CHARS/f"{char_id}.glb",published_base,char_id) if has_required_clips else False
+              clips_to_build=seated_character_clips if char_id=="yard-worker" else base_character_clips
+              has_required_clips=set(seated_character_clips).issubset(set(old.get("animations",[]))) if old else False
+              # All Poly Molly cast models share the same Mixamo bone names.
+              # Build the native seated clips once on yard-worker and retarget
+              # those tracks to every other character at runtime.
+              cached=(reuse_assets(old,CHARS/f"{char_id}.glb",published_base,char_id)
+                      if old and (char_id!="yard-worker" or has_required_clips) else False)
               if cached:
                   entry=dict(old);entry["file"]=file_name;entry["bytes"]=cached
+                  entry["animations"]=entry.get("animations",base_character_clips)
                   manifest["characters"][char_id]=entry
-                  print(f"[{index}/{len(char_ids)}] CHARACTER CACHE {char_id}: {cached:,} bytes · sit clips verified",flush=True)
+                  label="shared sit clips verified" if char_id=="yard-worker" else "shared rig cache"
+                  print(f"[{index}/{len(char_ids)}] CHARACTER CACHE {char_id}: {cached:,} bytes · {label}",flush=True)
                   continue
               request_id+=1
               try:
-                  built,_=tool("build_character",{"id":char_id,"clips":required_character_clips,"format":"glb"},request_id)
+                  built,_=tool("build_character",{"id":char_id,"clips":clips_to_build,"format":"glb"},request_id)
                   url=built.get("url")
                   if not url: raise RuntimeError(f"No rigged GLB URL: {built}")
                   size=download(url,CHARS/f"{char_id}.glb")
-                  manifest["characters"][char_id]={"file":file_name,"bytes":size,"displayName":built.get("displayName",char_id),"size_m":built.get("size_m"),"rig":built.get("rig"),"colliders":built.get("colliders",[]),"licence":built.get("licence"),"animations":required_character_clips}
-                  print(f"[{index}/{len(char_ids)}] CHARACTER BUILD {char_id}: {size:,} bytes · sit clips requested",flush=True)
+                  manifest["characters"][char_id]={"file":file_name,"bytes":size,"displayName":built.get("displayName",char_id),"size_m":built.get("size_m"),"rig":built.get("rig"),"colliders":built.get("colliders",[]),"licence":built.get("licence"),"animations":clips_to_build}
+                  print(f"[{index}/{len(char_ids)}] CHARACTER BUILD {char_id}: {size:,} bytes · {clips_to_build}",flush=True)
               except Exception as exc:
                   failed.append(("character",char_id,str(exc)))
                   print(f"[{index}/{len(char_ids)}] CHARACTER FAILED {char_id}: {exc}",flush=True)
@@ -231,21 +239,23 @@ jobs:
                   # Preserve a usable file path to the base model if the variant build fails.
                   if variant_key=="ground-tile-grass" and "ground-tile" in manifest["parts"]:
                       manifest["parts"][variant_key]=dict(manifest["parts"]["ground-tile"])
-          # Verify the required native seated animation is present in every generated character.
+          # Verify the shared retargetable Sit Desk clip in the yard-worker source rig.
           import struct
+          seated_source=CHARS/"yard-worker.glb"
+          if not seated_source.exists():
+              raise SystemExit("Shared seated-animation source is missing: yard-worker")
+          raw=seated_source.read_bytes()
+          if len(raw)<20 or raw[:4]!=b"glTF":
+              raise SystemExit("Invalid shared seated-animation GLB: yard-worker")
+          json_length=struct.unpack_from("<I",raw,12)[0]
+          gltf=json.loads(raw[20:20+json_length].decode("utf-8").rstrip(" \\t\\r\\n\\x00"))
+          clip_names=["".join(ch.lower() for ch in clip.get("name","") if ch.isalnum()) for clip in gltf.get("animations",[])]
+          if not any("sitdesk" in name for name in clip_names):
+              raise SystemExit(f"yard-worker has no native Sit Desk animation. Found: {clip_names}")
+          print(f"SHARED NATIVE SIT ANIMATION OK yard-worker: {[name for name in clip_names if 'sit' in name]}",flush=True)
           for char_id in char_ids:
-              glb_path=CHARS/f"{char_id}.glb"
-              if not glb_path.exists():
+              if not (CHARS/f"{char_id}.glb").exists():
                   raise SystemExit(f"Required character asset missing: {char_id}")
-              raw=glb_path.read_bytes()
-              if len(raw)<20 or raw[:4]!=b"glTF":
-                  raise SystemExit(f"Invalid character GLB: {char_id}")
-              json_length=struct.unpack_from("<I",raw,12)[0]
-              gltf=json.loads(raw[20:20+json_length].decode("utf-8").rstrip(" \\t\\r\\n\\x00"))
-              clip_names=["".join(ch.lower() for ch in clip.get("name","") if ch.isalnum()) for clip in gltf.get("animations",[])]
-              if not any("sitdesk" in name or name=="sit" for name in clip_names):
-                  raise SystemExit(f"{char_id} has no native Sit Desk / Sit animation. Found: {clip_names}")
-              print(f"NATIVE SIT ANIMATION OK {char_id}: {[name for name in clip_names if 'sit' in name]}",flush=True)
 
           # Staff-room geometry is built in the game from the exact detected service-door wall.
           # No detached shell asset is downloaded or positioned as a second building.
