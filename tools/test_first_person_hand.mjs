@@ -4,7 +4,7 @@ import {
 } from '../son-cikis/assets/police-open/flashlight-reaction.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {firstPersonHandData,FLASHLIGHT_GRIP,flashlightFingerCurl} from '../son-cikis/first-person-hand.mjs';
+import {firstPersonHandData,FLASHLIGHT_GRIP,flashlightFingerRings,flashlightThumbRings} from '../son-cikis/first-person-hand.mjs';
 test('poses create bounded low-poly indexed surfaces with a mirrored thumb',()=>{
   for(const p of ['open','grip','fist']){
     const a=firstPersonHandData('right',p),b=firstPersonHandData('left',p);
@@ -22,20 +22,32 @@ test('the fist stays at the authored impact anchor while open fingers reach ahea
   assert.ok(minZ('fist')>-.15&&minZ('fist')<-.115);
 });
 
-test('each flashlight finger wraps the same cylindrical handle without an extended middle finger',()=>{
+test('a flashlight power grip has four different curls and an opposed thumb at the switch',()=>{
   const data=firstPersonHandData('left','flashlight');
-  assert.ok(data.index.length/3>230&&data.index.length/3<700);
-  const [,cy,cz]=FLASHLIGHT_GRIP.center;
-  const fingers=[[.045,-.076,.0125],[.013,-.084,.012],[-.019,-.081,.0115],[-.048,-.071,.0105]];
-  for(const [i,[x,z,thick]] of fingers.entries()){
-    const arc=flashlightFingerCurl(x,z,thick,i).slice(2);
-    for(const [px,y,pz] of arc){
-      assert.equal(px,x);
-      assert.ok(Math.abs(Math.hypot(y-cy,pz-cz)-(FLASHLIGHT_GRIP.radius+thick+.003))<1e-5);
+  assert.ok(data.index.length/3>230&&data.index.length/3<760);
+  assert.ok(data.position.every(Number.isFinite));
+  const {center:[,cy,cz],radius,halfLength,switchX}=FLASHLIGHT_GRIP;
+  const paths=[0,1,2,3].map(i=>flashlightFingerRings(i));
+  const lengths=paths.map(rings=>rings.slice(1).reduce((d,p,j)=>d+Math.hypot(...p.slice(0,3).map((v,k)=>v-rings[j][k])),0));
+  assert.ok(lengths[1]>lengths[2]&&lengths[2]>lengths[0]&&lengths[0]>lengths[3]);
+  for(const [i,rings] of paths.entries()){
+    for(const [x,y,z,,thickness] of rings.slice(1)){
+      assert.ok(Math.abs(x)<halfLength);
+      assert.ok(Math.abs(Math.hypot(y-cy,z-cz)-thickness-radius-.0018)<1e-5);
     }
-    assert.ok(arc[0][1]>cy&&arc.at(-1)[1]<cy);
-    assert.ok(arc.at(-1)[2]>arc[2][2],'fingertip folds back around the handle');
+    assert.ok(rings[1][1]>cy&&rings.at(-1)[1]<cy);
+    assert.ok(rings.at(-1)[2]>rings[4][2],'fingertip folds back, not away from the handle');
+    const mirrored=flashlightFingerRings(i,'right');
+    assert.deepEqual(mirrored,rings.map(([x,...rest])=>[-x,...rest]));
+    if(i>0)for(const [j,[x,,,w]] of rings.entries()){
+      const prior=paths[i-1][j];
+      assert.ok(prior[0]-x>=w+prior[3]-.003,'neighbouring fingers remain distinct');
+    }
   }
+  const thumb=flashlightThumbRings();
+  const [x,y,z]=thumb.at(-2);
+  assert.ok(Math.hypot(x-switchX,z-cz)<.012&&y>cy+radius);
+  assert.ok(paths.every(rings=>rings.at(-1)[1]<cy&&thumb.at(-1)[1]>cy));
 });
 
 test('only a face inside the flashlight cone and range can react',()=>{
