@@ -1,4 +1,4 @@
-import {remoteStockPose,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT} from "../son-cikis/stock-animation.mjs";
+import {remoteStockPose,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT} from "../son-cikis/rig-contact.mjs";
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
