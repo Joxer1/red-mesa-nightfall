@@ -549,9 +549,11 @@ let staffStockPendingKinds=[];
 let staffDepotRoot=null;
 let staffGarageDoor=null;
 const staffDeliveryState={
-  phase:'idle',truck:null,truckCollider:null,courier:null,courierGltf:null,
-  parcel:null,path:[],pathIndex:0,total:0,delivered:0,dropProps:[],
-  timer:0,parkZ:0,exitZ:0,courierStart:null
+  phase:'idle',truck:null,truckCollider:null,truckCargoItems:[],
+  tailgateNode:null,tailgateBaseX:0,tailgateProgress:0,tailgateTarget:0,
+  courier:null,courierGltf:null,courierRig:null,parcel:null,
+  path:[],pathIndex:0,total:0,delivered:0,dropProps:[],
+  timer:0,crouchProgress:0,parkZ:0,exitZ:0,courierStart:null
 };
 let staffRoomWidth=0,staffRoomDepth=0,staffRoomHeight=0,staffRoomDoorRoomX=0;
 let staffMonitorZoomActive=false;
@@ -2039,18 +2041,116 @@ function staffDepotPoint(localX,localY,localZ){
     new THREE.Vector3(localX,localY,localZ)
   );
 }
-function createCourierParcel(){
+function createCourierParcel(index=0,kind='product-box'){
   const group=new THREE.Group();
-  group.name='Courier carried cardboard parcel';
-  const cardboard=new THREE.MeshStandardMaterial({color:0xa87342,roughness:1,flatShading:true});
-  const tape=new THREE.MeshStandardMaterial({color:0xd5ba83,roughness:0.95,flatShading:true});
-  const box=new THREE.Mesh(new THREE.BoxGeometry(0.52,0.43,0.48),cardboard);
-  box.position.y=0.215;box.castShadow=true;box.receiveShadow=true;group.add(box);
-  const tapeTop=new THREE.Mesh(new THREE.BoxGeometry(0.075,0.438,0.49),tape);
-  tapeTop.position.y=0.215;group.add(tapeTop);
-  const tapeSide=new THREE.Mesh(new THREE.BoxGeometry(0.525,0.438,0.075),tape);
-  tapeSide.position.y=0.215;group.add(tapeSide);
+  group.name='Courier cardboard parcel '+(index+1);
+  const cardboard=new THREE.MeshStandardMaterial({
+    color:kind==='product-bottle'?0x9a6d43:(kind==='product-bag'?0xb17b48:0xa87342),
+    roughness:1,flatShading:true
+  });
+  const tape=new THREE.MeshStandardMaterial({color:0xd9c18f,roughness:0.92,flatShading:true});
+  const labelMat=new THREE.MeshStandardMaterial({color:0xe5ddc6,roughness:0.95,flatShading:true});
+  const ink=new THREE.MeshStandardMaterial({color:0x44392c,roughness:1,flatShading:true});
+  const w=0.46,h=0.34,d=0.38;
+  const carton=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),cardboard);
+  carton.position.y=h*0.5;carton.castShadow=true;carton.receiveShadow=true;group.add(carton);
+  const tapeTop=new THREE.Mesh(new THREE.BoxGeometry(0.055,h+0.008,d+0.012),tape);
+  tapeTop.position.set(0,h*0.5,0);group.add(tapeTop);
+  const tapeLength=new THREE.Mesh(new THREE.BoxGeometry(w+0.008,0.025,0.052),tape);
+  tapeLength.position.set(0,h+0.004,0);group.add(tapeLength);
+  const shippingLabel=new THREE.Mesh(new THREE.BoxGeometry(0.19,0.008,0.115),labelMat);
+  shippingLabel.position.set(0.105,h+0.006,0.075);group.add(shippingLabel);
+  for(let stripe=0;stripe<5;stripe++){
+    const bar=new THREE.Mesh(new THREE.BoxGeometry(0.008,0.009,0.065-(stripe%2)*0.01),ink);
+    bar.position.set(0.055+stripe*0.018,h+0.012,0.075);group.add(bar);
+  }
+  const fragileDot=new THREE.Mesh(new THREE.SphereGeometry(0.018,6,5),
+    new THREE.MeshStandardMaterial({color:0x9a4536,roughness:1}));
+  fragileDot.position.set(-0.17,h+0.012,-0.12);group.add(fragileDot);
+  group.userData.courierParcel=true;
+  group.userData.kind=kind;
+  group.userData.orderIndex=index;
+  group.userData.boxSize={width:w,height:h,depth:d};
   return group;
+}
+function setupStaffCourierRig(courier){
+  if(!courier)return null;
+  const bone=name=>courier.getObjectByName('mixamorig:'+name);
+  const bones={
+    leftArm:bone('LeftArm'),leftForeArm:bone('LeftForeArm'),leftHand:bone('LeftHand'),
+    rightArm:bone('RightArm'),rightForeArm:bone('RightForeArm'),rightHand:bone('RightHand'),
+    hips:bone('Hips'),spine:bone('Spine'),spine1:bone('Spine1'),
+    leftUpLeg:bone('LeftUpLeg'),rightUpLeg:bone('RightUpLeg'),
+    leftLeg:bone('LeftLeg'),rightLeg:bone('RightLeg')
+  };
+  const rest={};
+  for(const [key,node] of Object.entries(bones))if(node)rest[key]=node.quaternion.clone();
+  const rig={bones,rest,baseY:courier.position.y};
+  courier.userData.staffCourierRig=rig;
+  return rig;
+}
+function applyStaffCourierPose(){
+  const state=staffDeliveryState,courier=state.courier;
+  const rig=courier?.userData?.staffCourierRig;
+  if(!courier || !rig)return;
+  const carrying=Boolean(state.parcel && state.parcel.parent===courier);
+  const poseBone=(key,x=0,y=0,z=0)=>{
+    const bone=rig.bones[key],base=rig.rest[key];
+    if(!bone || !base)return;
+    const offset=new THREE.Quaternion().setFromEuler(new THREE.Euler(x,y,z,'XYZ'));
+    bone.quaternion.copy(base).multiply(offset);
+  };
+  if(carrying){
+    // Upper arms reach forward and forearms bend inward to cradle the carton
+    // between both palms rather than letting it float in front of the torso.
+    poseBone('leftArm',0,-0.95,-0.08);
+    poseBone('leftForeArm',0,-0.88,-0.10);
+    poseBone('leftHand',0,-0.06,-0.06);
+    poseBone('rightArm',0,0.95,0.08);
+    poseBone('rightForeArm',0,0.88,0.10);
+    poseBone('rightHand',0,0.06,0.06);
+    courier.updateMatrixWorld(true);
+    const left=rig.bones.leftHand?.getWorldPosition(new THREE.Vector3());
+    const right=rig.bones.rightHand?.getWorldPosition(new THREE.Vector3());
+    if(left && right){
+      const leftLocal=courier.worldToLocal(left.clone());
+      const rightLocal=courier.worldToLocal(right.clone());
+      const middle=leftLocal.clone().add(rightLocal).multiplyScalar(0.5);
+      state.parcel.position.set(middle.x,middle.y-0.17,middle.z+0.055);
+      const across=rightLocal.sub(leftLocal);
+      state.parcel.rotation.set(0,Math.atan2(-across.z,across.x),0);
+      courier.updateMatrixWorld(true);
+    }
+  }
+  const crouch=state.phase==='courier_placing'?THREE.MathUtils.clamp(state.crouchProgress,0,1):0;
+  if(crouch>0){
+    poseBone('hips',0.16*crouch,0,0);
+    poseBone('spine',0.13*crouch,0,0);
+    poseBone('spine1',0.08*crouch,0,0);
+    poseBone('leftUpLeg',-0.12*crouch,0,0);
+    poseBone('rightUpLeg',-0.12*crouch,0,0);
+    poseBone('leftLeg',0.24*crouch,0,0);
+    poseBone('rightLeg',0.24*crouch,0,0);
+  }
+  courier.position.y=rig.baseY-0.075*crouch;
+}
+function loadTruckCargo(truck,kinds){
+  const slots=[];
+  const columns=[-0.49,0,0.49];
+  const rows=[-2.48,-2.06,-1.64,-1.22];
+  for(const z of rows)for(const x of columns)slots.push([x,z]);
+  const cargo=[];
+  kinds.forEach((kind,index)=>{
+    const parcel=createCourierParcel(index,kind);
+    const slot=slots[index%slots.length];
+    const layer=Math.floor(index/slots.length);
+    parcel.position.set(slot[0],0.67+layer*0.35,slot[1]);
+    parcel.rotation.y=((index%3)-1)*0.035;
+    truck.add(parcel);
+    cargo.push(parcel);
+  });
+  truck.updateMatrixWorld(true);
+  return cargo;
 }
 function setStaffCourierAnimation(name){
   const controller=staffDeliveryState.courier?.userData?.animationController;
@@ -2092,7 +2192,9 @@ function clearStaffCourier(){
   worldMapRoot.remove(courier);
   staffDeliveryState.courier=null;
   staffDeliveryState.courierGltf=null;
+  staffDeliveryState.courierRig=null;
   staffDeliveryState.parcel=null;
+  staffDeliveryState.crouchProgress=0;
 }
 function finalizeStaffStockProducts(){
   for(const parcel of staffDeliveryState.dropProps){
@@ -2121,19 +2223,22 @@ function finalizeStaffStockProducts(){
   interactionToastUntil=performance.now()+3200;
 }
 function beginStaffCourierTrip(){
+  const state=staffDeliveryState;
   const start=staffDepotPoint(0.72,0.025,staffRoomDepth+2.22);
-  staffDeliveryState.courierStart=start.clone();
-  if(!staffDeliveryState.courier){
+  state.courierStart=start.clone();
+  if(!state.courier){
     const gltf=activeCharacters?.get('trucker');
     if(!gltf){
+      for(const item of state.truckCargoItems)item.parent?.remove(item);
+      state.truckCargoItems=[];
       finalizeStaffStockProducts();
-      staffDeliveryState.phase='truck_departing';
-      staffDeliveryState.timer=0;
+      state.phase='truck_departing';
+      state.tailgateTarget=0;
       staffGarageDoor.open=false;staffGarageDoor.target=0;
       setStaffGarageDoorCollision(true);
       return;
     }
-    staffDeliveryState.courierGltf=gltf;
+    state.courierGltf=gltf;
     const courier=addCharacterInstance(gltf,{
       position:[start.x,start.y,start.z],rotY:0
     },'idle','trucker');
@@ -2143,36 +2248,47 @@ function beginStaffCourierTrip(){
       if(index>=0)collisionBoxes.splice(index,1);
       courier.userData.collider=null;
     }
-    staffDeliveryState.courier=courier;
+    state.courier=courier;
+    state.courierRig=setupStaffCourierRig(courier);
   }
-  // Match createStockSupply's nine exact restock-carton positions.
+
+  // The courier takes the next real carton from the open truck bed.
+  const parcel=state.truckCargoItems.shift();
+  if(!parcel){
+    state.phase='truck_departing';
+    state.tailgateTarget=0;
+    return;
+  }
+  parcel.parent?.remove(parcel);
+  state.courier.add(parcel);
+  parcel.position.set(0,1.02,0.42);
+  parcel.rotation.set(0,0,0);
+  state.parcel=parcel;
   const offsets=[
     [-1.0,-0.80],[0,-0.80],[1.0,-0.80],
     [-1.0,0],[0,0],[1.0,0],
     [-1.0,0.80],[0,0.80],[1.0,0.80]
   ];
-  const offset=offsets[staffDeliveryState.delivered%offsets.length];
+  const offset=offsets[state.delivered%offsets.length];
   const dropX=offset[0];
   const dropZ=staffRoomDepth*0.68+offset[1];
-  const parcel=createCourierParcel();
-  parcel.position.set(0,1.02,0.37);
-  staffDeliveryState.courier.add(parcel);
-  staffDeliveryState.parcel=parcel;
-  staffDeliveryState.dropPoint=staffDepotPoint(dropX,0.025,dropZ);
-  staffDeliveryState.path=[
+  state.dropPoint=staffDepotPoint(dropX,0.025,dropZ);
+  state.path=[
     staffDepotPoint(0.72,0.025,staffRoomDepth-0.42),
-    staffDeliveryState.dropPoint.clone()
+    state.dropPoint.clone()
   ];
-  staffDeliveryState.pathIndex=0;
-  staffDeliveryState.phase='courier_to_bay';
-  staffDeliveryState.timer=0;
+  state.pathIndex=0;
+  state.phase='courier_to_bay';
+  state.timer=0;
+  state.crouchProgress=0;
   setStaffCourierAnimation('walk');
-  showStaffSupplyNotice('KARGOCU KOLİ '+(staffDeliveryState.delivered+1)+' / '+staffDeliveryState.total+' TAŞIYOR');
+  showStaffSupplyNotice('KARGOCU KOLİ '+(state.delivered+1)+' / '+state.total+' · İKİ ELİYLE TAŞIYOR');
 }
 function beginStaffCourierReturn(){
   staffDeliveryState.path=[staffDeliveryState.courierStart.clone()];
   staffDeliveryState.pathIndex=0;
   staffDeliveryState.phase='courier_returning';
+  staffDeliveryState.crouchProgress=0;
   setStaffCourierAnimation('walk');
 }
 function startStaffStockDelivery(models){
@@ -2198,6 +2314,11 @@ function startStaffStockDelivery(models){
   staffDeliveryState.delivered=0;
   staffDeliveryState.timer=0;
   staffDeliveryState.dropProps=[];
+  staffDeliveryState.truckCargoItems=loadTruckCargo(truck,staffStockPendingKinds);
+  staffDeliveryState.tailgateNode=truck.getObjectByName('tailgate');
+  staffDeliveryState.tailgateBaseX=staffDeliveryState.tailgateNode?.rotation.x||0;
+  staffDeliveryState.tailgateProgress=0;
+  staffDeliveryState.tailgateTarget=0;
   const center=truck.getWorldPosition(new THREE.Vector3());
   const initialSize=window.__polyManifest?.parts?.['pickup-truck']?.size_m||{x:2.24,z:5.804};
   const yaw=staffRoomRotation;
@@ -2215,6 +2336,16 @@ function startStaffStockDelivery(models){
 function updateStaffDelivery(delta){
   const state=staffDeliveryState;
   if(state.phase==='idle')return;
+
+  // Tailgate pivots down only after the vehicle is parked and closes before departure.
+  if(state.tailgateNode){
+    const blend=1-Math.exp(-delta*5.5);
+    state.tailgateProgress+=(state.tailgateTarget-state.tailgateProgress)*blend;
+    if(Math.abs(state.tailgateProgress-state.tailgateTarget)<0.002)
+      state.tailgateProgress=state.tailgateTarget;
+    state.tailgateNode.rotation.x=state.tailgateBaseX-1.570796*state.tailgateProgress;
+  }
+
   if(state.phase==='truck_arriving'){
     state.truck.position.z=Math.max(state.parkZ,state.truck.position.z-8.5*delta);
     staffDepotRoot.updateMatrixWorld(true);
@@ -2223,17 +2354,18 @@ function updateStaffDelivery(delta){
       state.truck.position.z=state.parkZ;
       state.truck.updateMatrixWorld(true);
       state.timer=0;
+      state.tailgateTarget=1;
       staffGarageDoor.open=true;staffGarageDoor.target=1;
       setStaffGarageDoorCollision(false);
       state.phase='garage_opening';
       playGameSound('slideStart');
-      showStaffSupplyNotice('ARAÇ PARK ETTİ · GARAJ KAPISI AÇILIYOR');
+      showStaffSupplyNotice('ARAÇ PARK ETTİ · KASA KAPAĞI VE GARAJ AÇILIYOR');
     }
     return;
   }
   if(state.phase==='garage_opening'){
     state.timer+=delta;
-    if(state.timer>=1.15)beginStaffCourierTrip();
+    if(state.timer>=1.45)beginStaffCourierTrip();
     return;
   }
   if(state.phase==='courier_to_bay' || state.phase==='courier_returning'){
@@ -2246,24 +2378,17 @@ function updateStaffDelivery(delta){
       state.pathIndex++;
       if(state.pathIndex>=state.path.length){
         if(state.phase==='courier_to_bay'){
-          const parcel=state.parcel;
-          courier.remove(parcel);
-          worldMapRoot.add(parcel);
-          parcel.position.copy(worldMapRoot.worldToLocal(state.dropPoint.clone()));
-          parcel.rotation.y=courier.rotation.y;
-          state.dropProps.push(parcel);
-          state.parcel=null;
-          state.delivered++;
-          state.phase='courier_pause';
+          // Stop, steady the carton, then bend down to place it on the marked floor.
+          state.phase='courier_placing';
           state.timer=0;
+          state.crouchProgress=0;
           setStaffCourierAnimation('idle');
-          playGameSound('place');
-          showStaffSupplyNotice('KOLİ '+state.delivered+' / '+state.total+' SARI ALANA BIRAKILDI');
         }else{
           if(state.delivered<state.total)beginStaffCourierTrip();
           else{
             clearStaffCourier();
             finalizeStaffStockProducts();
+            state.tailgateTarget=0;
             staffGarageDoor.open=false;staffGarageDoor.target=0;
             setStaffGarageDoorCollision(true);
             state.phase='truck_departing';
@@ -2279,9 +2404,39 @@ function updateStaffDelivery(delta){
     }
     return;
   }
+  if(state.phase==='courier_placing'){
+    state.timer+=delta;
+    const bendIn=0.42,standUp=0.62;
+    if(state.timer<bendIn){
+      const t=THREE.MathUtils.clamp(state.timer/bendIn,0,1);
+      state.crouchProgress=t*t*(3-2*t);
+    }else{
+      const t=THREE.MathUtils.clamp((state.timer-bendIn)/standUp,0,1);
+      state.crouchProgress=1-t*t*(3-2*t);
+      if(state.parcel){
+        const parcel=state.parcel;
+        parcel.parent?.remove(parcel);
+        worldMapRoot.add(parcel);
+        parcel.position.copy(worldMapRoot.worldToLocal(state.dropPoint.clone()));
+        parcel.rotation.set(0,state.courier.rotation.y,0);
+        state.dropProps.push(parcel);
+        state.parcel=null;
+        state.delivered++;
+        playGameSound('place');
+        showStaffSupplyNotice('KOLİ '+state.delivered+' / '+state.total+' · YERE DİKKATLİCE BIRAKILDI');
+      }
+    }
+    if(state.timer>=bendIn+standUp){
+      state.crouchProgress=0;
+      state.phase='courier_pause';
+      state.timer=0;
+      setStaffCourierAnimation('idle');
+    }
+    return;
+  }
   if(state.phase==='courier_pause'){
     state.timer+=delta;
-    if(state.timer>=0.45)beginStaffCourierReturn();
+    if(state.timer>=0.28)beginStaffCourierReturn();
     return;
   }
   if(state.phase==='truck_departing'){
@@ -2296,13 +2451,14 @@ function updateStaffDelivery(delta){
         if(index>=0)collisionBoxes.splice(index,1);
       }
       state.truck=null;state.truckCollider=null;
+      state.truckCargoItems=[];
+      state.tailgateNode=null;
       state.phase='idle';
       state.delivered=0;state.total=0;
       showStaffSupplyNotice('KARGO ARACI AYRILDI.');
     }
   }
 }
-
 function nearestStockCrate(maxDistance=2.7){
   let nearest=null,best=maxDistance;
   const worldPosition=new THREE.Vector3();
@@ -4305,6 +4461,7 @@ function animate() {
     characterPreviewRenderer.render(characterPreviewScene,characterPreviewCamera);
   }
   for(const entry of animatedMixers)entry.mixer.update(delta);
+  applyStaffCourierPose();
   updateCustomerCarriedBags();
   sendOnlineState(performance.now());
   smoothRemotePlayers(delta);
