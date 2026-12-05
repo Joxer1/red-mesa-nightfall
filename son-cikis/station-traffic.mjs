@@ -20,87 +20,121 @@ export function stationRoadPlan(layout) {
   };
 }
 
-const MAX_MOVING=4;
+const CAPACITY=3, QUEUE_GAP=6.4, MAX_HIGHWAY=10;
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const smooth=t=>t*t*(3-2*t);
-const spacing=(random)=>16+random()*16;
-const atApproach=(plan,car)=>car.x<=plan.pullStart;
+const wrapLane=(plan,direction)=>direction>0?plan.west+2:plan.east-2;
+const queueGoal=(plan,index)=>plan.pullEnd+index*QUEUE_GAP;
 function turnTick(car,plan,dt,merging=false){
-  const startX=merging?plan.pullEnd:plan.pullStart;
-  const endX=merging?plan.mergeEnd:plan.pullEnd;
+  const startX=car.turnX;
+  const endX=merging?plan.mergeEnd:car.queueX;
   const startZ=merging?plan.holdZ:plan.near;
   const endZ=merging?plan.near:plan.holdZ;
-  const duration=merging?3.8:3.5;
+  const duration=merging?4.1:3.6;
   car.age+=dt;
   const t=clamp(car.age/duration,0,1),ease=smooth(t);
-  // A gradual right turn with a straight, west-facing tangent at either end.
   car.x=startX+(endX-startX)*t;
   car.z=startZ+(endZ-startZ)*ease;
   car.yaw=Math.atan2(endX-startX,(endZ-startZ)*6*t*(1-t));
   if(t===1){car.phase=merging?'cruise':'waiting';car.age=0;}
 }
 export function newHighwayState(){
-  return {clock:0,next:3,serial:0,sequence:0,missed:0,pocket:null,cars:[],horn:null};
+  return {clock:0,nextWest:2,nextEast:4,westTrips:0,eastTrips:0,serial:0,sequence:0,queue:[],cars:[],horn:null,lastQueueHorn:-Infinity};
 }
 function horn(state,car,repeat){
   state.horn={id:++state.sequence,x:car.x,z:car.z,repeat};
 }
+function spawnLane(state,plan,direction,random){
+  const counter=direction>0?'eastTrips':'westTrips';
+  const timer=direction>0?'nextEast':'nextWest';
+  const trip=state[counter]+1;
+  const join=direction<0&&trip%3!==2; // the near lane still has ordinary pass-through traffic
+  // The first visible stream is already approaching from outside the station;
+  // after that, every car comes all the way from the end of the highway.
+  let x=trip===1?plan.approach-direction*64:wrapLane(plan,direction);
+  x=clamp(x,plan.west+2,plan.east-2);
+  const lane=direction>0?plan.far:plan.near;
+  if(state.cars.some(c=>Math.abs(c.z-lane)<2&&Math.abs(c.x-x)<14))return;
+  state[counter]=trip;
+  state[timer]=state.clock+(direction>0?14+random()*7:9+random()*4);
+  const id=++state.serial;
+  state.cars.push({id,direction,join,phase:'cruise',age:0,x,z:lane,
+    yaw:direction>0?Math.PI/2:-Math.PI/2,speed:13.5+random()*2.9,honks:0,wait:0,
+    style:join?'visitor':id%3===0?'truck':'sedan'});
+}
+function queueIndex(state,car){return state.queue.indexOf(car.id);}
+function queryLaneAhead(state,car,x){
+  return state.cars.find(other=>other!==car&&Math.abs(other.z-car.z)<1.9&&
+    car.direction*(other.x-car.x)>0&&car.direction*(other.x-x)<7.3);
+}
 export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>false) {
   const dt=clamp(Number.isFinite(delta)?delta:0,0,1);
+  if(!dt)return state;
   state.clock+=dt;
-  if(state.clock>=state.next&&state.cars.length<MAX_MOVING){
-    const id=++state.serial;
-    const direction=id===1?-1:id===2?1:(random()<.5?-1:1);
-    const first=id===1, join=direction<0&&(first||state.missed>=2||random()<.42);
-    if(direction<0)state.missed=join?0:state.missed+1;
-    if(first||join)state.next=state.clock+(first?13:spacing(random));
-    else state.next=state.clock+spacing(random);
-    const x=first?plan.pullStart+42:direction>0?plan.west+2:plan.east-2;
-    state.cars.push({id,direction,join,phase:'cruise',age:0,x,
-      z:direction>0?plan.far:plan.near,yaw:direction>0?Math.PI/2:-Math.PI/2,
-      speed:11+random()*3.2,honks:0,style:first||join?'visitor':id%3===0?'truck':'sedan'});
-  }
-  for(const car of state.cars){
-    if(car.phase==='waiting'){
+  const moving=state.cars.length-state.queue.length;
+  if(state.clock>=state.nextEast&&moving<MAX_HIGHWAY)spawnLane(state,plan,1,random);
+  if(state.clock>=state.nextWest&&moving<MAX_HIGHWAY)spawnLane(state,plan,-1,random);
+  // Head-to-tail order matters when remaining cars close the gap after boarding a pump.
+  const cars=[...state.cars].sort((a,b)=>{
+    const ai=queueIndex(state,a),bi=queueIndex(state,b);
+    return (ai<0?99:ai)-(bi<0?99:bi);
+  });
+  for(const car of cars){
+    const q=queueIndex(state,car);
+    if(car.phase==='waiting'&&q>=0){
+      const goal=queueGoal(plan,q),next=Math.max(goal,car.x-2.65*dt);
+      const predecessor=q>0?state.cars.find(other=>other.id===state.queue[q-1]):null;
+      car.advance=next<car.x&&(!predecessor||next-predecessor.x>=QUEUE_GAP-.08)&&
+        !isBlocked(car,next-2.35,plan.holdZ);
+      if(car.advance)car.x=next;
+      else car.wait+=dt;
       car.age+=dt;
-      if(car.age>=(car.honks===0?10:car.honks===1?23:37)&&car.honks<3){
-        car.honks++;horn(state,car,car.honks===2);
+      if(!car.advance&&car.honks<3&&car.wait>=(car.honks===0?11:car.honks===1?26:43)&&state.clock-state.lastQueueHorn>=4.7){
+        car.honks++;state.lastQueueHorn=state.clock;horn(state,car,car.honks===2);
       }
-      if(car.age>=49){car.phase='merging';car.age=0;car.join=false;}
+      if(q===0&&car.wait>=92&&Math.abs(car.x-goal)<.08&&!state.cars.some(other=>other!==car&&
+        Math.abs(other.z-plan.near)<2.0&&other.x>plan.mergeEnd-9&&other.x<car.x+24)){
+        car.phase='merging';car.age=0;car.join=false;car.turnX=car.x;
+        state.queue.shift();
+      }
       continue;
     }
     if(car.phase==='turning'||car.phase==='merging'){
-      if(!isBlocked(car,car.x-1.8,car.z)){turnTick(car,plan,dt,car.phase==='merging');}
-      if(car.phase==='cruise'&&state.pocket===car.id)state.pocket=null;
+      if(!isBlocked(car,car.x-2.05,car.z))turnTick(car,plan,dt,car.phase==='merging');
       continue;
     }
     const proposed=car.x+car.direction*car.speed*dt;
-    const nextLaneCar=state.cars.some(other=>other!==car&&Math.abs(other.z-car.z)<1.8&&
-      car.direction*(other.x-car.x)>0&&car.direction*(other.x-proposed)<8);
-    if(nextLaneCar||isBlocked(car,proposed+car.direction*2.3,car.z))continue;
-    if(car.join&&car.direction===-1&&car.x>=plan.pullStart&&proposed<=plan.pullStart){
-      if(state.pocket===null){
-        car.x=plan.pullStart;
-        state.pocket=car.id;car.phase='turning';car.age=0;
-        continue;
-      }
-      car.join=false;
+    if(queryLaneAhead(state,car,proposed)||isBlocked(car,proposed+car.direction*2.3,car.z))continue;
+    if(car.join&&car.direction===-1){
+      const place=state.queue.length, goal=queueGoal(plan,place), pull=plan.pullStart+QUEUE_GAP*place;
+      if(car.x>=pull&&proposed<=pull){
+        if(place<CAPACITY&&state.queue.every(id=>{
+          const other=state.cars.find(existing=>existing.id===id);
+          return other&&other.phase!=='turning'&&other.x<=goal-QUEUE_GAP+.1;
+        })){
+          car.x=pull;car.turnX=pull;car.queueX=goal;
+          state.queue.push(car.id);car.phase='turning';car.age=0;continue;
+        }
+        car.join=false;
+      }else if(car.x<pull){car.join=false;}
     }
     car.x=proposed;
   }
   state.cars=state.cars.filter(car=>car.x>plan.west&&car.x<plan.east);
   return state;
 }
-export function waitingHighwayDriver(state){
-  return state.cars.find(car=>car.id===state.pocket&&car.phase==='waiting')||null;
+export function waitingHighwayDriver(state,plan){
+  return state.cars.find(car=>car.id===state.queue[0]&&car.phase==='waiting'&&
+    (!plan||Math.abs(car.x-plan.pullEnd)<.065))||null;
 }
-export function claimHighwayDriver(state){
-  const driver=waitingHighwayDriver(state);
-  if(driver){state.cars=state.cars.filter(car=>car!==driver);state.pocket=null;}
+export function claimHighwayDriver(state,plan){
+  const driver=waitingHighwayDriver(state,plan);
+  if(driver){state.cars=state.cars.filter(car=>car!==driver);state.queue.shift();}
   return driver;
 }
 export function highwaySnapshot(state){
-  return {cars:state.cars.map(({id,phase,age,x,z,yaw,style,appearance})=>({id,phase,age,x,z,yaw,style,appearance})),horn:state.horn};
+  return {cars:state.cars.map(({id,phase,age,x,z,yaw,style,appearance,advance})=>({id,phase,age,x,z,yaw,style,appearance,advance})),
+    queueCount:state.queue.length,horn:state.horn};
 }
 
 export function buildRoadExtension(THREE,root,model,plan){
@@ -154,20 +188,40 @@ function playHorn(audio,listener,event){
   }
 }
 
-// Deterministic lane roles + shared host positions. Only the waiting car uses
+// Deterministic lane roles + shared host positions. Only waiting cars use
 // a seated customer rig. Other cars clone the existing licensed car kit meshes.
 export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     makeVisitor,getAudioContext=()=>null,getListener=()=>null,isBlocked=()=>false}) {
   const state=newHighwayState(), pool=new Map(), slots=new Map();
   let data=highwaySnapshot(state),remote=false,remoteInitialized=false,lastHorn=0;
-  let visitor=null;
+  const waitingVisitors=[];
+  const lampGeo=new THREE.BoxGeometry(.27,.105,.036);
+  const lampFront=new THREE.MeshBasicMaterial({color:0xffe6ad});
+  const lampRear=new THREE.MeshBasicMaterial({color:0xfe5340});
+  function addRoadLamps(object,style){
+    if(style==='visitor')return;
+    object.updateMatrixWorld(true);
+    const bounds=new THREE.Box3().setFromObject(object);
+    if(bounds.isEmpty())return;
+    const width=bounds.max.x-bounds.min.x,mid=(bounds.max.x+bounds.min.x)*.5;
+    if(!(width>1&&width<4))return;
+    for(const dir of [-1,1]){
+      const z=(dir>0?bounds.max.z:bounds.min.z)+dir*.012;
+      for(const side of [-1,1]){
+        const mesh=new THREE.Mesh(lampGeo,dir>0?lampFront:lampRear);
+        mesh.name=dir>0?'Traffic headlamp':'Traffic tail lamp';
+        mesh.position.set(mid+width*.30*side,bounds.min.y+(style==='truck'?.73:.63),z);
+        object.add(mesh);
+      }
+    }
+  }
   const angleBlend=(a,b,t)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t;
   function take(style){
     const available=pool.get(style);
     if(available?.length)return available.pop();
     let object,vis;
     if(style==='visitor'){
-      // Queue length is one; pool permits the next candidate on the road.
+      // Pool models for moving prospects and the off-road FIFO.
       vis=makeVisitor?.();object=vis?.root;
     }
     if(!object){
@@ -178,6 +232,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
         new THREE.MeshStandardMaterial({color:0x57786f,roughness:.74}));
       const wrapper=new THREE.Group();object.position.y=.61;wrapper.add(object);object=wrapper;
     }
+    addRoadLamps(object,style);
     object.name='Highway traffic '+style;
     root.add(object);
     return {object,vis,collider:{x:0,z:0,halfX:2.2,halfZ:.97},lastPhase:null};
@@ -197,7 +252,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
   }
   function visual(dt=0){
     const seen=new Set();
-    visitor=null;
+    waitingVisitors.length=0;
     for(const target of data.cars){
       seen.add(target.id);
       let entry=slots.get(target.id);
@@ -207,7 +262,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       const waiting=target.phase==='waiting';
       // Snap newly spawned cars and pocket stops; interpolate normal guest
       // lane motion between the host's lower-frequency snapshots.
-      const t=remote&&!newSlot&&!waiting?Math.min(1,Math.max(.10,dt*13)):1;
+      const t=remote&&!newSlot&&(!waiting||target.advance)?Math.min(1,Math.max(.10,dt*13)):1;
       object.position.x+=(target.x-object.position.x)*t;
       object.position.z+=(target.z-object.position.z)*t;
       object.rotation.y=angleBlend(object.rotation.y,target.yaw,t);
@@ -224,7 +279,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       if(waiting||Math.abs(target.x-plan.approach)<78){
         if(!collisionBoxes.includes(collider))collisionBoxes.push(collider);
       }else uncollide(entry);
-      if(waiting&&target.style==='visitor')visitor={object,collider,target};
+      if(waiting&&target.style==='visitor')waitingVisitors.push({object,collider,target});
     }
     for(const [id,entry] of slots){
       if(seen.has(id))continue;
@@ -247,9 +302,9 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     },
     interpolate(dt){if(remote)visual(dt);},
     snapshot(){return data;},
-    waiting(){return waitingHighwayDriver(state);},
+    waiting(){return waitingHighwayDriver(state,plan);},
     claim(){
-      const claimed=claimHighwayDriver(state);
+      const claimed=claimHighwayDriver(state,plan);
       data=highwaySnapshot(state);visual();return claimed;
     },
     release(x,z,appearance){
@@ -262,13 +317,14 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       horn(state,{x,z},repeat);
       data=highwaySnapshot(state);playNewHorn(data.horn);
     },
-    agitate(){
-      const driver=waitingHighwayDriver(state);
+    agitate(id){
+      const driver=state.cars.find(car=>car.id===id&&car.phase==='waiting');
       if(driver&&(!state.horn||state.horn.x!==driver.x||state.clock-(driver.lastPunchHorn||0)>1.7)){
         driver.lastPunchHorn=state.clock;horn(state,driver,true);
         data=highwaySnapshot(state);playNewHorn(data.horn);
       }
     },
-    get waitingVisual(){return visitor;}
+    get waitingVisuals(){return waitingVisitors;},
+    get queueCount(){return data.queueCount||0;}
   };
 }

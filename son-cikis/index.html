@@ -329,7 +329,7 @@ import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner} from './c
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=road-traffic1';
+import {createForecourt} from './forecourt.js?v=visible-fuel-queue1';
 import {RED_CAR_SEATS,RED_CAR_TANK,createRedCarLook,redCarOffset,redCarSeatPosition,redCarExitPosition} from './player-car.mjs?v=2';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact} from './rig-contact.mjs?v=1';
@@ -4913,7 +4913,7 @@ async function loadPolyMollyScene() {
       // The coffee station was floating on the wall behind the checkout; omit this prop from the playable scene.
       if(item.part==='coffee-station')continue;
       // Keep the driveway and its return to the road flush with the forecourt.
-      if(['kerb-4','kerb-1','road-sedan','road-pickup'].includes(item.id))continue;
+      if(['kerb-4','kerb-5','kerb-6','kerb-1','road-sedan','road-pickup'].includes(item.id))continue;
       if(['product-box','product-bottle','product-bag'].includes(item.part) || /^(product|counter-product)-/i.test(item.id||''))continue;
       if(item.part==='ground-marking' && !(/^road-line-\\d+$/.test(item.id)||item.id==='arrow-in'||item.id==='arrow-out'))continue;
       if(item.part==='potted-plant' && item.id!=='store-plant')continue;

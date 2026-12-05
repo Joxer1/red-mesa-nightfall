@@ -87,6 +87,29 @@ function getSedan(){
     console.warn('Fuel visitor sedan unavailable; keeping local fallback.',error);return null;
   });
 }
+const sedanPaintColors=Object.freeze([[0,0,0],[55,127,147],[200,168,117],[115,147,89]]);
+const sedanPaintMaps=new WeakMap();
+function sedanPaint(T,map,index){
+  if(!index||!map?.image||typeof document==='undefined')return map;
+  let palette=sedanPaintMaps.get(map);
+  if(!palette){palette=new Map([[0,map]]);sedanPaintMaps.set(map,palette);}
+  if(palette.has(index))return palette.get(index);
+  const image=map.image,canvas=document.createElement('canvas');
+  canvas.width=image.width;canvas.height=image.height;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  if(!ctx||!canvas.width||!canvas.height)return map;
+  ctx.drawImage(image,0,0);
+  const data=ctx.getImageData(0,0,canvas.width,canvas.height), rgba=data.data, paint=sedanPaintColors[index];
+  for(let i=0;i<rgba.length;i+=4){
+    const r=rgba[i],g=rgba[i+1],b=rgba[i+2];
+    if(r<165||g<r*.312||g>r*.54||b<r*.24||b>r*.41)continue;
+    const light=r/235;
+    for(let c=0;c<3;c++)rgba[i+c]=paint[c]*light;
+  }
+  ctx.putImageData(data,0,0);
+  const variant=map.clone();variant.source=new T.Source(canvas);variant.needsUpdate=true;
+  palette.set(index,variant);return variant;
+}
 export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSedan}={}){
   const fallback=buildFallbackCar(T);
   const root=new T.Group();root.name='Fuel customer vehicle';root.add(fallback.root);
@@ -105,7 +128,7 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
   const wheel=new T.Mesh(new T.TorusGeometry(.131,.020,5,14),wheelMaterial);
   wheel.position.set(-.40,1.02,.36);wheel.rotation.x=-.42;interior.add(wheel);
   box(-.40,1.018,.365,.24,.035,.028,.16);
-  let asset,pane,paneY=0,driver,lastId=-1,lastModel=null,lastChoice=null;
+  let asset,pane,paneY=0,driver,lastId=-1,lastModel=null,lastChoice=null,paintSource=null,paintMaterial=null,lastPaint=-1;
   let previous={parked:false,id:0,time:0,talking:false,driverIndex:undefined};
   const turn=new T.Quaternion(),basis=new T.Quaternion(),axis=new T.Vector3();
   const carRotation=new T.Quaternion(),parentRotation=new T.Quaternion();
@@ -147,6 +170,12 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     previous={parked,id,time,talking,driverIndex};
     fallback.update(parked,id,time,talking);
     if(!asset&&!root.visible)return;
+    if(paintMaterial){
+      const shade=Math.max(0,id-1)%sedanPaintColors.length;
+      if(shade!==lastPaint){
+        paintMaterial.map=sedanPaint(T,paintSource,shade);lastPaint=shade;
+      }
+    }
     const chosen=Number.isInteger(driverIndex)&&fuelDriverRoster[driverIndex]||fuelDriverForSale(id),characters=getCharacters();
     const gltf=id>0?characters?.get(chosen):null;
     if(id!==lastId||gltf!==lastModel||chosen!==lastChoice){
@@ -181,6 +210,9 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     model.traverse(o=>{
       if(!o.isMesh)return;
       if(o.material?.transparent){o.material=o.material.clone();o.material.depthWrite=false;}
+      else if(o.name.toLowerCase().startsWith('body')&&o.material?.name==='colormap'&&o.material.map){
+        paintSource=o.material.map;paintMaterial=o.material.clone();o.material=paintMaterial;
+      }
     });
     root.add(model);interior.visible=true;
     fallback.root.visible=false;
