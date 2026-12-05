@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {shiftResumeMode,SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,cleanShiftSave,readShiftSave,writeShiftSave,shiftSaveBlocker} from '../son-cikis/shift-save.mjs';
+import {shiftResumeMode,SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,cleanShiftSave,readShiftSave,writeShiftSave,shiftSaveBlocker,projectShiftInventory} from '../son-cikis/shift-save.mjs';
 const state=()=>({
   version:SHIFT_SAVE_VERSION,savedAt:1700000000000,
   player:{position:{x:1,y:0,z:2},yaw:.5,pitch:-.2,character:'office-worker',color:'#012AbC'},
@@ -54,15 +54,27 @@ test('storage security or quota failures are safe and explicit',()=>{
   assert.equal(readShiftSave(s).status,'unavailable');
   assert.equal(writeShiftSave({getItem:()=>null,setItem(){throw new Error('QuotaExceededError');}},state(),null).status,'unavailable');
 });
-test('only parked host or solo sessions without transient interactions are safe',()=>{
+test('after intro, world events never prevent the host or solo player saving',()=>{
   const ready={started:true,parked:true};
   assert.equal(shiftSaveBlocker(ready),'');
   assert.equal(shiftSaveBlocker({...ready,guest:true}),'guest');
   assert.equal(shiftSaveBlocker({...ready,parked:false}),'start');
-  for(const [flag,reason] of [['delivery','delivery'],['theft','theft'],['checkout','customer'],['customer','customer'],
-    ['carrying','holding'],['riding','car'],['fueling','car'],['panel','panel']]){
-    assert.equal(shiftSaveBlocker({...ready,[flag]:true}),reason);
-  }
+  assert.equal(shiftSaveBlocker({...ready,syncing:true}),'sync');
+  for(const flag of ['delivery','theft','checkout','customer','carrying','riding','fueling','panel'])
+    assert.equal(shiftSaveBlocker({...ready,[flag]:true}),'');
+});
+test('a checkpoint returns unpaid and stolen goods without touching live racks or duplicating cartons',()=>{
+  const shelves=[{id:'rack',products:[{slot:0,kind:'product-bag'}]}];
+  const stock=1, crates=[{id:'already'}];
+  const returns=[{shelfId:'rack',slot:2,kind:'premium-box'},{shelfId:'rack',slot:0,kind:'premium-bag'}];
+  const held=[{id:'already',kind:'product-box',items:[]},{id:'paid',kind:'premium-bottle',items:['premium-bottle']}];
+  const projected=projectShiftInventory({shelves,crates,stock,returns,held,locate:i=>({position:{x:i,y:0,z:0},yaw:0})});
+  assert.equal(projected.stock,2);
+  assert.deepEqual(projected.shelves[0].products,[{slot:0,kind:'product-bag'},{slot:2,kind:'premium-box'}]);
+  assert.equal(projected.crates.length,3);
+  assert.deepEqual(projected.crates[2].items,['premium-bag']);
+  assert.equal(shelves[0].products.length,1);
+  assert.equal(crates.length,1);
 });
 
 test('a bought guard dog survives reload and legacy saves without a dog stay readable',()=>{
