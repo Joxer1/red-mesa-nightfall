@@ -2144,7 +2144,12 @@ function setupStaffCourierRig(courier){
   };
   const rest={};
   for(const [key,node] of Object.entries(bones))if(node)rest[key]=node.quaternion.clone();
-  const rig={bones,rest,baseY:courier.position.y};
+  // The parcel is parented to this live grip anchor, not placed at an
+  // approximate point in front of the courier. Its frame follows both wrists.
+  const gripAnchor=new THREE.Group();
+  gripAnchor.name='Courier two-palm parcel grip';
+  courier.add(gripAnchor);
+  const rig={bones,rest,gripAnchor,baseY:courier.position.y};
   courier.userData.staffCourierRig=rig;
   return rig;
 }
@@ -2152,7 +2157,7 @@ function applyStaffCourierPose(){
   const state=staffDeliveryState,courier=state.courier;
   const rig=courier?.userData?.staffCourierRig;
   if(!courier || !rig)return;
-  const carrying=Boolean(state.parcel && state.parcel.parent===courier);
+  const carrying=Boolean(state.parcel && state.parcel.parent===rig.gripAnchor);
   const loading=state.phase==='courier_loading';
   const placement=state.phase==='courier_placing'?THREE.MathUtils.clamp(state.placeProgress,0,1):0;
   const loadingReach=loading && !carrying
@@ -2204,22 +2209,45 @@ function applyStaffCourierPose(){
     if(left && right){
       const leftLocal=courier.worldToLocal(left.clone());
       const rightLocal=courier.worldToLocal(right.clone());
-      const middle=leftLocal.clone().add(rightLocal).multiplyScalar(0.5);
-      // Parcel origin is its bottom face; wrist midpoint is its vertical centre.
-      const gripPosition=new THREE.Vector3(middle.x,middle.y-0.17,middle.z);
+      const across=rightLocal.clone().sub(leftLocal);
+      across.y=0;
+      const handSpan=across.length();
+      if(handSpan>0.08){
+        across.normalize();
+        if(across.x<0)across.negate();
+        const up=new THREE.Vector3(0,1,0);
+        const forward=new THREE.Vector3().crossVectors(across,up).normalize();
+        const gripMatrix=new THREE.Matrix4().makeBasis(across,up,forward);
+        rig.gripAnchor.quaternion.setFromRotationMatrix(gripMatrix);
+      }else{
+        rig.gripAnchor.quaternion.identity();
+      }
+      const middle=leftLocal.add(rightLocal).multiplyScalar(0.5);
+      // Anchor origin is the midpoint of the two palms. The carton bottom
+      // sits 17 cm below that point; a tiny rearward offset nests it against
+      // the palms instead of floating out in front of the courier.
+      rig.gripAnchor.position.set(middle.x,middle.y,middle.z-0.035);
+      rig.gripAnchor.updateMatrixWorld(true);
+      const cartonGrip=new THREE.Vector3(0,-0.17,0);
       if(loading && state.loadingParcelStartLocal){
         const t=THREE.MathUtils.clamp((state.loadingProgress-0.46)/0.32,0,1);
         const eased=t*t*(3-2*t);
-        state.parcel.position.lerpVectors(state.loadingParcelStartLocal,gripPosition,eased);
+        state.parcel.position.lerpVectors(state.loadingParcelStartLocal,cartonGrip,eased);
       }else if(placement>0){
-        const dropLocal=courier.worldToLocal(state.dropPoint.clone());
+        const dropLocal=rig.gripAnchor.worldToLocal(state.dropPoint.clone());
         const eased=placement*placement*(3-2*placement);
-        state.parcel.position.lerpVectors(gripPosition,dropLocal,eased);
+        state.parcel.position.lerpVectors(cartonGrip,dropLocal,eased);
       }else{
-        state.parcel.position.copy(gripPosition);
+        state.parcel.position.copy(cartonGrip);
       }
       state.parcel.rotation.set(0,0,0);
+      // Match the parcel width to the actual gap between the courier's palms.
+      state.parcel.scale.x=THREE.MathUtils.clamp(handSpan/0.46,0.82,1.06);
       courier.updateMatrixWorld(true);
+      if(window.__RED_MESA_DELIVERY__){
+        window.__RED_MESA_DELIVERY__.handSpan=Number(handSpan.toFixed(3));
+        window.__RED_MESA_DELIVERY__.parcelParent='two-palm-grip';
+      }
     }
   }
   // Idle/walk clips remain active for the legs; arm IK is applied after the mixer.
@@ -2487,11 +2515,14 @@ function updateStaffDelivery(delta){
         const worldPosition=parcel.getWorldPosition(new THREE.Vector3());
         const worldQuaternion=parcel.getWorldQuaternion(new THREE.Quaternion());
         parcel.parent?.remove(parcel);
-        state.courier.add(parcel);
-        state.courier.updateMatrixWorld(true);
-        parcel.position.copy(state.courier.worldToLocal(worldPosition.clone()));
-        const inverseCourier=state.courier.getWorldQuaternion(new THREE.Quaternion()).invert();
-        parcel.quaternion.copy(inverseCourier.multiply(worldQuaternion));
+        const grip=state.courier.userData?.staffCourierRig?.gripAnchor;
+        if(!grip){state.phase='truck_departing';state.tailgateTarget=0;return;}
+        grip.updateWorldMatrix(true,false);
+        grip.add(parcel);
+        grip.updateWorldMatrix(true,false);
+        parcel.position.copy(grip.worldToLocal(worldPosition.clone()));
+        const inverseGrip=grip.getWorldQuaternion(new THREE.Quaternion()).invert();
+        parcel.quaternion.copy(inverseGrip.multiply(worldQuaternion));
         state.loadingParcelStartLocal=parcel.position.clone();
         state.parcel=parcel;
         state.loadingParcel=null;
@@ -2578,6 +2609,7 @@ function updateStaffDelivery(delta){
         worldMapRoot.add(parcel);
         parcel.position.copy(worldMapRoot.worldToLocal(state.dropPoint.clone()));
         parcel.rotation.set(0,state.courier.rotation.y,0);
+        parcel.scale.x=1;
         state.dropProps.push(parcel);
         state.parcel=null;
         state.delivered++;
