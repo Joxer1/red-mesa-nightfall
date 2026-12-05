@@ -41,11 +41,12 @@ function turnTick(car,plan,dt,merging=false){
 export function newHighwayState(){
   return {clock:0,nextWest:2,nextEast:4,westTrips:0,eastTrips:0,serial:0,sequence:0,queue:[],cars:[],horn:null,lastQueueHorn:-Infinity};
 }
-function horn(state,car,repeat){
-  state.horn={id:++state.sequence,x:car.x,z:car.z,repeat};
+function horn(state,car,repeat,kind){
+  state.horn={id:++state.sequence,x:car.x,z:car.z,repeat,...(kind?{kind}:null)};
 }
 // Timing is in host simulation seconds and the whole reaction is mirrored.
 const comicDuration=2.45,hornDuration=.98,comicContact=1.72,plainContact=.27;
+export const QUEUE_MELTDOWN={wait:43,contact:.72,yell:1.03,duration:1.94};
 
 export function waitingDriverTarget(car,actors){
   let best=null;
@@ -60,16 +61,26 @@ export function waitingDriverTarget(car,actors){
   }
   return best&&{id:best.id,x:best.x,z:best.z};
 }
-function startDriverReaction(car,target,repeat){
-  const comic=Boolean(target);
+function startDriverReaction(car,target,repeat,meltdown=false){
+  const comic=Boolean(target)&&!meltdown;
   if(comic)car.comicShown=true;
-  car.reaction={kind:comic?'comic':'horn',elapsed:0,target,repeat};
+  car.reaction={kind:meltdown?'meltdown':comic?'comic':'horn',elapsed:0,target,repeat};
 }
 export function queueDriverFrame(reaction){
-  const empty={look:0,flip:0,hornArm:0,hornPress:0,target:null};
-  if(!reaction||!['comic','horn'].includes(reaction.kind)||!Number.isFinite(reaction.elapsed))return empty;
+  const empty={look:0,flip:0,hornArm:0,hornPress:0,target:null,bonk:0,stars:0,yell:0};
+  if(!reaction||!['comic','horn','meltdown'].includes(reaction.kind)||!Number.isFinite(reaction.elapsed))return empty;
   const {elapsed:t,kind,target,repeat}=reaction,isComic=kind==='comic';
   const ramp=(a,b)=>smooth(clamp((t-a)/(b-a),0,1));
+  if(kind==='meltdown'){
+    const {contact,yell}=QUEUE_MELTDOWN;
+    return {...empty,elapsed:t,
+      // Brief anticipation, one soft head-to-wheel tap, then recoil.
+      bonk:-.19*ramp(.04,.28)*(1-ramp(.28,.42))+ramp(.35,contact)*(1-ramp(contact+.075,1.04)),
+      hornPress:ramp(contact-.035,contact)*(1-ramp(contact+.065,contact+.17)),
+      stars:ramp(contact-.025,contact+.024)*(1-ramp(.94,1.20)),
+      yell:ramp(yell-.04,yell+.08)*(1-ramp(1.43,1.67))
+    };
+  }
   const contact=isComic?comicContact:plainContact;
   const press=(x)=>ramp(x-.080,x)*(1-ramp(x+.085,x+.22));
   const pulse=Math.max(press(contact),repeat?press(contact+.39):0);
@@ -86,14 +97,15 @@ function tickDriverReaction(state,car,dt,actors,moving){
   const reaction=car.reaction;
   if(!reaction)return;
   const before=reaction.elapsed;
-  const comic=reaction.kind==='comic',contact=comic?comicContact:plainContact;
+  const comic=reaction.kind==='comic',tantrum=reaction.kind==='meltdown';
+  const contact=tantrum?QUEUE_MELTDOWN.contact:comic?comicContact:plainContact;
   reaction.elapsed+=dt;
   if(reaction.target){
     const current=waitingDriverTarget(car,actors?.filter?.(a=>a.id===reaction.target.id));
     if(current)reaction.target=current;
   }
-  if(before<contact&&reaction.elapsed>=contact)horn(state,car,reaction.repeat);
-  if(reaction.elapsed>=(comic?comicDuration:hornDuration))car.reaction=null;
+  if(before<contact&&reaction.elapsed>=contact)horn(state,car,reaction.repeat,tantrum?'meltdown':null);
+  if(reaction.elapsed>=(tantrum?QUEUE_MELTDOWN.duration:comic?comicDuration:hornDuration))car.reaction=null;
 }
 function spawnLane(state,plan,direction,random){
   const counter=direction>0?'eastTrips':'westTrips';
@@ -144,10 +156,12 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
       // Only some impatient motorists insult the player. Anyone in the
       // room can be chosen, but everyone sees the same chosen motorist.
       const target=!car.comicShown&&car.id%3!==0&&car.wait>=8?waitingDriverTarget(car,actors):null;
-      const scheduled=car.wait>=(car.honks===0?11:car.honks===1?26:43);
-      if(!car.advance&&!car.reaction&&car.honks<3&&(scheduled||target)&&state.clock-state.lastQueueHorn>=4.7){
+      const scheduled=car.wait>=(car.honks===0?11:car.honks===1?26:QUEUE_MELTDOWN.wait);
+      const meltdownEligible=car.id%5===4;
+      if(!car.advance&&!car.reaction&&car.honks<3&&(scheduled||((car.honks<2||!meltdownEligible)&&target))&&state.clock-state.lastQueueHorn>=4.7){
         car.honks++;state.lastQueueHorn=state.clock;
-        startDriverReaction(car,target,car.honks===2);
+        const meltdown=car.honks===3&&meltdownEligible&&car.wait>=QUEUE_MELTDOWN.wait;
+        startDriverReaction(car,target,car.honks===2,meltdown);
       }
       if(q===0&&car.wait>=92&&Math.abs(car.x-goal)<.08&&!state.cars.some(other=>other!==car&&
         Math.abs(other.z-plan.near)<2.0&&other.x>plan.mergeEnd-9&&other.x<car.x+24)){
@@ -226,12 +240,40 @@ export function buildRoadExtension(THREE,root,model,plan){
   return group;
 }
 
+function playMeltdown(audio,start,volume){
+  // An exaggerated toy-vowel sound, not an actual recording of someone yelling.
+  const thump=audio.createOscillator(),thumpGain=audio.createGain();
+  thump.type='sine';thump.frequency.setValueAtTime(182,start);
+  thump.frequency.exponentialRampToValueAtTime(56,start+.104);
+  thumpGain.gain.setValueAtTime(volume*.52,start);
+  thumpGain.gain.exponentialRampToValueAtTime(.0001,start+.13);
+  thump.connect(thumpGain);thumpGain.connect(audio.destination);
+  thump.start(start);thump.stop(start+.14);
+  thump.onended=()=>{thump.disconnect();thumpGain.disconnect();};
+  const yellAt=start+QUEUE_MELTDOWN.yell-QUEUE_MELTDOWN.contact;
+  const yell=audio.createOscillator(),yellGain=audio.createGain(),formant=audio.createBiquadFilter();
+  yell.type='sawtooth';
+  yell.frequency.setValueAtTime(293,yellAt);
+  yell.frequency.exponentialRampToValueAtTime(473,yellAt+.12);
+  yell.frequency.exponentialRampToValueAtTime(224,yellAt+.49);
+  formant.type='bandpass';formant.frequency.value=1020;formant.Q.value=1.2;
+  yellGain.gain.setValueAtTime(.0001,yellAt);
+  yellGain.gain.linearRampToValueAtTime(volume*.62,yellAt+.065);
+  yellGain.gain.linearRampToValueAtTime(volume*.42,yellAt+.22);
+  yellGain.gain.exponentialRampToValueAtTime(.0001,yellAt+.49);
+  yell.connect(formant);formant.connect(yellGain);yellGain.connect(audio.destination);
+  yell.start(yellAt);yell.stop(yellAt+.50);
+  yell.onended=()=>{yell.disconnect();formant.disconnect();yellGain.disconnect();};
+}
+
 function playHorn(audio,listener,event){
   if(!audio||audio.state!=='running')return;
   const distance=listener?Math.hypot(listener.x-event.x,listener.z-event.z):12;
   if(distance>52)return;
   const t=audio.currentTime,volume=.105/(1+Math.pow(distance/13,2));
-  for(const dt of event.repeat?[0,.39]:[0]){
+  const meltdown=event.kind==='meltdown';
+  if(meltdown)playMeltdown(audio,t,volume);
+  for(const dt of event.repeat&&!meltdown?[0,.39]:[0]){
     for(const hz of [337,451]){
       const osc=audio.createOscillator(),gain=audio.createGain(),start=t+dt;
       osc.type='triangle';osc.frequency.value=hz;
@@ -240,7 +282,7 @@ function playHorn(audio,listener,event){
       gain.gain.setValueAtTime(volume,start+.18);
       gain.gain.exponentialRampToValueAtTime(.0001,start+.29);
       osc.connect(gain);gain.connect(audio.destination);
-      osc.start(start);osc.stop(start+.30);
+      osc.start(start);osc.stop(start+(meltdown?.18:.30));
       osc.onended=()=>{osc.disconnect();gain.disconnect();};
     }
   }
