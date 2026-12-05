@@ -5174,9 +5174,15 @@ function applySharedWorldState(world){
 
 function getLocalOnlineActivity(){
   if(staffMonitorZoomActive && staffRoomMonitor?.chair){
+    // The seated avatar must face the same direction as the seated camera.
+    // The chair pivot is not guaranteed to match the monitor-facing direction.
     const seatPosition=staffRoomMonitor.chair.getWorldPosition(new THREE.Vector3());
-    const seatQuaternion=staffRoomMonitor.chair.getWorldQuaternion(new THREE.Quaternion());
-    const seatYaw=new THREE.Euler().setFromQuaternion(seatQuaternion,'YXZ').y;
+    const seatQuaternion=staffMonitorZoomView?.quaternion?.clone()||
+      camera.getWorldQuaternion(new THREE.Quaternion());
+    const facing=new THREE.Vector3(0,0,-1).applyQuaternion(seatQuaternion);
+    facing.y=0;
+    if(facing.lengthSq()>0.000001)facing.normalize();
+    const seatYaw=Math.atan2(-facing.x,-facing.z);
     return {
       activity:'supplier-seat',seated:true,
       position:seatPosition,yaw:seatYaw,
@@ -5969,13 +5975,34 @@ function smoothRemotePlayers(delta) {
     const dropping=remote.action && ['drop-crate','trash-crate'].includes(remote.action.type) && remote.actionProgress<0.88;
     const carrying=remote.carryingCrate || remote.carryingProduct || dropping;
     const desiredAnimation=carrying?(remote.animation==='walk'||remote.animation==='run'?'carry-walk':'carry'):
-      (remote.seated?'idle':remote.animation||'idle');
-    if(remote.activeAnimationName!==desiredAnimation){
-      setRemotePlayerAnimation(remote,desiredAnimation);
-      remote.activeAnimationName=desiredAnimation;
+      (remote.animation||'idle');
+
+    if(remote.seated){
+      // Do not run the GLTF idle clip while seated. Some imported idle clips
+      // animate the root/hips and make the remote avatar spin in the chair.
+      // Restore the rig's actual rest pose each frame, then apply only the
+      // deterministic seated bone offsets in applyRemotePlayerPose().
+      if(remote.activeAnimationName!=='seated-static'){
+        if(remote.mixer)remote.mixer.stopAllAction();
+        remote.currentActions=[];
+        remote.currentAction=null;
+        remote.activeAnimationName='seated-static';
+      }
+      for(const [key,bone] of Object.entries(remote.bones||{})){
+        const rest=remote.restBones?.[key];
+        if(bone && rest)bone.quaternion.copy(rest);
+      }
+      // Preserve the avatar model's fixed forward-axis correction.
+      if(remote.avatar)remote.avatar.rotation.y=Math.PI;
+    }else{
+      if(remote.activeAnimationName!==desiredAnimation){
+        setRemotePlayerAnimation(remote,desiredAnimation);
+        remote.activeAnimationName=desiredAnimation;
+      }
+      if(remote.mixer)remote.mixer.update(delta);
     }
+
     remote.animationClock=(remote.animationClock||0)+delta;
-    if(remote.mixer)remote.mixer.update(delta);
     if(remote.action){
       remote.actionProgress=THREE.MathUtils.clamp(
         (performance.now()-remote.action.startedAt)/(remote.action.duration*1000),0,1
