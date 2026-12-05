@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>RED MESA: NIGHT SHIFT</title>
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08090b;color:#e8dfce;font-family:Consolas,monospace}canvas{display:block}#overlay{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 35%,#050607b8 100%)}#title{position:fixed;top:20px;left:24px;letter-spacing:4px;font-size:18px;color:#c6a16d;text-shadow:0 2px 8px #000}#hud{position:fixed;left:24px;bottom:22px;font-size:12px;line-height:1.8;color:#ddd2be;text-shadow:0 2px 5px #000}#prompt{position:fixed;bottom:22%;left:50%;transform:translateX(-50%);font-size:14px;background:#090b0ddd;border:1px solid #8c6a42;padding:10px 16px;display:none}#cross{position:fixed;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#e8dfceaa;box-shadow:0 0 4px #000;transform:translate(-50%,-50%)}#start{position:fixed;inset:0;background:linear-gradient(#07090bd9,#07090bf2),radial-gradient(ellipse at 50% 60%,#49331e,#08090b 65%);display:grid;place-items:center;pointer-events:auto;z-index:5}#panel{width:min(560px,90vw);border:1px solid #80613d;background:#0b0d0eeF;padding:34px;box-shadow:0 20px 80px #000;text-align:center}h1{font-size:clamp(30px,7vw,54px);letter-spacing:7px;color:#c18b55;margin:0 0 8px}#sub{letter-spacing:4px;color:#9b8a72;font-size:12px;margin-bottom:26px}p{color:#c6bba9;line-height:1.6;font-size:13px}button{pointer-events:auto;border:1px solid #a57a4c;background:#8b4d2d;color:#fff1df;padding:13px 26px;font:inherit;letter-spacing:2px;cursor:pointer;margin-top:15px}button:hover{background:#a65c35}#note{font-size:11px;color:#817766;margin-top:18px}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08090b;color:#e8dfce;font-family:Consolas,monospace}canvas{display:block}#overlay{position:fixed;z-index:1;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 35%,#050607b8 100%)}#title{position:fixed;z-index:2;top:20px;left:24px;letter-spacing:4px;font-size:18px;color:#c6a16d;text-shadow:0 2px 8px #000}#hud{position:fixed;z-index:2;left:24px;bottom:22px;font-size:12px;line-height:1.8;color:#ddd2be;text-shadow:0 2px 5px #000}#prompt{position:fixed;z-index:2;bottom:22%;left:50%;transform:translateX(-50%);font-size:14px;background:#090b0ddd;border:1px solid #8c6a42;padding:10px 16px;display:none}#cross{position:fixed;z-index:2;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#e8dfceaa;box-shadow:0 0 4px #000;transform:translate(-50%,-50%)}#start{position:fixed;inset:0;background:linear-gradient(#07090bd9,#07090bf2),radial-gradient(ellipse at 50% 60%,#49331e,#08090b 65%);display:grid;place-items:center;pointer-events:auto;z-index:5}#panel{width:min(560px,90vw);border:1px solid #80613d;background:#0b0d0eeF;padding:34px;box-shadow:0 20px 80px #000;text-align:center}h1{font-size:clamp(30px,7vw,54px);letter-spacing:7px;color:#c18b55;margin:0 0 8px}#sub{letter-spacing:4px;color:#9b8a72;font-size:12px;margin-bottom:26px}p{color:#c6bba9;line-height:1.6;font-size:13px}button{pointer-events:auto;border:1px solid #a57a4c;background:#8b4d2d;color:#fff1df;padding:13px 26px;font:inherit;letter-spacing:2px;cursor:pointer;margin-top:15px}button:hover{background:#a65c35}#note{font-size:11px;color:#817766;margin-top:18px}
 
 
 #online-controls{margin-top:22px;padding-top:18px;border-top:1px solid #51412f}
@@ -193,6 +193,7 @@ renderer.domElement.style.top='0';
 renderer.domElement.style.width='100vw';
 renderer.domElement.style.height='100dvh';
 renderer.domElement.style.display='block';
+renderer.domElement.style.zIndex='0';
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -5875,6 +5876,14 @@ function aimRemoteArmAtPoint(remote,upperKey,foreKey,handKey,targetModelPoint,we
   const along=(upperLength*upperLength+distance*distance-foreLength*foreLength)/(2*distance);
   const height=Math.sqrt(Math.max(0,upperLength*upperLength-along*along));
   const elbowTarget=shoulder.clone().addScaledVector(direction,along).addScaledVector(bend,height);
+  // Hard body-clearance boundary: the elbow must stay outside the torso's
+  // local side plane and slightly forward of the ribs before solving the bones.
+  const elbowModel=remote.avatar.worldToLocal(elbowTarget.clone());
+  const minimumOutboard=Math.max(Math.abs(shoulderModel.x)+0.025,0.235);
+  if(elbowModel.x*sideSign<minimumOutboard)
+    elbowModel.x=sideSign*minimumOutboard;
+  elbowModel.z=Math.max(elbowModel.z,shoulderModel.z+0.025);
+  elbowTarget.copy(elbowModel.applyMatrix4(remote.avatar.matrixWorld));
   aimRemoteBoneSegmentAtWorldPoint(remote,upperKey,foreKey,elbowTarget,weight);
   aimRemoteBoneSegmentAtWorldPoint(remote,foreKey,handKey,targetWorld,weight);
 }
