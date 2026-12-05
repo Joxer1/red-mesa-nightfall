@@ -4110,6 +4110,7 @@ function scanCheckoutProduct(item){
   if(!order || !item || item.scanned || !item.mesh?.parent)return false;
   if(!putScannedProductIntoBag(item))return false;
   item.scanned=true;
+  markPlayerNetworkAction('scan-product',0.34);
   if(isOnlineGuest())sendSharedAction('checkout-scan',{index:order.scanItems.indexOf(item)});
   order.scanned=order.scanItems.filter(entry=>entry.scanned).length;
   order.scannedTotal=(order.scannedTotal||0)+item.price;
@@ -5335,6 +5336,26 @@ function syncRemoteHeldItems(remote){
     disposeRemoteHeldItem(remote.heldProduct);
     remote.heldProduct=null;
   }
+  const showScanner=remote.action?.type==='scan-product' && remote.actionProgress<0.98;
+  if(showScanner && !remote.scannerVisual && remote.bones?.rightHand){
+    const scanner=new THREE.Group();
+    scanner.name='Remote player barcode scanner';
+    const dark=new THREE.MeshStandardMaterial({color:0x202725,roughness:0.72,metalness:0.18,flatShading:true});
+    const rubber=new THREE.MeshStandardMaterial({color:0x090d0c,roughness:1,flatShading:true});
+    const red=new THREE.MeshStandardMaterial({color:0xbf3029,emissive:0x72100c,emissiveIntensity:1.5,roughness:0.5});
+    const body=new THREE.Mesh(new THREE.BoxGeometry(0.12,0.10,0.18),dark);
+    body.position.set(0,0.02,-0.03);scanner.add(body);
+    const handle=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.14,0.08),rubber);
+    handle.position.set(0,-0.08,0.02);scanner.add(handle);
+    const lens=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.035,0.014),red);
+    lens.position.set(0,0.025,-0.125);scanner.add(lens);
+    scanner.position.set(0,-0.035,-0.035);
+    remote.bones.rightHand.add(scanner);
+    remote.scannerVisual=scanner;
+  }else if(!showScanner && remote.scannerVisual){
+    disposeRemoteHeldItem(remote.scannerVisual);
+    remote.scannerVisual=null;
+  }
   const lightAction=remote.action &&
     (remote.action.type==='flashlight-draw'||remote.action.type==='flashlight-stow');
   const showFlashlight=remote.flashlightOn ||
@@ -5383,6 +5404,7 @@ function applyRemotePlayerPose(remote){
   const lift=action?.type==='lift-crate'?progress:1;
   const take=action?.type==='take-product'?Math.sin(progress*Math.PI):0;
   const place=action?.type==='place-product'?Math.sin(progress*Math.PI):0;
+  const scan=action?.type==='scan-product'?Math.sin(progress*Math.PI):0;
   const drop=(action?.type==='drop-crate'||action?.type==='trash-crate')?progress:0;
   const leftCarry=carrying?lift:0;
   const rightCarry=carrying?lift*0.20:0;
@@ -5396,11 +5418,11 @@ function applyRemotePlayerPose(remote){
   setRemoteBonePose(remote,'leftForeArm',0,-0.25*leftCarry+0.32*drop+0.42*lightPose,-0.05*leftCarry);
   setRemoteBonePose(remote,'leftHand',0,-0.02*leftCarry,0);
   const productHold=holdingProduct && !action?1:0;
-  const rightReach=Math.max(take,place);
-  const rightArmY=0.22*rightCarry+0.62*productHold+0.72*take+0.92*place+0.40*drop;
-  const rightArmZ=0.05*rightCarry+0.16*productHold+0.12*take+0.20*place+0.24*drop;
+  const rightReach=Math.max(take,place,scan);
+  const rightArmY=0.22*rightCarry+0.62*productHold+0.72*take+0.92*place+0.68*scan+0.40*drop;
+  const rightArmZ=0.05*rightCarry+0.16*productHold+0.12*take+0.20*place+0.16*scan+0.24*drop;
   setRemoteBonePose(remote,'rightArm',0,rightArmY,rightArmZ);
-  setRemoteBonePose(remote,'rightForeArm',0,0.12*rightCarry+0.30*productHold+0.38*take+0.26*place+0.28*drop,-0.08*rightReach);
+  setRemoteBonePose(remote,'rightForeArm',0,0.12*rightCarry+0.30*productHold+0.38*take+0.26*place+0.28*scan+0.28*drop,-0.08*rightReach);
   setRemoteBonePose(remote,'rightHand',0,0.02*rightReach,0);
 }
 function setRemotePlayerAnimation(remote,name){
@@ -5425,7 +5447,7 @@ function createRemotePlayer(state) {
     id:state.id,name:state.name||'Gezgin',group,nameSprite,head:null,avatar:null,mixer:null,
     actions:{},currentAction:null,fallbackVisual:null,characterId:null,outfitColor:null,sprinting:false,
     bones:null,restBones:null,hasProceduralPose:false,carryCrateVisual:null,heldProduct:null,
-    flashlightVisual:null,carryingCrate:false,carryingProduct:false,carriedProductKind:null,
+    flashlightVisual:null,scannerVisual:null,carryingCrate:false,carryingProduct:false,carriedProductKind:null,
     action:null,actionToken:0,actionPacket:null,actionProgress:0,
     target:new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0),
     targetYaw:Number(state.yaw)||0,targetPitch:Number(state.pitch)||0,
@@ -5480,6 +5502,7 @@ function removeRemotePlayer(id) {
   disposeRemoteHeldItem(remote.carryCrateVisual);
   disposeRemoteHeldItem(remote.heldProduct);
   disposeRemoteHeldItem(remote.flashlightVisual);
+  disposeRemoteHeldItem(remote.scannerVisual);
   if(remote.nameSprite?.material?.map)remote.nameSprite.material.map.dispose();
   remote.nameSprite?.material?.dispose();
   remote.remoteLamp?.dispose?.();
