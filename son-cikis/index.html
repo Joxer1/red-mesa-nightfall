@@ -444,7 +444,8 @@ const playerRig={model:null,mixer:null,actions:{},head:null,handBone:null,curren
 const firstPersonHands={
   root:new THREE.Group(),leftAnchor:new THREE.Group(),rightAnchor:new THREE.Group(),
   sleeveMaterial:null,skinMaterial:null,scannerRoot:null,scannerBeam:null,scanPulseUntil:0,
-  leftArm:null,rightArm:null,flashlightRoot:null,flashlightProgress:0,flashlightTarget:0
+  leftArm:null,rightArm:null,flashlightRoot:null,flashlightProgress:0,flashlightTarget:0,
+  crateCarryProgress:0,crateCarryTarget:0,inventoryAction:null,queuedE:0
 };
 firstPersonHands.root.name='First-person hands';
 camera.add(firstPersonHands.root);
@@ -2693,9 +2694,11 @@ function pickUpStockCrate(){
   stockSupplyMeshes=stockSupplyCrates.map(entry=>entry.root);
   crate.root.parent?.remove(crate.root);
   camera.add(crate.root);
-  crate.root.position.set(-0.43,-0.56,-1.02);
-  crate.root.rotation.set(-0.12,0.10,0);
+  // Center the open carton between the player's two camera-space hands.
+  crate.root.position.set(0,-0.52,-1.06);
+  crate.root.rotation.set(-0.08,0.02,0);
   crate.root.scale.setScalar(0.58);
+  firstPersonHands.crateCarryTarget=1;
   playerRig.carriedCrate=crate.root;
   playerRig.carriedCrateData=crate;
   shiftState.carryingCrate=true;
@@ -2707,23 +2710,25 @@ function pickUpStockCrate(){
   interactionToastUntil=performance.now()+2500;
 }
 function pickUpStockBox(){
-  if(!shiftState.carryingCrate || shiftState.carryingBox || !playerRig.carriedCrateData)return;
+  if(firstPersonHands.inventoryAction || !shiftState.carryingCrate ||
+     shiftState.carryingBox || !playerRig.carriedCrateData)return;
   const crate=playerRig.carriedCrateData;
   const item=crate.items[0];
-  if(!item){interactionToastText='Koli boşaldı. Çöp kutusuna götür.';interactionToastUntil=performance.now()+2200;return;}
+  if(!item){
+    interactionToastText='Koli boşaldı. Çöp kutusuna göt.';
+    interactionToastUntil=performance.now()+2200;return;
+  }
   if(!attachProductToPlayer(item.kind))return;
   crate.items.shift();
   item.mesh.parent?.remove(item.mesh);
-  shiftState.carryingBox=true;
+  // The right hand reaches down into the open carton, closes around the item,
+  // and returns to the carrying position. The crate stays supported by both hands.
+  firstPersonHands.inventoryAction={
+    type:'pickup',elapsed:0,duration:0.24,committed:false
+  };
   playGameSound('pickup');
-  updateShiftHud();
-  interactionToastText='Ürün avucunda. Rafın yanına gidip E ile bırak.';
-  interactionToastUntil=performance.now()+1900;
-  if(crate.items.length===0){
-    interactionToastText='Son ürün alındı. Ürünü rafa koy, boş koliyi çöp kutusuna götür.';
-    interactionToastUntil=performance.now()+2600;
-  }
 }
+
 function nearestTrashPoint(maxDistance=3.0){
   let nearest=null,best=maxDistance;
   for(const entry of trashPoints){
@@ -2760,6 +2765,7 @@ function throwEmptyCrateIntoTrash(){
   playerRig.carriedCrate=null;
   playerRig.carriedCrateData=null;
   shiftState.carryingCrate=false;
+  firstPersonHands.crateCarryTarget=0;
   playGameSound('trash');
   updateShiftHud();
   interactionToastText='Boş koli çöp kutusuna atıldı.';
@@ -3292,18 +3298,10 @@ function showShiftPanel(mode,title,copy,actions,hint){
   shiftPanelElement.style.display='block';
   for(const key in keys)keys[key]=false;
 }
-function restockShelf(shelf){
-  if(!shiftState.carryingBox || !playerRig.carriedProduct){
-    interactionToastText='Önce koliden bir ürün al.';interactionToastUntil=performance.now()+1800;return;
-  }
-  const currentCount=shelf.generatedProducts?.length||0;
-  if(currentCount>=PRODUCTS_PER_SHELF){
-    interactionToastText='Bu raf tamamlandı. Başka bir rafa gitmelisin.';
-    interactionToastUntil=performance.now()+1800;return;
-  }
-  if(!placeCarriedBoxOnShelf(shelf)){
+function finishRestockShelf(shelf){
+  if(!shiftState.carryingBox || !playerRig.carriedProduct || !placeCarriedBoxOnShelf(shelf)){
     interactionToastText='Ürün rafa yerleştirilemedi. Tekrar dene.';
-    interactionToastUntil=performance.now()+1600;return;
+    interactionToastUntil=performance.now()+1600;return false;
   }
   shiftState.stock=Math.min(30,shiftState.stock+1);
   const completed=syncShelfCompletion();
@@ -3315,8 +3313,136 @@ function restockShelf(shelf){
   interactionToastText=count>=PRODUCTS_PER_SHELF
     ?'Raf tamamlandı · 6/6 ürün. Bu rafa artık ürün koyamazsın.'
     :'Ürün rafa yerleştirildi · '+count+'/'+PRODUCTS_PER_SHELF+'. Koli içinden sıradakini alabilirsin.';
-  interactionToastUntil=performance.now()+2100;
+  interactionToastUntil=performance.now()+1600;
   if(shiftState.stage==='ready' && !shiftState.customer)shiftState.nextCustomerAt=performance.now()+1400;
+  return true;
+}
+function restockShelf(shelf){
+  if(!shiftState.carryingBox || !playerRig.carriedProduct){
+    interactionToastText='Önce koliden bir ürün al.';interactionToastUntil=performance.now()+1800;return;
+  }
+  const currentCount=shelf.generatedProducts?.length||0;
+  if(currentCount>=PRODUCTS_PER_SHELF){
+    interactionToastText='Bu raf tamamlandı. Başka bir rafa gitmelisin.';
+    interactionToastUntil=performance.now()+1800;return;
+  }
+  if(firstPersonHands.inventoryAction)return;
+  // The right hand extends toward the shelf; the product leaves the hand only
+  // after the reaching motion has reached the shelf.
+  firstPersonHands.inventoryAction={
+    type:'place',shelf,elapsed:0,duration:0.26,committed:false
+  };
+}
+function updateFirstPersonInventoryAnimation(delta){
+  const hands=firstPersonHands;
+  const crate=playerRig.carriedCrate;
+  const carryingCrate=Boolean(shiftState.carryingCrate && crate);
+  const target=carryingCrate?1:0;
+  hands.crateCarryProgress+=(target-hands.crateCarryProgress)*(1-Math.exp(-delta*8.5));
+  if(Math.abs(hands.crateCarryProgress-target)<0.001)hands.crateCarryProgress=target;
+  const crateT=hands.crateCarryProgress;
+  const smooth=t=>t*t*(3-2*t);
+
+  const restLeft=new THREE.Vector3(-0.34,-0.37,-0.78);
+  const restRight=new THREE.Vector3(0.34,-0.37,-0.78);
+  const holdLeft=new THREE.Vector3(-0.29,-0.48,-0.96);
+  const holdRight=new THREE.Vector3(0.29,-0.48,-0.96);
+  const leftTarget=restLeft.clone().lerp(holdLeft,crateT);
+  const rightHold=restRight.clone().lerp(holdRight,crateT);
+  const rightTarget=rightHold.clone();
+  let leftRotation=THREE.MathUtils.lerp(0.02,0.14,crateT);
+  let rightRotation=THREE.MathUtils.lerp(0.02,-0.14,crateT);
+
+  const action=hands.inventoryAction;
+  if(action){
+    action.elapsed=Math.min(action.duration,action.elapsed+delta);
+    const t=THREE.MathUtils.clamp(action.elapsed/action.duration,0,1);
+    if(action.type==='pickup'){
+      const dip=new THREE.Vector3(0.08,-0.60,-1.22);
+      const reach=t<0.48?smooth(t/0.48):1-smooth((t-0.48)/0.52);
+      rightTarget.lerpVectors(rightHold,dip,reach);
+      rightRotation=THREE.MathUtils.lerp(-0.14,0.42,reach);
+      if(t>=1){
+        shiftState.carryingBox=true;
+        hands.inventoryAction=null;
+        updateShiftHud();
+        interactionToastText=playerRig.carriedCrateData?.items.length===0
+          ?'Son ürün elinde. Rafın yanına gidip E ile yerleştir.'
+          :'Ürün elinde. Rafın yanına gidip E ile yerleştir.';
+        interactionToastUntil=performance.now()+1700;
+      }
+    }else if(action.type==='place'){
+      const reach=t<0.62?smooth(t/0.62):1-smooth((t-0.62)/0.38);
+      const shelfReach=new THREE.Vector3(0.06,-0.22,-1.42);
+      rightTarget.lerpVectors(rightHold,shelfReach,reach);
+      rightRotation=THREE.MathUtils.lerp(-0.14,0.38,reach);
+      if(t>=0.62 && !action.committed){
+        action.committed=true;
+        finishRestockShelf(action.shelf);
+      }
+      if(t>=1)hands.inventoryAction=null;
+    }
+  }
+
+  const follow=1-Math.exp(-delta*15);
+  hands.leftAnchor.position.lerp(leftTarget,follow);
+  hands.rightAnchor.position.lerp(rightTarget,follow);
+  hands.leftAnchor.rotation.z+=(leftRotation-hands.leftAnchor.rotation.z)*follow;
+  hands.rightAnchor.rotation.z+=(rightRotation-hands.rightAnchor.rotation.z)*follow;
+
+  if(hands.leftArm){
+    const armTarget=new THREE.Vector3(
+      THREE.MathUtils.lerp(-0.48,-0.34,crateT),
+      THREE.MathUtils.lerp(-0.63,-0.52,crateT),
+      THREE.MathUtils.lerp(-0.66,-0.82,crateT)
+    );
+    hands.leftArm.position.lerp(armTarget,follow);
+    hands.leftArm.rotation.z+=(
+      THREE.MathUtils.lerp(-0.58,-0.34,crateT)-hands.leftArm.rotation.z
+    )*follow;
+  }
+  if(hands.rightArm){
+    const reachT=action?.type==='pickup'
+      ?(action.elapsed/action.duration<0.48?smooth(action.elapsed/action.duration/0.48):1-smooth((action.elapsed/action.duration-0.48)/0.52))
+      :action?.type==='place'
+        ?(action.elapsed/action.duration<0.62?smooth(action.elapsed/action.duration/0.62):1-smooth((action.elapsed/action.duration-0.62)/0.38))
+        :0;
+    const armTarget=new THREE.Vector3(
+      THREE.MathUtils.lerp(0.48,0.34,crateT)-0.14*reachT,
+      THREE.MathUtils.lerp(-0.63,-0.52,crateT)+0.20*reachT,
+      THREE.MathUtils.lerp(-0.66,-0.82,crateT)-0.28*reachT
+    );
+    hands.rightArm.position.lerp(armTarget,follow);
+    hands.rightArm.rotation.z+=(
+      THREE.MathUtils.lerp(0.58,0.34,crateT)+0.18*reachT-hands.rightArm.rotation.z
+    )*follow;
+  }
+
+  if(crate){
+    const openPosition=new THREE.Vector3(-0.43,-0.56,-1.02);
+    const twoHandPosition=new THREE.Vector3(0,-0.52,-1.06);
+    crate.position.lerpVectors(openPosition,twoHandPosition,crateT);
+    const openRotation=new THREE.Euler(-0.12,0.10,0);
+    const holdRotation=new THREE.Euler(-0.08,0.02,0);
+    crate.rotation.set(
+      THREE.MathUtils.lerp(openRotation.x,holdRotation.x,crateT),
+      THREE.MathUtils.lerp(openRotation.y,holdRotation.y,crateT),
+      THREE.MathUtils.lerp(openRotation.z,holdRotation.z,crateT)
+    );
+  }
+
+  // One queued E press launches exactly one next pickup/place action.
+  if(!hands.inventoryAction && hands.queuedE>0){
+    const shelf=nearestShelf();
+    if(shelf && shiftState.carryingBox && playerRig.carriedProduct){
+      hands.queuedE--;restockShelf(shelf);
+    }else if(shelf && shiftState.carryingCrate && !shiftState.carryingBox &&
+             playerRig.carriedCrateData?.items.length){
+      hands.queuedE--;pickUpStockBox();
+    }else if(!shelf){
+      hands.queuedE=0;
+    }
+  }
 }
 
 const oddCustomerIds=['detective','trucker','grandma','grandpa','camper','mechanic-f'];
@@ -4537,7 +4663,16 @@ document.addEventListener('keydown', event => {
   keys[event.code]=true;
   if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight'].includes(event.code))event.preventDefault();
   if(event.code==='KeyF' && !event.repeat)toggleFlashlight();
-  if(event.code==='KeyE' && !event.repeat)tryInteract();
+  if(event.code==='KeyE'){
+    const shelfNearby=Boolean(nearestShelf());
+    if(firstPersonHands.inventoryAction && shelfNearby){
+      firstPersonHands.queuedE=Math.min(12,firstPersonHands.queuedE+1);
+      event.preventDefault();
+      return;
+    }
+    if(!event.repeat || (shelfNearby && (shiftState.carryingBox||shiftState.carryingCrate)))
+      tryInteract();
+  }
 });
 document.addEventListener('keyup', event => {
   keys[event.code] = false;
@@ -4690,6 +4825,7 @@ function animate() {
   }else{
     updateFirstPersonCamera(delta,frameMoving,frameSprinting);
   }
+  updateFirstPersonInventoryAnimation(delta);
   updateFlashlightAnimation(delta);
   if(!gameActive && characterPreviewRenderer && characterPreviewScene){
     if(characterPreviewMixer)characterPreviewMixer.update(delta);
