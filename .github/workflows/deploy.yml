@@ -117,7 +117,8 @@ jobs:
           cast=layout.get("cast",[])
           part_ids=sorted({x.get("part") for x in items if x.get("part") and x.get("part")!="human"} | {"door-panel"})
           char_ids=sorted({x.get("char") for x in cast if x.get("char")})
-          if "cashier" not in char_ids: char_ids.append("cashier")
+          for required_character in ("cashier","yard-worker"):
+              if required_character not in char_ids: char_ids.append(required_character)
           published_base="https://joxer1.github.io/red-mesa-nightfall/son-cikis/assets/polymolly/"
           old_manifest={}
           try:
@@ -175,7 +176,7 @@ jobs:
                   continue
               request_id+=1
               try:
-                  built,_=tool("build_character",{"id":char_id,"clips":["idle","walk","run","wave"],"format":"glb"},request_id)
+                  built,_=tool("build_character",{"id":char_id,"clips":["idle","walk","run","wave","carry"],"format":"glb"},request_id)
                   url=built.get("url")
                   if not url: raise RuntimeError(f"No rigged GLB URL: {built}")
                   size=download(url,CHARS/f"{char_id}.glb")
