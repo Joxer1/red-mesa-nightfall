@@ -401,7 +401,7 @@ let characterPreviewRenderer=null,characterPreviewScene=null,characterPreviewCam
 let selectedCharacterId='gas-attendant-f';
 let selectedOutfitColor='#a77b4d';
 let pauseMenuRequested=false;
-const shiftState={cash:500,stock:0,served:0,boxCount:3,carryingBox:false,carryingCrate:false,restockedShelves:new Set(),customer:null,order:null,stage:'restock',panelMode:'',changeGiven:0,nextCustomerAt:0,nextShipmentAt:0,customerSequence:0,registerPoint:null,customerStand:null};
+const shiftState={cash:500,stock:0,served:0,boxCount:0,stockCartonKinds:[],carryingBox:false,carryingCrate:false,restockedShelves:new Set(),customer:null,order:null,stage:'restock',panelMode:'',changeGiven:0,nextCustomerAt:0,nextShipmentAt:0,customerSequence:0,registerPoint:null,customerStand:null};
 const playerRig={model:null,mixer:null,actions:{},head:null,handBone:null,currentAction:null,loaded:false,carriedBox:null,carriedCrate:null,carriedCrateData:null,carriedProduct:null,carriedProductKind:null,characterId:null};
 
 // First-person arms are camera-space meshes: this prevents the camera from ever
@@ -478,6 +478,16 @@ let staffRoomPallet=null;
 let staffStockCratePosition=null;
 let staffStockDeliveryPending=false;
 let staffStockDeliveryAt=0;
+let staffStockPendingKinds=[];
+let staffRoomWidth=0,staffRoomDepth=0,staffRoomHeight=0;
+let staffMonitorZoomActive=false;
+let staffMonitorZoomReturn=null;
+const staffSupplyCart={bottle:0,bag:0,box:0};
+const STAFF_SUPPLY_PRODUCTS=[
+  {id:'bottle',kind:'product-bottle',name:'İÇECEK KOLİSİ',detail:'6 adet · Su / soda / içecek',price:80,color:'#668da0'},
+  {id:'bag',kind:'product-bag',name:'ATIŞTIRMALIK KOLİSİ',detail:'6 adet · Cips / sakız',price:65,color:'#b9874c'},
+  {id:'box',kind:'product-box',name:'GIDA KOLİSİ',detail:'6 adet · Paketli gıda',price:95,color:'#a65b43'}
+];
 let generatorPosition=null;
 let sceneBounds={minX:Infinity,maxX:-Infinity,minZ:Infinity,maxZ:-Infinity};
 const polyLoader=new GLTFLoader();
@@ -1054,7 +1064,13 @@ function updateFirstPersonCamera(delta=0,moving=false,sprinting=false){
 function findRearServiceDoor(root,localBounds){
   root.updateWorldMatrix(true,true);
   const inverse=root.matrixWorld.clone().invert();
-  const entries=[];
+  const candidates=[];
+  const edgeDistance=(box,side)=>{
+    if(side==='minX')return Math.abs(box.min.x-localBounds.min.x);
+    if(side==='maxX')return Math.abs(localBounds.max.x-box.max.x);
+    if(side==='minZ')return Math.abs(box.min.z-localBounds.min.z);
+    return Math.abs(localBounds.max.z-box.max.z);
+  };
   root.traverse(node=>{
     if(!node.isMesh || !node.geometry)return;
     if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();
@@ -1062,63 +1078,85 @@ function findRearServiceDoor(root,localBounds){
     const box=raw.clone().applyMatrix4(inverse);
     const size=box.getSize(new THREE.Vector3());
     const center=box.getCenter(new THREE.Vector3());
-    const backDistance=Math.abs(box.min.z-localBounds.min.z);
-    if(backDistance>0.9 || size.y<1.25 || size.y>2.8 || size.x<0.35 || size.x>2.0 || size.z>0.42)return;
+    if(size.y<1.45 || size.y>2.85)return;
+    const horizontal=[size.x,size.z].sort((a,b)=>b-a);
+    if(horizontal[0]<0.62 || horizontal[0]>2.35 || horizontal[1]>0.48)return;
     const name=String(node.name||'').toLowerCase();
-    const named=/(back|rear|service|staff).*(door|leaf)|door.*(back|rear|service|staff)/i.test(name);
-    const panelLike=size.x<1.75 && size.y>1.5;
-    if(named || panelLike)entries.push({node,box,size,center,named,backDistance});
+    const namedService=/(service|staff|rear|back|stock|delivery).*(door|leaf)|(door|leaf).*(service|staff|rear|back|stock|delivery)/i.test(name);
+    const namedDoor=/door|doorleaf|door_leaf/i.test(name);
+    const mats=Array.isArray(node.material)?node.material:[node.material];
+    const dark=mats.some(m=>{
+      if(!m?.color)return false;
+      const c=m.color;return (c.r*0.2126+c.g*0.7152+c.b*0.0722)<0.24;
+    });
+    const sides=['minX','maxX','minZ','maxZ'].map(side=>({side,d:edgeDistance(box,side)})).sort((a,b)=>a.d-b.d);
+    const side=sides[0];
+    if(side.d>0.62)return;
+    // The public-facing sliding entrance is on the +Z side. Never mistake it for the staff door.
+    if(side.side==='maxZ' && !namedService)return;
+    if(!namedService && !namedDoor && !dark)return;
+    const width=side.side.endsWith('Z')?size.x:size.z;
+    if(width<0.62 || width>2.35)return;
+    candidates.push({node,box,size,center,side:side.side,edge:side.d,width,namedService,namedDoor,dark});
   });
-  const named=entries.filter(x=>x.named);
-  const chosen=(named.length?named:entries).sort((a,b)=>a.backDistance-b.backDistance)[0];
-  if(!chosen){
-    const x=THREE.MathUtils.clamp(
-      localBounds.max.x-3.0,
-      localBounds.min.x+2.8,
-      localBounds.max.x-2.8
-    );
-    return {x,z:localBounds.min.z+0.08,width:1.18,height:2.12,leafNodes:[]};
+  if(!candidates.length){
+    console.warn('Existing rear/service door was not detected; refusing to create a second door or detached entrance.');
+    return null;
   }
-  const cluster=entries.filter(x=>Math.abs(x.center.z-chosen.center.z)<0.3 &&
-    Math.abs(x.center.y-chosen.center.y)<0.4 && Math.abs(x.center.x-chosen.center.x)<1.35);
-  const source=cluster.length?cluster:[chosen];
-  const minX=Math.min(...source.map(x=>x.box.min.x));
-  const maxX=Math.max(...source.map(x=>x.box.max.x));
+  candidates.sort((a,b)=>
+    Number(b.namedService)-Number(a.namedService) ||
+    Number(b.namedDoor)-Number(a.namedDoor) ||
+    Number(b.dark)-Number(a.dark) ||
+    a.edge-b.edge
+  );
+  const chosen=candidates[0];
+  const sameLeaf=candidates.filter(c=>
+    c.side===chosen.side &&
+    Math.abs(c.center.x-chosen.center.x)<0.42 &&
+    Math.abs(c.center.z-chosen.center.z)<0.42 &&
+    Math.abs(c.center.y-chosen.center.y)<0.45
+  );
+  const leafNodes=[...new Set(sameLeaf.map(c=>c.node))];
+  const axisX=chosen.side.endsWith('Z');
+  const wallCoord=chosen.side==='minZ'?localBounds.min.z:
+    chosen.side==='maxZ'?localBounds.max.z:
+    chosen.side==='minX'?localBounds.min.x:localBounds.max.x;
+  const centerAlongWall=axisX?chosen.center.x:chosen.center.z;
+  const doorFloor=chosen.box.min.y;
+  const doorHeight=chosen.size.y;
+  const position=axisX
+    ?new THREE.Vector3(centerAlongWall,doorFloor+doorHeight*0.5,wallCoord)
+    :new THREE.Vector3(wallCoord,doorFloor+doorHeight*0.5,centerAlongWall);
   return {
-    x:(minX+maxX)*0.5,
-    z:localBounds.min.z+0.055,
-    width:THREE.MathUtils.clamp(maxX-minX,0.88,1.55),
-    height:THREE.MathUtils.clamp(Math.max(...source.map(x=>x.size.y)),1.85,2.25),
-    leafNodes:source.map(x=>x.node)
+    side:chosen.side,wallCoord,axisX,
+    x:axisX?centerAlongWall:wallCoord,
+    z:axisX?wallCoord:centerAlongWall,
+    center:position,width:chosen.width,height:doorHeight,floorY:doorFloor,
+    leafNodes,candidates:sameLeaf.map(c=>c.node.name||'unnamed door mesh')
   };
 }
-function hideRearDoorLeaves(root,doorInfo){
-  if(!root || !doorInfo)return;
-  const nodeSet=new Set(doorInfo.leafNodes||[]);
-  root.traverse(node=>{
-    const name=String(node.name||'').toLowerCase();
-    if(node.isMesh && (nodeSet.has(node) || /(?:back|rear|service|staff).*door|door.*(?:back|rear|service|staff)/i.test(name))){
-      const bounds=new THREE.Box3().setFromObject(node);
-      const inverse=root.matrixWorld.clone().invert();
-      const localBox=bounds.clone().applyMatrix4(inverse);
-      const center=localBox.getCenter(new THREE.Vector3());
-      if(Math.abs(center.z-convenienceStoreBounds.min.z)<1.2)node.visible=false;
-    }
+function addRoomCollider(localCenter,size){
+  const yaw=staffRoomRotation,c=Math.cos(yaw),s=Math.sin(yaw);
+  const world=rotateLocalPoint(staffRoomPosition,yaw,localCenter);
+  collisionBoxes.push({
+    x:world.x,z:world.z,
+    halfX:(Math.abs(c)*size.x+Math.abs(s)*size.z)*0.5,
+    halfZ:(Math.abs(s)*size.x+Math.abs(c)*size.z)*0.5
   });
-}
-function addStaffRoomDoorCollider(){
-  if(!staffRoomDoor || staffRoomDoor.collider)return;
-  const p=staffRoomDoor.position;
-  staffRoomDoor.collider={
-    x:p.x,z:p.z,halfX:staffRoomDoor.width*0.5,
-    halfZ:0.12,staffDoorBlocker:true
-  };
-  collisionBoxes.push(staffRoomDoor.collider);
 }
 function setStaffRoomDoorCollision(enabled){
   if(!staffRoomDoor)return;
-  if(enabled){addStaffRoomDoorCollider();return;}
-  if(staffRoomDoor.collider){
+  if(enabled){
+    if(staffRoomDoor.collider)return;
+    const yaw=staffRoomRotation,c=Math.cos(yaw),s=Math.sin(yaw);
+    const halfX=staffRoomDoor.width*0.5,halfZ=0.11;
+    staffRoomDoor.collider={
+      x:staffRoomDoor.position.x,z:staffRoomDoor.position.z,
+      halfX:Math.abs(c)*halfX+Math.abs(s)*halfZ,
+      halfZ:Math.abs(s)*halfX+Math.abs(c)*halfZ
+    };
+    collisionBoxes.push(staffRoomDoor.collider);
+  }else if(staffRoomDoor.collider){
     const i=collisionBoxes.indexOf(staffRoomDoor.collider);
     if(i>=0)collisionBoxes.splice(i,1);
     staffRoomDoor.collider=null;
@@ -1127,17 +1165,110 @@ function setStaffRoomDoorCollision(enabled){
 function toggleStaffRoomDoor(){
   if(!staffRoomDoor)return;
   staffRoomDoor.open=!staffRoomDoor.open;
-  staffRoomDoor.target=staffRoomDoor.open?1:0;
+  for(const node of staffRoomDoor.leafNodes||[])node.visible=!staffRoomDoor.open;
   setStaffRoomDoorCollision(!staffRoomDoor.open);
   playGameSound(staffRoomDoor.open?'doorOpen':'doorClose');
 }
-function updateStaffRoomDoor(delta){
-  if(!staffRoomDoor)return;
-  const blend=1-Math.exp(-delta*6.5);
-  staffRoomDoor.progress+=(staffRoomDoor.target-staffRoomDoor.progress)*blend;
-  if(Math.abs(staffRoomDoor.progress-staffRoomDoor.target)<0.002)
-    staffRoomDoor.progress=staffRoomDoor.target;
-  staffRoomDoor.leaf.rotation.y=-staffRoomDoor.progress*1.48;
+function updateStaffRoomDoor(){/* The authored door leaf is shown/hidden in place; no duplicate floating door is created. */}
+function sampleStoreWallMaterial(root,localBounds){
+  root.updateWorldMatrix(true,true);
+  const inverse=root.matrixWorld.clone().invert();
+  let selected=null,score=0;
+  root.traverse(node=>{
+    if(!node.isMesh || !node.geometry)return;
+    if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();
+    const raw=node.geometry.boundingBox;if(!raw)return;
+    const box=raw.clone().applyMatrix4(inverse);
+    const size=box.getSize(new THREE.Vector3());
+    const vertical=size.y>2.2;
+    const broad=Math.max(size.x,size.z)>2.6;
+    if(!vertical || !broad)return;
+    const current=size.y*Math.max(size.x,size.z);
+    if(current<=score)return;
+    const mats=Array.isArray(node.material)?node.material:[node.material];
+    const material=mats.find(m=>m?.color);
+    if(material){selected=material;score=current;}
+  });
+  if(selected){
+    const clone=selected.clone();
+    clone.side=THREE.DoubleSide;
+    clone.roughness=Math.max(0.72,clone.roughness??0.85);
+    return clone;
+  }
+  return new THREE.MeshStandardMaterial({color:0x77736e,roughness:0.95,flatShading:true,side:THREE.DoubleSide});
+}
+function createStaffRoom(){
+  if(!convenienceStoreRoot || !convenienceStoreBounds || staffRoomPosition)return false;
+  const door=staffRoomDoorLocal;
+  if(!door){
+    console.warn('Staff room was not built because the existing service door could not be identified.');
+    return false;
+  }
+  const yawOffset={minZ:Math.PI,maxZ:0,minX:-Math.PI/2,maxX:Math.PI/2}[door.side]??Math.PI;
+  staffRoomRotation=storeRotation+yawOffset;
+  const worldDoor=rotateLocalPoint(storePosition,storeRotation,door.center);
+  staffRoomFloorY=storePosition.y+door.floorY;
+  worldDoor.y=staffRoomFloorY;
+  staffRoomPosition=worldDoor.clone();
+  const width=Math.max(7.2,door.width+5.3);
+  const depth=6.4;
+  const height=THREE.MathUtils.clamp(convenienceStoreBounds.max.y-convenienceStoreBounds.min.y,2.9,3.65);
+  const room=new THREE.Group();room.name='Integrated gas station staff and delivery room';
+  room.position.copy(staffRoomPosition);room.rotation.y=staffRoomRotation;worldMapRoot.add(room);
+  const exterior=sampleStoreWallMaterial(convenienceStoreRoot,convenienceStoreBounds);
+  const interior=new THREE.MeshStandardMaterial({color:0x625044,roughness:0.96,flatShading:true,side:THREE.DoubleSide});
+  const trim=new THREE.MeshStandardMaterial({color:0x26292a,roughness:0.82,flatShading:true});
+  const redFascia=new THREE.MeshStandardMaterial({color:0x651710,roughness:0.9,flatShading:true});
+  const roofTop=new THREE.MeshStandardMaterial({color:0x2d3030,roughness:0.9,flatShading:true});
+  const floorA=new THREE.MeshStandardMaterial({color:0xbdb09b,roughness:0.98,flatShading:true});
+  const floorB=new THREE.MeshStandardMaterial({color:0x76523f,roughness:0.98,flatShading:true});
+  const addBox=(name,w,h,d,x,y,z,material)=>{
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+    mesh.name=name;mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;room.add(mesh);return mesh;
+  };
+  // The extension starts on the exact plane of the existing service door. Its front is deliberately open:
+  // the convenience-store wall remains the front wall, and the original door is the only entrance.
+  const tile=0.82,cols=Math.ceil(width/tile),rows=Math.ceil(depth/tile);
+  for(let ix=0;ix<cols;ix++)for(let iz=0;iz<rows;iz++){
+    const x=-width*0.5+tile*(ix+0.5),z=tile*(iz+0.5);
+    addBox('Staff room floor tile',Math.min(tile,width*0.5-x+tile*0.5),0.045,
+      Math.min(tile,depth-z+tile*0.5),x,0.025,z,((ix+iz)%2)?floorA:floorB);
+  }
+  addBox('Staff room exterior left wall',0.22,height,depth,-width*0.5,height*0.5,depth*0.5,exterior);
+  addBox('Staff room exterior right wall',0.22,height,depth,width*0.5,height*0.5,depth*0.5,exterior);
+  addBox('Staff room rear wall',width,height,0.22,0,height*0.5,depth,exterior);
+  // Inner wall faces give the room a finished interior without changing the building's exterior palette.
+  addBox('Staff room inner left lining',0.025,height-0.12,depth-0.24,-width*0.5+0.125,height*0.5,depth*0.5,interior);
+  addBox('Staff room inner right lining',0.025,height-0.12,depth-0.24,width*0.5-0.125,height*0.5,depth*0.5,interior);
+  addBox('Staff room inner rear lining',width-0.24,height-0.12,0.025,0,height*0.5,depth-0.125,interior);
+  // Flat roof, red fascia and dark lower skirt continue the gas-station's existing trim language.
+  addBox('Staff room flat roof',width+0.42,0.20,depth+0.42,0,height+0.10,depth*0.5,roofTop);
+  addBox('Staff room red roof fascia',width+0.42,0.24,0.16,0,height-0.04,0.08,redFascia);
+  addBox('Staff room rear red fascia',width+0.42,0.20,0.16,0,height-0.06,depth-0.06,redFascia);
+  addBox('Staff room left roof edge',0.16,0.20,depth+0.25,-width*0.5-0.08,height-0.04,depth*0.5,redFascia);
+  addBox('Staff room right roof edge',0.16,0.20,depth+0.25,width*0.5+0.08,height-0.04,depth*0.5,redFascia);
+  addBox('Staff room lower left trim',0.26,0.20,depth,-width*0.5,height*0.10,depth*0.5,trim);
+  addBox('Staff room lower right trim',0.26,0.20,depth,width*0.5,height*0.10,depth*0.5,trim);
+  // A frame around the already-existing doorway; no replacement leaf or second black door is created.
+  const jambX=door.width*0.5+0.09;
+  addBox('Existing service doorway left jamb',0.12,door.height,0.20,-jambX,door.height*0.5,0.12,trim);
+  addBox('Existing service doorway right jamb',0.12,door.height,0.20,jambX,door.height*0.5,0.12,trim);
+  addBox('Existing service doorway header',door.width+0.30,0.14,0.20,0,door.height+0.05,0.12,trim);
+  room.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+  addRoomCollider(new THREE.Vector3(-width*0.5, height*0.5, depth*0.5),new THREE.Vector3(0.22,height,depth));
+  addRoomCollider(new THREE.Vector3(width*0.5, height*0.5, depth*0.5),new THREE.Vector3(0.22,height,depth));
+  addRoomCollider(new THREE.Vector3(0,height*0.5,depth),new THREE.Vector3(width,height,0.22));
+  staffRoomDoor={
+    position:worldDoor.clone(),width:door.width,height:door.height,
+    leafNodes:door.leafNodes||[],open:false,collider:null
+  };
+  for(const node of staffRoomDoor.leafNodes)node.visible=true;
+  setStaffRoomDoorCollision(true);
+  const lamp=new THREE.PointLight(0xffd6a3,12,10,2);
+  lamp.position.set(0,height-0.35,depth*0.52);room.add(lamp);
+  staffRoomWidth=width;staffRoomDepth=depth;staffRoomHeight=height;
+  createStaffRoomPallet();createStaffStockMonitor();
+  return true;
 }
 function createStaffRoomPallet(){
   if(!staffRoomPosition || staffRoomPallet)return;
@@ -1148,121 +1279,253 @@ function createStaffRoomPallet(){
     const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
     mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
   };
-  for(const z of [-0.34,0,0.34])add(2.75,0.12,0.18,0,0.06,z,darkWood);
-  for(const x of [-1.18,-0.4,0.4,1.18])add(0.62,0.055,0.82,x,0.145,0,wood);
-  const position=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0,-1.55));
+  for(const z of [-0.92,0,0.92])add(3.35,0.12,0.18,0,0.06,z,darkWood);
+  for(const x of [-1.22,-0.40,0.40,1.22])add(0.68,0.055,2.10,x,0.145,0,wood);
+  const position=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.17,3.45));
   root.position.copy(position);root.rotation.y=staffRoomRotation;worldMapRoot.add(root);
   staffRoomPallet=root;
-  staffStockCratePosition=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.175,-1.55));
+  staffStockCratePosition=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.18,3.45));
+}
+function enterStaffMonitorZoom(){
+  if(staffMonitorZoomActive || !staffRoomMonitor?.screen || !gameActive)return;
+  const screen=staffRoomMonitor.screen;
+  screen.updateWorldMatrix(true,false);
+  const center=screen.getWorldPosition(new THREE.Vector3());
+  const q=screen.getWorldQuaternion(new THREE.Quaternion());
+  const outward=new THREE.Vector3(0,0,1).applyQuaternion(q).normalize();
+  staffMonitorZoomReturn={
+    position:camera.position.clone(),quaternion:camera.quaternion.clone(),
+    fov:camera.fov
+  };
+  staffMonitorZoomActive=true;
+  if(!isTouchDevice() && controls.isLocked)controls.unlock();
+  camera.position.copy(center).addScaledVector(outward,1.05);
+  camera.lookAt(center);
+  camera.fov=42;camera.updateProjectionMatrix();
+  for(const key in keys)keys[key]=false;
+  staffRoomMonitor.cursorInside=false;
+  updateStaffStockMonitor(true);
+}
+function exitStaffMonitorZoom(relock=true){
+  if(!staffMonitorZoomActive || !staffMonitorZoomReturn)return;
+  const saved=staffMonitorZoomReturn;
+  staffMonitorZoomActive=false;staffMonitorZoomReturn=null;
+  camera.position.copy(saved.position);camera.quaternion.copy(saved.quaternion);
+  camera.fov=saved.fov;camera.updateProjectionMatrix();
+  if(relock && gameActive && !isTouchDevice())controls.lock();
+}
+function getStaffSupplyTotals(){
+  const cartons=STAFF_SUPPLY_PRODUCTS.reduce((sum,p)=>sum+(staffSupplyCart[p.id]||0),0);
+  const subtotal=STAFF_SUPPLY_PRODUCTS.reduce((sum,p)=>sum+(staffSupplyCart[p.id]||0)*p.price,0);
+  return {cartons,subtotal,shipping:cartons?20:0,total:subtotal+(cartons?20:0)};
 }
 function createStaffStockMonitor(){
   if(staffRoomMonitor || !staffRoomPosition)return;
-  const canvas=document.createElement('canvas');canvas.width=800;canvas.height=560;
+  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=768;
   const ctx=canvas.getContext('2d');if(!ctx)return;
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
-  const root=new THREE.Group();root.name='Personnel room supply order terminal';
-  const desk=new THREE.Mesh(new THREE.BoxGeometry(1.15,0.10,0.62),new THREE.MeshStandardMaterial({color:0x63432f,roughness:1,flatShading:true}));
-  desk.position.y=0.78;desk.castShadow=true;desk.receiveShadow=true;root.add(desk);
-  for(const x of [-0.48,0.48])for(const z of [-0.22,0.22]){
-    const leg=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.76,0.07),new THREE.MeshStandardMaterial({color:0x26332e,roughness:1,flatShading:true}));
-    leg.position.set(x,0.38,z);leg.castShadow=true;root.add(leg);
+  texture.anisotropy=renderer.capabilities.getMaxAnisotropy();
+  const root=new THREE.Group();root.name='RED MESA supplier website workstation';
+  const dark=new THREE.MeshStandardMaterial({color:0x17211d,roughness:0.75,metalness:0.16,flatShading:true});
+  const wood=new THREE.MeshStandardMaterial({color:0x63432f,roughness:1,flatShading:true});
+  const desk=new THREE.Mesh(new THREE.BoxGeometry(1.95,0.11,0.86),wood);
+  desk.position.y=0.82;desk.castShadow=true;desk.receiveShadow=true;root.add(desk);
+  for(const x of [-0.82,0.82])for(const z of [-0.29,0.29]){
+    const leg=new THREE.Mesh(new THREE.BoxGeometry(0.085,0.78,0.085),dark);
+    leg.position.set(x,0.40,z);leg.castShadow=true;root.add(leg);
   }
-  const shell=new THREE.Mesh(new THREE.BoxGeometry(0.86,0.59,0.075),new THREE.MeshStandardMaterial({color:0x17211d,roughness:0.7,metalness:0.15,flatShading:true}));
-  shell.position.set(0,1.22,-0.08);shell.castShadow=true;root.add(shell);
-  const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.80,0.53),new THREE.MeshBasicMaterial({map:texture,toneMapped:false}));
-  screen.position.set(0,1.22,-0.035);root.add(screen);
-  const worldPosition=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(-1.55,0,-0.72));
-  root.position.copy(worldPosition);root.rotation.y=staffRoomRotation;worldMapRoot.add(root);
-  staffRoomMonitor={root,screen,canvas,ctx,texture,buttonRects:[],lastSignature:''};
+  const foot=new THREE.Mesh(new THREE.BoxGeometry(0.82,0.055,0.55),dark);
+  foot.position.set(0,0.91,-0.05);foot.castShadow=true;root.add(foot);
+  const frame=new THREE.Mesh(new THREE.BoxGeometry(1.82,1.28,0.10),dark);
+  frame.position.set(0,1.72,-0.16);frame.castShadow=true;frame.receiveShadow=true;root.add(frame);
+  const bezel=new THREE.Mesh(new THREE.BoxGeometry(1.72,1.18,0.025),new THREE.MeshStandardMaterial({color:0x8d7354,roughness:0.7,metalness:0.2}));
+  bezel.position.set(0,1.72,-0.102);root.add(bezel);
+  const screen=new THREE.Mesh(new THREE.PlaneGeometry(1.66,1.12),new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide,toneMapped:false}));
+  screen.position.set(0,1.72,-0.082);root.add(screen);
+  // The screen faces the room entrance so the player can use it from in front of the desk.
+  const worldPosition=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(-2.05,0,4.85));
+  root.position.copy(worldPosition);root.rotation.y=staffRoomRotation+Math.PI;worldMapRoot.add(root);
+  staffRoomMonitor={root,screen,canvas,ctx,texture,buttonRects:[],lastSignature:'',cursorInside:false,cursorX:512,cursorY:384,notice:'',noticeUntil:0};
   updateStaffStockMonitor(true);
 }
-function drawStaffStockMonitor(){
-  const monitor=staffRoomMonitor;if(!monitor)return;
-  const {canvas,ctx}=monitor;
-  const signature=[shiftState.boxCount,shiftState.carryingCrate,shiftState.carryingBox,staffStockDeliveryPending,staffStockDeliveryAt>0].join('|');
-  if(signature===monitor.lastSignature)return;
-  monitor.lastSignature=signature;monitor.buttonRects=[];
-  ctx.fillStyle='#0a120f';ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.fillStyle='#183229';ctx.fillRect(0,0,canvas.width,76);
-  ctx.fillStyle='#d2a66e';ctx.fillRect(0,73,canvas.width,3);
-  ctx.fillStyle='#f0d2a2';ctx.font='bold 29px monospace';ctx.fillText('RED MESA  /  PERSONEL KARGO',24,47);
-  ctx.fillStyle='#d7d0c1';ctx.font='20px monospace';ctx.fillText('DEPO STOK DURUMU',28,124);
-  ctx.fillStyle='#101c16';ctx.fillRect(24,150,752,126);
-  ctx.strokeStyle='#8b704e';ctx.lineWidth=2;ctx.strokeRect(24,150,752,126);
-  ctx.fillStyle='#d9c9ad';ctx.font='22px monospace';
-  ctx.fillText('Hazir koli: '+(shiftState.boxCount+(shiftState.carryingCrate?1:0)),48,195);
-  ctx.fillStyle=staffStockDeliveryPending?'#e7be7a':'#9bc59d';
-  ctx.fillText(staffStockDeliveryPending?'KARGO YOLDA · 3 KOLI HAZIRLANIYOR':'TESLIMAT DURUMU: BEKLEMEDE',48,238);
-  const button={x:24,y:322,w:752,h:116,action:'order'};
-  ctx.fillStyle=staffStockDeliveryPending?'#344239':'#314b3b';
-  ctx.fillRect(button.x,button.y,button.w,button.h);
-  ctx.strokeStyle='#d0a56c';ctx.lineWidth=3;ctx.strokeRect(button.x,button.y,button.w,button.h);
-  ctx.fillStyle='#f5d7a9';ctx.font='bold 29px monospace';ctx.textAlign='center';
-  ctx.fillText(staffStockDeliveryPending?'KARGO SIPARISI VERILDI':'3 YENI KOLI SIPARIS ET',400,button.y+69);
-  ctx.textAlign='left';
-  ctx.fillStyle='#938b78';ctx.font='16px monospace';
-  ctx.fillText('Mevcut koliler bitince yeni teslimat iste.',28,500);
-  monitor.buttonRects=[button];
-  monitor.texture.needsUpdate=true;
-}
-function updateStaffStockMonitor(force=false){drawStaffStockMonitor();}
-function requestStaffStockDelivery(){
-  if(staffStockDeliveryPending)return;
-  if(shiftState.boxCount>0 || shiftState.carryingCrate || shiftState.carryingBox || staffStockDeliveryPending){
-    if(staffRoomMonitor)staffRoomMonitor.lastSignature='';
-    interactionToastText=staffStockDeliveryPending?'Kargo teslimati zaten hazirlaniyor.':'Once mevcut kolileri bitir, sonra yeni teslimat iste.';
-    interactionToastUntil=performance.now()+2400;
-    updateStaffStockMonitor(true);return;
+function drawSupplyIcon(ctx,kind,x,y,color){
+  ctx.save();ctx.translate(x,y);
+  ctx.fillStyle=color;ctx.strokeStyle='#201e1b';ctx.lineWidth=4;
+  if(kind==='product-bottle'){
+    ctx.beginPath();ctx.roundRect(-25,-36,50,75,9);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#ddd4bd';ctx.fillRect(-19,-7,38,22);
+    ctx.fillStyle='#3a3029';ctx.fillRect(-12,-48,24,13);
+  }else if(kind==='product-bag'){
+    ctx.beginPath();ctx.moveTo(-36,-25);ctx.lineTo(36,-25);ctx.lineTo(28,37);ctx.lineTo(-28,37);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.beginPath();ctx.arc(0,-25,17,Math.PI,0);ctx.stroke();
+    ctx.fillStyle='#e3d3ad';ctx.fillRect(-16,-5,32,18);
+  }else{
+    ctx.fillRect(-36,-30,72,64);ctx.strokeRect(-36,-30,72,64);
+    ctx.strokeStyle='#e6c79b';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(-36,-8);ctx.lineTo(36,-8);ctx.moveTo(0,-30);ctx.lineTo(0,34);ctx.stroke();
   }
+  ctx.restore();
+}
+function drawStaffStockMonitor(){
+  const m=staffRoomMonitor;if(!m)return;
+  const {canvas,ctx}=m;
+  const totals=getStaffSupplyTotals();
+  const signature=[
+    shiftState.cash,shiftState.boxCount,staffStockDeliveryPending,
+    staffStockPendingKinds.length,staffStockDeliveryAt>0,
+    staffSupplyCart.bottle,staffSupplyCart.bag,staffSupplyCart.box,
+    m.notice,m.cursorInside?Math.round(m.cursorX):'out',m.cursorInside?Math.round(m.cursorY):'out'
+  ].join('|');
+  if(signature===m.lastSignature)return;
+  m.lastSignature=signature;m.buttonRects=[];
+  ctx.fillStyle='#e6e1d5';ctx.fillRect(0,0,canvas.width,canvas.height);
+  // Browser chrome
+  ctx.fillStyle='#262d2c';ctx.fillRect(0,0,1024,48);
+  for(const [i,c] of ['#bd5548','#d5a24d','#6e9b70'].entries()){
+    ctx.beginPath();ctx.fillStyle=c;ctx.arc(22+i*25,23,7,0,Math.PI*2);ctx.fill();
+  }
+  ctx.fillStyle='#101714';ctx.fillRect(112,8,770,31);
+  ctx.fillStyle='#aeb9ae';ctx.font='17px monospace';ctx.fillText('https://tedarik.redmesa.local/market/depo',130,29);
+  const close={x:947,y:7,w:58,h:34,action:'close'};
+  ctx.fillStyle='#4b2621';ctx.fillRect(close.x,close.y,close.w,close.h);
+  ctx.strokeStyle='#d7b887';ctx.strokeRect(close.x,close.y,close.w,close.h);
+  ctx.fillStyle='#f5e8cf';ctx.font='bold 20px monospace';ctx.textAlign='center';ctx.fillText('ESC',976,31);ctx.textAlign='left';
+  // Website header
+  ctx.fillStyle='#18352a';ctx.fillRect(0,48,1024,106);
+  ctx.fillStyle='#c79b63';ctx.fillRect(0,151,1024,3);
+  ctx.fillStyle='#f0d5aa';ctx.font='bold 31px monospace';ctx.fillText('RED MESA TEDARİK',30,91);
+  ctx.fillStyle='#a7b6a9';ctx.font='17px monospace';ctx.fillText('MARKET İŞLETMELERİ  /  TOPTAN DEPO',32,127);
+  ctx.fillStyle='#e9dfca';ctx.font='bold 22px monospace';ctx.textAlign='right';
+  ctx.fillText('BAKİYE  '+formatCash(shiftState.cash),990,91);ctx.textAlign='left';
+  ctx.fillStyle='#35493d';ctx.fillRect(0,155,1024,42);
+  ctx.fillStyle='#f0d5aa';ctx.font='bold 17px monospace';ctx.fillText('ÜRÜN KATALOĞU',30,183);
+  ctx.fillStyle='#b4b09f';ctx.fillText('TESLİMAT: PERSONEL ODASI  ·  6 ADET / KOLİ',270,183);
+  // Product cards
+  const cards=[
+    {product:STAFF_SUPPLY_PRODUCTS[0],x:24},
+    {product:STAFF_SUPPLY_PRODUCTS[1],x:356},
+    {product:STAFF_SUPPLY_PRODUCTS[2],x:688}
+  ];
+  for(const card of cards){
+    const p=card.product,x=card.x,y=216,w=312,h=356;
+    ctx.fillStyle='#f7f3e9';ctx.fillRect(x,y,w,h);
+    ctx.strokeStyle='#b8aa91';ctx.lineWidth=2;ctx.strokeRect(x,y,w,h);
+    ctx.fillStyle='#dcd4c4';ctx.fillRect(x+1,y+1,w-2,142);
+    drawSupplyIcon(ctx,p.kind,x+w*0.5,y+73,p.color);
+    ctx.fillStyle='#242820';ctx.font='bold 19px monospace';ctx.fillText(p.name,x+17,y+174);
+    ctx.fillStyle='#756b5e';ctx.font='16px monospace';ctx.fillText(p.detail,x+17,y+205);
+    ctx.fillStyle='#243b2d';ctx.font='bold 25px monospace';ctx.fillText(formatCash(p.price),x+17,y+252);
+    ctx.fillStyle='#807466';ctx.font='15px monospace';ctx.fillText('KOLİ BAŞINA',x+17,y+275);
+    const minus={x:x+18,y:y+294,w:60,h:43,action:'qty',id:p.id,delta:-1};
+    const plus={x:x+w-78,y:y+294,w:60,h:43,action:'qty',id:p.id,delta:1};
+    ctx.fillStyle='#d8d0c0';ctx.fillRect(minus.x,minus.y,minus.w,minus.h);
+    ctx.fillRect(plus.x,plus.y,plus.w,plus.h);
+    ctx.strokeStyle='#8e806d';ctx.strokeRect(minus.x,minus.y,minus.w,minus.h);ctx.strokeRect(plus.x,plus.y,plus.w,plus.h);
+    ctx.fillStyle='#263027';ctx.font='bold 27px monospace';ctx.textAlign='center';
+    ctx.fillText('−',minus.x+30,minus.y+30);ctx.fillText('+',plus.x+30,plus.y+30);
+    ctx.font='bold 22px monospace';ctx.fillText(String(staffSupplyCart[p.id]||0),x+w/2,y+324);
+    ctx.textAlign='left';m.buttonRects.push(minus,plus);
+  }
+  // Cart summary and checkout
+  ctx.fillStyle='#fffaf0';ctx.fillRect(24,590,976,77);
+  ctx.strokeStyle='#b9aa91';ctx.strokeRect(24,590,976,77);
+  ctx.fillStyle='#2b332c';ctx.font='bold 17px monospace';
+  ctx.fillText('SEPET  '+totals.cartons+' KOLİ',42,619);
+  ctx.fillStyle='#6f6659';ctx.font='15px monospace';ctx.fillText('ARA TOPLAM  '+formatCash(totals.subtotal)+'   ·   NAKLİYE  '+formatCash(totals.shipping),42,646);
+  ctx.fillStyle='#1f382c';ctx.font='bold 22px monospace';ctx.textAlign='right';
+  ctx.fillText('TOPLAM  '+formatCash(totals.total),980,636);ctx.textAlign='left';
+  const order={x:24,y:681,w:976,h:67,action:'order'};
+  ctx.fillStyle=staffStockDeliveryPending?'#536057':'#244b38';ctx.fillRect(order.x,order.y,order.w,order.h);
+  ctx.strokeStyle='#c79b63';ctx.lineWidth=2;ctx.strokeRect(order.x,order.y,order.w,order.h);
+  ctx.fillStyle='#f5e4c4';ctx.font='bold 23px monospace';ctx.textAlign='center';
+  let orderLabel=staffStockDeliveryPending?'SİPARİŞ ALINDI  ·  KARGO HAZIRLANIYOR':'SİPARİŞİ ONAYLA  ·  '+formatCash(totals.total);
+  ctx.fillText(orderLabel,512,order.y+43);ctx.textAlign='left';
+  m.buttonRects.push(order,close);
+  if(m.notice){
+    ctx.fillStyle='#f1dfb9';ctx.fillRect(24,545,976,35);
+    ctx.fillStyle='#6b372b';ctx.font='bold 16px monospace';ctx.fillText(m.notice,38,568);
+  }
+  if(m.cursorInside){
+    const x=m.cursorX,y=m.cursorY;
+    ctx.save();ctx.translate(x,y);ctx.fillStyle='#fff';ctx.strokeStyle='#101714';ctx.lineWidth=3;
+    ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,27);ctx.lineTo(7,20);ctx.lineTo(13,33);ctx.lineTo(19,30);ctx.lineTo(13,18);ctx.lineTo(23,17);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
+  }
+  m.texture.needsUpdate=true;
+}
+function updateStaffStockMonitor(force=false){if(staffRoomMonitor)drawStaffStockMonitor();}
+function showStaffSupplyNotice(message){
+  if(!staffRoomMonitor)return;
+  staffRoomMonitor.notice=message;
+  staffRoomMonitor.noticeUntil=performance.now()+3600;
+  staffRoomMonitor.lastSignature='';
+  updateStaffStockMonitor(true);
+}
+function requestStaffStockDelivery(){
+  if(staffStockDeliveryPending){
+    showStaffSupplyNotice('Bekleyen teslimat zaten hazırlanıyor.');return;
+  }
+  if(shiftState.boxCount>0 || shiftState.carryingCrate || shiftState.carryingBox){
+    showStaffSupplyNotice('Önce elindeki mevcut kolileri bitir.');
+    return;
+  }
+  const totals=getStaffSupplyTotals();
+  if(totals.cartons===0){showStaffSupplyNotice('Sepetin boş. Önce ürün kolisi seç.');return;}
+  if(shiftState.cash<totals.total){
+    showStaffSupplyNotice('Bakiye yetersiz. Sepeti azalt veya satış yapıp tekrar dene.');return;
+  }
+  staffStockPendingKinds=[];
+  for(const product of STAFF_SUPPLY_PRODUCTS){
+    for(let i=0;i<(staffSupplyCart[product.id]||0);i++)staffStockPendingKinds.push(product.kind);
+  }
+  shiftState.cash-=totals.total;
   staffStockDeliveryPending=true;
-  staffStockDeliveryAt=performance.now()+6500;
+  staffStockDeliveryAt=performance.now()+7200;
   shiftState.nextShipmentAt=staffStockDeliveryAt;
+  staffStockPendingKinds=staffStockPendingKinds.slice();
+  for(const key of Object.keys(staffSupplyCart))staffSupplyCart[key]=0;
   playGameSound('order');
-  updateStaffStockMonitor(true);updateShiftHud();
-  interactionToastText='Kargo odasi siparisi alindi. Teslimat hazirlaniyor.';
-  interactionToastUntil=performance.now()+2200;
+  updateShiftHud();
+  showStaffSupplyNotice('Sipariş onaylandı. '+totals.cartons+' koli hazırlanıyor.');
 }
 function touchStaffStockMonitor(hit){
   const monitor=staffRoomMonitor;if(!monitor || !hit?.uv)return false;
   const x=hit.uv.x*monitor.canvas.width,y=(1-hit.uv.y)*monitor.canvas.height;
   const button=monitor.buttonRects.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h);
-  if(button?.action==='order'){requestStaffStockDelivery();return true;}
-  playGameSound('button');return true;
-}
-function createStaffRoom(models,manifest){
-  if(!convenienceStoreRoot || !convenienceStoreBounds || staffRoomPosition)return false;
-  const shell=models.get('staff-room-shell'),entry=manifest.parts?.['staff-room-shell'];
-  if(!shell || !entry){console.warn('Staff room shell model missing from manifest');return false;}
-  const door=staffRoomDoorLocal||{
-    x:THREE.MathUtils.clamp(convenienceStoreBounds.max.x-3.0,convenienceStoreBounds.min.x+2.8,convenienceStoreBounds.max.x-2.8),
-    z:convenienceStoreBounds.min.z+0.055,width:1.18,height:2.12,leafNodes:[]
-  };
-  const size=entry.size_m||{x:6,y:3.2,z:6};
-  const roomDepth=Number(size.z)||6;
-  const localCenter=new THREE.Vector3(door.x,0,door.z-roomDepth*0.5+0.06);
-  const worldCenter=rotateLocalPoint(storePosition,storeRotation,localCenter);
-  const instance=shell.scene.clone(true);
-  const placement={id:'integrated-staff-stock-room',part:'staff-room-shell',position:[worldCenter.x,storePosition.y||0,worldCenter.z],rotY:THREE.MathUtils.radToDeg(storeRotation)};
-  const transform=placeModel(instance,placement);
-  instance.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
-  addModelColliders(placement,entry,transform);
-  staffRoomPosition=worldCenter;staffRoomRotation=storeRotation;staffRoomFloorY=worldCenter.y;
-  hideRearDoorLeaves(convenienceStoreRoot,door);
-  const doorPosition=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(door.x,door.height*0.5,door.z+0.06));
-  const hinge=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(door.x-door.width*0.5,0,door.z+0.06));
-  const doorRoot=new THREE.Group();doorRoot.name='Integrated staff-room service door';
-  doorRoot.position.copy(hinge);doorRoot.rotation.y=storeRotation;
-  const leaf=new THREE.Group();leaf.position.set(door.width*0.5,0,0);
-  const panel=new THREE.Mesh(new THREE.BoxGeometry(door.width,door.height,0.085),new THREE.MeshStandardMaterial({color:0x273a32,roughness:0.9,flatShading:true}));
-  panel.position.set(0,door.height*0.5,0);panel.castShadow=true;panel.receiveShadow=true;leaf.add(panel);
-  const inset=new THREE.Mesh(new THREE.BoxGeometry(door.width*0.76,door.height*0.72,0.018),new THREE.MeshStandardMaterial({color:0x374c41,roughness:1,flatShading:true}));
-  inset.position.set(0,door.height*0.53,0.05);leaf.add(inset);
-  const knob=new THREE.Mesh(new THREE.SphereGeometry(0.045,8,6),new THREE.MeshStandardMaterial({color:0xc49c63,metalness:0.6,roughness:0.32}));
-  knob.position.set(door.width*0.34,1.03,0.07);leaf.add(knob);doorRoot.add(leaf);scene.add(doorRoot);
-  staffRoomDoor={root:doorRoot,leaf,open:false,progress:0,target:0,position:doorPosition,width:door.width,collider:null};
-  addStaffRoomDoorCollider();
-  createStaffRoomPallet();createStaffStockMonitor();
+  if(!button){playGameSound('button');return true;}
+  if(button.action==='close'){exitStaffMonitorZoom(true);return true;}
+  if(button.action==='qty'){
+    playGameSound('button');
+    const next=Math.max(0,Math.min(3,(staffSupplyCart[button.id]||0)+button.delta));
+    staffSupplyCart[button.id]=next;
+    updateStaffStockMonitor(true);return true;
+  }
+  if(button.action==='order'){playGameSound('button');requestStaffStockDelivery();return true;}
   return true;
+}
+function handleStaffStockPointerMove(event){
+  if(!staffMonitorZoomActive || !staffRoomMonitor?.screen)return;
+  setCheckoutRayFromPointer(event);
+  const hits=checkoutRaycaster.intersectObject(staffRoomMonitor.screen,false);
+  const m=staffRoomMonitor;
+  if(hits.length && hits[0].distance<3.5 && hits[0].uv){
+    m.cursorInside=true;m.cursorX=hits[0].uv.x*m.canvas.width;m.cursorY=(1-hits[0].uv.y)*m.canvas.height;
+  }else m.cursorInside=false;
+  updateStaffStockMonitor();
+}
+function createStaffRoomPallet(){
+  if(!staffRoomPosition || staffRoomPallet)return;
+  const root=new THREE.Group();root.name='Staff room delivery pallet';
+  const wood=new THREE.MeshStandardMaterial({color:0x96613a,roughness:1,flatShading:true});
+  const darkWood=new THREE.MeshStandardMaterial({color:0x63432e,roughness:1,flatShading:true});
+  const add=(w,h,d,x,y,z,material)=>{
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+    mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
+  };
+  for(const z of [-0.92,0,0.92])add(3.35,0.12,0.18,0,0.06,z,darkWood);
+  for(const x of [-1.22,-0.40,0.40,1.22])add(0.68,0.055,2.10,x,0.145,0,wood);
+  const position=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.17,3.45));
+  root.position.copy(position);root.rotation.y=staffRoomRotation;worldMapRoot.add(root);
+  staffRoomPallet=root;
+  staffStockCratePosition=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.18,3.45));
 }
 
 function createOpenStockCarton(){
