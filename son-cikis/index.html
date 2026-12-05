@@ -3460,14 +3460,17 @@ async function loadPolyMollyScene() {
         if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
       });
       const isTraffic=(item.id==='road-sedan'||item.id==='road-pickup');
-      if(!isTraffic)addModelColliders(item,entry,transform);
-      if(item.part==='convenience-store')
-        addConvenienceStoreSideWallColliders(instance,transform.position,transform.rotation);
-      else trafficVehicles.push({
-        instance,direction:item.id==='road-pickup'?1:-1,speed:item.id==='road-pickup'?7.2:6.6,
-        collider:{x:transform.position.x,z:transform.position.z,halfX:2.35,halfZ:1.0},
-        minX:-165,maxX:165
-      }) && collisionBoxes.push(trafficVehicles[trafficVehicles.length-1].collider);
+      if(!isTraffic){
+        addModelColliders(item,entry,transform);
+        if(item.part==='convenience-store')
+          addConvenienceStoreSideWallColliders(instance,transform.position,transform.rotation);
+      }else{
+        trafficVehicles.push({
+          instance,direction:item.id==='road-pickup'?1:-1,speed:item.id==='road-pickup'?7.2:6.6,
+          collider:{x:transform.position.x,z:transform.position.z,halfX:2.35,halfZ:1.0},
+          minX:-165,maxX:165
+        }) && collisionBoxes.push(trafficVehicles[trafficVehicles.length-1].collider);
+      }
       if(item.part==='shelf-unit'){
         const shelfBounds=getLocalBoundsOfRoot(instance);
         const shelfInverse=instance.matrixWorld.clone().invert();
