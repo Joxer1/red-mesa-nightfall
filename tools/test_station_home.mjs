@@ -136,3 +136,36 @@ test('each passenger and eye has a distinct measured authored bus seat anchor',(
     assert.ok(seat.floorY<seat.cushionY&&seat.cushionY<seat.eyeY);
   }
 });
+
+test('shared home actions accept only an active known activity at its own furniture',async()=>{
+  const {sanitizeHomeActivity}=await import('../son-cikis/station-home.mjs');
+  const points={eat:{x:12,z:9},drink:{x:13,z:9},sleep:{x:10,z:9},toilet:{x:16,z:9}};
+  for(const [key,point] of Object.entries(points)){
+    const packet={key,seq:2,elapsed:.35,remoteCamera:'not relayed'};
+    assert.deepEqual(sanitizeHomeActivity(packet,point,points),{key,seq:2,elapsed:.35});
+    assert.equal(sanitizeHomeActivity(packet,{...point,x:point.x-3},points),null);
+    assert.equal(sanitizeHomeActivity({...packet,elapsed:70},point,points),null);
+    assert.equal(sanitizeHomeActivity({...packet,seq:1.5},point,points),null);
+  }
+  assert.equal(sanitizeHomeActivity({key:'constructor',seq:1,elapsed:0},points.eat,points),null);
+  assert.equal(sanitizeHomeActivity({key:'eat',seq:1,elapsed:NaN},points.eat,points),null);
+});
+test('remote observers sample bites, sips, seated toilet and lie/sleep/rise without restarts',async()=>{
+  const {receiveHomeActivity,remoteHomeActivityFrame}=await import('../son-cikis/station-home.mjs');
+  const receive=(key,elapsed,now=1000)=>receiveHomeActivity(null,{key,seq:4,elapsed},now);
+  assert.ok(remoteHomeActivityFrame(receive('eat',1.25),1000).mouth>.9);
+  assert.ok(remoteHomeActivityFrame(receive('drink',1.10),1000).mouth>.9);
+  const toilet=remoteHomeActivityFrame(receive('toilet',1.9),1000);
+  assert.ok(toilet.seat>.95&&toilet.waste>.6);
+  assert.ok(remoteHomeActivityFrame(receive('toilet',3),1000).flush>.25);
+  assert.ok(remoteHomeActivityFrame(receive('sleep',.7),1000).lying<.6);
+  const asleep=remoteHomeActivityFrame(receive('sleep',2.8),1000);
+  assert.equal(asleep.lying,1);assert.equal(asleep.blink,1);
+  assert.ok(remoteHomeActivityFrame(receive('sleep',5.9),1000).lying<.9);
+  const bite=receive('eat',1.2);
+  assert.equal(receiveHomeActivity(bite,{key:'eat',seq:3,elapsed:0},1100),bite);
+  const continued=receiveHomeActivity(bite,{key:'eat',seq:4,elapsed:1.31},1120);
+  assert.ok(remoteHomeActivityFrame(continued,1120).elapsed>1.3);
+  assert.equal(remoteHomeActivityFrame(continued,1800),null);
+  assert.equal(receiveHomeActivity(continued,null,1800),null);
+});

@@ -151,6 +151,36 @@ export function homeActivityFrame(key,elapsed){
     flush:key==='toilet'?clamp((t-.61)/.26,0,1):0,
   };
 }
+// Network only the interaction and its elapsed time; every client samples the
+// same furniture locators and animation curves. No remote camera or needs.
+export function sanitizeHomeActivity(raw,position,stations){
+  if(!raw||!Object.hasOwn(HOME_ACTIONS,raw.key)||!Number.isSafeInteger(raw.seq)||raw.seq<1||
+     !Number.isFinite(raw.elapsed)||raw.elapsed<0||raw.elapsed>=HOME_ACTIONS[raw.key].duration)return null;
+  const point=stations?.[raw.key];
+  if(!point||!Number.isFinite(position?.x)||!Number.isFinite(position?.z)||
+     dist(point,position)>1.15||Math.abs(Number(position.y)||0)>.65)return null;
+  return {key:raw.key,seq:raw.seq,elapsed:raw.elapsed};
+}
+export function receiveHomeActivity(previous,incoming,now){
+  if(!incoming)return null;
+  if(previous&&incoming.seq<previous.seq)return previous;
+  if(previous&&incoming.seq===previous.seq){
+    if(incoming.key!==previous.key)return previous;
+    const started=Math.min(previous.started,now-incoming.elapsed*1000);
+    return {...previous,started:Math.max(started,now-(incoming.elapsed+.16)*1000),seen:now};
+  }
+  return {...incoming,started:now-incoming.elapsed*1000,seen:now};
+}
+export function remoteHomeActivityFrame(activity,now){
+  if(!activity||now-activity.seen>540||!Object.hasOwn(HOME_ACTIONS,activity.key))return null;
+  const elapsed=Math.max(0,(now-activity.started)/1000);
+  if(elapsed>=HOME_ACTIONS[activity.key].duration)return null;
+  const f=homeActivityFrame(activity.key,elapsed);
+  const range=(a,b,c,d)=>ease(clamp((f.t-a)/(b-a),0,1))*(1-ease(clamp((f.t-c)/(d-c),0,1)));
+  return {...f,key:activity.key,elapsed,
+    reach:range(.06,.21,.82,.98),seat:activity.key==='toilet'?range(.12,.31,.69,.94):0,
+    ...(activity.key==='sleep'?sleepFrame(elapsed):{})};
+}
 const ROOM_X=.73,ROOM_Z=.60;
 const DOOR_WIDTH=1.30,DOOR_HEIGHT=2.25,FRONT_Z=2.752;
 const HOME_ZONE=4.45;
@@ -434,6 +464,23 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     {key:'toilet',point:worldSpot(4.86,-2.65),reach:.77},
     {key:'wash',point:worldSpot(3.28,-1.33),reach:.73},
   ];
+  const stationPoints=Object.fromEntries(stations.map(s=>[s.key,s.point]));
+  let activitySeq=0;
+  function createRemoteActivityProp(key){
+    const item=furnishings.get(key==='eat'?'meal':'cup');
+    if(!item)return null;
+    const model=item.clone(true),prop=new THREE.Group();
+    const {at,size}=layoutAssets[key==='eat'?'meal':'cup'];
+    model.position.sub(gridToWorld(at[0],at[1]+size[1]*.5,at[2]));
+    model.visible=true;prop.add(model);prop.name='Shared home '+(key==='eat'?'meal':'cup');
+    return prop;
+  }
+  function activityLocators(key){
+    if(key==='sleep')return {head:new THREE.Vector3(pillow.x,.79,pillow.z)};
+    if(key==='toilet')return {cushion:bowl.clone().setY(.535),front:bowl.clone().add(new THREE.Vector3(0,0,.57)).setY(0)};
+    const prop=targetForAction(key);
+    return {prop,front:new THREE.Vector3(prop.x,0,prop.z+.60)};
+  }
   function fit(source,target,len,axis){
     source.updateMatrixWorld(true);
     const bounds=new THREE.Box3().setFromObject(source);
@@ -518,7 +565,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       if(!doorClosed)notice('Kapı açılıyor. Yürüyerek içeri girebilirsin.');
     }else{
       const view=getPlayerView()||{};
-      busy={key:kind,time:0,start:new THREE.Vector3(position.x,(position.y||0)+1.66,position.z),
+      busy={key:kind,seq:++activitySeq,time:0,start:new THREE.Vector3(position.x,(position.y||0)+1.66,position.z),
         yaw:Number.isFinite(view.yaw)?view.yaw:Math.PI/2,
         pitch:Number.isFinite(view.pitch)?view.pitch:-.13};
       if(kind==='sleep'){
@@ -582,7 +629,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   }
   function updateActivityVisual(){
     const key=busy?.key;
-    if(!key||key==='sleep'){if(heldHouseProp||fxRoot.visible)clearActivityVisual();return;}
+    if(!key||key==='sleep'){if(heldHouseProp||fxRoot.visible&&!remoteFixtures)clearActivityVisual();return;}
     const f=homeActivityFrame(key,busy.time);
     const rig=handRig(),camera=rig?.camera,hands=rig?.hands;
     if(!camera||!hands)return;
@@ -665,22 +712,45 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         drop.position.x+=Math.sin(i*2.1)*.058*q;
       }
     }
-    if(toiletLid&&key==='toilet'){
+    if(key==='toilet')paintToilet(f);
+  }
+  function paintToilet(f){
+    if(toiletLid){
       const opening=rangeLift(f.t,.10,.26,.88,.99);
       toiletLid.node.quaternion.copy(toiletLid.rest)
         .multiply(new THREE.Quaternion().slerp(toiletLid.open,opening));
     }
-    waste.visible=key==='toilet'&&f.waste>0&&f.flush<1;
+    waste.visible=f.waste>0&&f.flush<1;
     if(waste.visible){
       waste.position.copy(bowl);
       waste.position.y+=.26*(1-f.waste)**2-.25*f.flush*f.flush;
       waste.rotation.y=f.waste*2.1+f.flush*10;
       waste.scale.setScalar(1-.82*f.flush);
     }
-    flowRing.visible=key==='toilet'&&f.flush>0&&f.flush<1;
+    flowRing.visible=f.flush>0&&f.flush<1;
     if(flowRing.visible){
       flowRing.position.copy(bowl);flowRing.position.y-=.02;
       flowRing.rotation.z=f.flush*13;flowRing.scale.setScalar(1+.46*Math.sin(f.flush*Math.PI));
+    }
+  }
+  let remoteFixtures=false;
+  function updateRemoteActivityEffects(f){
+    if(busy){remoteFixtures=false;return;}
+    if(!f){
+      if(remoteFixtures)clearActivityVisual();
+      remoteFixtures=false;return;
+    }
+    remoteFixtures=true;fxRoot.visible=true;
+    for(const drop of droplets)drop.visible=false;
+    if(f.key==='toilet'){
+      stream.visible=false;paintToilet(f);
+    }else{
+      if(toiletLid)toiletLid.node.quaternion.copy(toiletLid.rest);
+      waste.visible=flowRing.visible=false;
+      stream.visible=f.stream;
+      const axis=basin.clone().sub(faucet);
+      stream.quaternion.setFromUnitVectors(bodyUp,axis.clone().normalize());
+      stream.scale.y=axis.length();stream.position.copy(faucet).lerp(basin,.5);
     }
   }
   function rangeLift(t,inStart,inEnd,outStart,outEnd){
@@ -838,7 +908,10 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     return {x:save.x,y:save.y??0,z:save.z};
   }
   return {
-    tick,tickBus,prompt,use,checkpoint,isHomePosition,updateActivityVisual,
+    tick,tickBus,prompt,use,checkpoint,isHomePosition,updateActivityVisual,updateRemoteActivityEffects,
+    activityLocators,createRemoteActivityProp,
+    readRemoteActivity:(packet,position)=>sanitizeHomeActivity(packet,position,stationPoints),
+    snapshotActivity:()=>busy?{key:busy.key,seq:busy.seq,elapsed:busy.time}:null,
     requestBus,syncBus,resetBus,passengerPose,snapshotBus:()=>homeBusSnapshot(state),
     releaseBusSeat:actor=>releaseHomeBusSeat(state,actor),
     get busReady(){return busModel;},
