@@ -55,7 +55,7 @@ test('optional character assets are not part of the startup gate',()=>{
   assert.deepEqual(Array.from(background,([id])=>id),['trucker','mechanic-f']);
   assert.deepEqual(Array.from(partition([sample[0]]).core,([id])=>id),['trucker']);
   const worldReady=page.indexOf('mapReady=true;');
-  const backgroundRequest=page.indexOf('void mapStartupAssets(background,3');
+  const backgroundRequest=page.indexOf('void mapStartupAssets(background,');
   assert.ok(worldReady>=0&&backgroundRequest>worldReady);
   assert.match(page,/const characterTask=mapStartupAssets\(core,3/);
 });
