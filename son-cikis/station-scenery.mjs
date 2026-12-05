@@ -15,6 +15,25 @@ const palettes={
   grass:[0x867448,0x9a8b55,0x6d7041],
   sand:[0x8a7153,0xa28560,0x86664f,0xa58b6b]
 };
+// Treat the ridges as a backdrop, not terrain. The base of each mesh has
+// a radius of 'width', so its center must clear the playing rectangle by
+// at least width + padding before the geometry is placed.
+export function planDesertRidges(center,bounds,{mobile=false}={}){
+  const ridgeCount=mobile?12:28,padding=12;
+  return Array.from({length:ridgeCount},(_,i)=>{
+    const angle=i/ridgeCount*tau+Math.sin(i*2.31)*.045;
+    const dx=Math.cos(angle),dz=Math.sin(angle);
+    const width=15+(i%4)*5,height=12+(i%6)*3.1;
+    const sideX=dx>=0?bounds.maxX-center.x:center.x-bounds.minX;
+    const sideZ=dz>=0?bounds.maxZ-center.z:center.z-bounds.minZ;
+    const toX=Math.abs(dx)>1e-6?(sideX+width+padding)/Math.abs(dx):Infinity;
+    const toZ=Math.abs(dz)>1e-6?(sideZ+width+padding)/Math.abs(dz):Infinity;
+    const radius=Math.max(145+(i%5)*13,Math.min(toX,toZ));
+    return {x:center.x+dx*radius,z:center.z+dz*radius,width,height,
+      yaw:angle*.23,scaleZ:.70+(i%3)*.12,material:i%4};
+  });
+}
+
 function rand(seed){
   return ()=>{
     seed+=0x6D2B79F5;
