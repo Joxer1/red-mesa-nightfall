@@ -1321,7 +1321,7 @@ function refreshCharacterPreview(){
   const idle=(gltf.animations||[]).find(a=>/idle/i.test(a.name))||(gltf.animations||[])[0];
   if(idle)characterPreviewMixer.clipAction(idle).play();
 }
-function populateCharacterSelection(characters){
+function populateCharacterSelection(characters,refresh=true){
   const select=document.getElementById('character-choice');select.replaceChildren();
   for(const id of [...characters.keys()].sort((a,b)=>(CHARACTER_LABELS[a]||a).localeCompare(CHARACTER_LABELS[b]||b,'tr'))){
     const option=document.createElement('option');option.value=id;option.textContent=CHARACTER_LABELS[id]||id;select.appendChild(option);
@@ -1332,7 +1332,7 @@ function populateCharacterSelection(characters){
   select.disabled=false;
   select.onchange=()=>{selectedCharacterId=select.value;refreshCharacterPreview();};
   document.getElementById('outfit-color').oninput=event=>{selectedOutfitColor=event.target.value;refreshCharacterPreview();};
-  refreshCharacterPreview();
+  if(refresh&&!gameActive)refreshCharacterPreview();
 }
 function updateFirstPersonCamera(delta=0,moving=false,sprinting=false){
   const target=moving?1:0;
@@ -3580,6 +3580,21 @@ async function mapStartupAssets(entries,limit,worker){
   }));
   return results;
 }
+function partitionStartupCharacters(entries){
+  // The selected default, checkout, delivery and early-customer fallback are
+  // sufficient for a playable opening; other outfits and customers stream in.
+  const first=['gas-attendant-f','cashier','yard-worker','office-worker'];
+  const byId=new Map(entries);
+  const core=first.filter(id=>byId.has(id)).map(id=>[id,byId.get(id)]);
+  if(!core.length&&entries.length)core.push(entries[0]);
+  const coreIds=new Set(core.map(([id])=>id));
+  return {core,background:entries.filter(([id])=>!coreIds.has(id))};
+}
+function resolveActiveCharacterId(requestedId,fallbackId){
+  if(activeCharacters?.has(requestedId))return requestedId;
+  if(activeCharacters?.has(fallbackId))return fallbackId;
+  return activeCharacters?.keys().next().value;
+}
 async function loadPolyMollyScene() {
   try {
     const [manifestResponse,layoutResponse]=await Promise.all([
@@ -3590,12 +3605,15 @@ async function loadPolyMollyScene() {
     const manifest=await manifestResponse.json();
     const layout=await layoutResponse.json();
     window.__polyManifest=manifest;
-    const characterEntries=Object.entries(manifest.characters||{});
-    const partEntries=Object.entries(manifest.parts||{});
+    const {core,background}=partitionStartupCharacters(Object.entries(manifest.characters||{}));
+    const partEntries=Object.entries(manifest.parts||{}).sort(([a],[b])=>
+      Number(b==='convenience-store')-Number(a==='convenience-store'));
     const characters=new Map();
+    const hasDefaultCharacter=core.some(([id])=>id==='gas-attendant-f');
     let loadedParts=0,loadedCharacters=0;
     const updateProgress=()=>{
-      note.textContent='Yükleniyor · karakter '+loadedCharacters+'/'+characterEntries.length+
+      if(mapReady)return;
+      note.textContent='Başlangıç yükleniyor · karakter '+loadedCharacters+'/'+core.length+
         ' · çevre '+loadedParts+'/'+partEntries.length;
     };
     async function loadStartupModel(file){
@@ -3604,37 +3622,37 @@ async function loadPolyMollyScene() {
       if(!response.ok)throw new Error('HTTP '+response.status);
       return polyLoader.parseAsync(await response.arrayBuffer(),new URL('.',path).href);
     }
-    const modelTask=mapStartupAssets(partEntries,5,async([id,entry])=>{
+    const modelTask=mapStartupAssets(partEntries,8,async([id,entry])=>{
       try{return [id,await loadStartupModel(entry.file)];}
       catch(error){console.warn('Low-poly model yüklenemedi:',id,error);return [id,null];}
       finally{loadedParts++;updateProgress();}
     });
-    const characterTask=(async()=>{
-      const preferred=characterEntries.find(([id])=>id==='gas-attendant-f')||characterEntries[0];
-      const loadCharacter=async([id,entry])=>{
-        try{
-          const gltf=await loadStartupModel(entry.file);
-          characters.set(id,gltf);
-          if(characters.size===1){
-            activeCharacters=characters;
-            populateCharacterSelection(characters);
-          }
-        }catch(error){console.warn('Karakter yüklenemedi:',id,error);}
-        finally{loadedCharacters++;updateProgress();}
-      };
-      if(preferred)await loadCharacter(preferred);
-      return mapStartupAssets(characterEntries.filter(entry=>entry!==preferred),3,loadCharacter);
-    })();
-    const [modelPairs]=await Promise.all([modelTask,characterTask]);
+    const garageDoorTask=loadStartupModel('roll-up-garage-door.glb').catch(error=>{
+      console.warn('CC0 roll-up garage door could not be loaded; using the clean fallback panel:',error);
+      return null;
+    });
+    const loadCharacter=async([id,entry])=>{
+      try{
+        const gltf=await loadStartupModel(entry.file);
+        characters.set(id,gltf);
+        if(!activeCharacters && (id==='gas-attendant-f'||!hasDefaultCharacter)){
+          activeCharacters=characters;
+          populateCharacterSelection(characters);
+        }
+      }catch(error){console.warn('Karakter yüklenemedi:',id,error);}
+    };
+    const characterTask=mapStartupAssets(core,3,async entry=>{
+      await loadCharacter(entry);
+      loadedCharacters++;updateProgress();
+    });
+    const [modelPairs,,garageDoorAsset]=await Promise.all([modelTask,characterTask,garageDoorTask]);
+    // If all preferred assets failed, try one alternative before leaving the
+    // menu without a playable character. Do not wait for the entire catalog.
+    if(!characters.size&&background.length)await loadCharacter(background.shift());
     if(!characters.size)throw new Error('Karakter modelleri yüklenemedi.');
     const models=new Map(modelPairs.filter(x=>x[1]));
     if(!models.has('convenience-store'))throw new Error('Market modeli yüklenemedi.');
-    try{
-      const garageDoorAsset=await loadStartupModel('roll-up-garage-door.glb');
-      models.set('garage-rollup-door',garageDoorAsset);
-    }catch(garageDoorLoadError){
-      console.warn('CC0 roll-up garage door could not be loaded; using the clean fallback panel:',garageDoorLoadError);
-    }
+    if(garageDoorAsset)models.set('garage-rollup-door',garageDoorAsset);
     activeCharacters=characters;activeModels=models;
     populateCharacterSelection(characters);
 
@@ -3865,6 +3883,13 @@ async function loadPolyMollyScene() {
     note.textContent='Market ve kasa hazır · '+placed+' yerleşim · yol ve pompalar hazır · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
     mapReady=true;
     for(const id of ['play','create-room','join-room'])document.getElementById(id).disabled=false;
+    // Menu and gameplay no longer await the rest of the 3D character library.
+    setTimeout(()=>{
+      void mapStartupAssets(background,3,async entry=>{
+        await loadCharacter(entry);
+        populateCharacterSelection(characters,false);
+      }).catch(error=>console.warn('Ek karakterler yüklenemedi:',error));
+    },0);
   } catch(error) {
     console.error('Low-poly harita yüklenemedi:',error);
     const detail=error?.name==='TimeoutError'?'Bağlantı zaman aşımına uğradı.':(error?.message||String(error));
@@ -4793,9 +4818,9 @@ function addCustomerCharacter(sharedCustomer=null){
   if(!activeCharacters || !storePosition || shiftState.customer || (!sharedCustomer && shiftState.stock<4))return;
   if(!sharedCustomer && isOnlineGuest())return;
   const isOdd=sharedCustomer?Boolean(sharedCustomer.isOdd):Math.random()<0.34;
-  const choices=isOdd?oddCustomerIds:regularCustomerIds;
-  let characterId=sharedCustomer?.characterId||choices[Math.floor(Math.random()*choices.length)];
-  if(!activeCharacters.has(characterId))characterId='office-worker';
+  const choices=(isOdd?oddCustomerIds:regularCustomerIds).filter(id=>activeCharacters.has(id));
+  const requestedId=sharedCustomer?.characterId||choices[Math.floor(Math.random()*choices.length)];
+  const characterId=resolveActiveCharacterId(requestedId,'office-worker');
   const gltf=activeCharacters.get(characterId);if(!gltf)return;
   const start=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,6.75));
   const entry=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(0,0,4.45));
@@ -5386,7 +5411,8 @@ function applySharedWorldState(world){
   syncSharedStockCrates(world.stockCrates);
   if(world.customer){
     const incoming=world.customer;
-    if(!shiftState.customer || shiftState.customer.characterId!==incoming.characterId ||
+    const resolvedCustomerId=resolveActiveCharacterId(incoming.characterId,'office-worker');
+    if(!shiftState.customer || shiftState.customer.characterId!==resolvedCustomerId ||
        shiftState.customer.order?.id!==incoming.order?.id){
       if(shiftState.customer)removeSharedCustomer();
       addCustomerCharacter(incoming);
@@ -5779,8 +5805,7 @@ function updateRemoteFootwearGrounding(remote){
 function buildRemoteAvatar(remote,state){
   disposeRemoteAvatar(remote);
   const requestedId=String(state.characterId||selectedCharacterId||'gas-attendant-f');
-  const characterId=activeCharacters?.has(requestedId)?requestedId:
-    (activeCharacters?.has('gas-attendant-f')?'gas-attendant-f':activeCharacters?.keys().next().value);
+  const characterId=resolveActiveCharacterId(requestedId,'gas-attendant-f');
   const outfitColor=/^#[0-9a-f]{6}$/i.test(String(state.outfitColor||''))?state.outfitColor:'#a77b4d';
   const gltf=activeCharacters?.get(characterId);
   if(gltf){
@@ -6416,7 +6441,8 @@ function updateRemotePlayer(state) {
   if(!remote)return;
   const incomingId=String(state.characterId||selectedCharacterId||'gas-attendant-f');
   const incomingColor=/^#[0-9a-f]{6}$/i.test(String(state.outfitColor||''))?state.outfitColor:'#a77b4d';
-  if(remote.characterId!==incomingId || remote.outfitColor!==incomingColor)
+  const resolvedIncomingId=resolveActiveCharacterId(incomingId,'gas-attendant-f');
+  if(remote.characterId!==resolvedIncomingId || remote.outfitColor!==incomingColor)
     buildRemoteAvatar(remote,state);
   remote.name=String(state.name||remote.name||'Gezgin').slice(0,16);
   remote.animation=['idle','walk','run'].includes(state.animation)?state.animation:

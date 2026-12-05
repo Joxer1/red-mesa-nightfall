@@ -25,7 +25,7 @@ test('graphics fallback keeps trying even if the first GPU preference fails',()=
 });
 
 test('startup asset batches keep their order without starting every request at once',async()=>{
-  const mapAssets=get('mapStartupAssets','async function loadPolyMollyScene(','async function');
+  const mapAssets=get('mapStartupAssets','function partitionStartupCharacters(','async function');
   let load=0,high=0;
   const results=await mapAssets([5,4,3,2,1],2,async i=>{
     high=Math.max(high,++load);
@@ -44,4 +44,29 @@ test('start controls are disabled in markup and enabled after world initializati
   assert.match(page,/mapReady=true;\s*for\(const id of \['play','create-room','join-room'\]\)document.getElementById\(id\).disabled=false;/);
   assert.match(page,/if\(!characters.size\)throw new Error/);
   assert.match(page,/if\(!models.has\('convenience-store'\)\)throw new Error/);
+});
+
+test('optional character assets are not part of the startup gate',()=>{
+  const partition=get('partitionStartupCharacters','function resolveActiveCharacterId(');
+  const sample=['trucker','cashier','yard-worker','mechanic-f','gas-attendant-f','office-worker']
+    .map(id=>[id,{file:id+'.glb'}]);
+  const {core,background}=partition(sample);
+  assert.deepEqual(Array.from(core,([id])=>id),['gas-attendant-f','cashier','yard-worker','office-worker']);
+  assert.deepEqual(Array.from(background,([id])=>id),['trucker','mechanic-f']);
+  assert.deepEqual(Array.from(partition([sample[0]]).core,([id])=>id),['trucker']);
+  const worldReady=page.indexOf('mapReady=true;');
+  const backgroundRequest=page.indexOf('void mapStartupAssets(background,3');
+  assert.ok(worldReady>=0&&backgroundRequest>worldReady);
+  assert.match(page,/const characterTask=mapStartupAssets\(core,3/);
+});
+
+test('an unavailable remote character keeps one fallback until its own asset arrives',()=>{
+  const start=page.indexOf('function resolveActiveCharacterId(');
+  const end=page.indexOf('async function loadPolyMollyScene(',start);
+  const activeCharacters=new Map([['gas-attendant-f',{}]]);
+  const resolve=runInNewContext(`(${page.slice(start,end).trim()})`,{activeCharacters});
+  assert.equal(resolve('mechanic-f','gas-attendant-f'),'gas-attendant-f');
+  activeCharacters.set('mechanic-f',{});
+  assert.equal(resolve('mechanic-f','gas-attendant-f'),'mechanic-f');
+  assert.match(page,/if\(remote.characterId!==resolvedIncomingId/);
 });
