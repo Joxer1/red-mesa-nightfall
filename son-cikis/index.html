@@ -4133,6 +4133,7 @@ function touchPhysicalCheckoutScreen(hit){
   if(button.action==='cash'){playGameSound('button');addChange(button.value);}
   else if(button.action==='reset'){
     playGameSound('button');
+    if(isOnlineGuest())sendSharedAction('checkout-reset');
     shiftState.changeGiven=0;terminal.errorText='';updateCheckoutTerminal(true);
   }else if(button.action==='pay')confirmCashPayment();
   return true;
@@ -4740,6 +4741,25 @@ function snapshotSharedWorldState(){
     changeGiven:shiftState.changeGiven
   };
 }
+function syncSharedCourierDropProps(state,sharedProps){
+  if(!state)return;
+  const props=Array.isArray(sharedProps)?sharedProps:[];
+  while(state.dropProps.length>props.length){
+    const extra=state.dropProps.pop();
+    extra.parent?.remove(extra);
+  }
+  for(let index=0;index<props.length;index++){
+    const data=props[index];
+    let parcel=state.dropProps[index];
+    if(!parcel){
+      parcel=createCourierParcel(index,data.kind||'product-box');
+      worldMapRoot.add(parcel);
+      state.dropProps[index]=parcel;
+    }
+    if(data.position)parcel.position.set(data.position.x,data.position.y,data.position.z);
+    parcel.rotation.set(0,Number(data.rotationY)||0,0);
+  }
+}
 function removeSharedCustomer(){
   const customer=shiftState.customer;
   if(!customer)return;
@@ -4874,8 +4894,15 @@ function applySharedWorldState(world){
       state.delivered=Number(delivery.delivered)||0;
       state.total=Number(delivery.total)||state.total;
     }
+    if(state.courier){
+      if(delivery.phase==='courier_loading')setStaffCourierAnimation('idle');
+      else if(delivery.phase==='courier_to_bay')setStaffCourierAnimation('carry-walk');
+      else if(delivery.phase==='courier_placing')setStaffCourierAnimation('carry');
+      else if(delivery.phase==='courier_returning')setStaffCourierAnimation('walk');
+    }
     if(state.parcel && delivery.parcelPosition)
       state.parcel.position.set(delivery.parcelPosition.x,delivery.parcelPosition.y,delivery.parcelPosition.z);
+    syncSharedCourierDropProps(state,delivery.dropProps);
     if(delivery.phase==='idle' && state.phase==='truck_departing'){
       state.phase='idle';
       state.truck?.parent?.remove(state.truck);
