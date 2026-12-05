@@ -1180,21 +1180,26 @@ function updateStaffRoomDoor(){/* The authored door leaf is shown/hidden in plac
 function sampleStoreWallMaterial(root,localBounds){
   root.updateWorldMatrix(true,true);
   const inverse=root.matrixWorld.clone().invert();
-  let selected=null,score=0;
+  let selected=null,score=-Infinity;
   root.traverse(node=>{
     if(!node.isMesh || !node.geometry)return;
     if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();
     const raw=node.geometry.boundingBox;if(!raw)return;
     const box=raw.clone().applyMatrix4(inverse);
     const size=box.getSize(new THREE.Vector3());
-    const vertical=size.y>2.2;
-    const broad=Math.max(size.x,size.z)>2.6;
+    const vertical=size.y>2.2,broad=Math.max(size.x,size.z)>2.6;
     if(!vertical || !broad)return;
-    const current=size.y*Math.max(size.x,size.z);
-    if(current<=score)return;
     const mats=Array.isArray(node.material)?node.material:[node.material];
-    const material=mats.find(m=>m?.color);
-    if(material){selected=material;score=current;}
+    const material=mats.filter(m=>m?.color).sort((a,b)=>{
+      const sat=m=>{const c=m.color;return Math.max(c.r,c.g,c.b)-Math.min(c.r,c.g,c.b);};
+      return sat(a)-sat(b);
+    })[0];
+    if(!material)return;
+    const color=material.color;
+    const saturation=Math.max(color.r,color.g,color.b)-Math.min(color.r,color.g,color.b);
+    const neutrality=1-Math.min(1,saturation);
+    const current=size.y*Math.max(size.x,size.z)*neutrality;
+    if(current>score){selected=material;score=current;}
   });
   if(selected){
     const clone=selected.clone();
@@ -1220,6 +1225,12 @@ function createStaffRoom(){
   const width=Math.max(7.2,door.width+5.3);
   const depth=6.4;
   const height=THREE.MathUtils.clamp(convenienceStoreBounds.max.y-convenienceStoreBounds.min.y,2.9,3.65);
+  // Include the attached room in the walkable scene bounds so the player can reach its rear wall.
+  for(const x of [-width*0.5,width*0.5])for(const z of [0,depth]){
+    const point=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(x,0,z));
+    sceneBounds.minX=Math.min(sceneBounds.minX,point.x);sceneBounds.maxX=Math.max(sceneBounds.maxX,point.x);
+    sceneBounds.minZ=Math.min(sceneBounds.minZ,point.z);sceneBounds.maxZ=Math.max(sceneBounds.maxZ,point.z);
+  }
   const room=new THREE.Group();room.name='Integrated gas station staff and delivery room';
   room.position.copy(staffRoomPosition);room.rotation.y=staffRoomRotation;worldMapRoot.add(room);
   const exterior=sampleStoreWallMaterial(convenienceStoreRoot,convenienceStoreBounds);
@@ -1306,9 +1317,9 @@ function enterStaffMonitorZoom(){
   };
   staffMonitorZoomActive=true;
   if(!isTouchDevice() && controls.isLocked)controls.unlock();
-  camera.position.copy(center).addScaledVector(outward,1.05);
+  camera.position.copy(center).addScaledVector(outward,1.55);
   camera.lookAt(center);
-  camera.fov=42;camera.updateProjectionMatrix();
+  camera.fov=48;camera.updateProjectionMatrix();
   for(const key in keys)keys[key]=false;
   staffRoomMonitor.cursorInside=false;
   updateStaffStockMonitor(true);
