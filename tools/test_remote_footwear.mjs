@@ -36,7 +36,7 @@ test('an unrecognized or unmapped foot retains its original visual', () => {
   assert.equal(toe.visible, true);
 });
 
-const grounding = source.match(/function updateRemoteFootwearGrounding\(remote\)\{[\s\S]*?\n\}(?=\nfunction buildRemoteAvatar)/);
+const grounding = source.match(/function updateRemoteFootwearGrounding\(remote\)\{[\s\S]*?\n\}(?=\s*function buildRemoteAvatar)/);
 assert.ok(grounding, 'Find the production footwear grounding helper');
 
 function animatedSoles(offsets, seated = false) {
@@ -68,4 +68,14 @@ test('ground correction leaves native seated poses at their authored height', ()
   avatar.position.y = 0.17;
   update(remote);
   assert.equal(avatar.position.y, baseY);
+});
+
+test('crouch blends the shoe toward toe-down without modifying normal steps', () => {
+  const match = source.match(/function crouchShoePitchOffset[\s\S]*?\n\}(?=\nfunction updateRemoteFootwearGrounding)/);
+  assert.ok(match, 'Find the production crouch pitch solver');
+  const offset = runInNewContext(`(${match[0]})`);
+  assert.equal(offset(0.15, 0), 0);
+  assert.equal(offset(0, 0.5), 0.24);
+  assert.ok(Math.abs(-0.2 + offset(-0.2, 1) - 0.48) < 1e-8);
+  assert.ok(Math.abs(0.8 + offset(0.8, 1) - 0.48) < 1e-8);
 });
