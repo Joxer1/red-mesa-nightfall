@@ -115,6 +115,13 @@ jobs:
 
           items=layout.get("items",[])
           cast=layout.get("cast",[])
+          stores=[x for x in items if x.get("part")=="convenience-store"]
+          print("STORE LAYOUT DEBUG",json.dumps(stores,ensure_ascii=False),flush=True)
+          for x in items:
+              part=str(x.get("part","")).lower()
+              ident=str(x.get("id","")).lower()
+              if "door" in part or "door" in ident or "service" in ident or "back" in ident:
+                  print("DOOR LAYOUT DEBUG",json.dumps(x,ensure_ascii=False),flush=True)
           part_ids=sorted({x.get("part") for x in items if x.get("part") and x.get("part")!="human"})
           char_ids=sorted({x.get("char") for x in cast if x.get("char")})
           if "cashier" not in char_ids: char_ids.append("cashier")
