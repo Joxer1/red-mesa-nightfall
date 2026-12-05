@@ -53,10 +53,12 @@ jobs:
           match = re.search(r'<script type="module">\s*(.*?)\s*</script>', source, re.S)
           if not match:
               raise SystemExit("RED MESA module script not found")
-          required = ["createOnlineRoom", "joinOnlineRoom", "sendOnlineState", "syncObjective", "peerjs@1.5.5", "mobile-joystick", "touch-look-area", "mobile-flashlight", "mobile-interact", "mobile-sprint", "function startGame(", "function applyTouchLook(dx,dy)", "flashlightBaseLeftAnchor", "flashlightBaseLeftArm", "remote.flashlightHandLocalOffset", "function createRemoteFootwear(remote)", "function updateRemoteFootwearTransforms(remote)", "updateRemoteFootwearTransforms(remote);", "boot.userData.followBone=foot", "remote.group.add(boot)", "boot.userData.groundClearance=0.014", "createRemoteFootwear(remote);", "needed<0.12"]
+          required = ["createOnlineRoom", "joinOnlineRoom", "sendOnlineState", "syncObjective", "peerjs@1.5.5", "mobile-joystick", "touch-look-area", "mobile-flashlight", "mobile-interact", "mobile-sprint", "function startGame(", "function applyTouchLook(dx,dy)", "flashlightBaseLeftAnchor", "flashlightBaseLeftArm", "remote.flashlightHandLocalOffset", "pitch*0.24,-0.18,0.18", "-0.24+lookForward.y*0.10", "weight,side,-0.10", "function createRemoteFootwear(remote)", "function updateRemoteFootwearTransforms(remote)", "updateRemoteFootwearTransforms(remote);", "boot.userData.followBone=foot", "remote.group.add(boot)", "boot.userData.groundClearance=0.014", "createRemoteFootwear(remote);", "needed<0.12"]
           missing = [item for item in required if item not in source]
           if missing:
               raise SystemExit("Missing online features: " + ", ".join(missing))
+          if "aimRemoteBoneToward(remote,'leftShoulder','leftArm',shoulderAim,weight*0.48)" in source:
+              raise SystemExit("Flashlight arm regression: old shoulder lift is still active")
           Path("/tmp/red-mesa-son-cikis.mjs").write_text(match.group(1), encoding="utf-8")
           PY
           node --check /tmp/red-mesa-son-cikis.mjs
