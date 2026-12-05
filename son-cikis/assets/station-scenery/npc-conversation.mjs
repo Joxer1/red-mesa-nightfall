@@ -5,7 +5,20 @@ const clean=s=>typeof s==='string'?s.replace(/[\u0000-\u001f\u007f]/g,' ').trim(
 const NUM={sekiz:8,dokuz:9,on:10,'on bir':11,'on iki':12,'on uc':13,'on dort':14,'on bes':15,'on alti':16};
 const yes=/^(?:evet(?: lutfen)?|tamam(?: yap)?|dogru|onayliyorum|aynen|olur)\.?$/;
 const no=/^(?:hayir|vazgec(?:tim)?|iptal(?: et)?)\.?$/;
-const READY=('Mikrofonla ya da yazarak konuş. Yanıt bu bilgisayardaki modele gider.');
+const READY='Mikrofonla ya da yazarak konuş. Metin bu bilgisayardaki Ollama modeline gider.';
+const NOTICES={
+  invalid_key:'Bağlantı kodunu kontrol et.',
+  provider_key:'NVIDIA API anahtarı geçersiz veya süresi dolmuş.',
+  provider_denied:'NVIDIA bu anahtara veya modele erişim vermedi.',
+  provider_model:'NVIDIA modeli bulunamadı. Yardımcıyı başka bir model kimliğiyle aç.',
+  provider_quota:'NVIDIA kullanım hakkı kalmamış olabilir.',
+  provider_rate:'NVIDIA istek sınırına ulaşıldı. Biraz bekleyip tekrar dene.',
+  provider_consent:'Ayarlar’dan NVIDIA bağlantısına izin ver.',
+  provider_empty:'Model seslendirilecek bir yanıt vermedi. Tekrar dene veya model seçimini değiştir.',
+  provider_unavailable:'NVIDIA’ya ulaşılamadı. Bağlantını kontrol et.',
+  local_model_unavailable:'Ollama yanıt vermedi. Yardımcıyı ve Ollama’yı kontrol et.',
+  busy:'Yardımcı şu an meşgul. Biraz bekleyip tekrar dene.'
+};
 
 export function npcSpokenTask(role,raw){
   const phrase=normalize(clean(raw));
@@ -23,17 +36,31 @@ export function npcSpokenTask(role,raw){
   return null;
 }
 export function npcLocalBridge({key,fetchImpl=globalThis.fetch}){
+  let provider='ollama',nvidiaConsent=false;
   async function send(path,payload,signal){
-    const pending=AbortSignal.timeout(path==='chat'?32000:path==='status'?6000:95000);
+    const pending=AbortSignal.timeout(path==='chat'?53000:path==='status'?6000:95000);
     const response=await fetchImpl(LOCAL+'/'+path,{method:'POST',credentials:'omit',mode:'cors',cache:'no-store',
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(payload),
       signal:signal?AbortSignal.any([signal,pending]):pending});
-    if(!response.ok)throw Error(response.status===403?'Bağlantı kodunu kontrol et.':'Yerel model yanıt vermedi.');
+    if(!response.ok){
+      const failure=await response.json().catch(()=>null);
+      throw Error((Object.hasOwn(NOTICES,failure?.error)?NOTICES[failure.error]:null)??(response.status===403?NOTICES.invalid_key:'NPC yardımcısı yanıt vermedi.'));
+    }
     return response;
   }
   return {
-    async ready(){return (await send('status',{})).json();},
-    async reply(role,history,signal){return (await send('chat',{role,history},signal)).json();},
+    get provider(){return provider;},
+    async ready(){
+      const data=await (await send('status',{})).json();
+      provider=data?.provider==='nvidia'?'nvidia':'ollama';
+      nvidiaConsent=false;
+      return data;
+    },
+    allowNvidia(){if(provider==='nvidia')nvidiaConsent=true;},
+    async reply(role,history,signal){
+      if(provider==='nvidia'&&!nvidiaConsent)throw Error(NOTICES.provider_consent);
+      return (await send('chat',{role,history,protocol:2,nvidiaConsent},signal)).json();
+    },
     async voice(text,role,voice,signal){
       const r=await send('voice',{text:text.slice(0,180),role,voice},signal);
       if(!r.headers.get('Content-Type')?.startsWith('audio/wav'))throw Error('Geçersiz ses');
@@ -92,23 +119,42 @@ export function createNpcConversations({reply,offer,apply,now=()=>Date.now()}){
 export function mountNpcLocalSetting(root,onChange,onManual=()=>{}){
   const row=document.createElement('details');
   row.className='settings-detail';
-  row.innerHTML='<summary>Yerel NPC yapay zekâsı</summary><p>Ücretsiz bilgisayar modu. Konuşma metni yalnızca bu bilgisayardaki Son Çıkış yardımcısına gider; odaya gönderilmez. Mikrofon için tarayıcı kendi ses tanıma hizmetini kullanabilir.</p><label>Yardımcı bağlantı kodu <input type="password" autocomplete="off" maxlength="64"></label><button type="button">Bağla</button><button type="button" disabled>Bağlantıyı kes</button><label><input type="checkbox" disabled> Pompacılar yeni müşteriler için talimat beklesin</label><p role="status"></p>';
+  row.innerHTML='<summary>NPC yapay zekâsı</summary><p>Yardımcıdan aldığın bağlantı kodunu gir. API anahtarını buraya yazma. Mikrofon için tarayıcı kendi ses tanıma hizmetini kullanabilir.</p><label>Yardımcı bağlantı kodu <input type="password" autocomplete="off" maxlength="64"></label><button type="button" data-npc-connect>Bağla</button><button type="button" data-npc-cloud hidden>NVIDIA’ya izin ver</button><button type="button" data-npc-close disabled>Bağlantıyı kes</button><label><input type="checkbox" disabled> Pompacılar yeni müşteriler için talimat beklesin</label><p role="status"></p>';
   root.append(row);
-  const code=row.querySelector('input[type=password]'),manual=row.querySelector('input[type=checkbox]'),[connect,disconnect]=row.querySelectorAll('button'),status=row.querySelector('[role=status]');
+  const code=row.querySelector('input[type=password]'),manual=row.querySelector('input[type=checkbox]');
+  const connect=row.querySelector('[data-npc-connect]'),allow=row.querySelector('[data-npc-cloud]');
+  const disconnect=row.querySelector('[data-npc-close]'),status=row.querySelector('[role=status]');
+  let pending=null;
   manual.onchange=()=>onManual(manual.checked);
+  function reset(){
+    onChange(null);onManual(false);manual.checked=false;manual.disabled=true;
+    disconnect.disabled=true;allow.hidden=true;pending=null;
+  }
+  function enable(bridge,notice){
+    onChange(bridge);code.value='';status.textContent=notice;
+    manual.disabled=false;disconnect.disabled=false;allow.hidden=true;pending=null;
+  }
   connect.onclick=async()=>{
     const key=code.value.trim();
     if(!/^[\w-]{22,64}$/.test(key)){status.textContent='Yardımcıda görünen kodu gir.';return;}
+    reset();
     const bridge=npcLocalBridge({key});
-    connect.disabled=true;disconnect.disabled=true;status.textContent='Yerel yardımcı doğrulanıyor…';
+    connect.disabled=true;status.textContent='Yardımcı doğrulanıyor…';
     try{
-      if((await bridge.ready())?.ready!==true)throw Error('Yerel yardımcı hazır değil.');
-      onChange(bridge);code.value='';status.textContent=READY;manual.disabled=false;
+      if((await bridge.ready())?.ready!==true)throw Error('Yardımcı hazır değil.');
+      if(bridge.provider==='nvidia'){
+        pending=bridge;allow.hidden=false;disconnect.disabled=false;
+        status.textContent='NVIDIA modu: NPC sohbetindeki metin ve son birkaç mesaj NVIDIA’ya gönderilir. Mikrofon kaydı bu yardımcıdan gönderilmez. Kişisel bilgi yazma.';
+      }else enable(bridge,READY);
     }catch(error){
-      onChange(null);onManual(false);manual.checked=false;manual.disabled=true;
-      status.textContent=error?.message==='Bağlantı kodunu kontrol et.'?error.message:'Yerel yardımcıya ulaşılamadı.';
-    }finally{connect.disabled=false;disconnect.disabled=manual.disabled;}
-
+      reset();
+      status.textContent=error?.message===NOTICES.invalid_key?error.message:'Yardımcıya ulaşılamadı.';
+    }finally{connect.disabled=false;}
   };
-  disconnect.onclick=()=>{onChange(null);status.textContent='Yerel bağlantı kapalı.';disconnect.disabled=manual.disabled=true;manual.checked=false;onManual(false);};
+  allow.onclick=()=>{
+    if(!pending)return;
+    pending.allowNvidia();
+    enable(pending,'NVIDIA bağlı. Yanıtları NVIDIA üretir; varsa Windows’un Türkçe sesi okur. Yoksa altyazı görünür.');
+  };
+  disconnect.onclick=()=>{reset();status.textContent='Bağlantı kapalı.';};
 }
