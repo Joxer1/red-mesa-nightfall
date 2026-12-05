@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
 import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=road-rage1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=road-accessories1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=cockpit1';
+import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=1';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump} from './fuel-service.mjs?v=fuel-driver-choice1';
 import {createFuelCustomerCar,fuelWindowInteraction} from './fuel-customer-car.mjs?v=road-rage1';
 
@@ -30,10 +31,10 @@ function sedan(model, color) {
   const box = (x, y, z, w, h, d, tint) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:tint}));
     mesh.position.set(x,y,z);
-    car.add(mesh);
+    car.add(mesh);return mesh;
   };
   box(0,.63,0,1.85,.65,4.4,color);
-  box(0,1.12,-.1,1.55,.52,2.05,0x34464a);
+  box(0,1.12,-.1,1.55,.52,2.05,0x34464a).name='Opaque car cabin fallback';
   for (const x of [-.91,.91]) for (const z of [-1.35,1.35]) box(x,.34,z,.22,.61,.69,0x17191a);
   for (const x of [-.64,.64]) box(x,.72,2.21,.34,.17,.04,0xffe3ae);
   return car;
@@ -330,7 +331,7 @@ function createMobileRadioMedia(){
   }catch{return null;}
 }
 
-export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, trafficAudio=()=>null, trafficListener=()=>null, mobile=false}) {
+export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, trafficAudio=()=>null, trafficListener=()=>null, getPlayerCarOccupant=()=>null, mobile=false}) {
   const items = new Map(layout.items.map(item => [item.id,item]));
   const at = id => new THREE.Vector3().fromArray(items.get(id).position);
   const bay = at('bay-patio-0'), adjacent = at('bay-patio-1');
@@ -374,6 +375,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   }
 
   const owner = sedan(models.get('passenger-car'),0x814334);
+  const cockpit=buildPlayerCarCabin(THREE,owner,Boolean(models.get('passenger-car')));
   const headlights = new THREE.SpotLight(0xffe5ac,110,38,.4,.65,1.25);
   headlights.position.set(0,.8,2.2);
   headlights.target.position.set(0,.02,22);
@@ -472,6 +474,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     owner.position.set(pose.x,0,pose.z);
     owner.rotation.y=pose.yaw;
     setPlayerBeam(pose.headlights);
+    cockpit.update(dt,pose,redCar.occupants(),getPlayerCarOccupant);
     updatePlayerHorn(redCar.horn);
     Object.assign(ownerBlock,{x:pose.x,z:pose.z,...redCarExtent(pose.yaw)});
     // Use the exact host position so a just-received guest fill cannot hook
@@ -843,7 +846,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     get driving() { return intro==='driving'; },
     get parked() { return intro==='parked'; },
     get camera() { return shot; },
-    redCar,updateRedCar,
+    redCar,updateRedCar,setRedCarViewer:slot=>cockpit.setViewer(slot),
     playerFuelPump(position){return redCarFuelPump(redCar.pose,position,availablePlayerPumps());},
     startPlayerFuel(id,position){return redCar.startFuel(id,position,availablePlayerPumps());},
     begin() {

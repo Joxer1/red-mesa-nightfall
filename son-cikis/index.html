@@ -116,7 +116,9 @@
 
 
 .red-car-riding #cross,.mobile-game.red-car-riding #mobile-crouch{display:none!important}
-.mobile-game.red-car-passenger :is(#mobile-joystick,#mobile-sprint,#mobile-flashlight,#mobile-punch){display:none!important}
+.mobile-game.red-car-passenger :is(#mobile-joystick,#mobile-sprint,#mobile-flashlight,#mobile-punch,#mobile-car-windows){display:none!important}
+#mobile-actions :is(#mobile-car-camera,#mobile-car-windows){display:none}
+.mobile-game.red-car-riding #mobile-actions :is(#mobile-car-camera,#mobile-car-windows){display:block}
 #open-friends{display:block;width:100%;margin:8px 0 0;min-height:40px;padding:8px;font-size:11px}
 #friends-panel{z-index:40;width:min(580px,calc(100vw - 28px));max-width:none;max-height:min(88dvh,720px);margin:auto;padding:16px;border:1px solid #987247;background:#101312;color:#eee0ca;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;box-shadow:0 14px 50px #000b}
 #friends-panel::backdrop{background:#040506d9}
@@ -361,6 +363,8 @@
     <button id="mobile-punch" type="button" aria-label="Yumruk at">VUR</button>
     <button id="mobile-sprint" type="button">KOŞ</button>
     <button id="mobile-crouch" type="button">ÇÖMEL</button>
+    <button id="mobile-car-camera" type="button" aria-label="Sürüş kamerasını değiştir">KAMERA</button>
+    <button id="mobile-car-windows" type="button" aria-label="Yan camları aç veya kapat">CAM</button>
     <button id="mobile-menu" type="button">MENÜ</button>
   </div>
 </div>
@@ -594,9 +598,9 @@ import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner} from './c
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=road-accessories1';
+import {createForecourt} from './forecourt.js?v=cockpit1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=1';
-import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,redCarOffset,redCarSeatPosition,redCarExitPosition} from './player-car.mjs?v=road-accessories1';
+import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarExitPosition} from './player-car.mjs?v=cockpit1';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT,
   remoteStockPose,stockInventoryPhase,MANUAL_DOORS,MANUAL_DOOR_MS,manualDoorFrame,readManualDoorMoves}
@@ -5636,6 +5640,7 @@ async function loadPolyMollyScene() {
       mobile:MOBILE_GPU_MODE,
       layout,models,root:worldMapRoot,collisionBoxes,credit:recordSale,handPosition:pumpNozzleGrip,getFuelCharacters:()=>activeCharacters,getPumpWorkers:()=>pumpWorkers,
       trafficAudio:()=>punchAudioContext,trafficListener:()=>playerBody.position,
+      getPlayerCarOccupant:id=>id===redCarId()?{outfitColor:selectedOutfitColor}:online.remotePlayers.get(id),
       notice:text=>{interactionToastText=text;interactionToastUntil=performance.now()+3700;},
       onPark:position=>{
         if(!online.peer||online.isHost)forecourt.redCar.activate();
@@ -9034,6 +9039,12 @@ document.getElementById('mobile-punch').addEventListener('pointerdown',event=>{
   if(!mobileWorldInputReady())return;
   if(redCarSeat()===0)requestRedCarAccessory('horn');else startPunch();
 });
+document.getElementById('mobile-car-camera').addEventListener('pointerdown',event=>{
+  event.preventDefault();if(mobileWorldInputReady())toggleRedCarCamera();
+});
+document.getElementById('mobile-car-windows').addEventListener('pointerdown',event=>{
+  event.preventDefault();if(mobileWorldInputReady())requestRedCarAccessory('windows');
+});
 const sprintButton=document.getElementById('mobile-sprint');
 function releaseSprint(event){
   if(event.pointerId!==sprintPointerId)return;
@@ -11629,10 +11640,11 @@ function redCarPrompt(){
     if(seat===0){
       const speed=Math.round(Math.abs(car.pose.speed)*3.6)+' km/sa';
       const beam=RED_CAR_BEAM_NAMES[car.pose.headlights];
-      return MOBILE_GPU_MODE?speed+' · '+fuelLabel+' · '+beam:
-        speed+' · '+fuelLabel+' · '+beam+' · [ WASD ] SÜR · [ F ] FAR · [ G ] KORNA · [ BOŞLUK ] FREN · [ E ] İN';
+      const gear='VİTES '+car.pose.gear;
+      return MOBILE_GPU_MODE?speed+' · '+gear+' · '+fuelLabel+' · '+beam:
+        speed+' · '+gear+' · '+fuelLabel+' · '+beam+' · [ C ] KAMERA · [ X ] CAM · [ F ] FAR · [ G ] KORNA · [ E ] İN';
     }
-    return (MOBILE_GPU_MODE?'İN · SÜRÜKLE: BAK · ':'[ E ] İN · ')+tag+' · '+fuelLabel;
+    return (MOBILE_GPU_MODE?'İN · SÜRÜKLE: BAK · ':'[ E ] İN · [ C ] KAMERA · ')+tag+' · '+fuelLabel;
   }
   if(canUsePlayerCarFuel()){
     if(car.fueling)return 'ÜCRETSİZ YAKIT DOLUMU · '+fuel;
@@ -11750,11 +11762,23 @@ function requestRedCarAccessory(action){
   if(isOnlineGuest())return sendConnection(online.hostConnection,{type:'red-car-accessory',action});
   return applyRedCarAccessory(redCarId(),action);
 }
-let previousRedCarAccessoryUI=-2;
-function updateRedCarAccessoryUI(seat,mode){
+let previousRedCarAccessoryUI='',redCarCockpitView=true;
+function toggleRedCarCamera(){
+  if(!gameActive||redCarSeat()<0)return;
+  redCarCockpitView=!redCarCockpitView;
+  redCarLook.reset();
+}
+function updateRedCarAccessoryUI(seat,mode,windowsOpen){
   const value=seat===0?mode:-1;
-  if(previousRedCarAccessoryUI===value)return;
-  previousRedCarAccessoryUI=value;
+  const key=[seat,value,Number(windowsOpen),Number(redCarCockpitView)].join(':');
+  if(previousRedCarAccessoryUI===key)return;
+  previousRedCarAccessoryUI=key;
+  const windows=document.getElementById('mobile-car-windows');
+  windows.textContent=windowsOpen?'CAM AÇIK':'CAM';
+  windows.classList.toggle('pressed',windowsOpen);
+  const view=document.getElementById('mobile-car-camera');
+  view.textContent=redCarCockpitView?'İÇ KAMERA':'DIŞ KAMERA';
+  view.classList.toggle('pressed',redCarCockpitView);
   const lamp=document.getElementById('mobile-flashlight');
   const horn=document.getElementById('mobile-punch');
   lamp.textContent=value<0?(flashlightOn?'FENER AÇIK':'FENER'):value===0?'FAR':RED_CAR_BEAM_NAMES[value];
@@ -11788,7 +11812,7 @@ function updateRedCarSession(delta,now){
       resetFlashlight();
     }else{
       camera.position.set(0,0,0);camera.rotation.set(0,0,0);
-      camera.fov=72;camera.updateProjectionMatrix();
+      camera.fov=72;camera.near=.10;camera.updateProjectionMatrix();
     }
     lastRedCarSeat=seat;
   }
@@ -11800,8 +11824,9 @@ function updateRedCarSession(delta,now){
       sendConnection(online.hostConnection,{type:'red-car-control',...input});
     }
   }
+  forecourt.setRedCarViewer(redCarCockpitView?seat:-1);
   forecourt.updateRedCar(delta,guest,playBounds,now);
-  updateRedCarAccessoryUI(seat,car.pose.headlights);
+  updateRedCarAccessoryUI(seat,car.pose.headlights,car.pose.windowsOpen);
   if(seat>=0){
     const p=redCarSeatPosition(car.shown,seat);
     playerBody.position.set(p.x,0,p.z);
@@ -11811,6 +11836,19 @@ function updateRedCarSession(delta,now){
 function updateRedCarCamera(delta){
   const car=forecourt.redCar.shown;
   const look=redCarLook.step(delta);
+  const inside=redCarCockpitView;
+  const near=inside?.035:.10,fov=inside?76:72;
+  if(camera.near!==near||camera.fov!==fov){camera.near=near;camera.fov=fov;camera.updateProjectionMatrix();}
+  if(inside){
+    const eye=redCarCockpitEye(car,redCarSeat());
+    const position=new THREE.Vector3(eye.x,eye.y,eye.z);
+    const angle=car.yaw+THREE.MathUtils.clamp(look.yaw,-2.02,2.02);
+    const pitch=THREE.MathUtils.clamp(look.pitch,-.33,.55)-.05;
+    const aim=position.clone().add(new THREE.Vector3(Math.sin(angle),Math.tan(pitch),Math.cos(angle)));
+    const orientation=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(position,aim,camera.up));
+    setLockedSeatCameraPose(position,orientation);
+    return;
+  }
   const angle=car.yaw+look.yaw;
   const radius=6.6*Math.cos(look.pitch);
   const chaseX=car.x-Math.sin(angle)*radius,chaseZ=car.z-Math.cos(angle)*radius;
@@ -12454,6 +12492,8 @@ document.addEventListener('keydown', event => {
     if(event.code==='KeyE'&&!event.repeat)tryRedCarInteraction();
     else if(event.code==='KeyF'&&!event.repeat)requestRedCarAccessory('headlights');
     else if(event.code==='KeyG'&&!event.repeat)requestRedCarAccessory('horn');
+    else if(event.code==='KeyC'&&!event.repeat)toggleRedCarCamera();
+    else if(event.code==='KeyX'&&!event.repeat)requestRedCarAccessory('windows');
     else if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(event.code))
       keys[event.code]=true;
     event.preventDefault();return;

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createRedCar,createRedCarLook,RED_CAR_TANK,redCarFuelPump,redCarCollides,redCarExitPosition,redCarSeatPosition} from '../son-cikis/player-car.mjs';
+import {createRedCar,createRedCarLook,RED_CAR_TANK,redCarFuelPump,redCarCollides,redCarExitPosition,redCarSeatPosition,redCarCockpitEye,redCarAutoGear} from '../son-cikis/player-car.mjs';
 const start={x:2,z:3,yaw:0};
 const bounds={minX:-20,maxX:20,minZ:-20,maxZ:20};
 const tick=(car,gas=1,steer=0,obstacles=[],steps=120,driver='driver')=>{
@@ -158,4 +158,40 @@ test('horn events are spatial, short lived, increasing and driver-authorized',()
   assert.equal(car.snapshot().horn.id,2);
   car.clear();
   assert.equal(car.snapshot().horn,null);
+});
+
+test('powered side windows are owned by the driver and survive authoritative replication',()=>{
+  const car=createRedCar(start),guest=createRedCar(start);
+  car.activate();car.enter('driver',start);car.enter('rider',start);
+  assert.equal(car.accessory('rider','windows',20),false);
+  assert.equal(car.accessory('driver','windows',21),true);
+  assert.equal(car.accessory('driver','windows',730),false,'hand has time to complete its first reach');
+  guest.sync(car.snapshot());guest.render(.1,true);
+  assert.equal(guest.shown.windowsOpen,true);assert.equal(guest.shown.windowSerial,1);
+  assert.equal(car.accessory('driver','windows',731),true);
+  guest.sync(car.snapshot());guest.render(.1,true);
+  assert.equal(guest.shown.windowsOpen,false);assert.equal(guest.shown.windowSerial,2);
+});
+test('automatic gear is selected by signed speed without flapping at a threshold',()=>{
+  const sequence=[-1,0,1,4.3,8.4,12.7].map(v=>redCarAutoGear(v));
+  assert.deepEqual(sequence,['R','N','D1','D2','D3','D4']);
+  assert.equal(redCarAutoGear(8.0,'D3'),'D3');
+  assert.equal(redCarAutoGear(8.0,'D2'),'D2');
+  const car=createRedCar(start),guest=createRedCar(start);
+  car.activate();car.enter('driver',start);
+  car.input('driver',{gas:1,steer:.65},330);
+  car.step(.15,330,bounds,[]);
+  guest.sync(car.snapshot());guest.render(.25,true);
+  assert.equal(car.pose.gear,'D1');assert.equal(guest.shown.gear,'D1');
+  assert.equal(guest.shown.shiftSerial,1);
+  assert.ok(guest.shown.steering>.55&&guest.shown.steering<.66);
+  car.remove('driver');
+  assert.equal(car.pose.gear,'N');assert.equal(car.pose.steering,0);
+});
+test('cockpit cameras follow four distinct seat eye anchors on the chassis',()=>{
+  const p={x:10,z:20,yaw:Math.PI/2};
+  const eyes=[0,1,2,3].map(n=>redCarCockpitEye(p,n));
+  assert.equal(new Set(eyes.map(v=>JSON.stringify(v))).size,4);
+  assert.ok(eyes[0].x>eyes[2].x&&eyes[0].z<eyes[1].z);
+  assert.ok(eyes.every(v=>v.y>1.20&&v.y<1.4));
 });
