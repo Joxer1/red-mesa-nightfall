@@ -1132,39 +1132,133 @@ function updateStaffRoomDoor(delta){
   if(Math.abs(staffRoomDoor.progress-staffRoomDoor.target)<0.002)staffRoomDoor.progress=staffRoomDoor.target;
   staffRoomDoor.leaf.rotation.y=staffRoomDoor.progress*1.42;
 }
+function sampleTextureColor(texture,uvAttribute){
+  const image=texture?.image;
+  if(!image || !uvAttribute?.count)return null;
+  try{
+    const width=image.width||image.naturalWidth||image.videoWidth;
+    const height=image.height||image.naturalHeight||image.videoHeight;
+    if(!width || !height)return null;
+    const canvas=document.createElement('canvas');
+    canvas.width=96;canvas.height=96;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    if(!ctx)return null;
+    ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+    if(texture.matrixAutoUpdate)texture.updateMatrix();
+    const count=Math.min(220,uvAttribute.count);
+    const stride=Math.max(1,Math.floor(uvAttribute.count/count));
+    let red=0,green=0,blue=0,samples=0;
+    const uv=new THREE.Vector2();
+    for(let i=0;i<uvAttribute.count;i+=stride){
+      uv.set(uvAttribute.getX(i),uvAttribute.getY(i));
+      texture.transformUv(uv);
+      const x=THREE.MathUtils.clamp(Math.floor(uv.x*canvas.width),0,canvas.width-1);
+      const y=THREE.MathUtils.clamp(Math.floor((1-uv.y)*canvas.height),0,canvas.height-1);
+      const offset=(y*canvas.width+x)*4;
+      const alpha=pixels[offset+3]/255;
+      if(alpha<0.35)continue;
+      red+=pixels[offset]/255;
+      green+=pixels[offset+1]/255;
+      blue+=pixels[offset+2]/255;
+      samples++;
+    }
+    if(!samples)return null;
+    return new THREE.Color().setRGB(red/samples,green/samples,blue/samples,THREE.SRGBColorSpace);
+  }catch(error){
+    console.warn('Store wall texture sampling skipped:',error);
+    return null;
+  }
+}
 function sampleStoreWallMaterial(root,localBounds){
   root.updateWorldMatrix(true,true);
   const inverse=root.matrixWorld.clone().invert();
-  let selected=null,score=-Infinity;
+  let selected=null,selectedMesh=null,score=-Infinity;
   root.traverse(node=>{
-    if(!node.isMesh || !node.geometry)return;
+    if(!node.isMesh || !node.geometry || !node.visible)return;
     if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();
     const raw=node.geometry.boundingBox;if(!raw)return;
     const box=raw.clone().applyMatrix4(inverse);
     const size=box.getSize(new THREE.Vector3());
-    const vertical=size.y>2.2,broad=Math.max(size.x,size.z)>2.6;
-    if(!vertical || !broad)return;
-    const mats=Array.isArray(node.material)?node.material:[node.material];
-    const material=mats.filter(m=>m?.color).sort((a,b)=>{
-      const sat=m=>{const c=m.color;return Math.max(c.r,c.g,c.b)-Math.min(c.r,c.g,c.b);};
-      return sat(a)-sat(b);
+    const names=(String(node.name||'')+' '+(Array.isArray(node.material)?node.material.map(m=>m?.name||'').join(' '):(node.material?.name||''))).toLowerCase();
+    if(/glass|window|door|roof|ceiling|floor|sign|fascia|trim|frame|shelf/.test(names))return;
+    if(size.y<2.2 || Math.max(size.x,size.z)<2.6)return;
+    const materials=(Array.isArray(node.material)?node.material:[node.material]).filter(m=>m?.color && !m.transparent);
+    if(!materials.length)return;
+    const material=materials.sort((a,b)=>{
+      const saturation=m=>{
+        const c=m.color;
+        return Math.max(c.r,c.g,c.b)-Math.min(c.r,c.g,c.b);
+      };
+      return saturation(a)-saturation(b);
     })[0];
-    if(!material)return;
-    const color=material.color;
-    const saturation=Math.max(color.r,color.g,color.b)-Math.min(color.r,color.g,color.b);
+    const c=material.color;
+    const saturation=Math.max(c.r,c.g,c.b)-Math.min(c.r,c.g,c.b);
     const neutrality=1-Math.min(1,saturation);
     const current=size.y*Math.max(size.x,size.z)*neutrality;
-    if(current>score){selected=material;score=current;}
+    if(current>score){selected=material;selectedMesh=node;score=current;}
   });
-  if(selected){
-    const clone=selected.clone();
-    clone.side=THREE.DoubleSide;
-    clone.roughness=Math.max(0.72,clone.roughness??0.85);
-    return clone;
+  let wallColor=selected?.color?.clone()||new THREE.Color(0x555a59);
+  if(selected?.map && selectedMesh?.geometry?.attributes?.uv){
+    const sampled=sampleTextureColor(selected.map,selectedMesh.geometry.attributes.uv);
+    if(sampled)wallColor.multiply(sampled);
   }
-  return new THREE.MeshStandardMaterial({color:0x77736e,roughness:0.95,flatShading:true,side:THREE.DoubleSide});
+  // Do not reuse the source atlas on a new BoxGeometry: its unrelated UVs
+  // turn the original facade texture into the vertical stripes seen outside.
+  wallColor.lerp(new THREE.Color(0x626665),0.10);
+  return new THREE.MeshStandardMaterial({
+    color:wallColor,
+    roughness:0.92,
+    metalness:0,
+    flatShading:true,
+    side:THREE.DoubleSide
+  });
 }
-function createStaffRoom(){
+function addStockRoomModelShelves(models,room,width,depth,height,trim){
+  const source=models?.get('shelf-unit');
+  if(!source?.scene){
+    const metal=new THREE.MeshStandardMaterial({color:0x303a39,roughness:0.9,metalness:0.12,flatShading:true});
+    const shelfBoard=new THREE.MeshStandardMaterial({color:0x777064,roughness:0.98,flatShading:true});
+    const add=(w,h,d,x,y,z,material)=>{
+      const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+      mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;room.add(mesh);
+    };
+    for(const centerX of [-2.0,0,2.0]){
+      for(const sideX of [-0.68,0.68])add(0.065,2.25,0.58,centerX+sideX,1.125,depth-0.62,metal);
+      for(const y of [0.22,0.72,1.22,1.72,2.20])add(1.42,0.075,0.62,centerX,y,depth-0.62,shelfBoard);
+      add(1.42,0.045,0.06,centerX,2.29,depth-0.91,metal);
+    }
+    return;
+  }
+  const probe=source.scene.clone(true);
+  const bounds=getLocalBoundsOfRoot(probe);
+  const size=bounds.getSize(new THREE.Vector3());
+  if(size.y<0.2 || size.x<0.1 || size.z<0.1)return;
+  const scale=Math.min(1.15,2.30/size.y);
+  const alongX=size.x>=size.z;
+  const yaw=alongX?0:Math.PI/2;
+  const spanX=(alongX?size.x:size.z)*scale;
+  const spanZ=(alongX?size.z:size.x)*scale;
+  const count=Math.max(1,Math.min(3,Math.floor((width-0.8)/(spanX+0.16))));
+  const totalWidth=count*spanX+(count-1)*0.16;
+  const centerZ=depth-spanZ*0.5-0.28;
+  const center=bounds.getCenter(new THREE.Vector3());
+  const c=Math.cos(yaw),s=Math.sin(yaw);
+  const offsetX=(center.x*c+center.z*s)*scale;
+  const offsetZ=(-center.x*s+center.z*c)*scale;
+  for(let i=0;i<count;i++){
+    const shelf=source.scene.clone(true);
+    shelf.scale.setScalar(scale);
+    shelf.rotation.y=yaw;
+    const x=-totalWidth*0.5+spanX*0.5+i*(spanX+0.16);
+    shelf.position.set(x-offsetX,-bounds.min.y*scale,centerZ-offsetZ);
+    shelf.traverse(node=>{
+      if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
+    });
+    room.add(shelf);
+  }
+}
+function createStaffRoom(models){
   if(!convenienceStoreRoot || !convenienceStoreBounds || staffRoomPosition)return false;
   const door=staffRoomDoorLocal;
   if(!door){
@@ -1180,100 +1274,108 @@ function createStaffRoom(){
   const width=Math.max(6.2,door.width+4.9);
   const depth=7.0;
   const height=THREE.MathUtils.clamp(convenienceStoreBounds.max.y-convenienceStoreBounds.min.y,3.8,4.55);
-  // Include the attached room in the walkable scene bounds so the player can reach its rear wall.
   for(const x of [-width*0.5,width*0.5])for(const z of [0,depth]){
     const point=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(x,0,z));
     sceneBounds.minX=Math.min(sceneBounds.minX,point.x);sceneBounds.maxX=Math.max(sceneBounds.maxX,point.x);
     sceneBounds.minZ=Math.min(sceneBounds.minZ,point.z);sceneBounds.maxZ=Math.max(sceneBounds.maxZ,point.z);
   }
-  const room=new THREE.Group();room.name='Integrated gas station staff and delivery room';
+  const room=new THREE.Group();room.name='RED MESA integrated stockroom · matching gas station facade';
   room.position.copy(staffRoomPosition);room.rotation.y=staffRoomRotation;worldMapRoot.add(room);
   const exterior=sampleStoreWallMaterial(convenienceStoreRoot,convenienceStoreBounds);
-  const interior=new THREE.MeshStandardMaterial({color:0x625044,roughness:0.96,flatShading:true,side:THREE.DoubleSide});
-  const trim=new THREE.MeshStandardMaterial({color:0x26292a,roughness:0.82,flatShading:true});
-  const redFascia=new THREE.MeshStandardMaterial({color:0x651710,roughness:0.9,flatShading:true});
-  const roofTop=new THREE.MeshStandardMaterial({color:0x2d3030,roughness:0.9,flatShading:true});
-  const floorA=new THREE.MeshStandardMaterial({color:0xb0b3b5,roughness:0.98,flatShading:true});
-  const floorB=new THREE.MeshStandardMaterial({color:0x85898d,roughness:0.98,flatShading:true});
+  const interior=new THREE.MeshStandardMaterial({color:0xaaa394,roughness:0.96,flatShading:true,side:THREE.DoubleSide});
+  const trim=new THREE.MeshStandardMaterial({color:0x272c2c,roughness:0.86,flatShading:true});
+  const redFascia=new THREE.MeshStandardMaterial({color:0x651710,roughness:0.92,flatShading:true});
+  const roofTop=new THREE.MeshStandardMaterial({color:0x2c3030,roughness:0.94,flatShading:true});
+  const concrete=new THREE.MeshStandardMaterial({color:0x888b89,roughness:0.98,flatShading:true});
+  const insideCeiling=new THREE.MeshStandardMaterial({color:0x77736b,roughness:0.98,flatShading:true});
   const addBox=(name,w,h,d,x,y,z,material)=>{
     const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
     mesh.name=name;mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;room.add(mesh);return mesh;
   };
-  // The extension starts on the exact plane of the existing service door. Its front is deliberately open:
-  // the convenience-store wall remains the front wall, and the original door is the only entrance.
-  const tile=0.82,cols=Math.ceil(width/tile),rows=Math.ceil(depth/tile);
-  for(let ix=0;ix<cols;ix++)for(let iz=0;iz<rows;iz++){
-    const x=-width*0.5+tile*(ix+0.5),z=tile*(iz+0.5);
-    addBox('Staff room floor tile',Math.min(tile,width*0.5-x+tile*0.5),0.045,
-      Math.min(tile,depth-z+tile*0.5),x,0.025,z,((ix+iz)%2)?floorA:floorB);
-  }
-  addBox('Staff room exterior left wall',0.22,height,depth,-width*0.5,height*0.5,depth*0.5,exterior);
-  addBox('Staff room exterior right wall',0.22,height,depth,width*0.5,height*0.5,depth*0.5,exterior);
-  addBox('Staff room rear wall',width,height,0.22,0,height*0.5,depth,exterior);
-  // Inner wall faces give the room a finished interior without changing the building's exterior palette.
-  addBox('Staff room inner left lining',0.025,height-0.12,depth-0.24,-width*0.5+0.125,height*0.5,depth*0.5,interior);
-  addBox('Staff room inner right lining',0.025,height-0.12,depth-0.24,width*0.5-0.125,height*0.5,depth*0.5,interior);
-  addBox('Staff room inner rear lining',width-0.24,height-0.12,0.025,0,height*0.5,depth-0.125,interior);
-  // Flat roof, red fascia and dark lower skirt continue the gas-station's existing trim language.
-  addBox('Staff room flat roof',width+0.42,0.20,depth+0.42,0,height+0.10,depth*0.5,roofTop);
-  addBox('Staff room red roof fascia',width+0.42,0.24,0.16,0,height-0.04,0.08,redFascia);
-  addBox('Staff room rear red fascia',width+0.42,0.20,0.16,0,height-0.06,depth-0.06,redFascia);
-  addBox('Staff room left roof edge',0.16,0.20,depth+0.25,-width*0.5-0.08,height-0.04,depth*0.5,redFascia);
-  addBox('Staff room right roof edge',0.16,0.20,depth+0.25,width*0.5+0.08,height-0.04,depth*0.5,redFascia);
-  addBox('Staff room lower left trim',0.26,0.20,depth,-width*0.5,height*0.10,depth*0.5,trim);
-  addBox('Staff room lower right trim',0.26,0.20,depth,width*0.5,height*0.10,depth*0.5,trim);
-  // A frame around the already-existing doorway; no replacement leaf or second black door is created.
+  // One continuous concrete slab replaces the checkerboard floor tiles.
+  addBox('Stockroom continuous concrete slab',width+0.42,0.18,depth+0.42,0,-0.09,depth*0.5,concrete);
+  addBox('Stockroom front threshold',door.width+0.42,0.07,0.24,0,0.025,0.11,trim);
+  // The store's actual wall tone is sampled as a solid color, not stretched atlas UVs.
+  addBox('Stockroom exterior left wall',0.22,height,depth,-width*0.5,height*0.5,depth*0.5,exterior);
+  addBox('Stockroom exterior right wall',0.22,height,depth,width*0.5,height*0.5,depth*0.5,exterior);
+  addBox('Stockroom rear wall',width,height,0.22,0,height*0.5,depth,exterior);
+  // Smooth, light interior surfaces and a dark service base continue the shop finish.
+  addBox('Stockroom inner left lining',0.025,height-0.16,depth-0.24,-width*0.5+0.125,height*0.5,depth*0.5,interior);
+  addBox('Stockroom inner right lining',0.025,height-0.16,depth-0.24,width*0.5-0.125,height*0.5,depth*0.5,interior);
+  addBox('Stockroom inner rear lining',width-0.24,height-0.16,0.025,0,height*0.5,depth-0.125,interior);
+  addBox('Stockroom left lower plinth',0.26,0.20,depth,-width*0.5,0.10,depth*0.5,trim);
+  addBox('Stockroom right lower plinth',0.26,0.20,depth,width*0.5,0.10,depth*0.5,trim);
+  addBox('Stockroom rear lower plinth',width,0.20,0.26,0,0.10,depth,trim);
+  // Flat dark roof and the same deep-red fascia as the gas station canopy.
+  addBox('Stockroom flat roof slab',width+0.42,0.22,depth+0.42,0,height+0.11,depth*0.5,roofTop);
+  addBox('Stockroom red left roof fascia',0.16,0.24,depth+0.30,-width*0.5-0.08,height-0.04,depth*0.5,redFascia);
+  addBox('Stockroom red right roof fascia',0.16,0.24,depth+0.30,width*0.5+0.08,height-0.04,depth*0.5,redFascia);
+  addBox('Stockroom red rear roof fascia',width+0.30,0.24,0.16,0,height-0.04,depth+0.08,redFascia);
+  addBox('Stockroom roof underside',width-0.25,0.055,depth-0.25,0,height-0.035,depth*0.5,insideCeiling);
+  // Dark door surround; the actual staff entrance remains at the model's original back-door socket.
   const jambX=door.width*0.5+0.09;
-  addBox('Existing service doorway left jamb',0.12,door.height,0.20,-jambX,door.height*0.5,0.12,trim);
-  addBox('Existing service doorway right jamb',0.12,door.height,0.20,jambX,door.height*0.5,0.12,trim);
-  addBox('Existing service doorway header',door.width+0.30,0.14,0.20,0,door.height+0.05,0.12,trim);
+  addBox('Original service doorway left jamb',0.12,door.height,0.20,-jambX,door.height*0.5,0.12,trim);
+  addBox('Original service doorway right jamb',0.12,door.height,0.20,jambX,door.height*0.5,0.12,trim);
+  addBox('Original service doorway header',door.width+0.30,0.14,0.20,0,door.height+0.05,0.12,trim);
+  addStockRoomModelShelves(models,room,width,depth,height,trim);
+  // Practical warehouse lights, kept flush to the ceiling so the room stays clear.
+  const lightFixture=new THREE.MeshStandardMaterial({color:0xe1d8c2,emissive:0x8c7850,emissiveIntensity:0.35,roughness:0.8});
+  for(const z of [1.55,4.75]){
+    addBox('Stockroom ceiling light fixture',0.95,0.06,0.22,0,height-0.17,z,lightFixture);
+    const lamp=new THREE.PointLight(0xffd6a3,7.5,7.5,2);
+    lamp.position.set(0,height-0.42,z);room.add(lamp);
+  }
+  addBox('Stockroom interior sign backing',1.75,0.34,0.08,0,height-0.62,depth-0.15,trim);
+  // Side and rear walls are solid; the front remains open into the original model doorway.
   room.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
-  addRoomCollider(new THREE.Vector3(-width*0.5, height*0.5, depth*0.5),new THREE.Vector3(0.22,height,depth));
-  addRoomCollider(new THREE.Vector3(width*0.5, height*0.5, depth*0.5),new THREE.Vector3(0.22,height,depth));
+  addRoomCollider(new THREE.Vector3(-width*0.5,height*0.5,depth*0.5),new THREE.Vector3(0.22,height,depth));
+  addRoomCollider(new THREE.Vector3(width*0.5,height*0.5,depth*0.5),new THREE.Vector3(0.22,height,depth));
   addRoomCollider(new THREE.Vector3(0,height*0.5,depth),new THREE.Vector3(width,height,0.22));
-  // Fit one hinged service door directly into the official socket; no second
-  // doorway or free-standing panel is placed elsewhere on the building.
+  // A single hinged door is fitted at the original socket; no second doorway is created.
   const hingeLocal=new THREE.Vector3(door.x-door.width*0.5,door.floorY,door.wallCoord);
   const hingeWorld=rotateLocalPoint(storePosition,storeRotation,hingeLocal);
   const doorRoot=new THREE.Group();doorRoot.name='RED MESA original rear service door';
   doorRoot.position.copy(hingeWorld);doorRoot.rotation.y=storeRotation;worldMapRoot.add(doorRoot);
   const leaf=new THREE.Group();doorRoot.add(leaf);
-  const doorMaterial=new THREE.MeshStandardMaterial({color:0x27332f,roughness:0.94,flatShading:true});
-  const insetMaterial=new THREE.MeshStandardMaterial({color:0x37443d,roughness:0.95,flatShading:true});
-  const brassMaterial=new THREE.MeshStandardMaterial({color:0xb18b55,metalness:0.55,roughness:0.4});
+  const doorMaterial=new THREE.MeshStandardMaterial({color:0x424b49,roughness:0.94,flatShading:true});
+  const insetMaterial=new THREE.MeshStandardMaterial({color:0x343b39,roughness:0.95,flatShading:true});
+  const brassMaterial=new THREE.MeshStandardMaterial({color:0xb18b55,metalness:0.45,roughness:0.5});
   const panel=new THREE.Mesh(new THREE.BoxGeometry(door.width,door.height,0.085),doorMaterial);
   panel.position.set(door.width*0.5,door.height*0.5,0);panel.castShadow=true;panel.receiveShadow=true;leaf.add(panel);
   const inset=new THREE.Mesh(new THREE.BoxGeometry(door.width*0.72,door.height*0.72,0.018),insetMaterial);
   inset.position.set(door.width*0.5,door.height*0.53,0.052);leaf.add(inset);
   const handle=new THREE.Mesh(new THREE.BoxGeometry(0.055,0.17,0.07),brassMaterial);
   handle.position.set(door.width*0.78,1.03,0.07);leaf.add(handle);
-  panel.updateMatrixWorld(true);
   staffRoomDoor={
     root:doorRoot,leaf,position:worldDoor.clone(),width:door.width,height:door.height,
     leafNodes:door.leafNodes||[],open:false,progress:0,target:0,collider:null
   };
   setStaffRoomDoorCollision(true);
-  const lamp=new THREE.PointLight(0xffd6a3,12,10,2);
-  lamp.position.set(0,height-0.35,depth*0.52);room.add(lamp);
   staffRoomWidth=width;staffRoomDepth=depth;staffRoomHeight=height;
-  createStaffRoomPallet();createStaffStockMonitor();
+  createStaffRoomPallet();
+  createStaffStockMonitor();
   return true;
 }
 function createStaffRoomPallet(){
   if(!staffRoomPosition || staffRoomPallet)return;
-  const root=new THREE.Group();root.name='Staff room delivery pallet';
+  const root=new THREE.Group();root.name='Stockroom raised timber delivery platform';
   const wood=new THREE.MeshStandardMaterial({color:0x96613a,roughness:1,flatShading:true});
-  const darkWood=new THREE.MeshStandardMaterial({color:0x63432e,roughness:1,flatShading:true});
+  const darkWood=new THREE.MeshStandardMaterial({color:0x59402e,roughness:1,flatShading:true});
   const add=(w,h,d,x,y,z,material)=>{
     const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
     mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
   };
-  for(const z of [-0.92,0,0.92])add(3.35,0.12,0.18,0,0.06,z,darkWood);
-  for(const x of [-1.22,-0.40,0.40,1.22])add(0.68,0.055,2.10,x,0.145,0,wood);
-  const position=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.17,3.45));
+  const platformWidth=3.95,platformDepth=3.10;
+  // Three heavy bearers and evenly spaced deck boards make a proper loading platform.
+  for(const x of [-1.48,0,1.48])add(0.15,0.14,platformDepth-0.18,x,0.07,0,darkWood);
+  for(let i=0;i<8;i++){
+    const z=-platformDepth*0.5+0.22+i*0.38;
+    add(platformWidth,0.06,0.30,0,0.17,z,wood);
+  }
+  const position=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0.72,0.15,3.55));
   root.position.copy(position);root.rotation.y=staffRoomRotation;worldMapRoot.add(root);
   staffRoomPallet=root;
-  staffStockCratePosition=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.2225,3.45));
+  staffStockCratePosition=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0.72,0.2225,3.55));
 }
 function enterStaffMonitorZoom(){
   if(staffMonitorZoomActive || !staffRoomMonitor?.screen || !gameActive)return;
@@ -1957,7 +2059,7 @@ async function loadPolyMollyScene() {
     makePlayerAvatar(characters,selectedCharacterId,selectedOutfitColor);
 
     if(storePosition){
-      createStaffRoom();
+      createStaffRoom(models);
       if(staffStockCratePosition)stockSupplyPosition=staffStockCratePosition.clone();
       createStockSupply(models);
       if(trashPoints.length===0){
