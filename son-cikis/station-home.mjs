@@ -206,11 +206,21 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const mesh=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide}));
     mesh.rotation.y=yaw;mesh.position.set(x,y,z);parent.add(mesh);return mesh;
   }
-  function shelter(at,north,text){
+  function shelter(at,north,stopName){
     const group=new THREE.Group();group.position.set(at.x,0,at.z);group.rotation.y=north?0:Math.PI;homeGroup.add(group);
     box(group,0,.002,0,8.05,.08,3.35,0x9c8871);
-    box(group,0,2.72,-.16,7.65,.18,3.02,0x334344);
-    box(group,0,2.58,1.34,7.57,.22,.11,0x596861);
+    const frame=north?0x24484e:0x81583c;
+    if(north){
+      const canopy=box(group,0,2.91,-.06,7.93,.15,3.18,frame);
+      canopy.rotation.x=-.13;
+      box(group,0,3.10,1.50,7.93,.13,.12,0xefae54);
+    }else{
+      for(const side of [-1,1]){
+        const roof=box(group,0,3.04,side*.76,7.96,.16,1.76,0x9f553e);
+        roof.rotation.x=side*.32;
+      }
+      box(group,0,3.34,0,8.03,.12,.19,0x653e34);
+    }
     box(group,0,1.26,-1.42,7.26,.85,.083,0x587068);
     const glass=new THREE.MeshStandardMaterial({color:0x76999b,transparent:true,opacity:.38,roughness:.26,depthWrite:false});
     for(const x of [-2.48,0,2.48]){
@@ -218,17 +228,31 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       pane.position.set(x,2.06,-1.42);group.add(pane);
     }
     for(const x of [-3.63,-1.21,1.21,3.63])box(group,x,1.30,-1.42,.13,2.6,.13,0x3e4c47);
-    for(const x of [-3.63,3.63])box(group,x,1.30,1.03,.14,2.60,.14,0x3e4c47);
+    for(const x of [-3.63,3.63]){
+      const top=north?3.04:2.93;
+      box(group,x,top/2,1.03,.14,top,.14,frame);
+      if(north){
+        const sidePane=new THREE.Mesh(new THREE.BoxGeometry(.055,1.37,1.55),glass);
+        sidePane.position.set(x,1.52,-.52);group.add(sidePane);
+      }else{
+        for(const y of [.70,1.00,1.30])box(group,x,y,-.52,.10,.12,1.55,frame);
+      }
+      collisionBoxes.push({x:at.x+x*(north?1:-1),z:at.z-.52*(north?1:-1),halfX:.08,halfZ:.78});
+    }
     for(const x of [-2.06,2.06]){
       box(group,x,.48,-.89,2.68,.105,.53,0x995a3f);
       box(group,x,.78,-1.10,2.68,.33,.077,0x815845);
       for(const off of [-1.03,1.03])box(group,x+off,.24,-.93,.12,.46,.13,0x414844);
     }
     box(group,4.18,1.14,.47,.12,2.34,.12,0x425b50);
-    label(group,text,4.18,2.16,.55,1.46,.58);
-    box(group,0,2.58,1.394,4.68,.48,.045,0x214238);
-    label(group,north?'01   İSTASYON  →  KÖY':'01   KÖY  →  İSTASYON',0,2.57,1.405,4.5,.40);
-    label(group,north?'SIRADAKİ: KÖY':'SIRADAKİ: RED MESA',0,1.43,-1.347,2.55,.34);
+    const headerY=north?2.78:2.52;
+    box(group,0,headerY,1.48,4.95,.57,.12,frame);
+    for(const face of [1,-1]){
+      const yaw=face===1?0:Math.PI;
+      label(group,stopName,0,headerY,1.48+.07*face,4.76,.48,yaw);
+      label(group,'HAT 01',4.18,2.16,.47+.08*face,1.28,.46,yaw);
+    }
+    label(group,north?'KÖY EVLERİNE GİDER':'BENZİN İSTASYONUNA GİDER',0,1.43,-1.347,3.0,.48);
     const bulb=new THREE.Mesh(new THREE.BoxGeometry(1.45,.044,.16),new THREE.MeshBasicMaterial({color:0xffd584}));
     bulb.position.set(0,2.606,.63);group.add(bulb);
     const stopLamp=new THREE.PointLight(0xffdda7,11,9,2);
@@ -236,8 +260,8 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const y=at.z+(north?-1.42:1.42);
     collisionBoxes.push({x:at.x,z:y,halfX:3.65,halfZ:.10});
   }
-  shelter(plan.stationStop,true,'İSTASYON');
-  shelter(plan.homeStop,false,'EV DURAĞI');
+  shelter(plan.stationStop,true,'RED MESA İSTASYONU');
+  shelter(plan.homeStop,false,'KÖY MEYDANI');
   function crosswalk(x){
     for(let i=-3;i<=3;i++){
       box(homeGroup,x+i*.31,.019,plan.roadZ,.15,.008,7.35,0xd4cbb1);
