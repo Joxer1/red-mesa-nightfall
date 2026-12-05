@@ -5957,22 +5957,6 @@ function updateRemoteHeldPropTransforms(remote){
     // points forward instead of inheriting a twisted wrist-bone orientation.
     remote.flashlightVisual.rotation.set(0,0,0);
   }
-  if(remote.scannerVisual && remote.bones?.rightHand){
-    remote.avatar.updateMatrixWorld(true);
-    const handWorld=remote.bones.rightHand.getWorldPosition(new THREE.Vector3());
-    const handLocal=remote.group.worldToLocal(handWorld.clone());
-    remote.scannerVisual.position.copy(handLocal);
-    remote.scannerVisual.position.add(new THREE.Vector3(0,-0.025,-0.025));
-    remote.scannerVisual.rotation.set(0,0,0);
-  }
-  if(remote.heldProduct && remote.bones?.rightHand){
-    remote.avatar.updateMatrixWorld(true);
-    const handWorld=remote.bones.rightHand.getWorldPosition(new THREE.Vector3());
-    const handLocal=remote.group.worldToLocal(handWorld.clone());
-    remote.heldProduct.position.copy(handLocal);
-    remote.heldProduct.position.add(new THREE.Vector3(0,-0.02,-0.10));
-    remote.heldProduct.rotation.set(0,0,0);
-  }
 }
 function smoothRemotePlayers(delta) {
   const blend=1-Math.exp(-delta*14);
