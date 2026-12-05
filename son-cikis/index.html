@@ -3508,12 +3508,12 @@ function updateFirstPersonInventoryAnimation(delta){
   const restRight=new THREE.Vector3(0.34,-0.37,-0.78);
   // The carton is supported by the left hand only. Keep the right hand
   // free to reach into its open top and remove products.
-  const holdLeft=new THREE.Vector3(-0.48,-0.49,-0.99);
+  const holdLeft=new THREE.Vector3(-0.74,-0.43,-1.00);
   const holdRight=restRight.clone();
   const leftTarget=restLeft.clone().lerp(holdLeft,crateT);
   const rightHold=restRight.clone();
   const rightTarget=rightHold.clone();
-  let leftRotation=THREE.MathUtils.lerp(0.02,0.22,crateT);
+  let leftRotation=THREE.MathUtils.lerp(0.02,-0.04,crateT);
   let rightRotation=0.02;
 
   const action=hands.inventoryAction;
@@ -3556,13 +3556,13 @@ function updateFirstPersonInventoryAnimation(delta){
 
   if(hands.leftArm){
     const armTarget=new THREE.Vector3(
-      THREE.MathUtils.lerp(-0.48,-0.34,crateT),
-      THREE.MathUtils.lerp(-0.63,-0.52,crateT),
-      THREE.MathUtils.lerp(-0.66,-0.82,crateT)
+      THREE.MathUtils.lerp(-0.48,-0.62,crateT),
+      THREE.MathUtils.lerp(-0.63,-0.51,crateT),
+      THREE.MathUtils.lerp(-0.66,-0.84,crateT)
     );
     hands.leftArm.position.lerp(armTarget,follow);
     hands.leftArm.rotation.z+=(
-      THREE.MathUtils.lerp(-0.58,-0.34,crateT)-hands.leftArm.rotation.z
+      THREE.MathUtils.lerp(-0.58,-0.42,crateT)-hands.leftArm.rotation.z
     )*follow;
   }
   if(hands.rightArm){
