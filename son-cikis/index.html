@@ -5755,6 +5755,8 @@ function updateRemotePlayer(state) {
     :new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0);
   remote.target.copy(posePosition);
   remote.targetYaw=remote.seated?remote.seatYaw:(Number(state.yaw)||0);
+  remote.targetHeadYaw=remote.seated?0:
+    THREE.MathUtils.clamp(Number(state.headYaw)||0,-MAX_HEAD_YAW,MAX_HEAD_YAW);
   remote.targetPitch=THREE.MathUtils.clamp(Number(state.pitch)||0,-MAX_PITCH,MAX_PITCH);
   remote.flashlightOn=Boolean(state.flashlight);
   remote.sprinting=Boolean(state.sprinting);
