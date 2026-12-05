@@ -551,7 +551,8 @@ let staffGarageDoor=null;
 const staffDeliveryState={
   phase:'idle',truck:null,truckCollider:null,truckCargoItems:[],
   tailgateNode:null,tailgateBaseX:0,tailgateProgress:0,tailgateTarget:0,
-  courier:null,courierGltf:null,courierRig:null,parcel:null,
+  courier:null,courierGltf:null,courierRig:null,parcel:null,loadingParcel:null,
+  loadingParcelStartLocal:null,loadingProgress:0,loadingGrabbed:false,placeProgress:0,
   path:[],pathIndex:0,total:0,delivered:0,dropProps:[],
   timer:0,crouchProgress:0,parkZ:0,exitZ:0,courierStart:null
 };
@@ -2104,21 +2105,42 @@ function applyStaffCourierPose(){
   const rig=courier?.userData?.staffCourierRig;
   if(!courier || !rig)return;
   const carrying=Boolean(state.parcel && state.parcel.parent===courier);
+  const loading=state.phase==='courier_loading';
+  const placement=state.phase==='courier_placing'?THREE.MathUtils.clamp(state.placeProgress,0,1):0;
+  const loadingReach=loading && !carrying ? 1-THREE.MathUtils.clamp(state.loadingProgress/0.46,0,1):0;
   const poseBone=(key,x=0,y=0,z=0)=>{
     const bone=rig.bones[key],base=rig.rest[key];
     if(!bone || !base)return;
     const offset=new THREE.Quaternion().setFromEuler(new THREE.Euler(x,y,z,'XYZ'));
     bone.quaternion.copy(base).multiply(offset);
   };
+  if(carrying || loadingReach>0){
+    // Calibrated on the real Mixamo trucker rig: the two palms finish about
+    // 0.42 m apart around the 0.46 m carton.
+    const armY=THREE.MathUtils.lerp(1.25,1.12,loadingReach);
+    const forearmY=THREE.MathUtils.lerp(0.95,0.78,loadingReach);
+    const armDrop=placement*0.46;
+    const upperDrop=THREE.MathUtils.lerp(0.35,0.68,loadingReach)+armDrop*0.45;
+    const lowerDrop=THREE.MathUtils.lerp(0.25,0.48,loadingReach)+armDrop*0.65;
+    poseBone('leftArm',0,-armY,-upperDrop);
+    poseBone('leftForeArm',0,-forearmY,-lowerDrop);
+    poseBone('leftHand',0,-0.04,-0.04);
+    poseBone('rightArm',0,armY,upperDrop);
+    poseBone('rightForeArm',0,forearmY,lowerDrop);
+    poseBone('rightHand',0,0.04,0.04);
+  }
+  const crouch=(state.phase==='courier_placing' || loading)
+    ?THREE.MathUtils.clamp(state.crouchProgress,0,1):0;
+  if(crouch>0){
+    poseBone('hips',0.34*crouch,0,0);
+    poseBone('spine',0.20*crouch,0,0);
+    poseBone('spine1',0.11*crouch,0,0);
+    poseBone('leftUpLeg',-0.34*crouch,0,0);
+    poseBone('rightUpLeg',-0.34*crouch,0,0);
+    poseBone('leftLeg',0.66*crouch,0,0);
+    poseBone('rightLeg',0.66*crouch,0,0);
+  }
   if(carrying){
-    // Upper arms reach forward and forearms bend inward to cradle the carton
-    // between both palms rather than letting it float in front of the torso.
-    poseBone('leftArm',0,-0.95,-0.08);
-    poseBone('leftForeArm',0,-0.88,-0.10);
-    poseBone('leftHand',0,-0.06,-0.06);
-    poseBone('rightArm',0,0.95,0.08);
-    poseBone('rightForeArm',0,0.88,0.10);
-    poseBone('rightHand',0,0.06,0.06);
     courier.updateMatrixWorld(true);
     const left=rig.bones.leftHand?.getWorldPosition(new THREE.Vector3());
     const right=rig.bones.rightHand?.getWorldPosition(new THREE.Vector3());
@@ -2126,23 +2148,23 @@ function applyStaffCourierPose(){
       const leftLocal=courier.worldToLocal(left.clone());
       const rightLocal=courier.worldToLocal(right.clone());
       const middle=leftLocal.clone().add(rightLocal).multiplyScalar(0.5);
-      state.parcel.position.set(middle.x,middle.y-0.17,middle.z+0.055);
-      const across=rightLocal.sub(leftLocal);
-      state.parcel.rotation.set(0,Math.atan2(-across.z,across.x),0);
+      const gripPosition=new THREE.Vector3(middle.x,middle.y-0.17,middle.z);
+      if(loading && state.loadingParcelStartLocal){
+        const t=THREE.MathUtils.clamp((state.loadingProgress-0.46)/0.32,0,1);
+        const eased=t*t*(3-2*t);
+        state.parcel.position.lerpVectors(state.loadingParcelStartLocal,gripPosition,eased);
+      }else if(placement>0){
+        const dropLocal=courier.worldToLocal(state.dropPoint.clone());
+        const eased=placement*placement*(3-2*placement);
+        state.parcel.position.lerpVectors(gripPosition,dropLocal,eased);
+      }else{
+        state.parcel.position.copy(gripPosition);
+      }
+      state.parcel.rotation.set(0,0,0);
       courier.updateMatrixWorld(true);
     }
   }
-  const crouch=state.phase==='courier_placing'?THREE.MathUtils.clamp(state.crouchProgress,0,1):0;
-  if(crouch>0){
-    poseBone('hips',0.16*crouch,0,0);
-    poseBone('spine',0.13*crouch,0,0);
-    poseBone('spine1',0.08*crouch,0,0);
-    poseBone('leftUpLeg',-0.12*crouch,0,0);
-    poseBone('rightUpLeg',-0.12*crouch,0,0);
-    poseBone('leftLeg',0.24*crouch,0,0);
-    poseBone('rightLeg',0.24*crouch,0,0);
-  }
-  // Keep the soles planted on the floor; the crouch comes from hips, spine and knees.
+  // Feet stay planted; hips, spine and knees provide the crouch.
 }
 function loadTruckCargo(truck,kinds){
   const slots=[];
@@ -2239,7 +2261,7 @@ function finalizeStaffStockProducts(){
 }
 function beginStaffCourierTrip(){
   const state=staffDeliveryState;
-  const start=staffDepotPoint(0.72,0.025,staffRoomDepth+2.22);
+  const start=staffDepotPoint(0,0.025,staffRoomDepth+2.65);
   state.courierStart=start.clone();
   if(!state.courier){
     const gltf=activeCharacters?.get('trucker');
@@ -2266,38 +2288,22 @@ function beginStaffCourierTrip(){
     state.courier=courier;
     state.courierRig=setupStaffCourierRig(courier);
   }
-
-  // The courier takes the next real carton from the open truck bed.
-  const parcel=state.truckCargoItems.shift();
-  if(!parcel){
-    state.phase='truck_departing';
-    state.tailgateTarget=0;
-    return;
+  if(!state.truckCargoItems.length){
+    state.phase='truck_departing';state.tailgateTarget=0;return;
   }
-  parcel.parent?.remove(parcel);
-  state.courier.add(parcel);
-  parcel.position.set(0,1.02,0.42);
-  parcel.rotation.set(0,0,0);
-  state.parcel=parcel;
-  const offsets=[
-    [-1.0,-0.80],[0,-0.80],[1.0,-0.80],
-    [-1.0,0],[0,0],[1.0,0],
-    [-1.0,0.80],[0,0.80],[1.0,0.80]
-  ];
-  const offset=offsets[state.delivered%offsets.length];
-  const dropX=offset[0];
-  const dropZ=staffRoomDepth*0.68+offset[1];
-  state.dropPoint=staffDepotPoint(dropX,0.025,dropZ);
-  state.path=[
-    staffDepotPoint(0.72,0.025,staffRoomDepth-0.42),
-    state.dropPoint.clone()
-  ];
-  state.pathIndex=0;
-  state.phase='courier_to_bay';
-  state.timer=0;
+  state.courier.position.copy(start);
+  state.courier.rotation.y=staffRoomRotation;
+  state.loadingParcel=state.truckCargoItems[0];
+  state.loadingParcelStartLocal=null;
+  state.loadingProgress=0;
+  state.loadingGrabbed=false;
   state.crouchProgress=0;
-  setStaffCourierAnimation('walk');
-  showStaffSupplyNotice('KARGOCU KOLİ '+(state.delivered+1)+' / '+state.total+' · İKİ ELİYLE TAŞIYOR');
+  state.placeProgress=0;
+  state.timer=0;
+  state.parcel=null;
+  state.phase='courier_loading';
+  setStaffCourierAnimation('idle');
+  showStaffSupplyNotice('KARGOCU KASAYA YAKLAŞIYOR · KOLİYİ İKİ ELİYLE ALACAK');
 }
 function beginStaffCourierReturn(){
   staffDeliveryState.path=[staffDeliveryState.courierStart.clone()];
@@ -2387,6 +2393,59 @@ function updateStaffDelivery(delta){
     if(state.timer>=1.45)beginStaffCourierTrip();
     return;
   }
+  if(state.phase==='courier_loading'){
+    state.timer+=delta;
+    state.loadingProgress=THREE.MathUtils.clamp(state.timer/1.30,0,1);
+    const smooth=t=>t*t*(3-2*t);
+    state.crouchProgress=state.loadingProgress<0.46
+      ?smooth(state.loadingProgress/0.46)
+      :1-smooth((state.loadingProgress-0.46)/0.54);
+
+    // Leave the parcel in the truck while the courier bends down.
+    // At the grab point, preserve its world transform while attaching it to the courier.
+    if(state.loadingProgress>=0.46 && !state.loadingGrabbed){
+      const parcel=state.truckCargoItems.shift();
+      if(parcel && state.courier){
+        staffDepotRoot.updateMatrixWorld(true);
+        state.courier.updateMatrixWorld(true);
+        const worldPosition=parcel.getWorldPosition(new THREE.Vector3());
+        const worldQuaternion=parcel.getWorldQuaternion(new THREE.Quaternion());
+        parcel.parent?.remove(parcel);
+        state.courier.add(parcel);
+        state.courier.updateMatrixWorld(true);
+        parcel.position.copy(state.courier.worldToLocal(worldPosition.clone()));
+        const inverseCourier=state.courier.getWorldQuaternion(new THREE.Quaternion()).invert();
+        parcel.quaternion.copy(inverseCourier.multiply(worldQuaternion));
+        state.loadingParcelStartLocal=parcel.position.clone();
+        state.parcel=parcel;
+        state.loadingParcel=null;
+        state.loadingGrabbed=true;
+        if(window.__RED_MESA_DELIVERY__)
+          window.__RED_MESA_DELIVERY__.truckBedCount=state.truckCargoItems.length;
+        playGameSound('pickup');
+      }else{
+        state.phase='truck_departing';state.tailgateTarget=0;return;
+      }
+    }
+    if(state.loadingProgress>=1){
+      state.loadingProgress=1;state.crouchProgress=0;
+      const offsets=[
+        [-1.0,-0.80],[0,-0.80],[1.0,-0.80],
+        [-1.0,0],[0,0],[1.0,0],
+        [-1.0,0.80],[0,0.80],[1.0,0.80]
+      ];
+      const offset=offsets[state.delivered%offsets.length];
+      state.dropPoint=staffDepotPoint(offset[0],0.025,staffRoomDepth*0.68+offset[1]);
+      state.path=[
+        staffDepotPoint(0.72,0.025,staffRoomDepth-0.42),
+        state.dropPoint.clone()
+      ];
+      state.pathIndex=0;state.phase='courier_to_bay';state.timer=0;
+      setStaffCourierAnimation('walk');
+      showStaffSupplyNotice('KARGOCU KOLİYİ KASADAN ALDI · İKİ ELİYLE TAŞIYOR');
+    }
+    return;
+  }
   if(state.phase==='courier_to_bay' || state.phase==='courier_returning'){
     const target=state.path[state.pathIndex];
     if(!target)return;
@@ -2425,13 +2484,18 @@ function updateStaffDelivery(delta){
   }
   if(state.phase==='courier_placing'){
     state.timer+=delta;
-    const bendIn=0.42,standUp=0.62;
+    const bendIn=0.52,lowerBox=0.48,standUp=0.56;
     if(state.timer<bendIn){
       const t=THREE.MathUtils.clamp(state.timer/bendIn,0,1);
       state.crouchProgress=t*t*(3-2*t);
+      state.placeProgress=0;
+    }else if(state.timer<bendIn+lowerBox){
+      state.crouchProgress=1;
+      const t=THREE.MathUtils.clamp((state.timer-bendIn)/lowerBox,0,1);
+      state.placeProgress=t*t*(3-2*t);
     }else{
-      const t=THREE.MathUtils.clamp((state.timer-bendIn)/standUp,0,1);
-      state.crouchProgress=1-t*t*(3-2*t);
+      state.placeProgress=1;
+      state.crouchProgress=1-THREE.MathUtils.clamp((state.timer-bendIn-lowerBox)/standUp,0,1);
       if(state.parcel){
         const parcel=state.parcel;
         parcel.parent?.remove(parcel);
@@ -2449,10 +2513,9 @@ function updateStaffDelivery(delta){
         showStaffSupplyNotice('KOLİ '+state.delivered+' / '+state.total+' · YERE DİKKATLİCE BIRAKILDI');
       }
     }
-    if(state.timer>=bendIn+standUp){
-      state.crouchProgress=0;
-      state.phase='courier_pause';
-      state.timer=0;
+    if(state.timer>=bendIn+lowerBox+standUp){
+      state.crouchProgress=0;state.placeProgress=0;
+      state.phase='courier_pause';state.timer=0;
       setStaffCourierAnimation('idle');
     }
     return;
