@@ -63,7 +63,7 @@ jobs:
           PY
           node --check /tmp/red-mesa-son-cikis.mjs
           node --check son-cikis/forecourt.js
-          node --test tools/test_remote_footwear.mjs tools/test_son_cikis_startup.mjs tools/test_son_cikis_mobile.mjs tools/test_mobile_intro_audio.mjs tools/test_remote_interactions.mjs tools/test_player_car.mjs
+          node --test tools/test_remote_footwear.mjs tools/test_son_cikis_startup.mjs tools/test_son_cikis_mobile.mjs tools/test_mobile_intro_audio.mjs tools/test_remote_interactions.mjs tools/test_player_car.mjs tools/test_customer_punch.mjs
           python3 - <<'PY'
           import re
           from pathlib import Path
