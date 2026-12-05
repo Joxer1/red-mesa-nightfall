@@ -131,7 +131,6 @@ let shopDoorWorldPosition = null;
 let cashierWorldPosition = null;
 let playBounds = {minX:-60,maxX:60,minZ:-60,maxZ:60};
 let mapReady = false;
-let pendingStartRequest = false;
 playerBody.position.copy(SPAWN_POSITION);
 playerBody.rotation.y = SPAWN_YAW;
 scene.add(playerBody);
@@ -199,9 +198,7 @@ function onPointerLockChange() {
 }
 document.addEventListener('pointerlockchange', onPointerLockChange);
 document.addEventListener('pointerlockerror', () => {
-  console.warn('Fare kilidi açılamadı. Oyun klavye ile açık kalır; fareyi kilitlemek için oyun ekranına tekrar tıkla.');
-  if(gameActive && !isTouchDevice())
-    note.textContent='Oyun açık · WASD ile hareket et. Fare kontrolü için oyun ekranına tıkla.';
+  console.warn('Fare kilidi açılamadı. Oyuna tekrar tıklayarak dene.');
 });
 
 function onMouseMove(event) {
@@ -2167,20 +2164,10 @@ async function loadPolyMollyScene() {
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
     note.textContent='Market ve kasa hazır · '+placed+' özgün yerleşim · '+characterCount+' karakter · karakter seçimi aktif';
     mapReady=true;
-    if(pendingStartRequest){
-      // The original button click happened while the GLB files were loading,
-      // so start without requesting Pointer Lock outside the user gesture.
-      startGame({requestPointerLock:false});
-      roomStatus.textContent='Oyun başladı · Fareyi kilitlemek için oyun ekranına tıkla';
-    }
   } catch(error) {
     console.error('Low-poly harita yüklenemedi:',error);
     note.textContent='Harita yüklenemedi · '+(error?.message||'dosyaları kontrol et');
     mapReady=false;
-    pendingStartRequest=false;
-    playButton.disabled=false;
-    playButton.textContent='TEK OYUNCULU OYNA';
-    roomStatus.textContent='Harita yüklenemedi. Sayfayı Ctrl+F5 ile yenile; hata devam ederse konsol kaydını gönder.';
   }
 }
 loadPolyMollyScene();
@@ -3016,37 +3003,15 @@ function showMobileControls(show) {
   touchLookArea.style.display = show ? 'block' : 'none';
   if (!show) resetMobileInput();
 }
-function startGame(options={}) {
+function startGame() {
   ensureGameAudio();
-  const requestPointerLock=options.requestPointerLock!==false;
-  if(!mapReady){
-    pendingStartRequest=true;
-    playButton.disabled=true;
-    playButton.textContent='MODELLER YÜKLENİYOR...';
-    note.textContent='Harita ve karakterler yükleniyor. Hazır olduğunda oyun otomatik başlayacak.';
-    roomStatus.textContent='Tek oyunculu oyun hazırlanıyor · modeller indiriliyor...';
-    return false;
-  }
-  pendingStartRequest=false;
-  playButton.disabled=false;
-  playButton.textContent='TEK OYUNCULU OYNA';
+  if(!mapReady){note.textContent='Low-poly modeller yükleniyor, birazdan tekrar başlat';return;}
   if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
-
-  // Enter gameplay immediately. Pointer Lock is an enhancement, not a gate:
-  // browsers that reject it must still let the player move with WASD.
-  gameActive=true;
-  startScreen.style.display='none';
-  shiftHudElement.style.display='block';
-  updateShiftHud();
-  if(isTouchDevice()){
-    showMobileControls(true);
-  }else if(requestPointerLock){
-    controls.lock();
-    note.textContent='Oyun başladı · Fare kilitlenmezse oyun ekranına tıkla';
-  }else{
-    note.textContent='Oyun hazır · Fareyi kilitlemek için oyun ekranına tıkla';
-  }
-  return true;
+  gameActive = true;
+  startScreen.style.display = 'none';
+  shiftHudElement.style.display='block';updateShiftHud();
+  if (isTouchDevice()) showMobileControls(true);
+  else controls.lock();
 }
 function finishGenerator() {
   if (generatorFound) return;
