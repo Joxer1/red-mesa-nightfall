@@ -109,6 +109,26 @@
 
 .red-car-riding #cross,.mobile-game.red-car-riding :is(#mobile-flashlight,#mobile-crouch,#mobile-punch){display:none!important}
 .mobile-game.red-car-passenger :is(#mobile-joystick,#mobile-sprint){display:none!important}
+#open-friends{display:block;width:100%;margin:8px 0 0;min-height:40px;padding:8px;font-size:11px}
+#friends-panel{z-index:40;width:min(580px,calc(100vw - 28px));max-width:none;max-height:min(88dvh,720px);margin:auto;padding:16px;border:1px solid #987247;background:#101312;color:#eee0ca;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;box-shadow:0 14px 50px #000b}
+#friends-panel::backdrop{background:#040506d9}
+#friends-panel header,#friends-panel li{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#friends-panel h2{font-size:19px;margin:0;color:#e5b77a}
+#friends-panel h3{font-size:13px;margin:6px 0;color:#e5b77a}
+#friends-panel section{border-top:1px solid #98724755;margin-top:9px;padding-top:5px}
+#friends-panel p,#friends-connection{margin:7px 0;font-size:12px;line-height:1.35}
+#friends-panel label{display:block;margin:6px 0 3px;font-size:12px}
+#friends-panel ul{list-style:none;margin:0;padding:0}
+#friends-panel li{padding:4px 0;font-size:12px;overflow-wrap:anywhere}
+#friends-panel small{display:block;margin-top:3px;color:#bca98b}
+#friends-panel button,#friends-panel input{margin:0;box-sizing:border-box;min-height:42px;padding:6px 9px;font-size:12px;letter-spacing:0}
+#friends-panel button:focus-visible,#friends-panel input:focus-visible{outline:2px solid #e5b77a;outline-offset:2px}
+#friends-panel input{background:#080a0b;color:#eee0ca;border:1px solid #987247;width:100%;min-width:0}
+#friends-panel .friend-form-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+#friends-panel .friend-row-actions{display:flex;flex-wrap:wrap;gap:4px;flex:none}
+#friends-notice{color:#f4ce91;min-height:1.35em}
+#friends-storage-note,#friend-invite-tip{color:#bca98b}
+@media(max-width:420px){#friends-panel{padding:11px}#friends-panel button{padding:5px 6px}#friends-panel input{font-size:16px}}
 </style>
 <style id="mobile-game-style">
 /* Phone-only overrides. Keep the PC layout and controls independent. */
@@ -230,8 +250,25 @@
     <input id="join-code" maxlength="6" inputmode="text" autocomplete="off" placeholder="6 HANELİ ODA KODU">
     <button id="join-room" disabled>KATIL</button>
   </div>
+  <button id="open-friends" type="button" aria-haspopup="dialog">ARKADAŞLAR</button>
   <div id="room-status">Arkadaşlarınla oynamak için oda oluştur veya bir oda koduna katıl.</div>
 </div><div id="note" role="status" aria-live="polite">Oyun motoru yükleniyor…</div><button id="retry-startup" type="button" hidden>YENİDEN DENE</button></div></div>
+<dialog id="friends-panel" aria-labelledby="friends-heading">
+  <header><h2 id="friends-heading">Arkadaşlar</h2><button id="friend-close" type="button" aria-label="Arkadaşlar panelini kapat">Kapat</button></header>
+  <div id="friends-connection" role="status">Bağlanıyor…</div>
+  <label for="friend-own-code">Arkadaş kodun</label>
+  <div class="friend-form-row"><input id="friend-own-code" readonly placeholder="Hazırlanıyor…"><button id="friend-copy-code" type="button" disabled>Kopyala</button></div>
+  <form id="friend-code-form">
+    <label for="friend-code-input">Arkadaşının kodu</label>
+    <div class="friend-form-row"><input id="friend-code-input" maxlength="33" autocomplete="off" spellcheck="false" placeholder="RM-XXXXX-XXXXX-XXXXX-XXXXX"><button id="friend-code-submit" type="submit" disabled>İstek gönder</button></div>
+  </form>
+  <p id="friends-notice" role="status" aria-live="polite"></p>
+  <section id="friend-invite-section" hidden><h3>Oda davetleri</h3><ul id="friend-invites"></ul></section>
+  <section><h3>İstekler</h3><ul id="friend-requests"></ul></section>
+  <section><h3>Arkadaş listem</h3><ul id="friend-list"></ul><p id="friend-invite-tip"></p></section>
+  <section><h3>Odadaki oyuncular</h3><ul id="friend-room-list"></ul></section>
+  <p id="friends-storage-note"></p>
+</dialog>
 <script>
 (() => {
   const startupNote=document.getElementById('note');
@@ -263,6 +300,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {createForecourt} from './forecourt.js?v=red-car-1';
 import {RED_CAR_SEATS,redCarOffset,redCarSeatPosition,redCarExitPosition} from './player-car.mjs?v=1';
+import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 
@@ -1194,7 +1232,7 @@ function nearestShelf() {
   let nearest=null,best=2.8;
   for(const shelf of shelfInteractionPoints) {
     const itemCount=shelf.generatedProducts?.length||0;
-    if(itemCount>=PRODUCTS_PER_SHELF)continue;
+    if(itemCount>=PRODUCTS_PER_SHELF||nextAvailableShelfSlot(shelf)<0)continue;
     const distance=Math.hypot(playerBody.position.x-shelf.x,playerBody.position.z-shelf.z);
     if(distance<best){best=distance;nearest=shelf;}
   }
@@ -1202,7 +1240,7 @@ function nearestShelf() {
 }
 function hasAvailableShelfSpace(){
   if(shiftState.stage==='checkout')return false;
-  return shelfInteractionPoints.some(shelf=>(shelf.generatedProducts?.length||0)<PRODUCTS_PER_SHELF);
+  return shelfInteractionPoints.some(shelf=>nextAvailableShelfSlot(shelf)>=0);
 }
 function hasActiveCheckoutOrder(){
   return Boolean(
@@ -1218,6 +1256,8 @@ function currentInteractionPrompt() {
   if(carPrompt)return carPrompt;
   if(performance.now()<interactionToastUntil)return interactionToastText;
   if(shiftState.panelMode)return '';
+  const theftPrompt=thiefInteractionPrompt();
+  if(theftPrompt)return theftPrompt;
   const fuel=forecourt?.prompt(playerBody.position);
   if(fuel && !shiftState.carryingBox && !shiftState.carryingCrate)
     return forecourt.waiting ? (isTouchDevice()?'[ KULLAN ] ':'[ E ] ')+fuel : fuel;
@@ -1260,7 +1300,7 @@ function currentInteractionPrompt() {
 }
 function interactWithWorld() {
   if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch)return;
-  if(tryRedCarInteraction())return;
+  if(useThiefInteraction()||tryRedCarInteraction())return;
   if(!shiftState.carryingBox && !shiftState.carryingCrate && forecourt?.prompt(playerBody.position)){
     if(isOnlineGuest())sendSharedAction('fuel-start',{id:forecourt.saleId});
     else forecourt.startFuel(forecourt.saleId,playerBody.position);
@@ -3665,7 +3705,7 @@ function nextAvailableShelfSlot(shelf){
   const filled=new Set((shelf.generatedProducts||[]).map(
     (product,index)=>product.userData?.sharedShelfSlot??index
   ));
-  for(let slot=0;slot<PRODUCTS_PER_SHELF;slot++)if(!filled.has(slot))return slot;
+  for(let slot=0;slot<PRODUCTS_PER_SHELF;slot++)if(!filled.has(slot)&&!thiefReservedSlot(shelf,slot))return slot;
   return -1;
 }
 function placeCarriedBoxOnShelf(shelf){
@@ -3705,6 +3745,12 @@ function syncSharedShelfProducts(sharedShelves){
     const shelf=shelfInteractionPoints.find(entry=>entry.id===sharedShelf.id);
     if(!shelf)continue;
     if(!shelf.generatedProducts)shelf.generatedProducts=[];
+    const expected=new Set((sharedShelf.products||[]).map(item=>item.slot));
+    for(let i=shelf.generatedProducts.length-1;i>=0;i--){
+      const product=shelf.generatedProducts[i];
+      if(expected.has(product.userData?.sharedShelfSlot))continue;
+      product.parent?.remove(product);shelf.generatedProducts.splice(i,1);
+    }
     for(const item of (sharedShelf.products||[])){
       const existingIndex=shelf.generatedProducts.findIndex(
         product=>product.userData?.sharedShelfSlot===item.slot
@@ -4216,6 +4262,8 @@ function updateShiftHud(){
     .replace('Personel odasındaki bilgisayardan ürün sipariş et','Personel PC’sinden ürün sipariş et')
     .replace('Koli elinde · E ile içinden ürün al','Koliden ürün al')
     .replace('Müşteri ürünlerini kasada tek tek okut, sonra para üstünü ver','Ürünleri okut, para üstünü ver');
+  if(thiefCarryLocal())task='Çalınan ürünü asıl rafa geri götür.';
+  else if(stolenItem?.phase==='dropped')task='Hırsızın düşürdüğü ürünü al.';
   setShiftHudText('shift-task',task);
   setShiftHudText('fuel-status',forecourt?.status||'');
 }
@@ -5101,11 +5149,12 @@ function punchEnvelope(progress){
 function canUsePunch(){
   return gameActive&&!forecourt?.driving&&redCarSeat()<0&&!staffMonitorZoomActive&&!posZoomActive&&
     !shiftState.panelMode&&!shiftState.carryingCrate&&!shiftState.carryingBox&&
-    !firstPersonHands.inventoryAction&&!firstPersonHands.pendingShelfPlacement;
+    !firstPersonHands.inventoryAction&&!firstPersonHands.pendingShelfPlacement&&!thiefCarryLocal();
 }
 function startPunch(){
   const now=performance.now();
   if(!canUsePunch()||localPunch||now<nextPunchAt)return false;
+  preparePunchAudio();
   nextPunchAt=now+PUNCH_INTERVAL;
   const token=markPlayerNetworkAction('punch',PUNCH_DURATION);
   localPunch={token,startedAt:now,impact:false};
@@ -5158,6 +5207,7 @@ function customerStunned(customer,now=performance.now()){
   return Boolean(customer&&customer.stunUntil>now);
 }
 function tryHitCustomer(actor,now=performance.now()){
+  if(tryHitThief(actor,now))return true;
   const customer=shiftState.customer;
   if(!customer||customerStunned(customer,now)||!actor)return false;
   const target=customer.instance.getWorldPosition(new THREE.Vector3());
@@ -5205,6 +5255,7 @@ function updateCustomerStunVisual(customer,now=performance.now()){
     actor.add(stars);customer.stunStars=stars;
   }
   const age=Math.max(0,(now-customer.stunBegan)/1000);
+  if(consumeCustomerStunSound(customer,age))playCustomerStunSound(actor,age);
   const fade=Math.min(1,(customer.stunUntil-now)/180);
   actor.rotation.z=Math.sin(age*17)*Math.exp(-age*4)*.19*fade;
   customer.stunStars.children.forEach((star,i)=>{
@@ -5213,6 +5264,353 @@ function updateCustomerStunVisual(customer,now=performance.now()){
     star.rotation.y=-angle;
     star.visible=fade>.18;
   });
+}
+// One host-owned theft incident. Recovery is independent of the NPC lifecycle.
+let marketThief=null, marketOfficer=null, stolenItem=null, thiefLooseProduct=null, thiefHandProduct=null;
+let nextTheftAt=0, theftSerial=0, thiefPromptUntil=0;
+const THEFT_HITS=3, THEFT_STUN_MS=1150;
+function thiefLocalId(){return online.peer?.id||'local';}
+function thiefCarryLocal(){return stolenItem?.phase==='carried'&&stolenItem.carrier===thiefLocalId();}
+function thiefDistance(a,b){return a&&b?Math.hypot(a.x-b.x,a.z-b.z):Infinity;}
+function stolenShelf(){return shelfInteractionPoints.find(shelf=>shelf.id===stolenItem?.shelfId);}
+function removeThiefShelfItem(shelf,slot){
+  const items=shelf?.generatedProducts;
+  if(!items)return null;
+  const index=items.findIndex(p=>p.userData?.sharedShelfSlot===slot);
+  if(index<0)return null;
+  const product=items.splice(index,1)[0];
+  product.parent?.remove(product);
+  return product;
+}
+function thiefReservedSlot(shelf,slot){
+  return stolenItem&&['stolen','dropped','carried'].includes(stolenItem.phase)&&shelf?.id===stolenItem.shelfId&&slot===stolenItem.slot;
+}
+function thiefNotice(text){
+  interactionToastText=text;interactionToastUntil=performance.now()+2200;
+}
+function thiefNPC(role){
+  const roster=role==='officer'?['detective','yard-worker','office-worker']:['camper','office-worker','gas-attendant-f'];
+  const characterId=roster.find(id=>activeCharacters?.has(id));
+  if(!characterId)return null;
+  const src=activeCharacters.get(characterId), instance=cloneCharacter(src);
+  applyOutfitTint(instance,role==='officer'?'#263b56':'#33292e');
+  instance.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+  const badge=makeNameSprite(role==='officer'?'POLİS':'HIRSIZ');
+  instance.add(badge);
+  worldMapRoot.add(instance);
+  startCharacterAnimation(instance,src,'walk');
+  return {instance,badge,mode:'walk',role,phase:role==='officer'?'approach':'arriving',hits:0};
+}
+function thiefRemoveNPC(npc){
+  if(!npc)return;
+  const actor=npc.instance,controller=actor.userData.animationController;
+  if(controller){
+    const index=animatedMixers.indexOf(controller);
+    if(index>=0)animatedMixers.splice(index,1);
+    controller.mixer.stopAllAction();
+    controller.mixer.uncacheRoot(actor);
+  }
+  actor.parent?.remove(actor);
+  npc.badge?.material?.map?.dispose();
+  npc.badge?.material?.dispose();
+}
+function thiefMode(npc,mode){
+  if(!npc||npc.mode===mode)return;
+  npc.mode=mode;setCharacterAnimation(npc.instance,mode);
+}
+function thiefSetPhase(npc,phase,now){npc.phase=phase;npc.phaseAt=now;}
+function thiefMoveNPC(npc,target,delta,speed){
+  if(!target)return true;
+  const pos=npc.instance.position,dx=target.x-pos.x,dz=target.z-pos.z;
+  const range=Math.hypot(dx,dz);
+  if(range<.22)return true;
+  const step=Math.min(range,speed*delta);
+  pos.x+=dx*step/range;pos.z+=dz*step/range;
+  npc.instance.rotation.y=Math.atan2(dx,dz);
+  return false;
+}
+function thiefWorld(x,z){
+  return rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(x,0,z));
+}
+function thiefLaneFor(position){
+  const c=Math.cos(storeRotation),s=Math.sin(storeRotation);
+  return thiefWorld((position.x-storePosition.x)*c-(position.z-storePosition.z)*s,1.7);
+}
+function thiefShelfApproach(shelf){
+  const aisle=thiefWorld(0,1.45),center=shelf.instance.getWorldPosition(new THREE.Vector3());
+  // Choose a free approach around the shelf instead of placing the NPC inside
+  // the rotated rack or a wall. Favor the side facing the central aisle.
+  let best=null,dist=Infinity;
+  for(const radius of [1.05,1.4,1.85,2.25])for(let i=0;i<12;i++){
+    const angle=i*Math.PI/6;
+    const candidate=new THREE.Vector3(center.x+Math.cos(angle)*radius,.15,center.z+Math.sin(angle)*radius);
+    if(isBlockedAt(candidate.x,candidate.z))continue;
+    const lane=thiefLaneFor(candidate);
+    if(punchLineBlocked(candidate.x,candidate.z,lane.x,lane.z,collisionBoxes,null))continue;
+    const cost=thiefDistance(candidate,aisle)+radius*.85;
+    if(cost<dist){best=candidate;dist=cost;}
+  }
+  return best||new THREE.Vector3(aisle.x,.15,aisle.z);
+}
+function thiefPickShelf(){
+  return shelfInteractionPoints.find(shelf=>(shelf.generatedProducts||[]).some(p=>
+    Number.isInteger(p.userData?.sharedShelfSlot)&&activeModels?.has(p.userData?.sharedShelfKind)));
+}
+function thiefEnter(shelf,now){
+  const npc=thiefNPC('thief');
+  if(!npc)return;
+  npc.shelfId=shelf.id;
+  npc.entry=thiefWorld(0,4.45);
+  npc.outside=thiefWorld(0,6.75);
+  npc.aisle=thiefWorld(0,1.7);
+  npc.shelfSide=thiefShelfApproach(shelf);
+  npc.instance.position.copy(npc.outside);npc.instance.position.y=.15;
+  npc.lane=thiefLaneFor(npc.shelfSide);
+  npc.route=[npc.entry,npc.aisle,npc.lane,npc.shelfSide];npc.step=0;
+  thiefSetPhase(npc,'arriving',now);
+  marketThief=npc;
+  storeDoor.open=true;storeDoor.target=1;
+}
+function thiefSteal(npc,now){
+  const shelf=shelfInteractionPoints.find(s=>s.id===npc.shelfId);
+  const chosen=shelf?.generatedProducts?.find(p=>Number.isInteger(p.userData?.sharedShelfSlot)&&activeModels?.has(p.userData?.sharedShelfKind));
+  if(!chosen)return false;
+  const {sharedShelfSlot:slot,sharedShelfKind:kind}=chosen.userData;
+  if(!removeThiefShelfItem(shelf,slot))return false;
+  stolenItem={serial:++theftSerial,shelfId:shelf.id,slot,kind,phase:'stolen',carrier:null,x:0,z:0};
+  shiftState.stock=Math.max(0,shiftState.stock-1);
+  if(shiftState.stage==='ready'&&(syncShelfCompletion()<3||shiftState.stock<4))shiftState.stage='restock';
+  npc.route=[npc.lane,npc.aisle,npc.entry,npc.outside];npc.step=0;
+  thiefSetPhase(npc,'escaping',now);thiefMode(npc,'run');
+  thiefNotice('HIRSIZ RAFTAN ÜRÜN ÇALDI! · '+(isTouchDevice()?'VUR':'[ V ] YUMRUK'));
+  return true;
+}
+function thiefDrop(position,now){
+  if(!stolenItem||!['stolen','carried'].includes(stolenItem.phase))return false;
+  stolenItem.phase='dropped';stolenItem.carrier=null;
+  stolenItem.x=position.x;stolenItem.z=position.z;stolenItem.droppedAt=now;
+  return true;
+}
+function tryHitThief(actor,now=performance.now()){
+  const npc=marketThief;
+  if(!actor||!npc||!['escaping','cornered','stunned','waiting-exit'].includes(npc.phase)||
+     now<(npc.hitLockUntil||0))return false;
+  const pos=npc.instance.getWorldPosition(new THREE.Vector3());
+  if(!inPunchArc(actor.x,actor.z,actor.yaw+(actor.headYaw||0),pos.x,pos.z)||
+     punchLineBlocked(actor.x,actor.z,pos.x,pos.z,collisionBoxes,null))return false;
+  npc.hitLockUntil=now+405;
+  npc.hits++;
+  npc.stunBegan=now;npc.stunUntil=now+THEFT_STUN_MS;
+  if(stolenItem?.phase==='stolen'&&thiefDrop(pos,now))thiefNotice('Çaldığı ürün düştü. · [ E ] AL');
+  thiefMode(npc,'idle');
+  if(npc.hits>=THEFT_HITS){
+    thiefSetPhase(npc,'collapsed',now);
+    thiefNotice('Hırsız bayıldı. Polis geliyor.');
+  }else thiefSetPhase(npc,'stunned',now);
+  return true;
+}
+function thiefProcess(delta,now){
+  if(!marketThief){
+    if(stolenItem&&!['returned','lost'].includes(stolenItem.phase))return;
+    if(!storePosition||!activeCharacters||shiftState.stock<=0)return;
+    const shelf=thiefPickShelf();
+    if(!shelf)return;
+    if(!nextTheftAt)nextTheftAt=now+11000;
+    if(now>=nextTheftAt)thiefEnter(shelf,now);
+    return;
+  }
+  const npc=marketThief, age=now-npc.phaseAt;
+  if(npc.phase==='arriving'||npc.phase==='escaping'){
+    const pace=npc.phase==='arriving'?2.0:2.2;
+    if(thiefMoveNPC(npc,npc.route[npc.step],delta,pace))npc.step++;
+    if(npc.step>=npc.route.length){
+      if(npc.phase==='arriving'){thiefSetPhase(npc,'scanning',now);thiefMode(npc,'idle');}
+      else {thiefSetPhase(npc,'waiting-exit',now);thiefMode(npc,'idle');}
+    }
+  }else if(npc.phase==='scanning'&&age>=1180){
+    if(!thiefSteal(npc,now)){thiefRemoveNPC(npc);marketThief=null;nextTheftAt=now+9000;}
+  }else if(npc.phase==='waiting-exit'&&age>=12500){
+    if(stolenItem?.phase==='stolen'){stolenItem.phase='lost';thiefNotice('Hırsız çaldığı ürünle kaçtı.');}
+    thiefRemoveNPC(npc);marketThief=null;nextTheftAt=now+63000;
+  }else if(npc.phase==='stunned'&&now>=npc.stunUntil){
+    thiefSetPhase(npc,'cornered',now);
+  }else if(npc.phase==='cornered'&&age>=28000){
+    // A thief already interrupted remains catchable, without trapping the game.
+    thiefSetPhase(npc,'escaping',now);npc.route=[npc.aisle,npc.entry,npc.outside];npc.step=0;thiefMode(npc,'walk');
+  }else if(npc.phase==='collapsed'&&age>=2100){
+    marketOfficer=thiefNPC('officer');
+    if(marketOfficer){
+      marketOfficer.instance.position.copy(thiefWorld(0,11.1));marketOfficer.instance.position.y=.15;
+      const arrestPoint=npc.instance.position.clone().add(new THREE.Vector3(.58,0,.1));
+      marketOfficer.route=[npc.entry,npc.aisle,thiefLaneFor(arrestPoint),arrestPoint];
+      if(thiefDistance(npc.instance.position,npc.outside)<3.5)marketOfficer.route=marketOfficer.route.slice(-1);
+      marketOfficer.step=0;
+      thiefSetPhase(marketOfficer,'approach',now);
+      thiefSetPhase(npc,'police-arrival',now);
+      storeDoor.open=true;storeDoor.target=1;
+    }
+  }else if(npc.phase==='police-arrival'&&marketOfficer){
+    const officer=marketOfficer;
+    if(thiefMoveNPC(officer,officer.route[officer.step],delta,3.3))officer.step++;
+    if(officer.step>=officer.route.length){
+      const d=npc.instance.position.clone().sub(officer.instance.position);
+      officer.instance.rotation.y=Math.atan2(d.x,d.z);
+      thiefSetPhase(npc,'arresting',now);thiefSetPhase(officer,'arrest',now);
+      thiefMode(officer,'idle');
+      thiefNotice('Polis hırsızı gözaltına alıyor.');
+    }
+  }else if(npc.phase==='arresting'&&age>=1350){
+    npc.route=[thiefLaneFor(npc.instance.position),npc.aisle,npc.entry,thiefWorld(0,11.1)];
+    if(thiefDistance(npc.instance.position,npc.outside)<3.5)npc.route=npc.route.slice(-1);
+    npc.step=0;thiefSetPhase(npc,'escorted',now);
+    thiefSetPhase(marketOfficer,'escort',now);thiefMode(npc,'walk');thiefMode(marketOfficer,'walk');
+    storeDoor.open=true;storeDoor.target=1;
+  }else if(npc.phase==='escorted'){
+    if(thiefMoveNPC(npc,npc.route[npc.step],delta,1.85))npc.step++;
+    const heading=npc.instance.rotation.y,mark=npc.instance.position.clone()
+      .add(new THREE.Vector3(-Math.cos(heading)*.64-Math.sin(heading)*.64,0,Math.sin(heading)*.64-Math.cos(heading)*.64));
+    thiefMoveNPC(marketOfficer,mark,delta,2.9);
+    if(npc.step>=npc.route.length){
+      thiefRemoveNPC(npc);thiefRemoveNPC(marketOfficer);
+      marketThief=null;marketOfficer=null;nextTheftAt=now+60000;
+      thiefNotice('Polis hırsızı götürdü.');
+    }
+  }
+}
+function thiefActorSnapshot(npc,now){
+  return npc?{x:npc.instance.position.x,z:npc.instance.position.z,yaw:npc.instance.rotation.y,mode:npc.mode,
+    phase:npc.phase,age:Math.max(0,now-npc.phaseAt),hits:npc.hits,stun:Math.max(0,(npc.stunUntil||0)-now)}:null;
+}
+function thiefSnapshot(now=performance.now()){
+  const item=stolenItem?{serial:stolenItem.serial,kind:stolenItem.kind,shelfId:stolenItem.shelfId,slot:stolenItem.slot,
+    phase:stolenItem.phase,carrier:stolenItem.carrier,x:stolenItem.x,z:stolenItem.z}:null;
+  return {thief:thiefActorSnapshot(marketThief,now),officer:thiefActorSnapshot(marketOfficer,now),item};
+}
+function thiefActorSync(npc,role,data,now){
+  if(!data){thiefRemoveNPC(npc);return null;}
+  npc??=thiefNPC(role);
+  if(!npc)return null;
+  npc.instance.position.set(data.x,.15,data.z);
+  npc.instance.rotation.y=data.yaw;
+  npc.phase=data.phase;npc.phaseAt=now-data.age;
+  npc.hits=data.hits;
+  npc.stunUntil=now+data.stun;
+  npc.stunBegan=npc.stunUntil-THEFT_STUN_MS;
+  thiefMode(npc,data.mode);
+  return npc;
+}
+function thiefSync(world,now=performance.now()){
+  if(!world)return;
+  const prev=stolenItem;
+  stolenItem=world.item;
+  if(prev?.phase!==stolenItem?.phase)thiefPromptUntil=0;
+  marketThief=thiefActorSync(marketThief,'thief',world.thief,now);
+  marketOfficer=thiefActorSync(marketOfficer,'officer',world.officer,now);
+  if(prev?.phase!=='stolen'&&stolenItem?.phase==='stolen')thiefNotice('HIRSIZ RAFTAN ÜRÜN ÇALDI! · '+(isTouchDevice()?'VUR':'[ V ] YUMRUK'));
+  if(prev?.phase==='stolen'&&stolenItem?.phase==='dropped')thiefNotice('Çaldığı ürün düştü. · [ E ] AL');
+}
+function thiefProp(kind){
+  const src=activeModels?.get(kind);
+  if(!src)return null;
+  const prop=src.scene.clone(true);
+  prop.scale.multiplyScalar(kind==='product-bottle'?.54:.66);
+  return prop;
+}
+function thiefVisual(now){
+  const npc=marketThief;
+  if(npc){
+    if(npc.hits){
+      npc.stunId=npc.hits;
+      const age=Math.max(0,(now-npc.stunBegan)/1000);
+      if(consumeCustomerStunSound(npc,age))playCustomerStunSound(npc.instance,age);
+    }
+    const down=['collapsed','police-arrival','arresting'].includes(npc.phase);
+    const t=down?Math.min(1,(now-npc.phaseAt)/530):0;
+    const tilt=down?(npc.phase==='collapsed'?t:1):0;
+    if(down||npc.phase==='escorted'){
+      npc.instance.rotation.z=down?Math.max(0,tilt)*1.46:0;
+      npc.badge.visible=!down;
+    }else{
+      npc.badge.visible=!['arriving','scanning'].includes(npc.phase);
+      npc.instance.rotation.z=npc.phase==='stunned'?Math.sin((now-npc.stunBegan)*.021)*.17:0;
+    }
+  }
+  const officer=marketOfficer;
+  if(officer)officer.instance.rotation.x=officer.phase==='arrest'?.22:0;
+  const propPhase=stolenItem?.phase, showGround=propPhase==='dropped', showHeld=propPhase==='stolen'&&npc,
+    showLocal=thiefCarryLocal();
+  if(!showGround&&!showHeld){thiefLooseProduct?.parent?.remove(thiefLooseProduct);thiefLooseProduct=null;}
+  else {
+    if(!thiefLooseProduct){
+      thiefLooseProduct=thiefProp(stolenItem.kind);
+      if(thiefLooseProduct){
+        const marker=new THREE.Sprite(new THREE.SpriteMaterial({color:0xf7c670,depthTest:true}));
+        marker.scale.set(.11,.11,1);marker.position.y=.65;thiefLooseProduct.add(marker);
+        thiefLooseProduct.userData.thiefMarker=marker;
+      }
+    }
+    if(thiefLooseProduct){
+      const parent=showGround?worldMapRoot:npc.instance;
+      if(thiefLooseProduct.parent!==parent)parent.add(thiefLooseProduct);
+      thiefLooseProduct.position.set(showGround?stolenItem.x:-.22,showGround?.13:.96,showGround?stolenItem.z:.38);
+      thiefLooseProduct.rotation.y=showGround?now*.0015:0;
+      thiefLooseProduct.userData.thiefMarker.visible=showGround;
+    }
+  }
+  if(showLocal&&!thiefHandProduct){
+    thiefHandProduct=thiefProp(stolenItem.kind);
+    if(thiefHandProduct){firstPersonHands.rightAnchor.add(thiefHandProduct);thiefHandProduct.position.set(0,.06,-.06);}
+  }else if(!showLocal&&thiefHandProduct){thiefHandProduct.parent?.remove(thiefHandProduct);thiefHandProduct=null;}
+}
+function thiefCanInteract(position,id,action){
+  if(!stolenItem)return false;
+  if(action==='pickup')return stolenItem.phase==='dropped'&&thiefDistance(position,stolenItem)<2.15;
+  const shelf=stolenShelf();
+  return stolenItem.phase==='carried'&&stolenItem.carrier===id&&shelf&&thiefDistance(position,shelf)<2.85;
+}
+function thiefInteract(action,id,position,serial){
+  if(stolenItem?.serial!==serial||!thiefCanInteract(position,id,action))return false;
+  if(action==='pickup'){
+    stolenItem.phase='carried';stolenItem.carrier=id;
+    return true;
+  }
+  const shelf=stolenShelf();
+  if(!addSharedShelfProduct(shelf.id,stolenItem.kind,stolenItem.slot))return false;
+  stolenItem.phase='returned';stolenItem.carrier=null;
+  shiftState.stock=Math.min(30,shiftState.stock+1);
+  const completed=syncShelfCompletion();
+  if(shiftState.stage==='restock'&&completed>=3&&shiftState.stock>=4)shiftState.stage='ready';
+  updateShiftHud();
+  return true;
+}
+function thiefInteractionPrompt(){
+  if(thiefCarryLocal())return thiefCanInteract(playerBody.position,thiefLocalId(),'return')?
+    '[ E ] ÇALINAN ÜRÜNÜ RAFA GERİ KOY':'ÇALINAN ÜRÜN ELİNDE · ASIL RAFA GÖTÜR';
+  if(stolenItem?.phase==='dropped'&&!shiftState.carryingBox&&!shiftState.carryingCrate&&
+     thiefCanInteract(playerBody.position,thiefLocalId(),'pickup'))return '[ E ] ÇALINAN ÜRÜNÜ AL';
+  return '';
+}
+function useThiefInteraction(){
+  const id=thiefLocalId();
+  if(!thiefInteractionPrompt()||staffMonitorZoomActive||posZoomActive)return false;
+  const action=thiefCarryLocal()?'return':'pickup';
+  if(!thiefCanInteract(playerBody.position,id,action))return true;
+  if(online.peer&&!online.isHost){
+    if(!isOnlineGuest())return true;
+    const now=performance.now();
+    if(now<thiefPromptUntil)return true;
+    thiefPromptUntil=now+360;
+    sendOnlineState(now,true);
+    sendSharedAction('thief-recovery',{action,serial:stolenItem.serial});
+  }else if(thiefInteract(action,id,playerBody.position,stolenItem.serial)){
+    thiefNotice(action==='pickup'?'Çalınan ürünü aldın. Asıl rafa geri götür.':'Çalınan ürün rafa geri kondu.');
+    if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+  }
+  return true;
+}
+function releaseThiefCarrier(id,position){
+  if(stolenItem?.phase==='carried'&&stolenItem.carrier===id)
+    thiefDrop(position||playerBody.position,performance.now());
 }
 function addCustomerCharacter(sharedCustomer=null){
   if(!activeCharacters || !storePosition || shiftState.customer || (!sharedCustomer && shiftState.stock<4))return;
@@ -5328,6 +5726,7 @@ function showMobileControls(show) {
 function startGame() {
   if(!mapReady)return;
   ensureGameAudio();
+  preparePunchAudio();
   if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   gameActive = true;
   startScreen.style.display = 'none';
@@ -5806,6 +6205,7 @@ function snapshotSharedWorldState(){
       };
     }),
     supplierCart:{...staffSupplyCart},
+    theft:thiefSnapshot(),
     shelves:shelfInteractionPoints.map(shelf=>({
       id:shelf.id,
       products:(shelf.generatedProducts||[]).map((product,index)=>({
@@ -5891,6 +6291,7 @@ function applySharedWorldState(world){
   shiftState.stage=world.stage||shiftState.stage;
   shiftState.changeGiven=Number(world.changeGiven)||0;
   syncSharedShelfProducts(world.shelves);
+  thiefSync(world.theft);
   staffSupplyCart.bottle=THREE.MathUtils.clamp(Number(world.supplierCart?.bottle)||0,0,3);
   staffSupplyCart.bag=THREE.MathUtils.clamp(Number(world.supplierCart?.bag)||0,0,3);
   staffSupplyCart.box=THREE.MathUtils.clamp(Number(world.supplierCart?.box)||0,0,3);
@@ -6095,6 +6496,7 @@ function localPlayerState() {
   return {
     id: online.peer ? online.peer.id : 'local',
     name: online.playerName || 'Gezgin',
+    friendCode:friendIdentity?.code||'',
     x: activity.position.x, y: activity.position.y, z: activity.position.z,
     yaw:activity.yaw,headYaw:activity.headYaw||0,
     pitch:activity.pitch??pitchPivot.rotation.x,flashlight:flashlightOn,
@@ -6103,8 +6505,8 @@ function localPlayerState() {
     activity:activity.activity,seated:activity.seated,
     seatPosition:activity.seatPosition,seatYaw:activity.seatYaw,
     carryingCrate:Boolean(shiftState.carryingCrate),
-    carryingProduct:Boolean(shiftState.carryingBox&&!firstPersonHands.pendingShelfPlacement),
-    carriedProductKind:playerRig.carriedProductKind||null,
+    carryingProduct:Boolean(shiftState.carryingBox&&!firstPersonHands.pendingShelfPlacement)||thiefCarryLocal(),
+    carriedProductKind:playerRig.carriedProductKind||(thiefCarryLocal()?stolenItem.kind:null),
     crouching:crouchBlend>0.45,
     action:getPlayerNetworkActionState()
   };
@@ -6113,7 +6515,7 @@ function snapshotAllPlayers() {
   const players = [localPlayerState()];
   for (const remote of online.remotePlayers.values()) {
     players.push({
-      id:remote.id, name:remote.name, x:remote.target.x, y:remote.target.y, z:remote.target.z,
+      id:remote.id, name:remote.name, friendCode:remote.friendCode, x:remote.target.x, y:remote.target.y, z:remote.target.z,
       yaw:remote.targetYaw,headYaw:remote.targetHeadYaw,
       pitch:remote.targetPitch,flashlight:remote.flashlightOn,
       characterId:remote.characterId,outfitColor:remote.outfitColor,sprinting:remote.sprinting,
@@ -7051,6 +7453,8 @@ function updateRemotePlayer(state) {
   if(remote.characterId!==resolvedIncomingId || remote.outfitColor!==incomingColor)
     buildRemoteAvatar(remote,state);
   remote.name=String(state.name||remote.name||'Gezgin').slice(0,16);
+  const friendCode=normalizeFriendCode(state.friendCode);
+  if(friendCode!==remote.friendCode){remote.friendCode=friendCode;if(friendPanel.open)renderFriends();}
   remote.animation=['idle','walk','run'].includes(state.animation)?state.animation:
     (state.sprinting?'run':'idle');
   remote.activity=String(state.activity||'standing');
@@ -7081,6 +7485,7 @@ function removeRemotePlayer(id) {
   const remote=online.remotePlayers.get(id);
   if(!remote)return;
   scene.remove(remote.group);
+  if(online.isHost)releaseThiefCarrier(id,remote.target);
   if(online.isHost&&forecourt&&forecourt.redCar.seatOf(id)>=0){
     forecourt.redCar.remove(id);
     sendToAllGuests({type:'red-car-state',car:forecourt.redCar.snapshot()},id);
@@ -7099,6 +7504,7 @@ function removeRemotePlayer(id) {
 function updateRemoteCount() {
   const count=online.remotePlayers.size+(online.peer?1:0);
   netHudLine.textContent=(online.isHost?'Oda sahibi':'Misafir')+' · '+count+'/'+MAX_PLAYERS+' oyuncu';
+  if(friendPanel.open)renderFriends();
 }
 function sendToAllGuests(message,exceptPeerId='') {
   for(const [id,connection] of online.connections) if(id!==exceptPeerId) sendConnection(connection,message);
@@ -7107,6 +7513,13 @@ function applySharedAction(action,payload={},peerId){
   if(!online.isHost)return;
   switch(action){
     case 'punch-customer':applyGuestPunch(peerId,payload);break;
+    case 'thief-recovery':{
+      const remote=online.remotePlayers.get(peerId),action=payload.action;
+      if(!remote||!['pickup','return'].includes(action)||remote.activity!=='standing'||remote.carryingCrate||
+         (action==='pickup'&&remote.carryingProduct)||(forecourt?.redCar.seatOf(peerId)??-1)>=0)break;
+      thiefInteract(action,peerId,remote.target,Number(payload.serial));
+      break;
+    }
     case 'fuel-start':forecourt?.startFuel(payload.id,online.remotePlayers.get(peerId)?.target);break;
     case 'toggle-shop-door':toggleShopDoor();break;
     case 'toggle-staff-room-door':toggleStaffRoomDoor();break;
@@ -7322,7 +7735,7 @@ function connectAsGuest(peer,code) {
 }
 function createOnlineRoom() {
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
-  if(online.peer)leaveOnline(false);else clearRedCarRoom();
+  if(online.peer)leaveOnline(false);else {releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
   online.playerName=getPlayerName(); online.roomCode=makeRoomCode(); online.isHost=true; online.ready=false;
   roomCodeDisplay.textContent=online.roomCode; netHud.style.display='block';
   setOnlineStatus('Oda oluşturuluyor...');
@@ -7347,7 +7760,7 @@ function joinOnlineRoom() {
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
   const code=document.getElementById('join-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(!/^[A-Z0-9]{6}$/.test(code)){setOnlineStatus('Lütfen 6 karakterli oda kodu gir.');return;}
-  if(online.peer)leaveOnline(false);else clearRedCarRoom();
+  if(online.peer)leaveOnline(false);else {releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
   online.playerName=getPlayerName(); online.roomCode=code; online.isHost=false; online.ready=false;
   roomCodeDisplay.textContent=code; netHud.style.display='block';
   setOnlineStatus('Bağlantı kuruluyor...');
@@ -7362,6 +7775,10 @@ function joinOnlineRoom() {
   peer.on('close',()=>setOnlineStatus('Bağlantı kapandı.'));
 }
 function leaveOnline(unlock=true) {
+  if(isOnlineGuest()){
+    thiefRemoveNPC(marketThief);thiefRemoveNPC(marketOfficer);
+    marketThief=marketOfficer=stolenItem=null;
+  }else releaseThiefCarrier(thiefLocalId(),playerBody.position);
   clearRedCarRoom();
   if(firstPersonHands.pendingShelfPlacement)
     settleGuestShelfPlacement(firstPersonHands.pendingShelfPlacement.token,false);
@@ -7386,6 +7803,233 @@ function leaveOnline(unlock=true) {
     }
   }
 }
+const FRIEND_KEY='red-mesa-friend-profile-v1', FRIEND_BOOK='red-mesa-friend-list-v1';
+const friendPanel=document.getElementById('friends-panel');
+const friendNameInput=document.getElementById('player-name');
+const friendCodeInput=document.getElementById('friend-code-input');
+const friendNotice=document.getElementById('friends-notice');
+let friendIdentity=null,friendTransport=null,friendStartup=null,friendFlush=false,friendState='offline',friendStorageOK=true;
+function readFriendLocal(key){
+  try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}
+}
+function saveFriendLocal(key,value){
+  try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{friendStorageOK=false;return false;}
+}
+let friendBook=createFriendBook();
+const storedFriendProfile=readFriendLocal(FRIEND_KEY);
+if(storedFriendProfile?.name)friendNameInput.value=String(storedFriendProfile.name).slice(0,16);
+function storeFriends(){
+  if(friendIdentity)saveFriendLocal(FRIEND_BOOK,{owner:friendIdentity.code,data:friendBook.save()});
+}
+function notifyFriends(text){
+  friendNotice.textContent=text;
+  if(!friendPanel.open&&gameActive){
+    interactionToastText=text+' · Menü → Arkadaşlar';
+    interactionToastUntil=performance.now()+2100;
+  }
+}
+function persistFriendProfile(){
+  if(friendIdentity)saveFriendLocal(FRIEND_KEY,{keys:friendIdentity.exported,name:getPlayerName()});
+}
+function updateFriendLabels(){
+  const count=friendBook.incoming.size+friendBook.invites.size;
+  document.getElementById('open-friends').textContent='ARKADAŞLAR'+(count?' · '+count:'');
+  document.getElementById('friend-own-code').value=friendIdentity?formatFriendCode(friendIdentity.code):'';
+  document.getElementById('friend-copy-code').disabled=!friendIdentity;
+  document.getElementById('friend-code-submit').disabled=!friendIdentity;
+  document.getElementById('friends-connection').textContent={
+    online:'Bağlı',working:'Bağlanıyor…',duplicate:'Başka bir sekmede açık',offline:'Bağlantı yok'
+  }[friendState]||'Bağlantı yok';
+  document.getElementById('friends-storage-note').textContent=friendStorageOK?
+    'Liste bu tarayıcıda saklanır. Bekleyen istekler ikinizin de oyunu açıkken gönderilir.':
+    'Tarayıcı verileri saklanamıyor; liste sadece bu oturumda kalır.';
+}
+function friendRow(list,name,detail,buttons){
+  const li=document.createElement('li'),label=document.createElement('div'),title=document.createElement('strong');
+  title.textContent=name;label.append(title);
+  if(detail){const sub=document.createElement('small');sub.textContent=detail;label.append(sub);}
+  li.append(label);
+  if(buttons.length){
+    const actions=document.createElement('div');actions.className='friend-row-actions';
+    for(const [text,action] of buttons){
+      const button=document.createElement('button');
+      button.type='button';button.textContent=text;if(action)button.addEventListener('click',action);else button.disabled=true;
+      actions.append(button);
+    }
+    li.append(actions);
+  }
+  list.append(li);
+}
+function renderFriends(){
+  friendBook.pending();
+  updateFriendLabels();
+  if(!friendPanel.open)return;
+  const rebuild=id=>{const el=document.getElementById(id);el.replaceChildren();return el;};
+  const people=rebuild('friend-list'), requests=rebuild('friend-requests'), players=rebuild('friend-room-list'), invites=rebuild('friend-invites');
+  const hostReady=Boolean(online.isHost&&online.ready&&online.roomCode);
+  for(const [code,data] of friendBook.friends){
+    const buttons=[];
+    if(hostReady)buttons.push(['Davet et',()=>inviteFriend(code)]);
+    buttons.push(['Kaldır',()=>{
+      if(!window.confirm(data.name+' arkadaş listenden kaldırılsın mı?'))return;
+      if(friendBook.remove(code)){storeFriends();renderFriends();void flushFriendQueue();notifyFriends('Arkadaş listenden kaldırıldı.');}
+    }]);
+    friendRow(people,data.name,formatFriendCode(code),buttons);
+  }
+  if(!people.children.length)friendRow(people,'Henüz arkadaş eklemedin.','',[]);
+  for(const [code,data] of friendBook.incoming){
+    friendRow(requests,data.name,'Arkadaşlık isteği',[
+      ['Kabul et',()=>respondToFriend(code,true)],['Reddet',()=>respondToFriend(code,false)]
+    ]);
+  }
+  for(const [code,data] of friendBook.outgoing)
+    friendRow(requests,data.name||formatFriendCode(code),data.delivered?'Yanıt bekleniyor':'Gönderilmeyi bekliyor',[]);
+  if(!requests.children.length)friendRow(requests,'Bekleyen istek yok.','',[]);
+  for(const [code,data] of friendBook.invites){
+    friendRow(invites,data.name,'Oda · '+data.room,[
+      ['Katıl',()=>{
+        if(!mapReady){notifyFriends('Oyun yüklenince tekrar dene.');return;}
+        friendBook.dismissInvite(code);renderFriends();friendPanel.close();
+        if(online.ready&&online.roomCode===data.room){notifyFriends('Zaten bu odadasın.');return;}
+        document.getElementById('join-code').value=data.room;joinOnlineRoom();
+      }],
+      ['Kapat',()=>{friendBook.dismissInvite(code);renderFriends();}]
+    ]);
+  }
+  document.getElementById('friend-invite-section').hidden=!invites.children.length;
+  const readyFriends=new Set();
+  for(const player of online.remotePlayers.values()){
+    const code=player.friendCode;
+    if(!code||code===friendIdentity?.code||readyFriends.has(code))continue;
+    readyFriends.add(code);
+    const text=friendBook.friends.has(code)?'Arkadaşın':friendBook.incoming.has(code)?'Gelen istek':
+      friendBook.outgoing.has(code)?'İstek bekliyor':'';
+    friendRow(players,player.name,text,text?[]:[['Ekle',()=>addFriendByCode(code,player.name)]]);
+  }
+  if(!players.children.length)friendRow(players,'Arkadaşlar menüsünü açan oda oyuncuları burada çıkar.','',[]);
+  document.getElementById('friend-invite-tip').textContent=hostReady?
+    'Davet etmek istediğin arkadaşın oyunu açık olmalı.':'Davet göndermek için önce kendi odanı oluştur.';
+}
+function addFriendByCode(raw,name=''){
+  const code=normalizeFriendCode(raw);
+  if(!friendIdentity){notifyFriends('Arkadaş kodun hazırlanıyor.');return false;}
+  if(!code){notifyFriends('Geçerli bir arkadaş kodu gir. Oda kodu burada çalışmaz.');return false;}
+  if(code===friendIdentity.code){notifyFriends('Kendi kodunu ekleyemezsin.');return false;}
+  if(friendBook.incoming.has(code)){notifyFriends('Bu kişi sana istek göndermiş. İstekler bölümünden kabul edebilirsin.');return false;}
+  if(!friendBook.request(code,name)){notifyFriends('Bu kişi zaten ekli, istek bekliyor veya bekleyen istek sınırına ulaştın.');return false;}
+  storeFriends();renderFriends();void flushFriendQueue();
+  notifyFriends('İstek sıraya alındı. Arkadaşın oyunu açınca tekrar gönderilecek.');
+  return true;
+}
+function respondToFriend(code,approve){
+  if(!friendBook.respond(code,approve)){notifyFriends('Bu isteğe şu anda yanıt verilemiyor.');return;}
+  storeFriends();renderFriends();void flushFriendQueue();
+  notifyFriends(approve?'Arkadaşın listene eklendi.':'İstek reddedildi.');
+}
+function inviteFriend(code){
+  if(!online.ready||!online.isHost||!online.roomCode){notifyFriends('Önce kendi odanı oluştur.');return;}
+  if(!friendBook.invite(code,online.roomCode)){notifyFriends('Bu arkadaş için zaten bir davet bekliyor.');return;}
+  notifyFriends('Oda daveti gönderiliyor…');void flushFriendQueue();
+}
+async function flushFriendQueue(){
+  if(friendFlush||!friendTransport?.ready)return;
+  friendFlush=true;
+  try{
+    const byRecipient=new Map();
+    for(const entry of friendBook.pending()){
+      if(entry.kind==='invite'&&(!online.isHost||online.roomCode!==entry.room)){
+        friendBook.acknowledge(entry.id,entry.to);continue;
+      }
+      if(!byRecipient.has(entry.to))byRecipient.set(entry.to,[]);
+      byRecipient.get(entry.to).push(entry);
+    }
+    const groups=[...byRecipient.values()];
+    // Limit parallel WebRTC handshakes and preserve order to any one friend.
+    for(let i=0;i<groups.length;i+=4)await Promise.all(groups.slice(i,i+4).map(async group=>{
+      for(const entry of group){
+        if(!friendBook.pending().some(x=>x.id===entry.id))continue;
+        const sent=await friendTransport.send(entry).catch(()=>false);
+        if(!sent){
+          if(entry.kind==='invite'){
+            friendBook.acknowledge(entry.id,entry.to);
+            notifyFriends('Davet ulaşmadı. Arkadaşın oyunu açıkken tekrar dene.');
+          }
+          break;
+        }
+        const kind=friendBook.acknowledge(entry.id,entry.to);
+        if(kind==='invite')notifyFriends('Oda daveti gönderildi.');
+      }
+    }));
+  }finally{
+    friendFlush=false;storeFriends();renderFriends();
+  }
+}
+async function bootFriends(){
+  if(friendStartup)return friendStartup;
+  friendStartup=(async()=>{
+    friendState='working';updateFriendLabels();
+    if(!friendIdentity){
+      friendIdentity=await createFriendIdentity(storedFriendProfile?.keys);
+      const savedBook=readFriendLocal(FRIEND_BOOK);
+      if(savedBook?.owner===friendIdentity.code)friendBook=createFriendBook(savedBook.data);
+      persistFriendProfile();
+      renderFriends();
+      sendOnlineState(performance.now(),true);
+    }
+    if(!friendTransport){
+      // PeerJS is async, and the game itself must still start if it is missing.
+      if(typeof window.Peer!=='function'){
+        for(let i=0;i<12&&typeof window.Peer!=='function';i++)await new Promise(r=>setTimeout(r,250));
+      }
+      if(typeof window.Peer!=='function'){friendState='offline';notifyFriends('Arkadaş bağlantısı yüklenemedi. Paneli yeniden açıp dene.');return;}
+      friendTransport=createFriendTransport({
+        Peer:window.Peer,identity:friendIdentity,getName:getPlayerName,
+        onOpen:()=>void flushFriendQueue(),
+        onMessage:message=>{
+          const result=friendBook.receive(message);
+          const name=message.name;
+          if(result==='request')notifyFriends(name+' arkadaşlık isteği gönderdi.');
+          else if(result==='accept')notifyFriends(name+' arkadaşlık isteğini kabul etti.');
+          else if(result==='decline')notifyFriends(name+' arkadaşlık isteğini reddetti.');
+          else if(result==='invite')notifyFriends(name+' seni odasına davet etti.');
+          storeFriends();renderFriends();
+        },
+        onStatus:status=>{friendState=status;updateFriendLabels();}
+      });
+    }else{
+      friendState=friendTransport.ready?'online':'offline';
+      friendTransport.retry();void flushFriendQueue();
+    }
+  })().catch(()=>{friendState='offline';notifyFriends('Arkadaş profili açılamadı. Güvenli bağlantı ve tarayıcı ayarlarını kontrol et.');})
+    .finally(()=>{friendStartup=null;updateFriendLabels();});
+  return friendStartup;
+}
+document.getElementById('open-friends').addEventListener('click',()=>{
+  if(!friendPanel.open)friendPanel.showModal();
+  renderFriends();void bootFriends();
+});
+document.getElementById('friend-close').addEventListener('click',()=>friendPanel.close());
+friendPanel.addEventListener('keydown',event=>event.stopPropagation());
+document.getElementById('friend-code-form').addEventListener('submit',event=>{
+  event.preventDefault();if(addFriendByCode(friendCodeInput.value))friendCodeInput.value='';
+});
+document.getElementById('friend-copy-code').addEventListener('click',async()=>{
+  if(!friendIdentity)return;
+  const field=document.getElementById('friend-own-code');
+  try{await navigator.clipboard.writeText(field.value);notifyFriends('Arkadaş kodu kopyalandı.');}
+  catch{field.focus();field.select();notifyFriends('Kodu seçtim. Paylaşmak için kopyala.');}
+});
+friendNameInput.addEventListener('change',persistFriendProfile);
+window.addEventListener('online',()=>{
+  if(friendIdentity)void bootFriends();
+});
+window.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&friendIdentity){friendTransport?.retry();void flushFriendQueue();}
+});
+setInterval(()=>{
+  if(friendIdentity){friendTransport?.retry();void flushFriendQueue();if(friendPanel.open)renderFriends();}
+},24000);
+if(storedFriendProfile?.keys)void bootFriends();
 document.getElementById('create-room').addEventListener('click',createOnlineRoom);
 document.getElementById('join-room').addEventListener('click',joinOnlineRoom);
 document.getElementById('copy-room-code').addEventListener('click',async()=>{
@@ -7471,7 +8115,7 @@ function handleRedCarUse(id,position,freeHands,connection=null){
 function tryRedCarInteraction(){
   if(!forecourt?.parked||staffMonitorZoomActive||posZoomActive)return false;
   const car=forecourt.redCar,seat=redCarSeat();
-  if(seat<0&&(!car.near(playerBody.position)||shiftState.carryingCrate||shiftState.carryingBox))return false;
+  if(seat<0&&(!car.near(playerBody.position)||shiftState.carryingCrate||shiftState.carryingBox||thiefCarryLocal()))return false;
   if(online.peer&&!online.isHost){
     if(!isOnlineGuest()){showRedCarStatus('disconnected');return true;}
     const now=performance.now();
@@ -7894,6 +8538,117 @@ function ensureGameAudio(){
     });
   }
 }
+let punchAudioContext=null,punchSoundBuffers=null,punchAudioWarmup=false;
+function preparePunchAudio(){
+  // Unlock playback inside the existing Play and punch input gestures.
+  // An unsupported or muted browser must never interrupt the animation.
+  try{
+    if(!punchAudioContext){
+      const Context=window.AudioContext||window.webkitAudioContext;
+      if(!Context)return;
+      punchAudioContext=new Context();
+    }
+    if(punchAudioContext.state!=='running')void punchAudioContext.resume().catch(()=>{});
+    if(!punchAudioWarmup){
+      punchAudioWarmup=true;
+      const warmup=()=>{try{preparePunchSoundBuffers(punchAudioContext);}catch{}};
+      if(window.requestIdleCallback)window.requestIdleCallback(warmup,{timeout:1800});
+      else setTimeout(warmup,250);
+    }
+  }catch{}
+}
+function createPunchSoundSamples(sampleRate){
+  // Original synthesis, not a recording: a short slap/thud and an unsettling
+  // pitched vowel that breaks into a higher, breathy squeal as it tails off.
+  const impact=new Float32Array(Math.round(sampleRate*.125));
+  const cry=new Float32Array(Math.round(sampleRate*.62));
+  const tau=2*Math.PI;
+  let seed=0x3a43c2ef,low=0;
+  const noise=()=>{seed=(Math.imul(seed,1664525)+1013904223)|0;return seed/2147483648;};
+  for(let i=0;i<impact.length;i++){
+    const t=i/sampleRate,n=noise();
+    low+=(n-low)*.23;
+    const thud=Math.sin(tau*(116*t+2.9*(1-Math.exp(-t*35))))*Math.exp(-t*41);
+    const snap=(n-low)*Math.exp(-t*146),rattle=low*Math.exp(-t*56);
+    impact[i]=Math.min(1,t/.0015)*(.52*thud+.37*snap+.26*rattle);
+  }
+  let phase=0,breath=0;
+  const inv=1/sampleRate;
+  for(let i=0;i<cry.length;i++){
+    const t=i*inv,u=t/.62,lift=1-Math.exp(-u*17);
+    const pitch=156+240*lift-173*u+23*Math.sin(tau*t*10)+25*Math.sin(tau*t*16);
+    phase+=tau*pitch*inv;
+    const f1=350+670*Math.sin(Math.PI*u)**.9,f2=1070+620*lift-260*u;
+    let voice=0;
+    const wobble=.09*Math.sin(tau*t*4);
+    const harmonics=Math.min(14,Math.floor(sampleRate/(2.1*pitch)));
+    for(let h=1;h<=harmonics;h++){
+      const f=h*pitch;
+      const weight=Math.exp(-(((f-f1)/190)**2)/2)
+        +.68*Math.exp(-(((f-f2)/280)**2)/2)
+        +.29*Math.exp(-(((f-2720)/410)**2)/2);
+      voice+=Math.sin(h*phase+h*h*wobble)*weight/Math.sqrt(h);
+    }
+    const n=noise();
+    breath+=(n-breath)*.08;
+    const gate=(.76+.24*Math.cos(tau*t*11))*Math.min(1,t/.021)*Math.min(1,(.62-t)/.075);
+    cry[i]=Math.tanh(voice*.86+(n-breath)*(.035+.09*u)+.13*Math.sin(phase*.51))
+      *gate*(1-.60*u);
+  }
+  return {impact,cry};
+}
+function preparePunchSoundBuffers(context){
+  if(punchSoundBuffers)return;
+  const sampleRate=24000,samples=createPunchSoundSamples(sampleRate);
+  punchSoundBuffers=Object.fromEntries(Object.entries(samples).map(([name,data])=>{
+    const buffer=context.createBuffer(1,data.length,sampleRate);
+    buffer.getChannelData(0).set(data);return [name,buffer];
+  }));
+}
+function consumeCustomerStunSound(customer,age){
+  const stunId=customer.stunId;
+  if(!stunId||customer.playedStunSoundId===stunId)return false;
+  customer.playedStunSoundId=stunId;
+  // A late joiner sees the remaining stars but shouldn't hear an old hit.
+  return age>=0&&age<.45;
+}
+function playCustomerStunSound(actor,age){
+  const context=punchAudioContext;
+  if(!context||context.state!=='running'||!gameActive||document.hidden)return;
+  try{
+    const sourcePosition=actor.getWorldPosition(new THREE.Vector3());
+    const listener=camera.getWorldPosition(new THREE.Vector3());
+    const offset=sourcePosition.sub(listener);
+    const distance=offset.length();
+    const gainScale=Math.max(.07,1-Math.max(0,distance-3)/18);
+    const gain=context.createGain();
+    gain.gain.value=.72*gainScale;
+    const pan=context.createStereoPanner?.();
+    if(pan){
+      const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
+      pan.pan.value=THREE.MathUtils.clamp(offset.dot(right)/Math.max(3,distance),-.82,.82);
+      gain.connect(pan);pan.connect(context.destination);
+    }else gain.connect(context.destination);
+    preparePunchSoundBuffers(context);
+    const now=context.currentTime;
+    let playing=0;
+    const play=(buffer,delay,volume)=>{
+      const offset=Math.max(0,age-delay);
+      if(offset>=buffer.duration)return;
+      const source=context.createBufferSource(),level=context.createGain();
+      source.buffer=buffer;level.gain.value=volume;
+      source.connect(level);level.connect(gain);
+      playing++;
+      source.onended=()=>{
+        source.disconnect();level.disconnect();
+        if(--playing===0){gain.disconnect();pan?.disconnect();}
+      };
+      source.start(now+Math.max(0,delay-age),offset);
+    };
+    play(punchSoundBuffers.impact,0,.87);
+    play(punchSoundBuffers.cry,.055,.81);
+  }catch{/* Sound is optional; the authoritative reaction still plays. */}
+}
 function playGameSound(name){
   const pool=gameSoundPools[name];
   if(!pool?.length)return;
@@ -8017,6 +8772,7 @@ function animate(timestamp=performance.now()) {
   if(gameActive){
     if(!online.peer || online.isHost)forecourt?.tick(delta);
     updateShiftSimulation(delta);
+    if(!online.peer||online.isHost)thiefProcess(delta,now);
   }
   updateTrashTosses(delta);
   updateCheckoutTerminal();
@@ -8054,6 +8810,7 @@ function animate(timestamp=performance.now()) {
   updatePunch(now);
   updateFirstPersonInventoryAnimation(delta);
   updateCustomerStunVisual(shiftState.customer,now);
+  thiefVisual(now);
   if(!gameActive)renderCharacterPreview(delta);
   for(const entry of animatedMixers)entry.mixer.update(delta);
   applyStaffCourierPose();
