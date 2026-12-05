@@ -391,13 +391,20 @@ jobs:
           License text: https://creativecommons.org/publicdomain/zero/1.0/
           The sounds are bundled here as game effects.
           EOF
-          cp son-cikis/index.html son-cikis/forecourt.js son-cikis/player-car.mjs son-cikis/friends.mjs son-cikis/rig-contact.mjs son-cikis/police-response.mjs son-cikis/truck-cargo.mjs son-cikis/police-comedy.mjs son-cikis/open-officer.mjs son-cikis/checkout-scanner.js son-cikis/shop-shelves.mjs son-cikis/first-person-hand.mjs son-cikis/shift-save.mjs son-cikis/guard-dog.mjs son-cikis/fuel-service.mjs son-cikis/fuel-customer-car.mjs son-cikis/customer-panic.mjs son-cikis/store-economy.mjs son-cikis/station-ledger.mjs son-cikis/pump-workers.mjs son-cikis/station-scenery.mjs son-cikis/station-traffic.mjs son-cikis/station-home.mjs son-cikis/home-camera.mjs web/son-cikis/
+          cp son-cikis/index.html son-cikis/*.js son-cikis/*.mjs web/son-cikis/
           cp -r son-cikis/assets/police-open web/son-cikis/assets/
           cp -r son-cikis/assets/police web/son-cikis/assets/
           cp -r son-cikis/assets/dog web/son-cikis/assets/
           cp -r son-cikis/assets/station-home web/son-cikis/assets/
           cp -r son-cikis/assets/station-scenery web/son-cikis/assets/
           cp -r son-cikis/assets/fuel-visitors web/son-cikis/assets/
+          cp -r son-cikis/assets/flashlight-social web/son-cikis/assets/
+          for module in checkout-scripted-dialogue flashlight-emergency flashlight-social monitor-touch roadwalkers roadwalkers-clips traffic-skid-crash; do
+            test -s "web/son-cikis/$module.mjs"
+          done
+          test -s web/son-cikis/assets/flashlight-social/counter-torch.glb
+          test -s web/son-cikis/assets/flashlight-social/caller-phone.glb
+          test ! -e web/son-cikis/assets/station-scenery/npc-conversation.mjs
           test -s web/son-cikis/assets/fuel-visitors/kenney-sedan-window.glb
           test -s web/son-cikis/assets/station-home/replacement-bus.glb
           test -s web/son-cikis/assets/station-home/kenney-house.glb
