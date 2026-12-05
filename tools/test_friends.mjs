@@ -107,3 +107,17 @@ test('transport verifies the signed request and its acknowledgement on one chann
     assert.equal(received[0].to,b.code);
   }finally{left.destroy();right.destroy();}
 });
+
+test('an invite can be acknowledged again after a lost receipt, but only for an accepted friend',async()=>{
+  const a=await createFriendIdentity(),b=await createFriendIdentity();
+  const state=createFriendBook();
+  const entry=await signFriendMessage(b,a.code,'invite',{room:'ABC123'});
+  assert.equal(state.receive(entry),'');
+  state.request(b.code);
+  state.receive(await signFriendMessage(b,a.code,'accept'));
+  assert.equal(state.receive(entry),'invite');
+  assert.equal(state.receive(entry),'invite-duplicate');
+  assert.equal(state.invites.get(b.code).room,'ABC123');
+  state.remove(b.code);
+  assert.equal(state.receive(entry),'');
+});

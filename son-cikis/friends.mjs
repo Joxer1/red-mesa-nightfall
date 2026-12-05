@@ -128,7 +128,8 @@ export function createFriendBook(saved={},clock=()=>Date.now()){
     },
     receive(e){
       prune();
-      if(seen.has(e.id))return '';
+      if(e.kind==='invite'&&!friends.has(e.from))return '';
+      if(seen.has(e.id))return e.kind==='invite'?'invite-duplicate':'';
       seen.set(e.id,clock());prune();
       const code=e.from,name=safeName(e.name),at=e.at;
       switch(e.kind){
@@ -156,34 +157,43 @@ export function createFriendBook(saved={},clock=()=>Date.now()){
   };
 }
 export function createFriendTransport({Peer,identity,getName,onOpen,onMessage,onStatus}){
-  const peer=new Peer(friendPeerId(identity.code),{debug:0});
-  let ready=false;
-  peer.on('open',()=>{ready=true;onStatus('online');onOpen();});
+  let peer,ready=false,retryAfter=0;
+  function bootPeer(){
+  const current=new Peer(friendPeerId(identity.code),{debug:0});
+  peer=current;
+  peer.on('open',()=>{if(peer!==current)return;ready=true;onStatus('online');onOpen();});
   peer.on('disconnected',()=>{ready=false;onStatus('offline');});
   peer.on('close',()=>{ready=false;onStatus('offline');});
   peer.on('error',error=>{
-    if(error.type==='unavailable-id'){ready=false;onStatus('duplicate');}
+    if(error.type==='unavailable-id'){ready=false;retryAfter=Date.now()+20000;onStatus('duplicate');}
     else if(!ready)onStatus('offline');
   });
   peer.on('connection',connection=>{
     // Process at most one signed message per connection.
     let used=false;
-    const cutoff=setTimeout(()=>connection.close(),6500);
+    const cutoff=setTimeout(()=>connection.close(),16000);
     connection.on('close',()=>clearTimeout(cutoff));
     connection.on('data',async message=>{
       if(used)return;
       used=true;
       if(!await verifyFriendMessage(message,identity.code,connection.peer)||message.kind==='ack'){connection.close();return;}
-      onMessage(message);
+      const result=onMessage(message);
+      if(message.kind==='invite'&&!['invite','invite-duplicate'].includes(result)){connection.close();return;}
       try{
         const ack=await signFriendMessage(identity,message.from,'ack',{name:getName(),ack:message.id});
         if(connection.open)connection.send(ack);
       }catch{connection.close();}
     });
   });
+  }
+  bootPeer();
   return {
     get ready(){return ready;},
-    retry(){if(peer.disconnected&&!peer.destroyed)try{peer.reconnect();}catch{}},
+    retry(){
+      if(Date.now()<retryAfter)return;
+      if(peer.destroyed){retryAfter=Date.now()+8000;bootPeer();return;}
+      if(peer.disconnected)try{peer.reconnect();}catch{}
+    },
     async send(entry){
       if(!ready)return false;
       const envelope=await signFriendMessage(identity,entry.to,entry.kind,{...entry,name:getName()});
@@ -197,7 +207,7 @@ export function createFriendTransport({Peer,identity,getName,onOpen,onMessage,on
           resolve(ok);
           try{connection.close();}catch{}
         };
-        const timer=setTimeout(()=>finish(false),5500);
+        const timer=setTimeout(()=>finish(false),14000);
         connection.on('error',()=>finish(false));
         connection.on('close',()=>finish(false));
         connection.on('open',()=>{try{connection.send(envelope);}catch{finish(false);}});
