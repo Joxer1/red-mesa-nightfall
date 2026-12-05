@@ -39,3 +39,16 @@ test('open assets ship with rig data and primary license attribution',()=>{
   const credits=readFileSync(new URL('../son-cikis/assets/police-open/CREDITS.txt',import.meta.url),'utf8');
   for(const token of ['J-Toastie','creativecommons.org/licenses/by/3.0','3DAssets.dev','publicdomain/zero/1.0','Kenney'])assert.ok(credits.includes(token));
 });
+
+test('the suspect stays down across dispatch phases and the cuffs close before standing',async()=>{
+  const {custodyPose}=await import('../son-cikis/police-comedy.mjs');
+  const prone=custodyPose('collapsed',1100);
+  assert.equal(custodyPose('collapsed',0).side,0);
+  for(const phase of ['police-vehicle-arrival','police-officer-exit','police-arrival','arresting'])
+    assert.equal(custodyPose(phase,0).side,prone.side);
+  const cuff=custodyPose('arresting',COMIC_CUFF_MS);
+  assert.equal(cuff.grip,1);
+  assert.equal(cuff.kneel,1);
+  assert.equal(cuff.side,prone.side);
+  assert.equal(custodyPose('arresting',COMIC_ARREST_MS).side,0);
+});

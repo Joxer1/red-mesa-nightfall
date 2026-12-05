@@ -215,12 +215,13 @@
 }
 </style>
 <style>
+#trip-guide{position:fixed;z-index:8;pointer-events:none;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);border-radius:5px;border:1px solid #bda978;background:#182520e8;color:#fff1ca;padding:5px 9px;text-align:center;font:600 12px/1.3 system-ui;max-width:40vw}
 #sleep-eyelids{position:fixed;inset:0;z-index:31;pointer-events:none;overflow:hidden;visibility:hidden;--eye-close:0}
 #sleep-eyelids span{position:absolute;display:block;left:0;right:0;height:51%;background:#050405;will-change:transform}
 #sleep-eyelids span:first-child{top:0;transform:translateY(calc((-101%)*(1 - var(--eye-close))));box-shadow:0 8px 23px #050405aa}
 #sleep-eyelids span:last-child{bottom:0;transform:translateY(calc(101%*(1 - var(--eye-close))));box-shadow:0 -8px 23px #050405aa}
 .station-bus-riding :is(#cross,#hud,#mobile-joystick,#mobile-actions),.station-bed-sleeping :is(#cross,#hud,#mobile-joystick,#mobile-actions){display:none!important}
-</style></head><body><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>C / CTRL — ÇÖMEL (BASILI TUT)<br>E — ETKİLEŞİM<br>SOL TIK — BARKOD / POS<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><aside id="game-hud-dock" aria-label="Oyun bilgileri">
+</style></head><body><div id="trip-guide" hidden></div><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>C / CTRL — ÇÖMEL (BASILI TUT)<br>E — ETKİLEŞİM<br>SOL TIK — BARKOD / POS<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><aside id="game-hud-dock" aria-label="Oyun bilgileri">
   <div id="net-hud" class="net-hud-collapsed">
     <button id="net-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="net-hud-content" aria-expanded="false" aria-label="Odayı göster" aria-keyshortcuts="J"><span class="hud-dock-icon" aria-hidden="true">▸</span> ODA <kbd aria-hidden="true">J</kbd></button>
     <div id="net-hud-content">
@@ -335,7 +336,7 @@ import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} fro
 import {contactTriangle,contactWindow,easeContact} from './rig-contact.mjs?v=1';
 import {createPoliceDispatch,createPoliceResponseVisual,policeTransition,POLICE_TIMING} from './police-response.mjs?v=kenney-2';
 import {createOpenOfficer} from './open-officer.mjs?v=1';
-import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=1';
+import {custodyPose,comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=2';
 import {createFirstPersonHand} from './first-person-hand.mjs?v=1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH,normalizeShelfLayout,shelfLayoutAction} from './shop-shelves.mjs?v=1';
@@ -345,7 +346,7 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {addStationScenery} from './station-scenery.mjs';
-import {createStationHome} from './station-home.mjs?v=walkin2';
+import {createStationHome} from './station-home.mjs?v=shuttle3';
 import {createBusHeadLook,stationViewMode,relocateLegacyHomeSave} from './home-camera.mjs';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -573,6 +574,7 @@ const lightSun=[0x9aabc8,0xffa369,0xfff6df].map(c=>new THREE.Color(c));
 let stationLedger=makeStationLedger(), pumpWorkers={};
 let stationHome=null,businessClosed=false,businessSign=null,homeSeatActive=false;
 let lastHomeView='walk',sleepWalkView=null;
+const tripGuide=document.getElementById('trip-guide');
 const sleepEyelids=document.getElementById('sleep-eyelids');
 const homeViewRotation=new THREE.Euler(0,0,0,'YXZ');
 const homeViewQuaternion=new THREE.Quaternion();
@@ -598,7 +600,7 @@ function updateHomeView(mode,delta){
     lastHomeView=mode;
   }
   const pose=mode==='bus'?stationHome?.rideCamera:mode==='sleep'?stationHome?.sleepCamera:null;
-  const blink=mode==='sleep'?THREE.MathUtils.clamp(pose?.blink||0,0,1):0;
+  const blink=(mode==='sleep'||mode==='bus')?THREE.MathUtils.clamp(pose?.blink||0,0,1):0;
   sleepEyelids.style.visibility=blink>.012?'visible':'hidden';
   if(blink>.012)sleepEyelids.style.setProperty('--eye-close',blink.toFixed(3));
   if(!pose?.position)return false;
@@ -6974,8 +6976,8 @@ function thiefProcess(delta,now){
       const side=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
       const back=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
       const behind=npc.instance.position.clone().addScaledVector(back,.43);
-      const arrestPoint=behind.clone().addScaledVector(side,.34);
-      if(isBlockedAt(arrestPoint.x,arrestPoint.z))arrestPoint.copy(behind).addScaledVector(side,-.34);
+      const arrestPoint=behind.clone().addScaledVector(side,-.42);
+      if(isBlockedAt(arrestPoint.x,arrestPoint.z))arrestPoint.copy(behind).addScaledVector(side,.42);
       officer.route=[npc.entry,npc.aisle,thiefLaneFor(arrestPoint),arrestPoint];
       if(thiefDistance(npc.instance.position,npc.outside)<3.5)officer.route=officer.route.slice(-1);
       officer.step=0;thiefMode(officer,'walk');
@@ -7112,7 +7114,7 @@ function restoreActorContact(npc){
   }
 }
 function takeContactPose(npc,bones){
-  const joints=[bones.leftarm,bones.leftforearm,bones.rightarm,bones.rightforearm,bones.spine1,bones.hips,bones.head].filter(Boolean);
+  const joints=[bones.leftarm,bones.leftforearm,bones.rightarm,bones.rightforearm,bones.spine1,bones.hips,bones.head,bones.leftupleg,bones.rightupleg,bones.leftleg,bones.rightleg].filter(Boolean);
   npc.contactPose??=joints.map(bone=>({bone,rotation:bone.quaternion.clone(),
     position:bone===bones.hips?bone.position.clone():null}));
   for(const {bone,rotation,position} of npc.contactPose){
@@ -7132,6 +7134,17 @@ function applyThiefContactRigs(now){
   const bones=contactBones(npc.instance);
   takeContactPose(npc,bones);
   const age=Math.max(0,now-npc.phaseAt);
+  const body=custodyPose(npc.phase,age);
+  if(body.down){
+    bones.leftupleg?.rotateX(-.70*body.fold);
+    bones.rightupleg?.rotateX(-.46*body.fold);
+    bones.leftleg?.rotateX(1.06*body.fold);
+    bones.rightleg?.rotateX(.78*body.fold);
+    bones.spine1?.rotateX(.32*body.fold);
+    bones.head?.rotateZ(.20*body.fold);
+    bones.leftarm?.rotateZ(-.22*body.fold);
+    bones.rightarm?.rotateZ(.32*body.fold);
+  }
   if(npc.phase==='scanning'){
     const target=isOnlineGuest()?npc.gripPoint:takeThiefGripPoint(npc);
     if(target){
@@ -7155,6 +7168,21 @@ function applyThiefContactRigs(now){
   if(!officer?.instance?.visible){releaseOfficerCue(officer);return;}
   const copBones=officer.openOfficer?.contactBones||contactBones(officer.instance);
   takeContactPose(officer,copBones);
+  if(arrest){
+    const kneel=body.kneel;
+    const hip=copBones.hips;
+    if(hip?.parent&&kneel>0){
+      const world=hip.getWorldPosition(new THREE.Vector3());
+      const local=hip.parent.worldToLocal(world.clone());
+      world.y-=.36*kneel;
+      hip.position.add(hip.parent.worldToLocal(world).sub(local));
+    }
+    copBones.leftupleg?.rotateX(-.78*kneel);
+    copBones.leftleg?.rotateX(1.30*kneel);
+    copBones.rightupleg?.rotateX(-.48*kneel);
+    copBones.rightleg?.rotateX(.85*kneel);
+    copBones.spine1?.rotateX(.34*kneel);
+  }
   applyOfficerComedy(officer,copBones,arrest||escort?npc.phase:officer.phase,
     arrest||escort?age:now-officer.phaseAt,now);
   officer.openOfficer?.begin();
@@ -7163,7 +7191,7 @@ function applyThiefContactRigs(now){
     const beat=comicBeat(npc.phase,age);
     bones.head.rotateZ(-.19*beat.shrug);bones.head.rotateX(.12*beat.shrug);
   }
-  const lift=arrest?easeContact((age-260)/740):1;
+  const lift=arrest?body.grip:1;
   const targetStrength=arrest?easeContact((age-95)/500):1;
   const waist=bones.hips?.getWorldPosition(new THREE.Vector3())||npc.instance.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,.92,0));
   const q=npc.instance.getWorldQuaternion(new THREE.Quaternion());
@@ -7236,23 +7264,10 @@ function thiefVisual(now){
       const age=Math.max(0,(now-npc.stunBegan)/1000);
       if(consumeCustomerStunSound(npc,age))playCustomerStunSound(npc.instance,age);
     }
-    const down=['collapsed','police-vehicle-arrival','police-officer-exit','police-arrival','arresting'].includes(npc.phase);
-    const t=down?Math.min(1,(now-npc.phaseAt)/530):0;
-    // The cuff sequence includes a lift from the ground into the escort.
-    const lift=npc.phase==='arresting'?easeContact((now-npc.phaseAt-260)/740):0;
-    const tilt=down?(npc.phase==='collapsed'?easeContact(t):1-lift):0;
-    if(down||npc.phase==='escorted'){
-      npc.instance.rotation.z=down?Math.max(0,tilt)*1.46:0;
-      npc.badge.visible=!down;
-    }else{
-      npc.badge.visible=!['arriving','scanning'].includes(npc.phase);
-      npc.instance.rotation.z=npc.phase==='stunned'?Math.sin((now-npc.stunBegan)*.021)*.17:0;
-    }
-  }
-  const officer=marketOfficer;
-  if(officer){
-    const a=Math.max(0,now-officer.phaseAt);
-    officer.instance.rotation.x=officer.phase==='arrest'?.32*contactWindow(a/COMIC_ARREST_MS,.23,.12):0;
+    const pose=custodyPose(npc.phase,now-npc.phaseAt);
+    npc.instance.rotation.order='YXZ';
+    npc.instance.rotation.z=pose.side|| (npc.phase==='stunned'?Math.sin((now-npc.stunBegan)*.021)*.17:0);
+    npc.badge.visible=!pose.down&&!['arriving','scanning'].includes(npc.phase);
   }
   const propPhase=stolenItem?.phase, showGround=propPhase==='dropped', showHeld=propPhase==='stolen'&&npc,
     showLocal=thiefCarryLocal();
@@ -11452,6 +11467,10 @@ function animate(timestamp=performance.now()) {
     if(mobilePlaying)updateMobileRenderQuality(frameTime);
   }
   const delta=Math.min(frameTime,MOBILE_GPU_MODE ? .075 : .05);
+  const guide=gameActive&&mobileLandscape&&!forecourt?.driving&&!shiftState.panelMode&&
+    !staffMonitorZoomActive&&!posZoomActive&&redCarSeat()<0?stationHome?.routeHint(playerBody.position,getViewYaw(),businessContext()):'';
+  if(tripGuide.textContent!==(guide||''))tripGuide.textContent=guide||'';
+  tripGuide.hidden=!guide;
   if(gameActive && forecourt?.driving){
     forecourt.updateDrive(Math.min(frameTime,.25),camera.aspect);
     if(forecourt.driving){

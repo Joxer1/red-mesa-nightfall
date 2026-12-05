@@ -1,8 +1,21 @@
 // Shared timing for the playful arrest scene: anticipation, cuff click, settle.
 const clamp=v=>Math.max(0,Math.min(1,v));
 const smooth=v=>{const t=clamp(v);return t*t*(3-2*t);};
-export const COMIC_ARREST_MS=1920;
-export const COMIC_CUFF_MS=1140;
+export const COMIC_ARREST_MS=3400;
+export const COMIC_CUFF_MS=1350;
+// Collapse, hold on the ground, secure the wrists, then help the suspect stand.
+export function custodyPose(phase,age){
+  const falling=phase==='collapsed',arrest=phase==='arresting';
+  const down=falling||arrest||['police-vehicle-arrival','police-officer-exit','police-arrival'].includes(phase);
+  const rise=arrest?smooth((age-1560)/1470):0;
+  return {
+    down,
+    side:down?1.44*(falling?smooth((age-140)/650):1-rise):0,
+    fold:down?(falling?smooth(age/340):1-rise):0,
+    kneel:arrest?smooth(age/720)*(1-rise):0,
+    grip:arrest?smooth((age-530)/730):0
+  };
+}
 export function comicBeat(phase,elapsed){
   const age=Math.max(0,Number(elapsed)||0);
   if(phase==='exiting-car'){
