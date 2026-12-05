@@ -9306,6 +9306,7 @@ function renderNpcTalk(now){
     npcTalkPanel.availability(available&&!npcTalkPanel.isOpen()&&Boolean(chooseNpcTalkTarget()));
   }
   if(!gameActive)return;
+  renderLocalNpcCaption(now);
   for(const [target,active] of npcTalkLive){
     const age=now-active.at,entry=active.entry;
     if(age>1450||(!entry.vehicle&&!entry.rig?.parent)){npcTalkLive.delete(target);continue;}
@@ -9321,6 +9322,23 @@ function renderNpcTalk(now){
   }
 }
 let localNpcBridge=null,localNpcSpeaker=null,localNpcSynthesis=null,localNpcManualPumps=false;
+const localNpcCaption=document.createElement('div'),localNpcCaptionPoint=new THREE.Vector3();
+localNpcCaption.id='npc-talk-reaction';localNpcCaption.hidden=true;localNpcCaption.setAttribute('aria-hidden','true');
+document.body.append(localNpcCaption);
+let localNpcLine=null;
+function renderLocalNpcCaption(now){
+  if(!localNpcLine||now>localNpcLine.until){localNpcCaption.hidden=true;localNpcLine=null;return;}
+  const face=getNpcTalkFace(localNpcLine.person,localNpcCaptionPoint);
+  if(!face){localNpcCaption.hidden=true;return;}
+  camera.updateWorldMatrix(true,false);
+  face.y+=.48;face.project(camera);
+  localNpcCaption.hidden=face.z<=-1||face.z>=1||Math.abs(face.x)>.9||Math.abs(face.y)>.84;
+  if(!localNpcCaption.hidden){
+    localNpcCaption.style.left=((face.x*.5+.5)*innerWidth)+'px';
+    localNpcCaption.style.top=((.5-face.y*.5)*innerHeight)+'px';
+  }
+}
+
 function stopLocalNpcAudio(){
   if(localNpcSpeaker){try{localNpcSpeaker.stop();}catch{}localNpcSpeaker=null;}
   if(localNpcSynthesis){window.speechSynthesis?.cancel();localNpcSynthesis=null;}
@@ -9398,7 +9416,12 @@ const npcTalkPanel=mountNpcTalk({
     if(!localNpcReach(person)){queueMicrotask(()=>display('Karaktere yaklaş ve yeniden dene.'));return true;}
     localNpcConversations.turn(person,phrase,signal).then(reply=>{
       if(!reply||signal.aborted)return;
-      display(reply.text);void speakLocalNpcReply(reply,person,signal);
+      display(reply.text);
+      localNpcCaption.textContent=reply.text;
+      const line={person,until:performance.now()+Math.min(12000,Math.max(4200,reply.text.length*70))};
+      localNpcLine=line;
+      signal.addEventListener('abort',()=>{if(localNpcLine===line){localNpcLine=null;localNpcCaption.hidden=true;}},{once:true});
+      void speakLocalNpcReply(reply,person,signal);
     }).catch(error=>{if(!signal.aborted)display(error?.message==='Bağlantı kodunu kontrol et.'?
       'Bağlantı kodunu kontrol et.':'Yerel yardımcı veya Ollama açık değil. Hazır sözleri yine kullanabilirsin.');});
     return true;
