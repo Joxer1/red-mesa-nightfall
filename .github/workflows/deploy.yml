@@ -115,7 +115,7 @@ jobs:
 
           items=layout.get("items",[])
           cast=layout.get("cast",[])
-          part_ids=sorted({x.get("part") for x in items if x.get("part") and x.get("part")!="human"})
+          part_ids=sorted({x.get("part") for x in items if x.get("part") and x.get("part")!="human"} | {"door-panel"})
           char_ids=sorted({x.get("char") for x in cast if x.get("char")})
           if "cashier" not in char_ids: char_ids.append("cashier")
           published_base="https://joxer1.github.io/red-mesa-nightfall/son-cikis/assets/polymolly/"
