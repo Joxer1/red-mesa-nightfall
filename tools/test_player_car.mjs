@@ -113,9 +113,9 @@ test('smoothed local camera inputs do not turn the vehicle and reset for each ri
   look.move(110,60,.008);
   assert.deepEqual(look.step(0),{yaw:0,pitch:0});
   const first=look.step(1/60);
-  assert.ok(first.yaw<0&&first.yaw>-.88&&first.pitch>0&&first.pitch<.48);
+  assert.ok(first.yaw<0&&first.yaw>-.88&&first.pitch<0&&first.pitch>-.48);
   const next=look.step(.25);
-  assert.ok(next.yaw<first.yaw&&next.pitch>first.pitch);
+  assert.ok(next.yaw<first.yaw&&next.pitch<first.pitch);
   assert.deepEqual(car.snapshot(),before);
   look.reset();
   assert.deepEqual(look.step(1),{yaw:0,pitch:0});

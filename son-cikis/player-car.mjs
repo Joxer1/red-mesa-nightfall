@@ -36,7 +36,8 @@ export function createRedCarLook(){
     reset(){yaw=pitch=targetYaw=targetPitch=0;},
     move(dx,dy,sensitivity){
       targetYaw=clamp(targetYaw-number(dx)*sensitivity,-Math.PI,Math.PI);
-      targetPitch=clamp(targetPitch+number(dy)*sensitivity,-.48,.68);
+      // Input deltas are screen-space (positive down); pitch is world-space elevation.
+      targetPitch=clamp(targetPitch-number(dy)*sensitivity,-.60,.56);
     },
     step(dt){
       const weight=1-Math.exp(-Math.max(0,number(dt))*24);
@@ -62,19 +63,35 @@ export function redCarFuelPump(pose,position,pumps){
   return selected;
 }
 export const RED_CAR_SEATS=['SÜRÜCÜ','ÖN YOLCU','ARKA SOL','ARKA SAĞ'];
-const seatOffsets=[[.47,.58],[-.47,.58],[.47,-.67],[-.47,-.67]];
+// +Z is forward and +X the driver's left. The visual rig, seat location
+// and eye camera all use the same anchors in metres, including passengers.
+export const RED_CAR_CABIN_SEATS=Object.freeze([
+  {x:.445,z:-.18,cushionY:.73,eyeY:1.265},
+  {x:-.445,z:-.18,cushionY:.73,eyeY:1.265},
+  {x:.445,z:-.94,cushionY:.735,eyeY:1.246},
+  {x:-.445,z:-.94,cushionY:.735,eyeY:1.246}
+].map(Object.freeze));
+export function redCarCabinSeat(seat){
+  return RED_CAR_CABIN_SEATS[seat]??RED_CAR_CABIN_SEATS[0];
+}
+export function redCarViewDirection(carYaw,look){
+  const yaw=carYaw+clamp(number(look?.yaw),-2.02,2.02);
+  const pitch=clamp(number(look?.pitch),-.55,.49)-.055;
+  const horizontal=Math.cos(pitch);
+  return {x:horizontal*Math.sin(yaw),y:Math.sin(pitch),z:horizontal*Math.cos(yaw)};
+}
 
 export function redCarOffset(pose,x,z){
   const c=Math.cos(pose.yaw),s=Math.sin(pose.yaw);
   return {x:pose.x+c*x+s*z,z:pose.z-s*x+c*z};
 }
 export function redCarCockpitEye(pose,seat){
-  const i=Number.isInteger(seat)&&seat>=0&&seat<4?seat:0;
-  const point=redCarOffset(pose,i%2===0?.44:-.44,i<2?.016:-.71);
-  return {...point,y:1.265};
+  const anchor=redCarCabinSeat(seat);
+  return {...redCarOffset(pose,anchor.x,anchor.z+.084),y:anchor.eyeY};
 }
 export function redCarSeatPosition(pose,seat){
-  return redCarOffset(pose,...seatOffsets[seat]);
+  const anchor=redCarCabinSeat(seat);
+  return redCarOffset(pose,anchor.x,anchor.z);
 }
 export function redCarNear(pose,pos){
   if(!pos||!Number.isFinite(pos.x)||!Number.isFinite(pos.z))return false;

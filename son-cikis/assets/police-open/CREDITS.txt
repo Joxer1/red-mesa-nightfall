@@ -25,3 +25,8 @@ yapma-feneri-indir.ogg
 road-driver-rant.ogg: original Turkish in-game line synthesized locally with
 eSpeak NG (Turkish voice), processed and encoded as Ogg Vorbis. No recordings
 of a third-party speaker are included.
+
+traffic-voices/*.mp3: nine original Turkish traffic barks, synthesized offline
+with eSpeak NG 1.52.0 using its Turkish voice and bundled m3/f2/m4 variants.
+https://github.com/espeak-ng/espeak-ng
+Mono MP3; no third-party speech recordings or live synthesis service.

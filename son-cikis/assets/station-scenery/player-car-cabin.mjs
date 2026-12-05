@@ -1,3 +1,41 @@
+import {RED_CAR_CABIN_SEATS} from '../../player-car.mjs?v=cockpit2';
+
+export function isCabinBeltCap(vertices){
+  return vertices.length===3&&vertices.every(({x,y,z,swatch})=>
+    Math.abs(x)<.865&&Math.abs(y-.96)<.0008&&z>=-1.451&&z<=.921&&swatch===4
+  );
+}
+
+export function isCabinBodyCap(vertices){
+  // Poly Molly's solid body also has painted cross-sections front and rear
+  // of the door seam. Do not remove any triangle on the exterior side skin.
+  if(vertices.length!==3||!vertices.some(v=>v.x<-.80)||!vertices.some(v=>v.x>.80))return false;
+  const near=(value,target)=>Math.abs(value-target)<.0008;
+  const has=(axis,value)=>vertices.some(v=>near(v[axis],value));
+  // Below the rear belt cap are more full-width bulkheads at knee height.
+  // These never form the side skin, wheels, apron, hood or trunk lid.
+  if(vertices.every(v=>(v.swatch===4||v.swatch===8)&&Math.abs(v.x)>.90&&v.z>=-1.536&&v.z<=-.919&&v.y<=.771))return true;
+  if(!vertices.every(v=>v.swatch===3))return false;
+  if(vertices.every(v=>near(v.y,.768))&&has('z',-.96)&&has('z',-.095))return true;
+  if(vertices.every(v=>near(v.y,.76))&&has('z',-1.453)&&has('z',-.093))return true;
+  if((vertices.every(v=>near(v.z,-.96))||vertices.every(v=>near(v.z,-.095)))&&vertices.some(v=>near(v.y,.768)))return true;
+  if(vertices.every(v=>near(v.y,.968))&&has('z',.90)&&has('z',-.095))return true;
+  if(vertices.every(v=>near(v.y,.970))&&has('z',-1.453)&&has('z',-.093))return true;
+  return vertices.every(v=>near(v.z,-.095)||near(v.z,-.093))&&vertices.some(v=>v.y>=.968-.0008);
+}
+
+function openPlayerBody(mesh){
+  const g=mesh.geometry,uv=g?.attributes.uv,p=g?.attributes.position;
+  if(!g?.index||!uv||!p)return;
+  const keep=[];
+  for(let i=0;i<g.index.count;i+=3){
+    const f=[g.index.getX(i),g.index.getX(i+1),g.index.getX(i+2)];
+    if(!isCabinBodyCap(f.map(v=>({x:p.getX(v),y:p.getY(v),z:p.getZ(v),swatch:Math.floor(uv.getX(v)*32)}))))keep.push(...f);
+  }
+  if(keep.length===g.index.count)return;
+  const opened=g.clone();opened.setIndex(keep);opened.clearGroups();mesh.geometry=opened;
+}
+
 // Poly Molly paints its glazing into a shared palette texture. Split only
 // those triangles without changing the original chassis, roof or trim.
 function separateGlass(T,mesh,category,sides){
@@ -7,7 +45,14 @@ function separateGlass(T,mesh,category,sides){
   for(let i=0;i<g.index.count;i+=3){
     const f=[g.index.getX(i),g.index.getX(i+1),g.index.getX(i+2)];
     const glazed=f.every(v=>[10,11].includes(Math.floor(uv.getX(v)*32)));
-    if(!glazed){fixed.push(...f);continue;}
+    if(!glazed){
+      // The authored exterior-only sedan caps the entire cabin at belt height
+      // with four triangles. Remove just that cap to open the real footwells.
+      if(category==='cabin'&&isCabinBeltCap(f.map(v=>({
+        x:p.getX(v),y:p.getY(v),z:p.getZ(v),swatch:Math.floor(uv.getX(v)*32)
+      }))))continue;
+      fixed.push(...f);continue;
+    }
     if(category==='door'){roll.push(...f);continue;}
     const x=f.reduce((s,v)=>s+p.getX(v),0)/3,z=f.reduce((s,v)=>s+p.getZ(v),0)/3;
     // Mirrors stay fixed on the A pillar; only real side glass lowers.
@@ -32,10 +77,136 @@ function separateGlass(T,mesh,category,sides){
   return true;
 }
 
-export function buildPlayerCarCabin(T,owner,hasModel){
+// Interior trim is mostly small low-poly fittings. Batch identical
+// materials and primitive shapes so it does not become dozens of mobile draws.
+function batchCabinTrim(T,cockpit,controls){
+  const sets=new Map(), transform=new T.Matrix4(), scale=new T.Vector3();
+  for(const mesh of [...cockpit.children]){
+    if(!mesh.isMesh||mesh.material.transparent||mesh.children.length||controls.includes(mesh))continue;
+    const type=mesh.geometry.type;
+    if(type!=='BoxGeometry'&&type!=='CylinderGeometry')continue;
+    const key=type+mesh.material.uuid;
+    if(!sets.has(key))sets.set(key,[]);
+    sets.get(key).push(mesh);
+  }
+  for(const meshes of sets.values()){
+    if(meshes.length<3)continue;
+    const isBox=meshes[0].geometry.type==='BoxGeometry';
+    const unit=isBox?new T.BoxGeometry(1,1,1):new T.CylinderGeometry(1,1,1,10);
+    const batch=new T.InstancedMesh(unit,meshes[0].material,meshes.length);
+    batch.name='Batched cabin trim';
+    batch.userData.fittings=meshes.map(mesh=>mesh.name);
+    for(const [i,mesh] of meshes.entries()){
+      const p=mesh.geometry.parameters;
+      if(isBox)scale.set(p.width,p.height,p.depth);else scale.set(p.radiusTop,p.height,p.radiusTop);
+      transform.compose(mesh.position,mesh.quaternion,scale);
+      batch.setMatrixAt(i,transform);
+      cockpit.remove(mesh);mesh.geometry.dispose();
+    }
+    cockpit.add(batch);
+  }
+}
+
+const carBoneKey=name=>String(name||'').toLowerCase().replace(/^mixamorig:?/,'').replace(/[^a-z0-9]/g,'');
+
+function aimCabinSegment(T,bone,child,target){
+  const pivot=bone.getWorldPosition(new T.Vector3());
+  const from=child.getWorldPosition(new T.Vector3()).sub(pivot);
+  const toward=target.clone().sub(pivot);
+  if(from.lengthSq()<1e-8||toward.lengthSq()<1e-8)return;
+  const world=new T.Quaternion().setFromUnitVectors(from.normalize(),toward.normalize())
+    .multiply(bone.getWorldQuaternion(new T.Quaternion()));
+  bone.quaternion.copy(bone.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(world));
+  bone.updateWorldMatrix(true,true);
+}
+
+function solveCabinChain(T,upper,lower,tip,target,bend){
+  if(!upper||!lower||!tip)return;
+  const a=upper.getWorldPosition(new T.Vector3());
+  const b=lower.getWorldPosition(new T.Vector3());
+  const c=tip.getWorldPosition(new T.Vector3());
+  const u=a.distanceTo(b),l=b.distanceTo(c),direction=target.clone().sub(a);
+  if(direction.lengthSq()<1e-8||Math.min(u,l)<.01)return;
+  const d=T.MathUtils.clamp(direction.length(),Math.abs(u-l)+.006,u+l-.003);
+  direction.normalize();
+  const pole=bend.clone().addScaledVector(direction,-bend.dot(direction)).normalize();
+  const reach=(u*u+d*d-l*l)/(2*d);
+  const joint=a.clone().addScaledVector(direction,reach)
+    .addScaledVector(pole,Math.sqrt(Math.max(0,u*u-reach*reach)));
+  aimCabinSegment(T,upper,lower,joint);
+  aimCabinSegment(T,lower,tip,a.clone().addScaledVector(direction,d));
+}
+
+export function fitCarAvatar(T,asset,cloneResult,anchor,driver){
+  const avatar=cloneResult?.object;
+  const clip=asset?.animations?.find(a=>a.name.toLowerCase()==='sit');
+  if(!avatar||!clip)return null;
+  const bones={},heads=[],skinMeshes=[];
+  avatar.traverse(node=>{
+    if(node.isBone)bones[carBoneKey(node.name)]=node;
+    if(node.isMesh&&/^(head|neck|hair|cap|hat|face|eye)/i.test(node.name||''))heads.push(node);
+    if(node.isSkinnedMesh)skinMeshes.push(node);
+  });
+  const {head,leftupleg,rightupleg}=bones;
+  if(!head||!leftupleg||!rightupleg)return null;
+  avatar.rotation.set(0,0,0);avatar.position.set(0,0,0);avatar.scale.setScalar(1);
+  const mixer=new T.AnimationMixer(avatar);
+  mixer.clipAction(clip).play();mixer.setTime(clip.duration*.54);
+  avatar.updateMatrixWorld(true);
+  const thighs=leftupleg.getWorldPosition(new T.Vector3()).lerp(rightupleg.getWorldPosition(new T.Vector3()),.5);
+  const headCenter=head.getWorldPosition(new T.Vector3());
+  const headBounds=new T.Box3();
+  for(const mesh of heads)if(!/^neck/i.test(mesh.name))headBounds.union(new T.Box3().setFromObject(mesh,true));
+  const headTop=Number.isFinite(headBounds.max.y)?headBounds.max.y:headCenter.y+.17;
+  const baseY=anchor.cushionY+.049;
+  const scale=T.MathUtils.clamp(Math.min(
+    (anchor.eyeY+.015-baseY)/Math.max(.28,headCenter.y-thighs.y),
+    (1.353-baseY)/Math.max(.35,headTop-thighs.y)
+  ),.43,.94);
+  avatar.scale.setScalar(scale);
+  const hipZ=driver?.062:.010;
+  avatar.position.set(-thighs.x*scale,baseY-thighs.y*scale,hipZ-thighs.z*scale);
+  avatar.updateMatrixWorld(true);
+  const arms=new Map();
+  for(const side of [-1,1]){
+    const prefix=side===1?'left':'right';
+    const upper=bones[prefix+'upleg'],lower=bones[prefix+'leg'],foot=bones[prefix+'foot'];
+    if(upper&&lower&&foot){
+      const soleOrientation=foot.getWorldQuaternion(new T.Quaternion());
+      const footTag=side===1?'L':'R';
+      const sole=new T.Box3();
+      for(const name of ['foot_'+footTag,'toe_'+footTag]){
+        const mesh=avatar.getObjectByName(name);
+        if(mesh)sole.union(new T.Box3().setFromObject(mesh,true));
+      }
+      const restingAnkle=foot.getWorldPosition(new T.Vector3());
+      const soleDepth=Number.isFinite(sole.min.y)?Math.max(.025,restingAnkle.y-sole.min.y):.056;
+      const ankle=new T.Vector3(side*.094,(anchor.z>-.5?.534:.522)+soleDepth,driver?.303:.258);
+      solveCabinChain(T,upper,lower,foot,ankle,new T.Vector3(0,.14,1));
+      foot.quaternion.copy(foot.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(soleOrientation));
+      foot.updateWorldMatrix(true,true);
+    }
+    const arm=bones[prefix+'arm'],fore=bones[prefix+'forearm'],hand=bones[prefix+'hand'];
+    if(arm&&fore&&hand)arms.set(side,{arm,fore,hand,baseArm:arm.quaternion.clone(),baseFore:fore.quaternion.clone(),baseHand:hand.quaternion.clone()});
+  }
+  for(const mesh of skinMeshes){
+    mesh.computeBoundingSphere();
+    // Seat animation sweeps a hand from rim to console; let that remain
+    // visible at the camera edge without disabling normal frustum culling.
+    if(/arm|hand/i.test(mesh.name)&&mesh.boundingSphere)mesh.boundingSphere.radius+=.26;
+  }
+  return {avatar,heads,arms,dispose(){
+    mixer.stopAllAction();mixer.uncacheRoot(avatar);avatar.removeFromParent();
+    for(const skeleton of new Set(skinMeshes.map(mesh=>mesh.skeleton)))skeleton.dispose();
+    cloneResult.dispose?.();
+  }};
+}
+
+export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
   const sidePanes=[];
   let usedAuthoredGlass=false;
   if(hasModel){
+    const body=owner.getObjectByName('body');if(body?.isMesh)openPlayerBody(body);
     // Traverse a snapshot: it avoids splitting the newly added child meshes.
     const toSplit=[];
     owner.traverse(o=>{
@@ -46,86 +217,145 @@ export function buildPlayerCarCabin(T,owner,hasModel){
   }
   const cockpit=new T.Group();cockpit.name='Red car driving cockpit';owner.add(cockpit);
   const tone=color=>new T.MeshStandardMaterial({color,roughness:.87,flatShading:true});
-  const dash=tone(0x282e30),seat=tone(0x413236),trim=tone(0x68646a),frame=tone(0x8a332d);
-  const dial=new T.MeshBasicMaterial({color:0xe6c28d}),dark=tone(0x202226);
+  const dash=tone(0x2e393d),charcoal=tone(0x232629),seat=tone(0x4b3e37),seatInset=tone(0x67564b);
+  const trim=tone(0x53565a),frame=tone(0x8a332d),rubber=tone(0x252424),metal=tone(0x9a9c98);
+  const ink=new T.MeshBasicMaterial({color:0xdaad75}),red=new T.MeshBasicMaterial({color:0xe06750});
   const box=(root,name,pos,size,material)=>{
     const m=new T.Mesh(new T.BoxGeometry(...size),material);m.name=name;m.position.set(...pos);root.add(m);return m;
   };
+  const cylinder=(root,name,pos,radius,length,material,rotate=true)=>{
+    const m=new T.Mesh(new T.CylinderGeometry(radius,radius,length,10),material);
+    m.name=name;m.position.set(...pos);if(rotate)m.rotation.x=Math.PI/2;root.add(m);return m;
+  };
   if(!usedAuthoredGlass){
     const roof=owner.getObjectByName('Opaque car cabin fallback');
+    const solid=owner.getObjectByName('Solid car body fallback');
     if(roof)roof.visible=false;
+    if(solid)solid.visible=false;
+    box(cockpit,'Chassis floor shell',[0,.44,0],[1.83,.27,4.39],frame);
+    box(cockpit,'Bonnet shell',[0,.76,1.53],[1.83,.44,1.34],frame);
+    box(cockpit,'Trunk shell',[0,.76,-1.81],[1.83,.42,.78],frame);
     box(cockpit,'Roof',[0,1.44,-.22],[1.56,.065,1.68],frame);
     const clear=new T.MeshBasicMaterial({color:0x97c5c5,transparent:true,opacity:.09,side:T.DoubleSide,depthWrite:false});
-    const pane=box(cockpit,'Clear windshield',[0,1.18,.76],[1.52,.48,.025],clear);
-    pane.rotation.x=.38;
-    for(const x of [-.75,.75]){
-      for(const z of [-1.02,.63]){
+    const pane=box(cockpit,'Clear windshield',[0,1.197,.64],[1.52,.52,.018],clear);
+    pane.rotation.x=-.60;
+    box(cockpit,'Rear windshield',[0,1.186,-1.18],[1.49,.55,.018],clear).rotation.x=.33;
+    for(const x of [-.755,.755]){
+      box(cockpit,'Metal outer sill',[x,.75,-.23],[.20,.40,2.01],frame);
+      for(const z of [-1.02,-.12,.63]){
         const pillar=box(cockpit,'Window pillar',[x,1.17,z],[.055,.59,.068],frame);
-        pillar.rotation.x=z>0?.35:-.20;
+        pillar.rotation.x=z>.3?-.49:z<-.3?.32:0;
       }
       const side=box(cockpit,'Roll-down red car window',[x,1.17,-.18],[.021,.48,1.55],clear);
       side.material=clear.clone();side.material.opacity=.25;sidePanes.push({mesh:side,y:side.position.y});
     }
   }
-  box(cockpit,'Dashboard top',[0,1.014,.74],[1.52,.092,.37],dash);
-  box(cockpit,'Lower dashboard',[0,.973,.67],[1.39,.10,.25],dash);
-  box(cockpit,'Instrument cluster cowling',[.43,1.077,.63],[.39,.13,.19],dark).rotation.x=-.14;
-  for(const x of [.34,.52]){
-    const speedMark=new T.Mesh(new T.CircleGeometry(.052,12),dial);
-    speedMark.name='Visible gauge backlight';speedMark.rotation.y=Math.PI;
-    speedMark.position.set(x,1.094,.529);cockpit.add(speedMark);
-    box(cockpit,'Gauge needle',[x+.008,1.103,.527],[.010,.047,.007],dark).rotation.z=-.43;
+  const floorY=.515, dashZ=.762;
+  box(cockpit,'Recessed carpet floor',[0,floorY-.028,-.22],[1.68,.056,2.12],charcoal);
+  box(cockpit,'Footwell firewall',[0,.708,.825],[1.68,.391,.15],dash);
+  box(cockpit,'Rear parcel shelf',[0,.942,-1.354],[1.54,.068,.30],dash);
+  for(const x of [-.445,.445])
+    box(cockpit,'Front footwell rubber mat',[x,floorY+.006,.33],[.45,.013,.47],rubber);
+  for(const x of [.40,.54]){
+    box(cockpit,'Driver pedal',[x,.646,.646],[.084,.107,.023],rubber).rotation.x=.38;
   }
-  box(cockpit,'Center console',[0,.98,.09],[.21,.095,.57],dash);
-  for(const [x,z] of [[-.44,-.25],[.44,-.25],[-.44,-1.0],[.44,-1.0]]){
-    box(cockpit,'Seat cushion',[x,.95,z+.13],[.40,.09,.35],seat);
-    box(cockpit,'Seat back',[x,1.075,z-.105],[.38,.32,.086],seat).rotation.x=-.12;
-    box(cockpit,'Headrest',[x,1.277,z-.12],[.23,.11,.087],seat);
+  box(cockpit,'Windshield base cowl',[0,.983,.903],[1.64,.039,.160],dash);
+  box(cockpit,'Dashboard upper pad',[0,1.018,dashZ],[1.70,.08,.282],dash).rotation.x=-.046;
+  box(cockpit,'Instrument fascia',[0,.963,.718],[1.62,.117,.232],charcoal);
+  box(cockpit,'Dash trim strip',[0,.989,.593],[1.55,.017,.016],trim);
+  box(cockpit,'Glove compartment',[-.437,.926,.606],[.43,.087,.018],dash);
+  box(cockpit,'Glove compartment latch',[-.437,.942,.593],[.065,.013,.008],metal);
+  box(cockpit,'Instrument binnacle',[.445,1.062,.664],[.354,.119,.203],charcoal).rotation.x=-.082;
+  const gaugeNeedles=[];
+  for(const x of [.359,.53]){
+    cylinder(cockpit,'Gauge bezel',[x,1.067,.556],.058,.014,trim);
+    cylinder(cockpit,'Gauge inset',[x,1.067,.546],.051,.010,charcoal);
+    const pivot=new T.Group();pivot.name='Instrument needle pivot';pivot.position.set(x,1.067,.536);cockpit.add(pivot);
+    box(pivot,'Instrument needle',[0,.019,0],[.005,.039,.004],red);gaugeNeedles.push(pivot);
+    for(const t of [-1.9,-1.35,-.7,0,.7,1.35,1.9]){
+      const mark=box(cockpit,'Gauge tick',[x+Math.sin(t)*.043,1.067+Math.cos(t)*.043,.538],[.003,.007,.002],ink);
+      mark.rotation.z=-t;
+    }
   }
-  const steering=new T.Group();steering.name='Red car steering column';steering.position.set(.44,1.078,.441);
-  steering.rotation.x=-.30;cockpit.add(steering);
+  box(cockpit,'Center stack',[0,.888,.627],[.269,.25,.23],dash).rotation.x=-.17;
+  box(cockpit,'HVAC vents',[0,.987,.499],[.211,.037,.018],charcoal);
+  box(cockpit,'Vent divider',[0,.987,.487],[.015,.037,.010],trim);
+  box(cockpit,'Stereo face',[0,.931,.512],[.207,.035,.031],charcoal);
+  box(cockpit,'Stereo LCD',[-.023,.932,.494],[.098,.016,.005],ink);
+  for(const x of [-.072,0,.072])cylinder(cockpit,'Climate knob',[x,.869,.511],.018,.018,trim);
+  box(cockpit,'Center tunnel',[0,.658,-.125],[.245,.275,1.09],dash);
+  box(cockpit,'Console armrest',[0,.816,-.366],[.205,.058,.371],seat);
+  const gate=box(cockpit,'Console shift gate',[0,.803,.161],[.144,.024,.206],charcoal);
+  box(gate,'Selector slot',[0,.015,0],[.036,.006,.158],trim);
+  box(gate,'Gear indicator backlight',[-.049,.014,0],[.008,.004,.122],ink);
+  const shifterPivot=new T.Group();shifterPivot.name='Moving automatic gear lever';shifterPivot.position.set(0,.817,.161);cockpit.add(shifterPivot);
+  cylinder(shifterPivot,'Shift lever',[0,.034,0],.011,.068,metal,false);
+  const shifterGrip=box(shifterPivot,'Gear shift knob',[0,.073,0],[.050,.033,.038],charcoal);
+  const windowButton=box(cockpit,'Power window button',[.756,.937,.049],[.046,.017,.056],charcoal);
+  windowButton.rotation.z=.095;
+  for(const side of [-1,1]){
+    box(cockpit,'Interior door card',[side*.831,.795,-.269],[.089,.332,2.035],dash);
+    box(cockpit,'Padded door armrest',[side*.782,.907,-.192],[.121,.067,.535],trim);
+    box(cockpit,'Interior door release',[side*.778,.969,.342],[.048,.036,.105],metal);
+    box(cockpit,'Interior rear door release',[side*.778,.959,-.688],[.048,.035,.105],metal);
+  }
+  const mirror=new T.Group();mirror.position.set(0,1.305,.407);mirror.name='Interior rear-view mirror';cockpit.add(mirror);
+  box(mirror,'Mirror stem',[0,.023,.039],[.021,.078,.022],trim).rotation.x=-.4;
+  box(mirror,'Mirror frame',[0,0,0],[.205,.057,.026],charcoal);
+  box(mirror,'Mirror glass',[0,0,-.015],[.184,.041,.004],metal);
+  for(const {x,z,cushionY} of RED_CAR_CABIN_SEATS){
+    box(cockpit,'Seat rails',[x,.574,z+.015],[.316,.105,.37],charcoal);
+    box(cockpit,'Seat cushion',[x,cushionY-.042,z+.038],[.422,.084,.43],seat);
+    box(cockpit,'Seat cushion insert',[x,cushionY-.003,z+.046],[.259,.014,.353],seatInset);
+    for(const sx of [-.168,.168])
+      box(cockpit,'Seat bolster',[x+sx,cushionY+.017,z+.038],[.085,.044,.365],seat).rotation.z=-Math.sign(sx)*.15;
+    box(cockpit,'Seat back',[x,.948,z-.168],[.412,.465,.092],seat).rotation.x=-.23;
+    box(cockpit,'Seat back insert',[x,.955,z-.118],[.269,.382,.022],seatInset).rotation.x=-.23;
+    box(cockpit,'Seat headrest',[x,1.207,z-.225],[.238,.132,.103],seat);
+  }
+  const steering=new T.Group();steering.name='Red car steering column';steering.position.set(.445,1.034,.228);
+  steering.rotation.x=-.36;cockpit.add(steering);
+  cylinder(steering,'Steering column housing',[0,0,.101],.048,.20,charcoal);
   const wheel=new T.Group();wheel.name='Red car turning steering wheel';steering.add(wheel);
-  wheel.add(new T.Mesh(new T.TorusGeometry(.155,.023,6,18),dark));
-  for(const angle of [0,Math.PI*2/3,Math.PI*4/3]){
-    const spoke=box(wheel,'Steering spoke',[-Math.sin(angle)*.081,Math.cos(angle)*.081,0],[.036,.134,.023],trim);
+  wheel.add(new T.Mesh(new T.TorusGeometry(.159,.018,6,20),rubber));
+  for(const angle of [Math.PI/2,-Math.PI/2,Math.PI]){
+    const spoke=box(wheel,'Steering spoke',[-Math.sin(angle)*.095,Math.cos(angle)*.095,0],[.034,.139,.023],trim);
     spoke.rotation.z=angle;
   }
-  box(wheel,'Horn pad',[0,0,-.026],[.105,.071,.041],dark);
-  const shifterPivot=new T.Group();shifterPivot.name='Moving automatic gear lever';shifterPivot.position.set(.02,1.020,.116);cockpit.add(shifterPivot);
-  box(cockpit,'Gear selector gate',[.02,1.029,.11],[.125,.018,.22],trim);
-  box(shifterPivot,'Shift lever',[0,.064,0],[.026,.143,.026],dark);
-  const shifterGrip=box(shifterPivot,'Gear shift knob',[0,.132,0],[.082,.058,.073],dark);
-  const windowButton=box(cockpit,'Power window button',[.765,.991,.178],[.070,.025,.089],trim);
-  windowButton.rotation.z=.12;
-  const seatCenters=[[.44,.008],[-.44,.008],[.44,-.72],[-.44,-.72]];
+  box(wheel,'Horn pad',[0,0,-.017],[.115,.083,.042],charcoal);
+  batchCabinTrim(T,cockpit,[windowButton]);
   const skin=tone(0xba896e),pants=tone(0x34353c),hair=tone(0x342826);
-  function createOccupant(i){
-    const [x,z]=seatCenters[i],seatGroup=new T.Group(),body=new T.Group();
+  function createOccupant(i,anchor){
+    const {x,z,cushionY,eyeY}=anchor;
+    const seatGroup=new T.Group(),body=new T.Group(),face=new T.Group();
     seatGroup.name='Seated red car player '+(i+1);body.name='Seated body '+(i+1);
-    seatGroup.position.set(x,0,z);cockpit.add(seatGroup);seatGroup.add(body);
+    seatGroup.position.set(x,0,z);cockpit.add(seatGroup);seatGroup.add(body,face);
     const shirt=tone(0x935e40);
-    box(body,'Seated torso',[0,1.085,-.142],[.31,.305,.217],shirt).rotation.x=-.16;
-    box(body,'Seated hips',[0,.986,-.081],[.30,.12,.21],pants);
-    for(const sx of [-.087,.087]){
-      box(body,'Bent leg',[sx,.957,.08],[.125,.104,.265],pants);
+    box(face,'Seated torso',[0,.932,-.027],[.324,.287,.172],shirt).rotation.x=-.15;
+    box(body,'Seated hips',[0,cushionY+.053,-.043],[.292,.093,.189],pants);
+    for(const sx of [-.083,.083]){
+      box(body,'Seated thigh',[sx,cushionY+.050,.113],[.134,.096,.291],pants).rotation.x=.094;
+      box(body,'Seated lower leg',[sx,.653,.248],[.112,.262,.099],pants).rotation.x=-.12;
+      box(body,'Seated shoe',[sx,.550,.306],[.116,.060,.192],charcoal);
     }
-    const head=new T.Mesh(new T.IcosahedronGeometry(.113,1),skin);
-    head.scale.set(.84,1.12,.89);head.position.set(0,1.294,-.123);body.add(head);
-    const cap=new T.Mesh(new T.IcosahedronGeometry(.113,0),hair);
-    cap.scale.set(.95,.48,.90);cap.position.set(0,1.358,-.146);body.add(cap);
+    const head=new T.Mesh(new T.IcosahedronGeometry(.107,1),skin);
+    head.name='Seated head';head.scale.set(.88,1.18,.91);head.position.set(0,eyeY-.032,-.014);face.add(head);
+    box(face,'Seated neck',[0,eyeY-.135,-.017],[.098,.089,.093],skin);
+    const cap=new T.Mesh(new T.IcosahedronGeometry(.109,0),hair);
+    cap.name='Seated hair';cap.scale.set(.94,.48,.91);cap.position.set(0,eyeY+.042,-.039);face.add(cap);
     const arms=[];
     for(const side of [-1,1]){
       const upper=box(seatGroup,'Bent sleeve',[0,0,0],[.080,1,.076],shirt);
-      const fore=box(seatGroup,'Bent forearm',[0,0,0],[.071,1,.066],shirt);
-      const palm=box(seatGroup,'Player hand',[0,0,0],[.063,.045,.077],skin);
-      const finger=box(seatGroup,'Finger contacting cabin control',[0,0,0],[.018,.021,.053],skin);
+      const fore=box(seatGroup,'Bent forearm',[0,0,0],[.067,1,.060],shirt);
+      const palm=box(seatGroup,'Player hand',[0,0,0],[.061,.042,.074],skin);
+      const finger=box(seatGroup,'Finger contacting cabin control',[0,0,0],[.017,.018,.049],skin);
       finger.visible=false;
       arms.push({side,upper,fore,palm,finger});
     }
     seatGroup.visible=false;
-    return {seatGroup,body,shirt,arms,id:null};
+    return {seatGroup,body,face,shirt,arms,id:null,model:null,color:null,rig:null};
   }
-  const riders=seatCenters.map((_,i)=>createOccupant(i));
+  const riders=RED_CAR_CABIN_SEATS.map((anchor,i)=>createOccupant(i,anchor));
   const up=new T.Vector3(0,1,0),line=new T.Vector3(),contact=new T.Vector3(),point=new T.Vector3();
   function orientSegment(mesh,a,b){
     line.copy(b).sub(a);mesh.position.copy(a).lerp(b,.5);
@@ -153,39 +383,69 @@ export function buildPlayerCarCabin(T,owner,hasModel){
       for(const {mesh,y} of sidePanes){
         mesh.position.y=y-.57*glassOpen;mesh.visible=glassOpen<.94;
       }
-      windowButton.position.y=.991-.011*windowHand;
+      windowButton.position.y=.937-.006*windowHand;
       wheel.rotation.z=Math.max(-1,Math.min(1,pose.steering||0))*1.18;
+      gaugeNeedles[0].rotation.z=1.88-3.76*Math.min(Math.abs(pose.speed||0)/19,1);
+      gaugeNeedles[1].rotation.z=1.56-3.10*Math.min(Math.abs(pose.speed||0)/17+.10,1);
       if(shiftAge>=.17)lever+=((gearStops[pose.gear]??-.20)-lever)*(1-Math.exp(-step*15));
       shifterPivot.rotation.x=lever;
       seatIds=seats||[];
       for(const [i,r] of riders.entries()){
         const id=seatIds[i];
-        if(!id){r.seatGroup.visible=false;r.id=null;continue;}
-        r.seatGroup.visible=true;r.body.visible=i!==viewer;
-        const visual=visualFor(id);
-        const color=visual?.outfitColor;
-        if(typeof color==='string'&&/^#[a-f0-9]{6}$/i.test(color))r.shirt.color.set(color);
+        if(!id){
+          r.seatGroup.visible=false;r.id=null;r.model=null;r.rig?.dispose();r.rig=null;continue;
+        }
+        r.seatGroup.visible=true;
+        const visual=visualFor(id), color=visual?.outfitColor;
+        const model=visual?.model??null;
+        if(id!==r.id||model!==r.model||color!==r.color){
+          r.rig?.dispose();r.rig=null;r.model=model;r.color=color;
+          if(model&&clonePlayerCarOccupant){
+            const cloned=clonePlayerCarOccupant(model,color);
+            r.rig=fitCarAvatar(T,model,cloned,RED_CAR_CABIN_SEATS[i],i===0);
+            if(r.rig)r.seatGroup.add(r.rig.avatar);
+            else cloned?.dispose?.();
+          }
+        }
+        r.face.visible=!r.rig&&i!==viewer;r.body.visible=!r.rig;
+        if(r.rig)for(const node of r.rig.heads)node.visible=i!==viewer;
+        if(!r.rig&&typeof color==='string'&&/^#[a-f0-9]{6}$/i.test(color))r.shirt.color.set(color);
         else if(r.id!==id)r.shirt.color.setHex(0x935e40);
         r.id=id;
         for(const a of r.arms){
           const side=a.side,driver=i===0;
-          const shoulder=new T.Vector3(side*.133,1.185,-.11);
-          const elbow=new T.Vector3(side*.172,1.053,.039);
-          const wrist=new T.Vector3(side*.123,.991,.117);
+          const outfitArm=r.rig?.arms.get(side);
+          a.upper.visible=a.fore.visible=a.palm.visible=!r.rig;
+          a.finger.visible=false;
+          if(r.rig&&!driver)continue;
+          const shoulder=new T.Vector3(side*.137,1.019,-.035);
+          const elbow=new T.Vector3(side*.187,.843,.054);
+          const wrist=new T.Vector3(side*.125,.811,.192);
           let finger=0;
           if(driver){
-            wheel.localToWorld(contact.set(side*.128,.062,-.026));
+            wheel.localToWorld(contact.set(side*.151,.051,-.014));
             wrist.copy(r.seatGroup.worldToLocal(contact));
-            elbow.set(side*.173,1.038,.113);
+            elbow.set(side*.211,.866,.183);
             const bend=side===1?windowHand:gearHand;
             if(bend>.001){
               const target=side===1?windowButton:shifterGrip;
               toSeat(target,r.seatGroup,point);
-              point.y+=side===1?.041:.019;point.z-=side===1?.040:.019;
+              point.y+=side===1?.027:.019;point.z-=side===1?.045:.031;
               wrist.lerp(point,bend);
-              elbow.lerp(new T.Vector3(side*(side===1?.22:.20),1.035,.051),bend);
+              elbow.lerp(new T.Vector3(side*(side===1?.233:.182),.860,.172),bend);
               if(side===1)finger=windowHand;
             }
+          }
+          if(r.rig){
+            if(outfitArm){
+              const {arm,fore,hand,baseArm,baseFore,baseHand}=outfitArm;
+              arm.quaternion.copy(baseArm);fore.quaternion.copy(baseFore);hand.quaternion.copy(baseHand);
+              arm.updateWorldMatrix(true,true);
+              const wristWorld=r.seatGroup.localToWorld(wrist.clone());
+              const bendWorld=new T.Vector3(side,-.85,.38).applyQuaternion(r.seatGroup.getWorldQuaternion(new T.Quaternion()));
+              solveCabinChain(T,arm,fore,hand,wristWorld,bendWorld);
+            }
+            continue;
           }
           orientSegment(a.upper,shoulder,elbow);orientSegment(a.fore,elbow,wrist);
           a.palm.position.copy(wrist);

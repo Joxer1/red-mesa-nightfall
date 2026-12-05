@@ -151,6 +151,22 @@ export function homeActivityFrame(key,elapsed){
     flush:key==='toilet'?clamp((t-.61)/.26,0,1):0,
   };
 }
+// Scaled Kenney glass has its open rim at +Y; the near edge (+Z) is
+// on the drinker's side when viewed in camera or actor-local space.
+export const HOME_GLASS_RIM=Object.freeze({x:0,y:.105,z:.051});
+export function homeCupSipPose(rest,mouth,amount){
+  const sip=clamp(Number.isFinite(amount)?amount:0,0,1);
+  const angle=.82*sip,cos=Math.cos(angle),sin=Math.sin(angle);
+  const rotate=({x,y,z})=>({x,y:y*cos-z*sin,z:y*sin+z*cos});
+  const lip=rotate(HOME_GLASS_RIM);
+  const center={
+    x:rest.x+(mouth.x-lip.x-rest.x)*sip,
+    y:rest.y+(mouth.y-lip.y-rest.y)*sip,
+    z:rest.z+(mouth.z-lip.z-rest.z)*sip
+  };
+  const hand=rotate({x:.054,y:-.032,z:.029});
+  return {angle,center,wrist:{x:center.x+hand.x,y:center.y+hand.y,z:center.z+hand.z}};
+}
 // Network only the interaction and its elapsed time; every client samples the
 // same furniture locators and animation curves. No remote camera or needs.
 export function sanitizeHomeActivity(raw,position,stations){
@@ -298,8 +314,9 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   }
   function houseDoorControl(){
     if(!houseModel)return null;
-    return {position:doorPosition,open:!doorClosed,
+    return {position:doorPosition,open:!doorClosed,normal:{x:0,z:1},
       handle:side=>doorPivot.localToWorld(new THREE.Vector3(DOOR_WIDTH-.20,1.02,.108*side)),
+      insideAt:position=>position.z<doorPosition.z,
       sideAt:position=>position.z>=doorPosition.z?1:-1,
       blocksClosing:position=>Math.abs(position.x-doorPosition.x)<DOOR_WIDTH*.66&&Math.abs(position.z-doorPosition.z)<.54};
   }
@@ -675,7 +692,11 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       const grasp=reach.clone().add(new THREE.Vector3(.059,-.067,.029));
       const fetch=rangeLift(f.t,.055,.19,.85,.98);
       right.lerp(grasp,fetch);
-      right.lerp(mouth.clone().add(new THREE.Vector3(.086,-.058,-.022)),f.mouth);
+      const cup=key==='drink'?homeCupSipPose(
+        right.clone().add(new THREE.Vector3(-.054,.032,-.029)),
+        new THREE.Vector3(.014,-.151,-.238),f.mouth):null;
+      if(cup)right.set(cup.wrist.x,cup.wrist.y,cup.wrist.z);
+      else right.lerp(mouth.clone().add(new THREE.Vector3(.086,-.058,-.022)),f.mouth);
       palmGrip=f.grip;
       if(object&&f.grip>.62&&!heldHouseProp){
         heldHouseProp=object.clone(true);
@@ -687,10 +708,11 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         const biteScale=key==='eat'?(f.t>.72?.42:f.t>.44?.72:1):1;
         const scale=object.scale.clone().multiplyScalar(biteScale);
         heldHouseProp.scale.copy(scale);
-        heldHouseProp.rotation.set(key==='drink'?-.90*f.mouth:.29*f.mouth,key==='eat'?-.28:0,.12);
+        heldHouseProp.rotation.set(cup?cup.angle:.29*f.mouth,cup?0:-.28,cup?0:.12);
         const rawCentre=bounds.getCenter(new THREE.Vector3()).sub(object.position).divide(object.scale);
-        heldHouseProp.position.copy(right).add(new THREE.Vector3(-.054,.061,-.043))
-          .sub(rawCentre.multiply(scale).applyEuler(heldHouseProp.rotation));
+        if(cup)heldHouseProp.position.set(cup.center.x,cup.center.y,cup.center.z);
+        else heldHouseProp.position.copy(right).add(new THREE.Vector3(-.054,.061,-.043));
+        heldHouseProp.position.sub(rawCentre.multiply(scale).applyEuler(heldHouseProp.rotation));
         if(key==='eat'&&f.t>.80)heldHouseProp.visible=false;
         if(key==='drink'&&f.t>.84){
           heldHouseProp.visible=false;

@@ -18,7 +18,7 @@
 </script>
 <link rel="stylesheet" href="./assets/station-scenery/room-chat.css?v=1">
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08090b;color:#e8dfce;font-family:Consolas,monospace}canvas{display:block}#overlay{position:fixed;z-index:1;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 35%,#050607b8 100%)}#title{position:fixed;z-index:2;top:20px;left:24px;letter-spacing:4px;font-size:18px;color:#c6a16d;text-shadow:0 2px 8px #000}#hud{position:fixed;z-index:2;left:24px;bottom:22px;font-size:12px;line-height:1.8;color:#ddd2be;text-shadow:0 2px 5px #000}#prompt{position:fixed;z-index:2;bottom:22%;left:50%;transform:translateX(-50%);font-size:14px;background:#090b0ddd;border:1px solid #8c6a42;padding:10px 16px;display:none}#cross{position:fixed;z-index:2;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#e8dfceaa;box-shadow:0 0 4px #000;transform:translate(-50%,-50%)}#start{position:fixed;inset:0;background:linear-gradient(#07090bd9,#07090bf2),radial-gradient(ellipse at 50% 60%,#49331e,#08090b 65%);display:grid;place-items:center;pointer-events:auto;z-index:5}#panel{width:min(560px,90vw);border:1px solid #80613d;background:#0b0d0eeF;padding:34px;box-shadow:0 20px 80px #000;text-align:center}h1{font-size:clamp(30px,7vw,54px);letter-spacing:7px;color:#c18b55;margin:0 0 8px}#sub{letter-spacing:4px;color:#9b8a72;font-size:12px;margin-bottom:26px}p{color:#c6bba9;line-height:1.6;font-size:13px}button{pointer-events:auto;border:1px solid #a57a4c;background:#8b4d2d;color:#fff1df;padding:13px 26px;font:inherit;letter-spacing:2px;cursor:pointer;margin-top:15px}button:hover{background:#a65c35}#note{font-size:11px;color:#817766;margin-top:18px}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08090b;color:#e8dfce;font-family:Consolas,monospace}canvas{display:block}#overlay{position:fixed;z-index:1;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 35%,#050607b8 100%)}#title{position:fixed;z-index:2;top:20px;left:24px;letter-spacing:4px;font-size:18px;color:#c6a16d;text-shadow:0 2px 8px #000}#prompt,#red-car-instruments{position:fixed;z-index:2;pointer-events:none;left:50%;transform:translateX(-50%);width:max-content;max-width:min(360px,70vw);color:#fff1db;text-align:center;text-shadow:0 1px 3px #000,0 1px 5px #000;font:600 12px/1.3 system-ui,sans-serif}#prompt{bottom:max(34px,calc(env(safe-area-inset-bottom) + 20px));overflow-wrap:anywhere}#red-car-instruments{bottom:max(12px,calc(env(safe-area-inset-bottom) + 8px));font-variant-numeric:tabular-nums;white-space:nowrap}#prompt[hidden],#red-car-instruments[hidden]{display:none}#cross,#title{pointer-events:none}#cross{position:fixed;z-index:2;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#e8dfceaa;box-shadow:0 0 4px #000;transform:translate(-50%,-50%)}#start{position:fixed;inset:0;background:linear-gradient(#07090bd9,#07090bf2),radial-gradient(ellipse at 50% 60%,#49331e,#08090b 65%);display:grid;place-items:center;pointer-events:auto;z-index:5}#panel{width:min(560px,90vw);border:1px solid #80613d;background:#0b0d0eeF;padding:34px;box-shadow:0 20px 80px #000;text-align:center}h1{font-size:clamp(30px,7vw,54px);letter-spacing:7px;color:#c18b55;margin:0 0 8px}#sub{letter-spacing:4px;color:#9b8a72;font-size:12px;margin-bottom:26px}p{color:#c6bba9;line-height:1.6;font-size:13px}button{pointer-events:auto;border:1px solid #a57a4c;background:#8b4d2d;color:#fff1df;padding:13px 26px;font:inherit;letter-spacing:2px;cursor:pointer;margin-top:15px}button:hover{background:#a65c35}#note{font-size:11px;color:#817766;margin-top:18px}
 
 
 #online-controls{margin-top:22px;padding-top:18px;border-top:1px solid #51412f}
@@ -63,9 +63,7 @@
 #mobile-actions{position:absolute;right:18px;bottom:max(24px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,64px);gap:10px;pointer-events:auto}
 #mobile-actions button{width:64px;height:58px;margin:0;padding:5px 3px;border-radius:12px;background:#141414d9;border:1px solid #b38a5a;color:#f2e2ca;font-size:10px;letter-spacing:1px;touch-action:none}
 #mobile-actions button:active,#mobile-actions button.pressed{background:#a45b34}
-#mobile-hint{position:absolute;left:50%;top:13px;transform:translateX(-50%);padding:7px 10px;background:#080a0dcc;border:1px solid #84634388;color:#ddc8a5;font-size:10px;white-space:nowrap;pointer-events:none}
 @media (pointer:coarse), (hover:none) and (max-width:900px){
-  #hud{display:none}
   #title{top:max(10px,env(safe-area-inset-top));left:12px;font-size:12px;letter-spacing:2px}
   #panel{max-height:94dvh;overflow:auto;padding:22px 18px}
   #sub{margin-bottom:14px}
@@ -93,7 +91,7 @@
 #shift-panel-hint{margin-top:10px;color:#9c907e;font-size:10px}
 @media(max-width:600px){#shift-panel{bottom:16%;padding:14px}#shift-panel h2{font-size:15px}#shift-panel-copy{font-size:12px}#shift-panel-actions button{padding:9px 10px;font-size:10px}}
 #drive-ui{display:none;position:fixed;inset:auto 0 0;z-index:9;padding:24px max(6vw,20px);background:linear-gradient(transparent,#08090bf5 35%);text-shadow:0 2px 4px #000}
-.driving #drive-ui{display:block}.driving :is(#game-hud-dock,#hud,#cross,#prompt,#mobile-controls,#touch-look-area){display:none!important}
+.driving #drive-ui{display:block}.driving :is(#game-hud-dock,#cross,#prompt,#red-car-instruments,#mobile-controls,#touch-look-area){display:none!important}
 #drive-dial{color:#ffcd83;letter-spacing:2px}#drive-caption{margin:.55em 0;color:#fff3de;font-size:clamp(13px,2vw,17px)}
 #drive-ui button{padding:8px 12px;margin:0 5px 0 0;font-size:11px}
 #fuel-status{color:#a9dfcf}
@@ -104,7 +102,7 @@
 #fuel-litres-form button{margin-top:0;}
 
 /* Game-only surfaces do not expose browser selection, drag ghosts or WebKit callouts. */
-:is(.game-render-surface,#touch-look-area,#mobile-controls,#shift-hud,#net-hud,#drive-ui,#shift-panel,#hud,#title,#prompt,#cross){
+:is(.game-render-surface,#touch-look-area,#mobile-controls,#shift-hud,#net-hud,#drive-ui,#shift-panel,#title,#prompt,#red-car-instruments,#cross){
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none
 }
 .mobile-game :is(.game-render-surface,#touch-look-area,#mobile-controls,#drive-ui){
@@ -148,11 +146,16 @@
 .flashlight-warning,.flashlight-daze{position:fixed;z-index:24;pointer-events:none;text-align:center;font:700 clamp(12px,2.3vw,17px)/1.25 system-ui,sans-serif}
 .flashlight-warning{transform:translate(-50%,-100%);color:#17170f;background:#ffe4a2;border:2px solid #2d2519;border-radius:8px;white-space:nowrap;padding:.36em .62em;box-shadow:0 3px 8px #0006}
 .flashlight-daze{inset:0;color:#fff2bd;padding-top:18vh;box-shadow:inset 0 0 14vmax #59300eaa;text-shadow:0 2px 5px #000}
+.monitor-open :is(#prompt,#cross,#title,#game-hud-dock){visibility:hidden}
+#start .menu-control-help{padding:0 9px;border:1px solid #e0b38736;border-radius:6px;color:var(--menu-ink);font-size:12px}
+#start .menu-control-help summary{cursor:pointer;padding:7px 0}
+#start .menu-control-help h3{margin:7px 0;font-size:12px;color:var(--menu-ink)}
+#start .menu-control-help dl{padding-bottom:8px}
 </style>
 <style id="mobile-game-style">
 /* Phone-only overrides. Keep the PC layout and controls independent. */
 .mobile-game body{overscroll-behavior:none}
-.mobile-game :is(#hud,#mobile-hint,#title,#overlay){display:none}
+.mobile-game :is(#title,#overlay){display:none}
 .mobile-game #cross{width:4px;height:4px;box-shadow:none}
 .mobile-game #start{padding:8px; padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
 .mobile-game #panel{width:min(520px,100%);max-height:100%;padding:14px;box-shadow:none;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
@@ -198,7 +201,7 @@
 .mobile-game :is(#shift-task,#fuel-status){margin:3px 0 0;overflow-wrap:anywhere}
 .mobile-game #fuel-status:empty{display:none}
 .mobile-game #room-code-display{font-size:12px;letter-spacing:1px}
-.mobile-game #prompt{bottom:max(16px,env(safe-area-inset-bottom));width:max-content;max-width:44vw;padding:4px 6px;font-size:11px;line-height:1.25;text-align:center;overflow-wrap:anywhere;pointer-events:none}
+.mobile-game :is(#prompt,#red-car-instruments){max-width:48vw;font-size:10px}
 .mobile-game #shift-panel{bottom:max(8px,env(safe-area-inset-bottom));width:min(540px,calc(100vw - 32px));max-height:75dvh;padding:10px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;box-shadow:none}
 .mobile-game #shift-panel h2{font-size:14px;margin-bottom:4px;letter-spacing:.5px}
 .mobile-game #shift-panel-copy{font-size:11px;line-height:1.35}
@@ -225,7 +228,7 @@
 #sleep-eyelids span{position:absolute;display:block;left:0;right:0;height:51%;background:#050405;will-change:transform}
 #sleep-eyelids span:first-child{top:0;transform:translateY(calc((-101%)*(1 - var(--eye-close))));box-shadow:0 8px 23px #050405aa}
 #sleep-eyelids span:last-child{bottom:0;transform:translateY(calc(101%*(1 - var(--eye-close))));box-shadow:0 -8px 23px #050405aa}
-.station-bus-riding :is(#cross,#hud,#mobile-joystick,#mobile-actions),.station-bed-sleeping :is(#cross,#hud,#mobile-joystick,#mobile-actions){display:none!important}
+.station-bus-riding :is(#cross,#mobile-joystick,#mobile-actions),.station-bed-sleeping :is(#cross,#mobile-joystick,#mobile-actions){display:none!important}
 </style><style id="game-menu-style">
 /* The menu is a lightweight 2D layer, independent of the match renderer. */
 #start{--menu-bg:#111416;--menu-ink:#fff2dc;--menu-muted:#bcb6ac;--menu-gold:#ffc477;--menu-line:#e0b38730;isolation:isolate;display:grid;place-items:center;overflow:hidden;background:#141518;color:var(--menu-ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -326,9 +329,9 @@
 }
 @media (prefers-reduced-motion:reduce){#start .menu-button{transition:none}}
 </style>
-</head><body><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="hud">WASD — HAREKET<br>FARE — ETRAFINA BAK<br>SHIFT — KOŞ<br>C / CTRL — ÇÖMEL (BASILI TUT)<br>E — ETKİLEŞİM<br>SOL TIK — BARKOD / POS<br>ESC — MENÜ</div><div id="prompt">[ E ] JENERATÖRÜ İNCELE</div><aside id="game-hud-dock" aria-label="Oyun bilgileri">
+</head><body><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="prompt" role="status" hidden></div><output id="red-car-instruments" aria-label="Araç göstergeleri" aria-live="off" hidden></output><aside id="game-hud-dock" aria-label="Oyun bilgileri">
   <div id="net-hud" class="net-hud-collapsed">
-    <button id="net-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="net-hud-content" aria-expanded="false" aria-label="Odayı göster" aria-keyshortcuts="J"><span class="hud-dock-icon" aria-hidden="true">▸</span> ODA <kbd aria-hidden="true">J</kbd></button>
+    <button id="net-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="net-hud-content" aria-expanded="false" aria-label="Odayı göster" aria-keyshortcuts="J"><span class="hud-dock-icon" aria-hidden="true">▸</span> ODA</button>
     <div id="net-hud-content">
       <div id="net-hud-line">Bağlantı hazırlanıyor...</div>
       <div>ODA: <span id="room-code-display">------</span></div>
@@ -337,13 +340,13 @@
     </div>
   </div>
   <div id="shift-hud" class="shift-hud-collapsed">
-    <button id="shift-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="shift-hud-content" aria-expanded="false" aria-label="Görevleri göster" aria-keyshortcuts="H"><span class="hud-dock-icon" aria-hidden="true">▸</span> GÖREV <kbd aria-hidden="true">H</kbd></button>
+    <button id="shift-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="shift-hud-content" aria-expanded="false" aria-label="Görevleri göster" aria-keyshortcuts="H"><span class="hud-dock-icon" aria-hidden="true">▸</span> GÖREV</button>
     <div id="shift-hud-content"><div id="shift-stats"><div class="shift-stat"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span id="shift-day">Gün 1</span><b id="shift-time">06:00</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Depo kutusu</span><b id="shift-boxes">3 kutu</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div></div><div id="fuel-status"></div><div id="shift-task">Görev: Rafları doldur</div></div>
   </div>
 </aside><div id="overlay"></div>
 <div id="drive-ui"><strong id="drive-dial"></strong><p id="drive-caption"></p>
-<button type="button" id="drive-radio">R · Frekansı değiştir</button><button type="button" id="drive-skip">Boşluk · Sahneyi geç</button></div>
-<div id="shift-panel"><h2 id="shift-panel-title">MÜŞTERİ</h2><div id="shift-panel-copy"></div><div id="shift-panel-actions"></div><div id="shift-panel-hint">Seçim yapmak için düğmelere tıkla veya klavyeyi kullan.</div></div>
+<button type="button" id="drive-radio">Frekansı değiştir</button><button type="button" id="drive-skip">Sahneyi geç</button></div>
+<div id="shift-panel"><h2 id="shift-panel-title">MÜŞTERİ</h2><div id="shift-panel-copy"></div><div id="shift-panel-actions"></div><div id="shift-panel-hint" hidden></div></div>
 
 <div id="touch-look-area" aria-label="Kamerayı döndürmek için sürükle"></div>
 <div id="mobile-orientation-guard" role="status" aria-live="polite">
@@ -355,7 +358,6 @@
   </div>
 </div>
 <div id="mobile-controls">
-  <div id="mobile-hint">SOL: YÜRÜ · SAĞ: BAK · ÇÖMEL: BASILI TUT</div>
   <div id="mobile-joystick" aria-label="Hareket joystick'i"><div id="joystick-thumb"></div></div>
   <div id="mobile-actions">
     <button id="mobile-flashlight" type="button">FENER</button>
@@ -465,8 +467,21 @@
           <select id="npc-voice-enabled" aria-describedby="npc-voice-note"><option value="on">Açık</option><option value="off">Kapalı</option></select>
           <span id="npc-voice-note">Kapatsan da konuşma yazıları görünür. Oyuncu sesli sohbeti, oda sohbetinden kapatılır.</span>
         </div>
-        <dl class="menu-controls menu-keyboard"><div><dt>Hareket</dt><dd>W, A, S, D</dd></div><div><dt>Etkileşim</dt><dd>E</dd></div><div><dt>Koş / eğil</dt><dd>Shift / Ctrl</dd></div><div><dt>Menü / kayıt</dt><dd>Esc / K</dd></div></dl>
-        <dl class="menu-controls menu-touch"><div><dt>Hareket</dt><dd>Sol joystick</dd></div><div><dt>Etrafa bak</dt><dd>Sağda sürükle</dd></div><div><dt>Etkileşim</dt><dd>Kullan</dd></div></dl>
+        <details id="menu-control-help" class="menu-control-help">
+          <summary>Nasıl kullanılır?</summary>
+          <div class="menu-keyboard">
+            <h3>Yaya ve iş</h3>
+            <dl class="menu-controls"><div><dt>Hareket / bakış</dt><dd>W A S D / Fare</dd></div><div><dt>Etkileşim / monitör ve barkod</dt><dd>E / Sol tık</dd></div><div><dt>Koş / eğil / koliyi bırak</dt><dd>Shift / Ctrl / Q</dd></div><div><dt>Fener / yumruk / NPC ile konuş</dt><dd>F / V / B</dd></div><div><dt>Menü / kayıt / görevler / oda / sohbet</dt><dd>Esc / K / H / J / T</dd></div></dl>
+            <h3>Araç kontrolleri</h3>
+            <dl class="menu-controls"><div><dt>Gaz ve yön / fren</dt><dd>W A S D veya yön tuşları / Boşluk</dd></div><div><dt>Bakış / kamera / cam</dt><dd>Fare / C / X</dd></div><div><dt>Far / korna / bin ve in</dt><dd>F / G / E</dd></div><div><dt>Açılışta radyo / sahneyi geç</dt><dd>R / Boşluk</dd></div></dl>
+          </div>
+          <div class="menu-touch">
+            <h3>Yaya ve iş</h3>
+            <dl class="menu-controls"><div><dt>Hareket / bakış</dt><dd>Sol joystick / Sürükle</dd></div><div><dt>Etkileşim / monitör ve barkod</dt><dd>Kullan / Dokun</dd></div><div><dt>Monitörden çık</dt><dd>Geri</dd></div></dl>
+            <h3>Araç kontrolleri</h3>
+            <dl class="menu-controls"><div><dt>Gaz ve yön / fren</dt><dd>Sol joystick / Fren</dd></div><div><dt>Bakış / kamera / cam</dt><dd>Sürükle / Kamera / Cam</dd></div><div><dt>Far / korna / bin ve in</dt><dd>Far / Korna / Kullan–İn</dd></div></dl>
+          </div>
+        </details>
         <a class="menu-credits" href="./assets/police-open/CREDITS.txt" target="_blank" rel="noopener">Model kredileri</a>
       </section>
       <footer class="menu-menu-status">
@@ -603,13 +618,13 @@ import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner} from './c
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=cashier-voice1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=fuel-dialogue1';
+import {createForecourt} from './forecourt.js?v=cockpit2';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=1';
-import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarExitPosition} from './player-car.mjs?v=cockpit1';
+import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=cockpit2';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT,
-  remoteStockPose,stockInventoryPhase,MANUAL_DOORS,MANUAL_DOOR_MS,manualDoorFrame,readManualDoorMoves}
-  from './rig-contact.mjs?v=door-grip1';
+  remoteStockPose,stockInventoryPhase,MANUAL_DOORS,MANUAL_DOOR_MS,manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,readManualDoorMoves}
+  from './rig-contact.mjs?v=door-pull2';
 import {createPoliceDispatch,createPoliceResponseVisual,policeTransition,POLICE_TIMING} from './police-response.mjs?v=kenney-2';
 import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=staged2';
@@ -623,10 +638,10 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=asphalt-terrain1';
-import {stationRoadPlan} from './station-traffic.mjs?v=road-rage1';
+import {stationRoadPlan} from './station-traffic.mjs?v=traffic-voice2';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame} from './station-home.mjs?v=door-grip1';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose} from './station-home.mjs?v=door-cup3';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=1';
 import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=1';
 import {playNpcDialogue,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=2';
@@ -1209,7 +1224,7 @@ let checkoutBagItemCount=0;
 const customerCarriedBags=[];
 let checkoutTerminal3D=null;
 let posZoomActive=false;
-let posZoomReturnState=null;
+let posZoomReturnState=null,posZoomView=null;
 const checkoutRaycaster=new THREE.Raycaster();
 const checkoutPointerNdc=new THREE.Vector2(0,0);
 let checkoutPointerHandled=false;
@@ -1969,79 +1984,6 @@ function pumpNozzleGrip(actor){
   }
   return remote?{position:remote.target.clone().add(new THREE.Vector3(.36,1,-.12))}:null;
 }
-function currentInteractionPrompt() {
-  if(shiftState.panelMode)return '';
-  if(performance.now()<interactionToastUntil)return interactionToastText;
-  const useText=isTouchDevice()?'[ KULLAN ] ':'[ E ] ';
-  if(stationHome?.riding)return 'OTOBÜS YOLCULUĞU';
-  if(stationHome?.sleeping)return '';
-  if(homeInteractionAvailable()){
-    const home=stationHome?.prompt(playerBody.position,businessContext());
-    if(home)return isTouchDevice()?home.replace('[ E ]','[ KULLAN ]'):home;
-    if(businessSign&&distanceTo(businessSign.position)<1.90)
-      return useText+(businessClosed?'DÜKKÂNI AÇ':'DÜKKÂNI KAPAT');
-  }
-  const fuel=handsFreeForPump()?forecourt?.interaction(playerBody.position,pumpActor()):null;
-  if(fuel)return (fuel.action?(isTouchDevice()?'[ KULLAN ] ':'[ E ] '):'')+fuel.label;
-  if(forecourt?.holdsNozzle(pumpActor()))return 'TABANCA ELİNDE · ARAÇ DEPOSUNA YA DA POMPAYA YAKLAŞ';
-  const carPrompt=redCarPrompt();
-  if(carPrompt)return carPrompt;
-  const stockPrompt=activeCartonPrompt();
-  if(stockPrompt)return stockPrompt;
-  const theftPrompt=thiefInteractionPrompt();
-  if(theftPrompt)return theftPrompt;
-  const petPrompt=guardDogPrompt();
-  if(petPrompt)return petPrompt;
-  if(pendingTruckCargo&&performance.now()<pendingTruckCargo.until)return 'KOLİ ALINIYOR…';
-  if(!shiftState.carryingCrate&&!shiftState.carryingBox&&!thiefCarryLocal()&&
-     !staffMonitorZoomActive&&!posZoomActive&&nearestTruckCargo(playerBody.position))
-    return '[ E ] KAMYON KASASINDAN KOLİ AL';
-  if(staffGarageDoor && distanceTo(staffGarageDoor.position)<3.8)
-    return staffGarageDoor.open?'[ E ] DÜĞMEYLE GARAJI KAPAT':'[ E ] DÜĞMEYLE DIŞ TESLİMAT GARAJINI AÇ';
-  if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5)
-    return staffRoomDoor.open?'[ E ] PERSONEL ODASI KAPISINI KAPAT':'[ E ] PERSONEL / KARGO ODASINI AÇ';
-  if(staffMonitorZoomActive)return '[ ESC ] TEDARİK SİTESİNDEN ÇIK';
-  if(staffRoomMonitor && distanceTo(staffRoomMonitor.root.position)<3.4)
-    return '[ E / SOL TIK ] TEDARİK BİLGİSAYARINI KULLAN';
-  if(shiftState.customer && distanceTo(shiftState.customer.instance.position)<4.0){
-    if(customerPanicking(shiftState.customer))return 'MÜŞTERİ PANİKTE · SAKİNLEŞMESİNİ BEKLE';
-    if(customerStunned(shiftState.customer))return 'MÜŞTERİ SERSEMLEDİ';
-    if(shiftState.customer.state==='waiting'&&storeCashierStatus==='working')return 'KASİYER MÜŞTERİYİ KARŞILIYOR';
-    if(shiftState.customer.state==='waiting')return '[ E ] MÜŞTERİYLE KONUŞ · [ V ] YUMRUK';
-  }
-  if(hasActiveCheckoutOrder() && shiftState.registerPoint &&
-     distanceTo(shiftState.registerPoint)<3.6){
-    const order=shiftState.order;
-    if(npcOwnsCheckout())return 'KASİYER SİPARİŞİ ALIYOR';
-    if(order.scanned<order.scanItems.length && !canUseCheckoutScanner())
-      return checkoutScannerOwner(order,online.monitorLocks.cashier)
-        ?'BARKOD OKUYUCU KASİYERDE':'[ SOL TIK ] POS EKRANINDAN KASAYI DEVRAL';
-    if(order.scanned<order.scanItems.length)
-      return '[ SOL TIK ] ÜRÜNE NİŞAN AL · BARKODU OKUT ('+order.scanned+'/'+order.scanItems.length+')';
-    return '[ SOL TIK ] POS MONİTÖRÜNE TIKLA · YAKINLAŞ';
-  }
-  if(shiftState.carryingBox){
-    const shelf=nearestShelf();
-    if(shelf)return '[ E ] ELİNDEKİ ÜRÜNÜ RAFA YERLEŞTİR';
-    return 'DOLU RAFLAR TAMAMLANDI · BAŞKA BİR RAFA GİT';
-  }
-  if(shiftState.carryingCrate && playerRig.carriedCrateData){
-    if(!playerRig.carriedCrateData.items.length)return 'ÇÖP KUTUSUNA YAKLAŞ · [ Q ] YERE BIRAK';
-    if(hasAvailableShelfSpace())return 'BOŞ RAFA YAKLAŞ · [ Q ] KOLİYİ YERE BIRAK';
-    return 'RAFLAR DOLU · [ Q ] KOLİYİ YERE BIRAK';
-  }
-  if(!shiftState.carryingCrate && !shiftState.carryingBox && shiftState.boxCount>0 && nearestStockCrate())
-    return '[ E ] KOLİYİ ELİNE AL · TAŞI';
-  const rack=canManageShopShelf()?nearestShopShelfSlot(playerBody.position):null;
-  if(rack){
-    const use=isTouchDevice()?'[ KULLAN ] ':'[ E ] ';
-    if(rack.shelf){
-      if(!shopShelfUsageLocked(rack.shelf))return use+'BOŞ RAFI DEPOYA KALDIR';
-    }else return shopShelfLayout.available?use+'BU ALANA RAF KUR':'DEPO PC’Sİ → RAFLAR → RAF AL';
-  }
-  if(getDoorDistance()<2.6)return storeDoor.open?'[ E ] MARKET KAPISINI KAPAT':'[ E ] MARKET KAPISINI AÇ';
-  return '';
-}
 function interactWithWorld() {
   if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch||stationHome?.riding||stationHome?.action)return;
   if(manualDoorForActor(manualDoorActor(),performance.now()))return;
@@ -2401,8 +2343,13 @@ function manualDoorControl(kind){
   const door=kind==='staff'?staffRoomDoor:kind==='garage'?staffGarageDoor:null;
   if(!door)return null;
   const anchor=kind==='garage'?door.switchAnchor:door.leaf;
-  return {position:door.position,open:door.open,
-    sideAt:position=>door.root.worldToLocal(position.clone()).z>=0?1:-1,
+  door.root.updateWorldMatrix(true,false);
+  const normal=new THREE.Vector3(0,0,1).transformDirection(door.root.matrixWorld);
+  const signedDepth=position=>(position.x-door.position.x)*normal.x+(position.z-door.position.z)*normal.z;
+  return {position:door.position,open:door.open,normal,
+    // Both the shop and the depot are indoor sides of this connecting door.
+    insideAt:()=>kind==='staff',
+    sideAt:position=>signedDepth(position)>=0?1:-1,
     blocksClosing:position=>{
       const at=door.root.worldToLocal(position.clone());
       const center=door.root.worldToLocal(door.position.clone());
@@ -2443,12 +2390,18 @@ function beginManualDoor(kind,actor,position){
   if(kind==='garage'&&staffStockDeliveryPending)return 'automatic';
   if(manualDoorMoves[kind]&&manualDoorFrame(kind,now,manualDoorMoves[kind]).t<1||
      manualDoorForActor(actor,now))return 'busy';
-  const side=door.sideAt(position),handle=door.handle(side);
-  if(Math.hypot(position.x-handle.x,position.z-handle.z)>1.24)return kind==='garage'?'switchReach':'reach';
-  if(door.open&&(door.blocksClosing(position)||
+  const side=door.sideAt(position),handle=door.handle(side),closing=door.open;
+  const atThreshold=door.blocksClosing(position);
+  const pull=closing&&kind!=='garage'&&(door.insideAt(position)||atThreshold);
+  const handleDistance=Math.hypot(position.x-handle.x,position.z-handle.z);
+  const throughOpening=pull&&Math.hypot(position.x-door.position.x,position.z-door.position.z)<1.17;
+  if(handleDistance>(throughOpening?1.78:1.24))return kind==='garage'?'switchReach':'reach';
+  const retreat=pull?manualDoorRetreat(position,door.position,door.normal,side,(x,z)=>
+    isBlockedAt(x,z)||x<playBounds.minX||x>playBounds.maxX||z<playBounds.minZ||z>playBounds.maxZ):null;
+  if(closing&&((atThreshold&&!retreat)||
      (actor!==manualDoorActor()&&door.blocksClosing(playerBody.position))||
-     [...online.remotePlayers.values()].some(player=>door.blocksClosing(player.target))))return 'blocked';
-  manualDoorMoves[kind]={id:++manualDoorSequence,actor,side,open:!door.open,at:now,heard:false};
+     [...online.remotePlayers.values()].some(player=>player.id!==actor&&door.blocksClosing(player.target))))return 'blocked';
+  manualDoorMoves[kind]={id:++manualDoorSequence,actor,side,open:!closing,at:now,heard:false,retreat};
   if(online.isHost)sendOnlineState(now,true);
   return 'ok';
 }
@@ -2458,7 +2411,8 @@ function sharedManualDoorSnapshot(now=performance.now()){
     const move=manualDoorMoves[kind];
     if(!move)continue;
     moves[kind]={id:move.id,actor:move.actor,side:move.side,open:move.open,
-      elapsed:Math.min(now-move.at,MANUAL_DOOR_MS[kind]+100)};
+      elapsed:Math.min(now-move.at,MANUAL_DOOR_MS[kind]+100),
+      ...(move.retreat?{retreat:move.retreat}:{})};
   }
   return {homeOpen:stationHome?.houseDoorOpen===true,moves};
 }
@@ -2468,6 +2422,23 @@ function syncManualDoorSnapshot(packet,now=performance.now()){
   manualDoorMoves=readManualDoorMoves(packet.moves,previous,now);
   if(!manualDoorMoves.home&&typeof packet.homeOpen==='boolean')
     stationHome?.setHouseDoor(packet.homeOpen,packet.homeOpen?1:0);
+}
+function moveLocalManualDoorPull(kind,move,frame){
+  const feet=manualDoorRetreatFrame(move.retreat,frame.t);
+  if(!feet||!gameActive)return;
+  playerBody.position.x=feet.x;
+  playerBody.position.z=feet.z;
+  if(frame.t<.78){
+    const grip=manualDoorControl(kind)?.handle(move.side);
+    const dx=grip?grip.x-feet.x:0,dz=grip?grip.z-feet.z:0;
+    if(Math.hypot(dx,dz)>.04){
+      move.startYaw??=getViewYaw();
+      const goal=Math.atan2(-dx,-dz);
+      const difference=Math.atan2(Math.sin(goal-move.startYaw),Math.cos(goal-move.startYaw));
+      playerBody.rotation.y=move.startYaw+difference*easeContact(frame.t/.19);
+      lookYawPivot.rotation.y=0;
+    }
+  }
 }
 const doorSleeveAxis=new THREE.Vector3(0,1,0);
 let localDoorRotationX=null;
@@ -2529,6 +2500,7 @@ function updateManualDoors(now){
       if(!door)continue;
       door.open=move.open;door.target=move.open?1:0;door.progress=frame.progress;
     }
+    if(move.actor===manualDoorActor()&&move.retreat)moveLocalManualDoorPull(kind,move,frame);
     if(frame.t>=1)delete manualDoorMoves[kind];
   }
 }
@@ -5701,7 +5673,27 @@ async function loadPolyMollyScene() {
       mobile:MOBILE_GPU_MODE,
       layout,models,root:worldMapRoot,collisionBoxes,credit:recordSale,handPosition:pumpNozzleGrip,getFuelCharacters:()=>activeCharacters,getPumpWorkers:()=>pumpWorkers,
       trafficAudio:()=>punchAudioContext,trafficListener:()=>playerBody.position,
-      getPlayerCarOccupant:id=>id===redCarId()?{outfitColor:selectedOutfitColor}:online.remotePlayers.get(id),
+      getPlayerCarOccupant:id=>{
+        const isLocal=id===redCarId(),remote=online.remotePlayers.get(id);
+        const characterId=isLocal?selectedCharacterId:remote?.characterId;
+        const outfitColor=isLocal?selectedOutfitColor:remote?.outfitColor||'#a77b4d';
+        const model=activeCharacters?.get(characterId)||activeCharacters?.get('gas-attendant-f')||activeCharacters?.values().next().value;
+        return {model,outfitColor};
+      },
+      clonePlayerCarOccupant:(gltf,color)=>{
+        const object=SkeletonUtils.clone(gltf.scene);
+        const sourceMaterials=new Set();
+        object.traverse(mesh=>{
+          if(mesh.isMesh)for(const mat of [].concat(mesh.material))sourceMaterials.add(mat);
+        });
+        applyOutfitTint(object,color);
+        const ownedMaterials=new Set();
+        object.traverse(mesh=>{
+          if(!mesh.isMesh)return;
+          for(const mat of [].concat(mesh.material))if(!sourceMaterials.has(mat))ownedMaterials.add(mat);
+        });
+        return {object,dispose:()=>{for(const mat of ownedMaterials)mat.dispose();}};
+      },
       notice:text=>{interactionToastText=text;interactionToastUntil=performance.now()+3700;},
       onPark:position=>{
         if(!online.peer||online.isHost)forecourt.redCar.activate();
@@ -5779,6 +5771,7 @@ scene.add(new THREE.Points(
 
 const startScreen = document.getElementById('start');
 const prompt = document.getElementById('prompt');
+const redCarInstruments=document.getElementById('red-car-instruments');
 const keys = Object.create(null);
 
 
@@ -5844,7 +5837,6 @@ function setShiftHudCollapsed(collapsed,remember=true){
   shiftHudToggle.setAttribute('aria-expanded',String(!collapsed));
   const label=collapsed?'Görevleri göster':'Görev kutusunu küçült';
   shiftHudToggle.setAttribute('aria-label',label);
-  shiftHudToggle.title=label+(MOBILE_GPU_MODE?'':' (H)');
   if(remember){
     try{localStorage.setItem(shiftHudStorageKey,collapsed?'collapsed':'expanded');}catch{}
   }
@@ -5859,9 +5851,6 @@ shiftHudToggle.addEventListener('click',toggleShiftHud);
 if(MOBILE_GPU_MODE){
   document.getElementById('drive-radio').textContent='RADYO';
   document.getElementById('drive-skip').textContent='SAHNEYİ GEÇ';
-}
-function useMobilePrompt(text){
-  return String(text||'').replace(/^\[\s*[^\]]+\]\s*/,'');
 }
 function setShiftHudText(id,value){
   const element=document.getElementById(id);
@@ -5916,7 +5905,8 @@ function showShiftPanel(mode,title,copy,actions,hint){
   if(!isTouchDevice() && controls.isLocked)controls.unlock();
   shiftPanelTitle.textContent=title;
   shiftPanelCopy.textContent=copy;
-  shiftPanelHint.textContent=hint||'Seçim için düğmeye tıkla veya klavye kısayolunu kullan.';
+  shiftPanelHint.textContent=hint||'';
+  shiftPanelHint.hidden=!hint;
   shiftPanelActions.replaceChildren();
   for(const action of actions||[]){
     const button=document.createElement('button');
@@ -5946,8 +5936,8 @@ function finishRestockShelf(shelf){
   updateShiftHud();
   const count=shelf.generatedProducts?.length||0;
   interactionToastText=count>=PRODUCTS_PER_SHELF
-    ?'Raf tamamlandı · 6/6 ürün. Bu rafa artık ürün koyamazsın.'
-    :'Ürün rafa yerleştirildi · '+count+'/'+PRODUCTS_PER_SHELF+'. Koli içinden sıradakini alabilirsin.';
+    ?'Raf tamamlandı · 6/6'
+    :'Raf stoğu '+count+'/'+PRODUCTS_PER_SHELF;
   interactionToastUntil=performance.now()+1600;
   if(shiftState.stage==='ready' && !shiftState.customer)shiftState.nextCustomerAt=performance.now()+1400;
   return true;
@@ -6582,7 +6572,7 @@ function setCheckoutRayFromPointer(event){
       -(((event.clientY-rect.top)/rect.height)*2-1)
     );
   }
-  camera.updateMatrixWorld(true);scene.updateMatrixWorld(true);
+  scene.updateMatrixWorld(true);camera.updateWorldMatrix(true,false);
   checkoutRaycaster.setFromCamera(checkoutPointerNdc,camera);
 }
 function touchPhysicalCheckoutScreen(hit){
@@ -6592,8 +6582,7 @@ function touchPhysicalCheckoutScreen(hit){
   const y=(1-hit.uv.y)*terminal.canvas.height;
   const button=findPhysicalMonitorButton(terminal.buttonRects,x,y,MOBILE_GPU_MODE?18:0);
   if(!button){
-    interactionToastText='POS ekranindaki tuslardan birine nişan al.';
-    interactionToastUntil=performance.now()+1400;return true;
+    return true;
   }
   if(button.action==='zoomOut'){exitPhysicalPosZoom(true);return true;}
   if(npcOwnsCheckout())return true;
@@ -6617,6 +6606,10 @@ function enterPhysicalPosZoom(lockGranted=false){
   zoomCameraPosition.y+=0.018;
   const direction=screenCenter.clone().sub(zoomCameraPosition).normalize();
   const horizontal=Math.hypot(direction.x,direction.z);
+  const zoomCameraQuaternion=new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().lookAt(zoomCameraPosition,screenCenter,camera.up)
+  );
+  posZoomView={position:zoomCameraPosition,quaternion:zoomCameraQuaternion};
   posZoomReturnState={
     position:playerBody.position.clone(),
     yaw:playerBody.rotation.y,
@@ -6637,13 +6630,10 @@ function enterPhysicalPosZoom(lockGranted=false){
   playerBody.rotation.y=Math.atan2(-direction.x,-direction.z);
   lookYawPivot.rotation.y=0;
   pitchPivot.rotation.x=Math.atan2(direction.y,horizontal);
-  camera.position.set(0,0,0);
-  camera.rotation.set(0,0,0);
+  setLockedSeatCameraPose(posZoomView.position,posZoomView.quaternion);
   camera.fov=44;
   camera.updateProjectionMatrix();
   updateCheckoutTerminal(true);
-  prompt.textContent='[ ESC ] NORMAL GÖRÜNÜŞE DÖN';
-  prompt.style.display='block';
 }
 function exitPhysicalPosZoom(relock=true){
   if(!posZoomActive || !posZoomReturnState)return;
@@ -6651,7 +6641,7 @@ function exitPhysicalPosZoom(relock=true){
   posZoomActive=false;
   if(MOBILE_GPU_MODE)updateMobileMonitorUI();
   markPlayerNetworkAction('leave-pos',0.34);
-  posZoomReturnState=null;
+  posZoomReturnState=null;posZoomView=null;
   playerBody.position.copy(saved.position);
   playerBody.rotation.y=saved.yaw;
   lookYawPivot.rotation.y=saved.headYaw||0;
@@ -6666,13 +6656,13 @@ function exitPhysicalPosZoom(relock=true){
   if(relock && !isTouchDevice())controls.lock();
 }
 function handleCheckoutWorldPointerDown(event,fromMobileTap=false){
-  if(roomChat.isOpen()||stationHome?.riding||stationHome?.sleeping)return;
   checkoutPointerHandled=false;
+  if(roomChat.isOpen()||npcTalkPanel.isOpen()||shiftState.panelMode||stationHome?.riding||stationHome?.sleeping)return;
   if(!gameActive || forecourt?.driving || redCarSeat()>=0 || localPunch || (!fromMobileTap&&event.button!==0))return;
   setCheckoutRayFromPointer(event);
-  if(staffRoomMonitor?.screen){
+  if(!posZoomActive&&staffRoomMonitor?.screen){
     const stockHits=checkoutRaycaster.intersectObject(staffRoomMonitor.screen,false);
-    if(stockHits.length && stockHits[0].distance<4.8 && ((MOBILE_GPU_MODE&&staffMonitorZoomActive)||getStaffMonitorFrontView(4.8))){
+    if(stockHits.length && stockHits[0].distance<4.8 && (staffMonitorZoomActive||getStaffMonitorFrontView(4.8))){
       checkoutPointerHandled=true;
       if(!staffMonitorZoomActive)enterStaffMonitorZoom();
       else touchStaffStockMonitor(stockHits[0]);
@@ -6689,6 +6679,7 @@ function handleCheckoutWorldPointerDown(event,fromMobileTap=false){
       return;
     }
   }
+  if(posZoomActive){checkoutPointerHandled=true;return;}
   const order=shiftState.order;
   if(!hasActiveCheckoutOrder() || !order || !order.scanItems?.length)return;
   let selected=null,bestDistance=4.8;
@@ -6720,8 +6711,7 @@ function showOrderCard(){
       if(isOnlineGuest()){sendSharedAction('customer-accept-order',{orderId:order.id});closeShiftPanel();return;}
       if(!startCustomerCheckout(customer))return;
       closeShiftPanel();
-      interactionToastText='Sipariş kabul edildi. Ürüne nişan alıp sol tıklayarak elindeki barkod okuyucuyla okut.';
-      interactionToastUntil=performance.now()+3000;
+
     }},
     {label:'ŞİMDİLİK REDDET',run:()=>{
       if(isOnlineGuest())sendSharedAction('customer-decline-order',{orderId:order.id});
@@ -8836,8 +8826,6 @@ function finishGenerator() {
   syncObjective();
   interactionToastText='JENERATÖRÜN KABLOLARI KESİLMİŞ...';
   interactionToastUntil=performance.now()+4000;
-  prompt.textContent=interactionToastText;
-  prompt.style.display='block';
 }
 function tryInteract() {
   interactWithWorld();
@@ -8995,7 +8983,7 @@ function shouldSuppressGameBrowserUI(target,playing){
   const element=target?.closest?target:target?.parentElement;
   if(!element||element.isContentEditable||
     element.closest('input,textarea,select,option,[contenteditable=true],#start,#mobile-orientation-guard'))return false;
-  return Boolean(element.closest('.game-render-surface,#touch-look-area,#mobile-controls,#shift-hud,#net-hud,#drive-ui,#shift-panel,#hud,#title,#prompt,#cross'));
+  return Boolean(element.closest('.game-render-surface,#touch-look-area,#mobile-controls,#shift-hud,#net-hud,#drive-ui,#shift-panel,#title,#prompt,#red-car-instruments,#cross'));
 }
 function suppressGameBrowserUI(event){
   if(event.cancelable&&shouldSuppressGameBrowserUI(event.target,gameActive))event.preventDefault();
@@ -9356,7 +9344,6 @@ function setNetHudCollapsed(collapsed,remember=true){
   netHudToggle.setAttribute('aria-expanded',String(!collapsed));
   const label=collapsed?'Odayı göster':'Oda kutusunu küçült';
   netHudToggle.setAttribute('aria-label',label);
-  netHudToggle.title=label+(MOBILE_GPU_MODE?'':' (J)');
   if(remember){
     try{localStorage.setItem(netHudStorageKey,collapsed?'collapsed':'expanded');}catch{}
   }
@@ -10889,6 +10876,13 @@ function setRemotePlayerAnimation(remote,name){
   if(!remote?.mixer)return;
   const fade=0.18;
   let nextActions=[];
+  if(name==='door-back'&&remote.actions.walk){
+    // Reuse the authored gait in reverse without changing the normal walk.
+    const cached=remote.compositeActions.doorBack??=
+      remote.mixer.clipAction(remote.actions.walk.getClip().clone());
+    nextActions=[cached];
+  }
+  const stepDirection=name==='door-back'&&nextActions.length?-1:1;
   if(name==='carry-walk'||name==='carry-idle'){
     const source=remote.avatar?.userData?.sourceClips||{};
     const lowerClip=name==='carry-walk'
@@ -10924,7 +10918,7 @@ function setRemotePlayerAnimation(remote,name){
     nextActions.every((action,index)=>action===remote.currentActions[index]);
   if(same){
     for(const action of nextActions){
-      action.enabled=true;action.setEffectiveWeight(1);action.setEffectiveTimeScale(1);
+      action.enabled=true;action.setEffectiveWeight(1);action.setEffectiveTimeScale(stepDirection);
       if(!action.isRunning())action.play();
     }
     return;
@@ -10932,8 +10926,9 @@ function setRemotePlayerAnimation(remote,name){
   for(const action of remote.currentActions||[])
     if(!nextActions.includes(action))action.fadeOut(fade);
   for(const action of nextActions){
-    action.reset();action.enabled=true;action.setEffectiveWeight(1);action.setEffectiveTimeScale(1);
-    action.fadeIn(fade).play();
+    action.reset();action.enabled=true;action.setEffectiveWeight(1);action.setEffectiveTimeScale(stepDirection);
+    if(stepDirection<0)action.time=action.getClip().duration;
+    action.fadeIn(stepDirection<0?.09:fade).play();
   }
   remote.currentActions=nextActions;
   remote.currentAction=nextActions[0]||null;
@@ -11339,8 +11334,8 @@ function hostHandleMessage(connection,message) {
     sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
   } else if(message.type==='objective' && message.name==='generator') {
     generatorFound=true;
-    prompt.textContent='JENERATÖRÜN KABLOLARI KESİLMİŞ...';
-    prompt.style.display='block';
+    interactionToastText='Jeneratörün kabloları kesilmiş.';
+    interactionToastUntil=performance.now()+4000;
     sendToAllGuests(message);
   } else if(message.type==='leave') {
     acceptedChatPeers.delete(connection);
@@ -11440,8 +11435,8 @@ function handleGuestMessage(message) {
     removeRemotePlayer(message.id);
   } else if(message.type==='objective' && message.name==='generator') {
     generatorFound=true;
-    prompt.textContent='JENERATÖRÜN KABLOLARI KESİLMİŞ...';
-    prompt.style.display='block';
+    interactionToastText='Jeneratörün kabloları kesilmiş.';
+    interactionToastUntil=performance.now()+4000;
   } else if(message.type==='room-full') {
     setOnlineStatus('Bu oda dolu. Başka bir oda kodu dene.');
     leaveOnline(false);
@@ -11836,33 +11831,31 @@ const redCarId=()=>online.peer?.id||'local';
 function redCarSeat(){
   return forecourt?.parked?forecourt.redCar.seatOf(redCarId()):-1;
 }
-function redCarPrompt(){
-  if(!forecourt?.parked||staffMonitorZoomActive||posZoomActive||shiftState.panelMode)return '';
-  const seat=redCarSeat(),car=forecourt.redCar;
-  if(redCarHudUntil>performance.now())return redCarHudText;
-  const fuel=car.fuel.toFixed(1).replace('.',',')+'/'+RED_CAR_TANK+' L';
-  if(seat>=0){
-    const tag=RED_CAR_SEATS[seat]+' · '+car.snapshot().seats.filter(Boolean).length+'/4';
-    const fuelLabel=car.fueling?'DOLUM: '+fuel:car.fuel===0?'YAKIT BİTTİ':'YAKIT: '+fuel;
-    if(seat===0){
-      const speed=Math.round(Math.abs(car.pose.speed)*3.6)+' km/sa';
-      const beam=RED_CAR_BEAM_NAMES[car.pose.headlights];
-      const gear='VİTES '+car.pose.gear;
-      return MOBILE_GPU_MODE?speed+' · '+gear+' · '+fuelLabel+' · '+beam:
-        speed+' · '+gear+' · '+fuelLabel+' · '+beam+' · [ C ] KAMERA · [ X ] CAM · [ F ] FAR · [ G ] KORNA · [ E ] İN';
-    }
-    return (MOBILE_GPU_MODE?'İN · SÜRÜKLE: BAK · ':'[ E ] İN · [ C ] KAMERA · ')+tag+' · '+fuelLabel;
+function redCarInstrumentText(seat=redCarSeat()){
+  if(seat!==0||!forecourt?.parked)return '';
+  const car=forecourt.redCar;
+  const fuel=car.fuel.toFixed(1).replace('.',',')+' L';
+  const speed=Math.round(Math.abs(car.pose.speed)*3.6)+' km/sa';
+  return [speed,car.pose.gear,fuel].join(' · ');
+}
+function setQuietHudText(element,value){
+  if(element.textContent!==value)element.textContent=value;
+  const hidden=!value;
+  if(element.hidden!==hidden)element.hidden=hidden;
+}
+function updateQuietHud(now){
+  const show=gameActive&&!shiftState.panelMode&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()
+    &&!staffMonitorZoomActive&&!posZoomActive&&!forecourt?.driving;
+  const monitorOpen=staffMonitorZoomActive||posZoomActive;
+  document.documentElement.classList.toggle('monitor-open',monitorOpen);
+  const seat=show?redCarSeat():-1;
+  let notice='';
+  if(show){
+    if(redCarHudUntil>now)notice=redCarHudText;
+    else if(seat<0&&interactionToastUntil>now)notice=interactionToastText;
   }
-  if(canUsePlayerCarFuel()){
-    if(car.fueling)return 'ÜCRETSİZ YAKIT DOLUMU · '+fuel;
-    if(car.fuel<RED_CAR_TANK-.001)
-      return (MOBILE_GPU_MODE?'[ KULLAN ] ':'[ E ] ')+'KIRMIZI ARABAYI ÜCRETSİZ DOLDUR · '+fuel;
-  }
-  if(shiftState.carryingCrate||shiftState.carryingBox||!car.near(playerBody.position))return '';
-  const seats=car.snapshot().seats;
-  if(seats.every(Boolean))return 'KIRMIZI ARABA DOLU · 4/4';
-  if(Math.abs(car.pose.speed)>.75)return 'BİNMEK İÇİN ARACIN DURMASINI BEKLE';
-  return (MOBILE_GPU_MODE?'':'[ E ] ')+(seats[0]?'KIRMIZI ARABAYA YOLCU OL':'KIRMIZI ARABAYA BİN VE SÜR');
+  setQuietHudText(prompt,notice);
+  setQuietHudText(redCarInstruments,seat===0?redCarInstrumentText(seat):'');
 }
 function showRedCarStatus(status){
   redCarHudText={
@@ -12049,9 +12042,8 @@ function updateRedCarCamera(delta){
   if(inside){
     const eye=redCarCockpitEye(car,redCarSeat());
     const position=new THREE.Vector3(eye.x,eye.y,eye.z);
-    const angle=car.yaw+THREE.MathUtils.clamp(look.yaw,-2.02,2.02);
-    const pitch=THREE.MathUtils.clamp(look.pitch,-.33,.55)-.05;
-    const aim=position.clone().add(new THREE.Vector3(Math.sin(angle),Math.tan(pitch),Math.cos(angle)));
+    const direction=redCarViewDirection(car.yaw,look);
+    const aim=position.clone().add(new THREE.Vector3(direction.x,direction.y,direction.z));
     const orientation=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(position,aim,camera.up));
     setLockedSeatCameraPose(position,orientation);
     return;
@@ -12059,7 +12051,7 @@ function updateRedCarCamera(delta){
   const angle=car.yaw+look.yaw;
   const radius=6.6*Math.cos(look.pitch);
   const chaseX=car.x-Math.sin(angle)*radius,chaseZ=car.z-Math.cos(angle)*radius;
-  const baseY=1.42, chaseY=Math.max(1.28,3.9+6.6*Math.sin(look.pitch));
+  const baseY=1.42, chaseY=Math.max(1.28,3.9-6.6*Math.sin(look.pitch));
   const nearestWall=(x,y,z)=>y<3.5&&collisionBoxes.some(b=>
     Math.abs(x-b.x)<b.halfX+.16&&Math.abs(z-b.z)<b.halfZ+.16&&Math.hypot(b.x-car.x,b.z-car.z)>1.1);
   let length=1;
@@ -12209,10 +12201,14 @@ function applyRemoteHomePose(remote,frame){
   const wash=key==='wash',eat=key==='eat';
   const weight=wash?frame.scooping:frame.reach;
   const mouth=remote.head?.getWorldPosition(new THREE.Vector3())||group.position.clone().add(new THREE.Vector3(0,1.5,0));
-  mouth.add(new THREE.Vector3(0,-.085,-.14));
+  const faceRotation=group.getWorldQuaternion(new THREE.Quaternion());
+  mouth.add(new THREE.Vector3(0,-.085,-.14).applyQuaternion(faceRotation));
+  const drink=!wash&&!eat;
+  const cup=drink?homeCupSipPose(group.worldToLocal(fixture.clone()),group.worldToLocal(mouth.clone()),frame.mouth):null;
   if(weight>.005){
-    const right=fixture.clone().add(new THREE.Vector3(.055,.005,.055))
-      .lerp(mouth.clone().add(new THREE.Vector3(.07,-.068,.012)),frame.mouth);
+    const right=cup?group.localToWorld(new THREE.Vector3(cup.wrist.x,cup.wrist.y,cup.wrist.z)):
+      fixture.clone().add(new THREE.Vector3(.055,.005,.055))
+        .lerp(mouth.clone().add(new THREE.Vector3(.07,-.068,.012)),frame.mouth);
     setRemoteContactArm(remote,'right',right,weight);
     if(wash){
       const left=fixture.clone().add(new THREE.Vector3(-.073,.025,.05))
@@ -12227,10 +12223,16 @@ function applyRemoteHomePose(remote,frame){
       if(remote.homeProp){remote.homePropKey=key;group.add(remote.homeProp);}
     }
     if(remote.homeProp){
-      const grip=bones.rightHand.getWorldPosition(new THREE.Vector3());
-      remote.homeProp.position.copy(group.worldToLocal(grip.add(new THREE.Vector3(-.05,.057,-.036))));
+      const grip=group.worldToLocal(bones.rightHand.getWorldPosition(new THREE.Vector3()));
+      if(cup){
+        // Between reaches it rides the actual hand, but during the sip the
+        // near edge is pinned to the lips even if the elbow solver clamps.
+        const handToCenter=new THREE.Vector3(cup.center.x-cup.wrist.x,cup.center.y-cup.wrist.y,cup.center.z-cup.wrist.z);
+        const lipLocked=new THREE.Vector3(cup.center.x,cup.center.y,cup.center.z);
+        remote.homeProp.position.copy(grip.add(handToCenter).lerp(lipLocked,frame.mouth));
+      }else remote.homeProp.position.copy(grip.add(new THREE.Vector3(-.05,.057,-.036)));
       remote.homeProp.scale.setScalar(eat?(frame.t>.72?.42:frame.t>.44?.72:1):1);
-      remote.homeProp.rotation.set(eat?.23*frame.mouth:-.96*frame.mouth,0,0);
+      remote.homeProp.rotation.set(cup?cup.angle:.23*frame.mouth,0,0);
     }
   }else if(remote.homeProp)clearRemoteHomeProp(remote);
   remote.lastRemotePose='home-'+key;
@@ -12257,11 +12259,14 @@ function smoothRemotePlayers(delta) {
     const usingToilet=homeFrame?.key==='toilet'&&homeFrame.seat>.35;
     const seatedVisual=remote.seated||Boolean(busSeat)||usingToilet;
     remote.nameSprite.visible=!busSeat&&!(homeFrame?.key==='sleep'&&homeFrame.lying>.75);
+    const doorPull=manualDoorForActor(remote.id,now);
+    const doorFeet=doorPull?manualDoorRetreatFrame(doorPull.move.retreat,doorPull.frame.t):null;
     if(busSeat){
       remote.group.position.copy(busSeat.floor);
       remote.group.rotation.y=busSeat.yaw;
     }else{
       remote.group.position.lerp(remote.target,blend);
+      if(doorFeet)remote.group.position.set(doorFeet.x,remote.group.position.y,doorFeet.z);
       const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
       remote.group.rotation.y+=yawDelta*blend;
     }
@@ -12290,7 +12295,7 @@ function smoothRemotePlayers(delta) {
     // contains a walk cycle. Keep the lower body on Idle and only blend the
     // Carry upper-body tracks; use Carry-Walk only while actually moving.
     const desiredAnimation=homeFrame?'idle':carrying?(moving?'carry-walk':'carry-idle'):
-      (remote.animation||'idle');
+      (doorFeet?.moving?'door-back':remote.animation||'idle');
 
     if(seatedVisual){
       // Use the character asset's native Sit Desk animation (Sit is the
@@ -12765,7 +12770,6 @@ const clock=new THREE.Clock();
 let mobileQualityElapsed=0;
 const mobileFrameSamples=[];
 const mobileFrameState={next:NaN,last:NaN,interval:0};
-let mobilePromptCache='',mobilePromptAt=0;
 function nextMobileFrame(timestamp,state,interval){
   // Align the budget to real timestamps so 60/90/120 Hz screens don't drift
   // into a lower divisor, and use elapsed time rather than discarded RAF ticks.
@@ -13052,6 +13056,7 @@ function animate(timestamp=performance.now()) {
   }
   const now=performance.now();
   if(forecourt?.parked)updateRedCarSession(delta,now);
+  updateQuietHud(now);
   stationHome?.tickBus(now);
   if(online.isHost&&!gameActive)broadcastSharedHomeBus();
   updateManualDoors(now);
@@ -13088,13 +13093,18 @@ function animate(timestamp=performance.now()) {
         if(Math.abs(p.y-groundY)<.001)p.y=groundY;
       }
     }
-    const moved=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ)>0.0005;
+    const doorPull=manualDoorForActor(manualDoorActor(),now);
+    const pulling=Boolean(doorPull&&manualDoorRetreatFrame(doorPull.move.retreat,doorPull.frame.t)?.moving);
+    const moved=pulling||Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ)>0.0005;
     if(moved){
       playerBody.rotation.y=getViewYaw();
       lookYawPivot.rotation.y=0;
     }
-    frameMoving=moved;frameSprinting=sprinting;
-    localNetworkLocomotion=moved?(sprinting?'run':'walk'):'idle';
+    frameMoving=moved;frameSprinting=sprinting&&!pulling;
+    localNetworkLocomotion=moved?(frameSprinting?'run':'walk'):'idle';
+    if(pulling&&doorPull.frame.t>=.39&&!doorPull.move.retreatStep){
+      doorPull.move.retreatStep=true;playGameSound('walk');
+    }
     if(moved){
       footstepDistance+=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ);
       const stepLength=sprinting?2.75:1.95;
@@ -13102,17 +13112,6 @@ function animate(timestamp=performance.now()) {
     }else footstepDistance=0;
     updatePlayerRig(delta,moved,sprinting);
 
-    if(MOBILE_GPU_MODE&&timestamp-mobilePromptAt>75){
-      mobilePromptCache=currentInteractionPrompt();mobilePromptAt=timestamp;
-    }
-    const normalPrompt=MOBILE_GPU_MODE?mobilePromptCache:currentInteractionPrompt();
-    const interactionText=staffMonitorZoomActive
-      ?(MOBILE_GPU_MODE?'Tedarik ekranına dokun · GERİ ile çık':'[ ESC ] SANDALYEDEN KALK / TEDARİK SİTESİNDEN ÇIK')
-      :(posZoomActive?(MOBILE_GPU_MODE?'POS tuşlarına dokun · GERİ ile çık':'[ ESC ] POS YAKIN GÖRÜNÜMÜNDEN ÇIK'):normalPrompt);
-    document.getElementById('mobile-interact').classList.toggle('pressed',Boolean(interactionText));
-    const label=MOBILE_GPU_MODE?useMobilePrompt(interactionText).replace('POS MONİTÖRÜNE TIKLA · YAKINLAŞ','POS EKRANINA DOKUN').replace('ÜRÜNE NİŞAN AL · BARKODU OKUT','BARKOD İÇİN ÜRÜNE DOKUN'):interactionText;
-    if(!MOBILE_GPU_MODE||prompt.textContent!==label)prompt.textContent=label;
-    prompt.style.display=label?'block':'none';
     updateSlidingDoor(delta);
     updateStaffRoomDoor(delta);
     updateStaffGarageDoor(delta);
@@ -13177,8 +13176,8 @@ function animate(timestamp=performance.now()) {
     }
     camera.fov=staffMonitorZoomView.fov;
     camera.updateProjectionMatrix();
-  }else if(posZoomActive){
-    camera.position.set(0,0,0);camera.rotation.set(0,0,0);
+  }else if(posZoomActive&&posZoomView){
+    setLockedSeatCameraPose(posZoomView.position,posZoomView.quaternion);
   }else{
     updateFirstPersonCamera(delta,frameMoving,frameSprinting);
   }
