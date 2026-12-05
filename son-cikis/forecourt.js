@@ -1,10 +1,11 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=2';
+import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel} from './fuel-service.mjs?v=1';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
-const pricePerLitre = 6;
+
 const introDuration = 26;
 const stations = [
   ['88.2 FM · Mesa Gece', '“Son şarkımız gece vardiyasına gidenlere. Red Mesa sapağı hemen sağınızda.”'],
@@ -332,7 +333,7 @@ function createMobileRadioMedia(){
   }catch{return null;}
 }
 
-export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, mobile=false}) {
+export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, mobile=false}) {
   const items = new Map(layout.items.map(item => [item.id,item]));
   const at = id => new THREE.Vector3().fromArray(items.get(id).position);
   const bay = at('bay-patio-0'), adjacent = at('bay-patio-1');
@@ -406,14 +407,89 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   }
   const visitorBlock = {x:dock.x,z:dock.z,halfX:2.35,halfZ:.96};
   collisionBoxes.push(ownerBlock);
-  const servicePoint = point(dock.x+1.25,dock.z-1.0);
-  const hosePath = route(new THREE.Vector3(pump.x+.25,1.3,pump.z+.35),
-    new THREE.Vector3(pump.x+.48,.25,pump.z+1.15),
-    new THREE.Vector3(servicePoint.x,.88,servicePoint.z));
-  const hose = new THREE.Mesh(new THREE.TubeGeometry(hosePath,12,.048,6,false),
-    new THREE.MeshStandardMaterial({color:0x242226,roughness:.95}));
-  root.add(hose);
-  hose.visible = false;
+  const rack=new THREE.Vector3(pump.x+.57,1.11,pump.z+.39);
+  const monitor=new THREE.Vector3(pump.x-.10,1.83,pump.z+.44);
+  positionOnRoute(visitor,inbound,1);
+  const localPump=visitor.worldToLocal(pump.clone());
+  const capLocal=new THREE.Vector3(Math.sign(localPump.x||1)*.95,.76,-1.32);
+  const cap=visitor.localToWorld(capLocal.clone());
+  const tint=(color,metalness=0)=>new THREE.MeshStandardMaterial({color,metalness,roughness:.78});
+  const green=tint(0x287953),steel=tint(0xa2b3a8,.45),dark=tint(0x222826);
+  const nozzle=new THREE.Group();nozzle.name='Removable B1 fuel nozzle';root.add(nozzle);
+  function block(parent,x,y,z,w,h,d,material){
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+    mesh.position.set(x,y,z);parent.add(mesh);return mesh;
+  }
+  block(nozzle,0,0,0,.116,.108,.22,green);
+  block(nozzle,0,-.10,.025,.076,.16,.078,green).rotation.x=-.30;
+  block(nozzle,0,-.064,-.04,.047,.075,.047,steel).rotation.x=-.35;
+  block(nozzle,0,-.01,-.17,.051,.05,.18,steel).rotation.x=.11;
+  block(nozzle,0,-.009,-.265,.035,.037,.05,dark);
+  const cableBase=new THREE.Vector3(rack.x+.08,.80,rack.z-.06);
+  const cableLength=10;
+  const cable=new THREE.InstancedMesh(new THREE.CylinderGeometry(.028,.028,1,6),dark,cableLength);
+  cable.name='Low-poly fuel hose';cable.frustumCulled=false;root.add(cable);
+  const cableSegment=new THREE.Object3D();
+  const up=new THREE.Vector3(0,1,0),end=new THREE.Vector3(),dir=new THREE.Vector3(),pa=new THREE.Vector3(),pb=new THREE.Vector3();
+  const cableTarget=new THREE.Vector3();
+  const nozzleToTank=cap.clone().sub(rack).setY(0).normalize();
+  const rackYaw=Math.PI*.52, capYaw=Math.atan2(-nozzleToTank.x,-nozzleToTank.z);
+  const display=document.createElement('canvas');display.width=300;display.height=164;
+  const ctx=display.getContext('2d'),texture=new THREE.CanvasTexture(display);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  const screenFrame=new THREE.Group();screenFrame.position.copy(monitor);root.add(screenFrame);
+  block(screenFrame,0,0,0,.59,.36,.076,dark);
+  const screen=new THREE.Mesh(new THREE.PlaneGeometry(.55,.30),new THREE.MeshBasicMaterial({map:texture}));
+  screen.position.z=.041;screenFrame.add(screen);
+  const tankMarker=new THREE.Mesh(new THREE.SphereGeometry(.060,8,5),
+    new THREE.MeshBasicMaterial({color:0x85f2ba}));
+  tankMarker.position.copy(cap);root.add(tankMarker);
+  let lastScreen='',lastCableAt=-99,cableInitialized=false;
+  function drawPumpDisplay(){
+    const tag=sale.phase==='waiting'?'MÜŞTERİ İSTEĞİ':sale.phase==='filling'?'DOLUM':
+      sale.phase==='filled'||sale.phase==='leaving'?'DOLUM TAMAM':'ÖN POMPA';
+    const line=sale.phase==='waiting'?sale.request+' L':sale.phase==='filling'?sale.litres.toFixed(1)+' / '+sale.amount+' L':
+      sale.phase==='filled'||sale.phase==='leaving'?sale.litres.toFixed(1)+' L':'B1 · HAZIR';
+    const key=tag+'|'+line;
+    if(lastScreen===key)return;lastScreen=key;
+    ctx.fillStyle='#10211e';ctx.fillRect(0,0,300,164);
+    ctx.textAlign='center';ctx.fillStyle='#a1dec4';ctx.font='bold 21px monospace';ctx.fillText(tag,150,49);
+    ctx.fillStyle='#e0fff1';ctx.font='bold 33px monospace';ctx.fillText(line,150,109);
+    texture.needsUpdate=true;
+  }
+  function updateServiceVisual(now){
+    if(sale.nozzle==='tank'){
+      nozzle.position.copy(cap).addScaledVector(nozzleToTank,-.27);
+      nozzle.rotation.set(-.08,capYaw,0);
+    }else if(sale.nozzle==='hand'){
+      const hand=handPosition(sale.operator);
+      if(hand){
+        nozzle.position.copy(hand.position);
+        if(hand.rotation)nozzle.quaternion.copy(hand.rotation);
+        else nozzle.rotation.set(0,rackYaw,0);
+      }else{nozzle.position.copy(rack);nozzle.rotation.set(0,rackYaw,0);}
+    }else{nozzle.position.copy(rack);nozzle.rotation.set(.65,rackYaw,0);}
+    if(now-lastCableAt<32)return;
+    lastCableAt=now;
+    end.set(0,-.13,.064).applyQuaternion(nozzle.quaternion).add(nozzle.position);
+    if(cableInitialized&&end.distanceToSquared(cableTarget)<.00014)return;
+    cableTarget.copy(end);cableInitialized=true;
+    const slack=Math.min(.68,.22+cableBase.distanceTo(end)*.22);
+    const sample=(vec,t)=>{
+      vec.lerpVectors(cableBase,end,t);
+      vec.y=Math.max(.16,vec.y-Math.sin(Math.PI*t)*slack);
+      vec.x+=Math.sin(Math.PI*t)*.10;
+    };
+    sample(pa,0);
+    for(let i=0;i<cableLength;i++){
+      sample(pb,(i+1)/cableLength);const piece=cableSegment;
+      dir.subVectors(pb,pa);const length=dir.length();
+      piece.position.lerpVectors(pa,pb,.5);piece.scale.y=Math.max(.005,length+.015);
+      if(length>.001)piece.quaternion.setFromUnitVectors(up,dir.multiplyScalar(1/length));
+      piece.updateMatrix();cable.setMatrixAt(i,piece.matrix);pa.copy(pb);
+    }
+    cable.instanceMatrix.needsUpdate=true;
+  }
 
   const shot = new THREE.PerspectiveCamera(57,1,.1,220);
   const eye = new THREE.Vector3(), aim = new THREE.Vector3();
@@ -466,56 +542,58 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     if (t===1) finish();
   }
 
-  const sale = {phase:'idle',id:0,time:0,litres:0,request:0};
-  const docked = () => sale.phase==='waiting' || sale.phase==='filling';
+  const sale=customerFuelSale();
+  const docked=()=>['waiting','filling','filled'].includes(sale.phase);
+  const gap=(position,point)=>position?Math.hypot(position.x-point.x,position.z-point.z):Infinity;
+  const close=(position,point,radius=1.55)=>gap(position,point)<=radius;
   function renderSale() {
-    visitor.visible = sale.phase!=='idle';
-    hose.visible = sale.phase==='filling';
-    const idx = collisionBoxes.indexOf(visitorBlock);
-    if (docked() && idx<0) collisionBoxes.push(visitorBlock);
-    if (!docked() && idx>=0) collisionBoxes.splice(idx,1);
-    if (!visitor.visible) return;
-    if (sale.phase==='leaving') positionOnRoute(visitor,outbound,sale.time/7);
-    else positionOnRoute(visitor,inbound,sale.phase==='arriving' ? sale.time/8 : 1);
+    visitor.visible=sale.phase!=='idle';
+    tankMarker.visible=docked()&&(sale.nozzle==='hand'||sale.nozzle==='tank');
+    const idx=collisionBoxes.indexOf(visitorBlock);
+    if(docked()&&idx<0)collisionBoxes.push(visitorBlock);
+    if(!docked()&&idx>=0)collisionBoxes.splice(idx,1);
+    drawPumpDisplay();
+    if(!visitor.visible)return;
+    if(sale.phase==='leaving')positionOnRoute(visitor,outbound,sale.time/7);
+    else positionOnRoute(visitor,inbound,sale.phase==='arriving'?sale.time/8:1);
   }
-  function tick(dt) {
-    sale.time += dt;
-    switch (sale.phase) {
-      case 'idle':
-        if (sale.time >= (sale.id ? 11 : 2)) {
-          sale.id++; sale.phase='arriving'; sale.litres=0; sale.time=0;
-          sale.request = 8+Math.floor(Math.random()*9);
-        }
-        break;
-      case 'arriving':
-        if (sale.time>=8) {
-          sale.phase='waiting'; sale.time=0;
-          notice(sale.id===1 ? 'Sürücü: “Köprüden geldim. Radyoda ne diyorlar?”' : 'Bir araç yakıt için pompaya yanaştı.');
-        }
-        break;
-      case 'filling': {
-        const next = Math.min(sale.request,Math.floor(sale.time*2));
-        const delivered = next-sale.litres;
-        if (delivered>0) {
-          sale.litres=next;
-          const complete=next===sale.request;
-          credit(delivered*pricePerLitre,complete);
-          if (complete) {
-            notice('Yakıt fişi · '+next+' L · ₺'+(next*pricePerLitre)+' kasaya girdi.');
-            sale.phase='leaving'; sale.time=0;
-          }
-        }
-        break;
-      }
-      case 'leaving':
-        if (sale.time>=7) { sale.phase='idle'; sale.time=0; }
-        break;
+  function tick(dt){
+    const events=tickCustomerFuel(sale,dt);
+    if(events?.arrived)notice('Sürücü: “'+sale.request+' litre, lütfen.”');
+    if(events?.paid){
+      credit(events.paid,true);
+      notice('Yakıt fişi · '+events.litres+' L · ₺'+events.paid+' kasaya girdi.');
     }
     renderSale();
   }
-  function near(position) {
-    return position && Math.hypot(position.x-servicePoint.x,position.z-servicePoint.z)<3;
+  function interaction(position,actor){
+    if(!docked())return null;
+    const atRack=close(position,rack),atScreen=close(position,monitor,1.7),atTank=close(position,cap);
+    if(!atRack&&!atScreen&&!atTank)return null;
+    if(sale.phase==='filling')return {label:'DOLUM · '+sale.litres.toFixed(1)+' / '+sale.amount+' L'};
+    if(sale.operator&&sale.operator!==actor)return {label:'POMPA BAŞKA BİR OYUNCUDA'};
+    if(sale.nozzle==='rack'&&atRack)return {action:'take',label:'TABANCAYI AL · '+sale.request+' L İSTENİYOR'};
+    if(sale.nozzle==='hand'){
+      if(atTank&&sale.phase==='waiting'&&(!atRack||gap(position,cap)<gap(position,rack)))
+        return {action:'attach',label:'TABANCAYI DEPOYA TAK'};
+      if(atRack)return {action:'return',label:'TABANCAYI POMPAYA AS'};
+    }
+    if(sale.nozzle==='tank'){
+      if(sale.phase==='filled'&&atTank)return {action:'detach',label:'DOLUM TAMAM · TABANCAYI ÇIKAR'};
+      if(sale.phase==='waiting'&&atScreen)return {action:'screen',label:'POMPA EKRANINI KULLAN'};
+      if(sale.phase==='waiting'&&atTank)return {label:'TABANCA TAKILI · POMPA EKRANINA GİT'};
+    }
+    return null;
   }
+  function act(id,actor,action,position,litres){
+    const target={take:rack,attach:cap,start:monitor,detach:cap,return:rack};
+    const location={take:'rack',attach:'tank',start:'screen',detach:'tank',return:'rack'};
+    if(!target[action]||!close(position,target[action],action==='start'?1.7:1.55))return 'far';
+    const result=customerFuelAction(sale,{id,actor,action,location:location[action],litres});
+    renderSale();return result;
+  }
+  renderSale();
+  updateServiceVisual(0);
   return {
     get driving() { return intro==='driving'; },
     get parked() { return intro==='parked'; },
@@ -545,23 +623,17 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       intro='driving';
       finish();
     },
-    get saleId() { return sale.id; },
-    get waiting() { return sale.phase==='waiting'; },
-    get status() {
-      if (sale.phase==='waiting') return 'Ön pompa · '+sale.request+' L bekleniyor';
-      if (sale.phase==='filling') return 'Dolum · '+sale.litres+' / '+sale.request+' L';
+    get saleId(){return sale.id;},
+    get status(){
+      if(sale.phase==='waiting')return 'Ön pompa · '+sale.request+' L bekleniyor';
+      if(sale.phase==='filling')return 'Dolum · '+sale.litres.toFixed(1)+' / '+sale.amount+' L';
+      if(sale.phase==='filled')return 'Ön pompa · Tabancayı geri as';
       return '';
     },
-    prompt(position) {
-      if (!near(position) || !docked()) return '';
-      return sale.phase==='waiting' ? 'Yakıt doldur · '+sale.request+' L · ₺'+pricePerLitre+'/L' :
-        'Dolum · '+sale.litres+' / '+sale.request+' L · ₺'+sale.litres*pricePerLitre;
-    },
-    startFuel(id,position) {
-      if (id!==sale.id || sale.phase!=='waiting' || !near(position)) return;
-      sale.phase='filling'; sale.time=0; renderSale();
-    },
+    interaction,act,updateServiceVisual,
+    holdsNozzle(actor){return sale.nozzle==='hand'&&sale.operator===actor;},
+    releaseCustomerPump(actor){releaseCustomerPump(sale,actor);renderSale();},
     snapshot:()=>({...sale}),
-    sync(snapshot) { if (snapshot) { Object.assign(sale,snapshot); renderSale(); } }
+    sync(snapshot){if(snapshot){Object.assign(sale,snapshot);renderSale();}}
   };
 }
