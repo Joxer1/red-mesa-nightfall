@@ -70,3 +70,20 @@ test('an unavailable remote character keeps one fallback until its own asset arr
   assert.equal(resolve('mechanic-f','gas-attendant-f'),'mechanic-f');
   assert.match(page,/if\(remote.characterId!==resolvedIncomingId/);
 });
+
+test('the menu exposes real tab panels while retaining all game bindings',()=>{
+  for(const id of ['play','create-room','join-room','player-name','join-code','character-choice',
+    'outfit-color','open-friends','shift-save-resume','shift-save-host','shift-save-now','retry-startup']){
+    assert.equal((page.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
+  }
+  for(const tab of ['play','character','save','settings']){
+    assert.match(page,new RegExp('role="tab"[^>]+aria-controls="menu-view-'+tab+'"'));
+    assert.match(page,new RegExp('id="menu-view-'+tab+'" role="tabpanel" aria-labelledby="menu-tab-'+tab+'"'));
+  }
+  assert.match(page,/getElementById\('menu-view-character'\)(?:\?)?\.hidden\|\|!characterPreviewRenderer/);
+});
+
+test('resuming from the pause menu leaves the existing save and room role alone',()=>{
+  assert.match(page,/function startGame\(saveMode='solo',resume=false\)\s*\{\s*if\(!mapReady\)return;\s*if\(!resume\)markShiftSaveSession\(saveMode\);/);
+  assert.match(page,/playButton\.addEventListener\('click', \(\) => startGame\('solo',Boolean\(shiftSaveRole\)\)\);/);
+});

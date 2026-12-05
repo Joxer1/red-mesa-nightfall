@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
+import {mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from '../son-cikis/assets/station-scenery/mobile-budget.mjs';
+
 const page=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
 function scriptFunction(name,next){
   const start=page.indexOf('function '+name+'('),end=page.indexOf(next,start);
@@ -20,7 +22,7 @@ test('phone styling is selected on Android and iPad but not touch-capable PC',()
 });
 
 test('phone frame pacing maintains 30 fps across common high-refresh displays',()=>{
-  const next=scriptFunction('nextMobileFrame','function nextMobilePixelRatio');
+  const next=scriptFunction('nextMobileFrame','function updateMobilePerformanceStatus');
   for(const hz of [60,90,120]){
     const frame={next:NaN,last:NaN,interval:0};
     let frames=0,elapsed=0;
@@ -37,19 +39,34 @@ test('phone frame pacing maintains 30 fps across common high-refresh displays',(
   assert.ok(next(200,state,1000/15)>.06);
 });
 
-test('mobile resolution responds to load, while desktop keeps its render settings',()=>{
-  const next=scriptFunction('nextMobilePixelRatio','function adaptMobileRefresh');
-  assert.ok(next(1.25,1.6,.05)<1.25);
-  assert.equal(next(1,1.6,.07),1);
-  assert.equal(next(1.6,1.6,.033),1.6);
-  assert.equal(next(1.25,1.6,.036),1.25);
-  const ceiling=scriptFunction('mobileResolutionCeiling','let mobileBasePixelRatio');
+test('four graphics levels adapt and leave the default desktop rendering intact',()=>{
+  const ceiling=scriptFunction('mobileResolutionCeiling','const MOBILE_PERFORMANCE_KEY');
   assert.ok(ceiling(844,390,3)>=1.25);
   assert.equal(ceiling(844,390,1),1);
   assert.equal(ceiling(2200,1400,3),1);
-  assert.match(page,/renderer\.setPixelRatio\(MOBILE_GPU_MODE\?mobileCurrentPixelRatio:Math\.min\(devicePixelRatio,1\.5\)\)/);
+  assert.equal(mobilePerformanceMode('invalid'),'auto');
+  assert.equal(mobileFrameBudget('auto').fps,60);
+  assert.equal(mobileFrameBudget('low').fps,30);
+  assert.equal(mobileFrameBudget('high').fps,30);
+  let smooth=mobileFrameBudget('low'),quality=mobileFrameBudget('high');
+  for(let i=0;i<10;i++){
+    const slow={mean:.064,p90:.088,ceiling:1.4};
+    smooth=stepMobileBudget(smooth,slow);
+    quality=stepMobileBudget(quality,slow);
+  }
+  assert.equal(smooth.ratio,.72);
+  assert.equal(quality.ratio,1);
+  assert.equal(mobileBudgetRatio(mobileFrameBudget('high'),1.1),1.1);
+  assert.match(page,/renderer\.setPixelRatio\(MOBILE_GPU_MODE\?mobileCurrentPixelRatio:desktopGraphicsRatio\(desktopGraphicsMode,devicePixelRatio\)\)/);
   assert.match(page,/MOBILE_GPU_MODE\?160:220/);
-  assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)renderer\.render\(scene,camera\)/);
+  assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)renderGameScene\(camera,timestamp\)/);
+  assert.equal(desktopGraphicsRatio('auto',1.8),1.5);
+  assert.equal(desktopGraphicsRatio('high',1),1);
+  assert.ok(desktopGraphicsRatio('low',1)<desktopGraphicsRatio('medium',1));
+  assert.equal(graphicsPointBudget('low',true),1);
+  assert.equal(graphicsPointBudget('high',true),2);
+  assert.equal(graphicsPointBudget('auto',false),0);
+  assert.match(page,/if\(MOBILE_GPU_MODE\)batchMobileScenery/);
 });
 
 test('phone controls and compact text are scoped and keep accessible touch targets',()=>{
@@ -93,16 +110,18 @@ test('camera drag threshold separates a single game-world tap from a swipe',()=>
   assert.match(page,/return event.pointerId===owner\?delta:null/);
 });
 
-test('mobile refresh rate starts at 60, falls back under load, and recovers slowly',()=>{
-  const change=scriptFunction('adaptMobileRefresh','function updateMobileRenderQuality');
-  let state={fps:60,slow:0,stable:0};
-  for(let i=0;i<10;i++)state=change(state,.0167);
+test('automatic mode switches to stable 30 under sustained overruns and sharpens slowly afterwards',()=>{
+  const bad={mean:.030,p90:.044,ceiling:1.6};
+  let state=mobileFrameBudget('auto');
+  state=stepMobileBudget(state,bad);
   assert.equal(state.fps,60);
-  state=change(state,.032);assert.equal(state.fps,60);
-  state=change(state,.030);assert.equal(state.fps,30);
-  for(let i=0;i<9;i++)state=change(state,.0334);
+  state=stepMobileBudget(state,bad);
   assert.equal(state.fps,30);
-  state=change(state,.0334);assert.equal(state.fps,60);
+  const lower=state.ratio;
+  for(let i=0;i<18;i++)state=stepMobileBudget(state,{mean:.0334,p90:.035,ceiling:1.6});
+  assert.equal(state.fps,30);
+  assert.ok(state.ratio>lower&&state.ratio<=1.3);
+  assert.ok(stepMobileBudget(mobileFrameBudget('auto'),{mean:.0167,p90:.059,ceiling:1.6}).ratio<1.10);
 });
 
 test('phone monitor hit slop helps small controls without activating pay or order outside their buttons',()=>{
@@ -169,4 +188,16 @@ test('browser menus are suppressed on game surfaces while text and menus stay us
   assert.match(page,/\['contextmenu','selectstart','dragstart'\]/);
   assert.match(page,/-webkit-touch-callout:none/);
   assert.match(page,/element\?\.closest\('#shift-panel,#game-hud-dock'\)\)return/);
+});
+
+test('the new menu exposes accessible views, keeps game entry IDs, and binds graphics on phones and desktops',()=>{
+  for(const id of ['play','create-room','join-room','character-choice','shift-save-now','shift-save-host','mobile-performance-mode'])
+    assert.equal((page.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
+  for(const view of ['play','character','save','settings']){
+    assert.match(page,new RegExp('id="menu-tab-'+view+'"[^>]*role="tab"[^>]*aria-controls="menu-view-'+view+'"'));
+    assert.match(page,new RegExp('id="menu-view-'+view+'"[^>]*role="tabpanel"'));
+  }
+  assert.match(page,/menu-view-character'\)\?\.hidden/);
+  assert.match(page,/>Grafik kalitesi<\/label>/);
+  assert.match(page,/localStorage\.setItem\(MOBILE_GPU_MODE\?MOBILE_PERFORMANCE_KEY:DESKTOP_GRAPHICS_KEY,choiceMode\)/);
 });
