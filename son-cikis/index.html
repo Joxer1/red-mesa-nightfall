@@ -107,7 +107,7 @@
 }
 
 
-.red-car-riding #cross,.mobile-game.red-car-riding :is(#mobile-flashlight,#mobile-crouch){display:none!important}
+.red-car-riding #cross,.mobile-game.red-car-riding :is(#mobile-flashlight,#mobile-crouch,#mobile-punch){display:none!important}
 .mobile-game.red-car-passenger :is(#mobile-joystick,#mobile-sprint){display:none!important}
 </style>
 <style id="mobile-game-style">
@@ -212,6 +212,7 @@
   <div id="mobile-actions">
     <button id="mobile-flashlight" type="button">FENER</button>
     <button id="mobile-interact" type="button">KULLAN</button>
+    <button id="mobile-punch" type="button" aria-label="Yumruk at">VUR</button>
     <button id="mobile-sprint" type="button">KOŞ</button>
     <button id="mobile-crouch" type="button">ÇÖMEL</button>
     <button id="mobile-menu" type="button">MENÜ</button>
@@ -678,6 +679,7 @@ firstPersonHands.root.name='First-person hands';
 camera.add(firstPersonHands.root);
 function initializeFirstPersonHands(){
   firstPersonHands.root.clear();
+  firstPersonHands.leftAnchor.clear();firstPersonHands.rightAnchor.clear();
   firstPersonHands.sleeveMaterial=new THREE.MeshStandardMaterial({color:selectedOutfitColor,roughness:1,flatShading:true});
   firstPersonHands.skinMaterial=new THREE.MeshStandardMaterial({color:0xb98466,roughness:1,flatShading:true});
   const addArm=(x,angle)=>{
@@ -706,7 +708,21 @@ function initializeFirstPersonHands(){
   firstPersonHands.rightAnchor.position.set(0.34,-0.37,-0.78);
   firstPersonHands.root.add(firstPersonHands.leftAnchor,firstPersonHands.rightAnchor);
   addHand(firstPersonHands.leftAnchor);
-  addHand(firstPersonHands.rightAnchor);
+  const rightOpenHand=new THREE.Group();
+  firstPersonHands.rightAnchor.add(rightOpenHand);
+  addHand(rightOpenHand);
+  const fist=new THREE.Group();
+  const fistBlock=(x,y,z,w,h,d)=>{
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),firstPersonHands.skinMaterial);
+    mesh.position.set(x,y,z);mesh.castShadow=true;fist.add(mesh);
+  };
+  fistBlock(0,0,-.025,.145,.12,.17);
+  fistBlock(.056,-.042,-.063,.048,.08,.094);
+  for(let i=0;i<4;i++)fistBlock(-.048+i*.032,.016,-.107,.028,.062,.036);
+  fist.visible=false;
+  firstPersonHands.rightAnchor.add(fist);
+  firstPersonHands.rightOpenHand=rightOpenHand;
+  firstPersonHands.rightFist=fist;
   firstPersonHands.root.visible=true;
   const scanner=new THREE.Group();scanner.name='Handheld barcode scanner';
   const dark=new THREE.MeshStandardMaterial({color:0x202725,roughness:0.72,metalness:0.18,flatShading:true});
@@ -1212,8 +1228,10 @@ function currentInteractionPrompt() {
   if(staffMonitorZoomActive)return '[ ESC ] TEDARİK SİTESİNDEN ÇIK';
   if(staffRoomMonitor && distanceTo(staffRoomMonitor.root.position)<3.4)
     return '[ E / SOL TIK ] TEDARİK BİLGİSAYARINI KULLAN';
-  if(shiftState.customer && shiftState.customer.state==='waiting' &&
-     distanceTo(shiftState.customer.instance.position)<4.0)return '[ E ] MÜŞTERİYLE KONUŞ';
+  if(shiftState.customer && distanceTo(shiftState.customer.instance.position)<4.0){
+    if(customerStunned(shiftState.customer))return 'MÜŞTERİ SERSEMLEDİ';
+    if(shiftState.customer.state==='waiting')return '[ E ] MÜŞTERİYLE KONUŞ · [ V ] YUMRUK';
+  }
   if(hasActiveCheckoutOrder() && shiftState.registerPoint &&
      distanceTo(shiftState.registerPoint)<3.6){
     const order=shiftState.order;
@@ -1241,7 +1259,7 @@ function currentInteractionPrompt() {
   return '';
 }
 function interactWithWorld() {
-  if(!gameActive || forecourt?.driving || shiftState.panelMode)return;
+  if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch)return;
   if(tryRedCarInteraction())return;
   if(!shiftState.carryingBox && !shiftState.carryingCrate && forecourt?.prompt(playerBody.position)){
     if(isOnlineGuest())sendSharedAction('fuel-start',{id:forecourt.saleId});
@@ -4317,6 +4335,9 @@ function updateFirstPersonInventoryAnimation(delta){
   const crateT=hands.crateCarryProgress;
   const smooth=t=>t*t*(3-2*t);
 
+  const punch=localPunch?punchEnvelope((performance.now()-localPunch.startedAt)/1000/PUNCH_DURATION):null;
+  if(hands.rightFist)hands.rightFist.visible=Boolean(punch);
+  if(hands.rightOpenHand)hands.rightOpenHand.visible=!punch;
   const restRight=new THREE.Vector3(0.34,-0.37,-0.78);
   const rightHold=restRight;
   const rightTarget=rightHold.clone();
@@ -4360,9 +4381,15 @@ function updateFirstPersonInventoryAnimation(delta){
     }
   }
 
+  if(punch){
+    rightTarget.x-=.23*punch.strike;
+    rightTarget.y+=.21*punch.strike+.07*punch.windup;
+    rightTarget.z-=.69*punch.strike-.20*punch.windup;
+    rightRotation=.02+.40*punch.strike-.24*punch.windup;
+  }
   const follow=1-Math.exp(-delta*15);
   updateLeftHandPose(delta,crateT);
-  hands.rightAnchor.position.lerp(rightTarget,follow);
+  hands.rightAnchor.position.lerp(rightTarget,punch?1:follow);
   hands.rightAnchor.rotation.z+=(rightRotation-hands.rightAnchor.rotation.z)*follow;
 
   if(hands.rightArm){
@@ -4372,9 +4399,9 @@ function updateFirstPersonInventoryAnimation(delta){
         ?(action.elapsed/action.duration<0.62?smooth(action.elapsed/action.duration/0.62):1-smooth((action.elapsed/action.duration-0.62)/0.38))
         :0;
     const armTarget=new THREE.Vector3(
-      0.48-0.14*reachT,
-      -0.63+0.36*reachT,
-      -0.66-0.48*reachT
+      0.48-0.14*reachT-.13*(punch?.strike||0),
+      -0.63+0.36*reachT+.15*(punch?.strike||0),
+      -0.66-0.48*reachT-.11*(punch?.strike||0)
     );
     // Anchor the sleeve to the same wrist that holds the product so the
     // arm does not separate from the hand during quick pickup/place transitions.
@@ -4891,7 +4918,7 @@ function exitPhysicalPosZoom(relock=true){
 }
 function handleCheckoutWorldPointerDown(event,fromMobileTap=false){
   checkoutPointerHandled=false;
-  if(!gameActive || forecourt?.driving || redCarSeat()>=0 || (!fromMobileTap&&event.button!==0))return;
+  if(!gameActive || forecourt?.driving || redCarSeat()>=0 || localPunch || (!fromMobileTap&&event.button!==0))return;
   setCheckoutRayFromPointer(event);
   if(staffRoomMonitor?.screen){
     const stockHits=checkoutRaycaster.intersectObject(staffRoomMonitor.screen,false);
@@ -4960,7 +4987,7 @@ function showOrderCard(){
 }
 function openCustomerConversation(){
   const customer=shiftState.customer;
-  if(!customer || customer.state!=='waiting')return;
+  if(!customer || customer.state!=='waiting' || customerStunned(customer))return;
   if(customer.isOdd){
     const question=oddQuestions[Math.floor(Math.random()*oddQuestions.length)];
     showShiftPanel('dialogue','TUHAF MÜŞTERİ',customer.name+': “'+question+'”\n\nNasıl cevap vereceksin?',[
@@ -5062,6 +5089,131 @@ function handleShiftPanelKey(event){
   if(event.code==='Escape'){closeShiftPanel();return true;}
   return true;
 }
+const PUNCH_DURATION=.46, PUNCH_IMPACT=.19, PUNCH_INTERVAL=640, CUSTOMER_STUN_MS=1700;
+let localPunch=null,nextPunchAt=0;
+function punchEnvelope(progress){
+  const t=Math.max(0,Math.min(1,progress));
+  const ease=x=>x*x*(3-2*x);
+  const windup=t<.25?ease(t/.25):Math.max(0,1-(t-.25)/.16);
+  const strike=t<.41?ease(Math.max(0,t-.25)/.16):1-ease((t-.41)/.59);
+  return {windup,strike};
+}
+function canUsePunch(){
+  return gameActive&&!forecourt?.driving&&redCarSeat()<0&&!staffMonitorZoomActive&&!posZoomActive&&
+    !shiftState.panelMode&&!shiftState.carryingCrate&&!shiftState.carryingBox&&
+    !firstPersonHands.inventoryAction&&!firstPersonHands.pendingShelfPlacement;
+}
+function startPunch(){
+  const now=performance.now();
+  if(!canUsePunch()||localPunch||now<nextPunchAt)return false;
+  nextPunchAt=now+PUNCH_INTERVAL;
+  const token=markPlayerNetworkAction('punch',PUNCH_DURATION);
+  localPunch={token,startedAt:now,impact:false};
+  sendOnlineState(now,true);
+  return true;
+}
+function updatePunch(now){
+  if(!localPunch)return;
+  if(!canUsePunch()){localPunch=null;return;}
+  const age=(now-localPunch.startedAt)/1000;
+  if(!localPunch.impact&&age>=PUNCH_IMPACT){
+    localPunch.impact=true;
+    if(isOnlineGuest()){
+      sendOnlineState(now,true);
+      sendSharedAction('punch-customer',{token:localPunch.token});
+    }else if(!online.peer||online.isHost){
+      const actor=localPlayerState();
+      if(tryHitCustomer(actor,now)&&online.isHost)
+        sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+    }
+  }
+  if(age>=PUNCH_DURATION)localPunch=null;
+}
+function inPunchArc(x,z,yaw,cx,cz){
+  if(![x,z,yaw,cx,cz].every(Number.isFinite))return false;
+  const dx=cx-x,dz=cz-z,d=Math.hypot(dx,dz);
+  return d>.02&&d<=2.25&&(-Math.sin(yaw)*dx-Math.cos(yaw)*dz)/d>=.68;
+}
+function punchLineBlocked(x,z,cx,cz,boxes,ignore){
+  // Segment versus the same world colliders used by movement. The customer
+  // collider is deliberately excluded; objects or walls between actors stop it.
+  const dx=cx-x,dz=cz-z;
+  for(const box of boxes){
+    if(box===ignore)continue;
+    let enter=.02,exit=.98;
+    for(const [origin,dir,low,high] of [
+      [x,dx,box.x-box.halfX,box.x+box.halfX],
+      [z,dz,box.z-box.halfZ,box.z+box.halfZ]
+    ]){
+      if(Math.abs(dir)<1e-8){if(origin<low||origin>high){enter=1;exit=0;break;}continue;}
+      const a=(low-origin)/dir,b=(high-origin)/dir;
+      enter=Math.max(enter,Math.min(a,b));exit=Math.min(exit,Math.max(a,b));
+      if(enter>exit)break;
+    }
+    if(enter<=exit)return true;
+  }
+  return false;
+}
+function customerStunned(customer,now=performance.now()){
+  return Boolean(customer&&customer.stunUntil>now);
+}
+function tryHitCustomer(actor,now=performance.now()){
+  const customer=shiftState.customer;
+  if(!customer||customerStunned(customer,now)||!actor)return false;
+  const target=customer.instance.getWorldPosition(new THREE.Vector3());
+  if(!inPunchArc(actor.x,actor.z,actor.yaw+(actor.headYaw||0),target.x,target.z)||
+     punchLineBlocked(actor.x,actor.z,target.x,target.z,collisionBoxes,customer.collider))return false;
+  customer.stunId=(customer.stunId||0)+1;
+  customer.stunUntil=now+CUSTOMER_STUN_MS;
+  customer.stunBegan=now;
+  return true;
+}
+function applyGuestPunch(peerId,payload,now=performance.now()){
+  const remote=online.remotePlayers.get(peerId);
+  if(!remote||remote.activity!=='standing'||remote.seated||remote.carryingCrate||remote.carryingProduct||
+     (forecourt?.redCar.seatOf(peerId)??-1)>=0)return false;
+  const token=Number(payload.token);
+  if(!Number.isSafeInteger(token)||token<=0||token!==remote.actionToken||
+     remote.actionPacket?.type!=='punch'||token<=(remote.lastPunchToken||0)||
+     now<(remote.nextPunchAt||0))return false;
+  remote.lastPunchToken=token;remote.nextPunchAt=now+PUNCH_INTERVAL*.85;
+  return tryHitCustomer({x:remote.target.x,z:remote.target.z,yaw:remote.targetYaw,headYaw:remote.targetHeadYaw},now);
+}
+let customerStarGeometry=null,customerStarMaterial=null;
+function updateCustomerStunVisual(customer,now=performance.now()){
+  if(!customer)return;
+  const actor=customer.instance,active=customerStunned(customer,now);
+  if(!active){
+    if(customer.stunStars){actor.remove(customer.stunStars);customer.stunStars=null;}
+    if(customer.showingStun){
+      actor.rotation.z=0;customer.showingStun=false;
+      setCharacterAnimation(actor,customer.state==='arriving'||customer.state==='leaving'?'walk':'idle');
+    }
+    return;
+  }
+  if(!customer.showingStun){customer.showingStun=true;setCharacterAnimation(actor,'idle');}
+  if(!customer.stunStars){
+    const stars=new THREE.Group();
+    stars.position.y=(customer.stunVisualHeight||1.65)+.19;
+    customerStarGeometry??=new THREE.OctahedronGeometry(.075);
+    customerStarMaterial??=new THREE.MeshBasicMaterial({color:0xffdc71});
+    for(let i=0;i<3;i++){
+      const star=new THREE.Mesh(customerStarGeometry,customerStarMaterial);
+      star.scale.set(1,.68,1);
+      stars.add(star);
+    }
+    actor.add(stars);customer.stunStars=stars;
+  }
+  const age=Math.max(0,(now-customer.stunBegan)/1000);
+  const fade=Math.min(1,(customer.stunUntil-now)/180);
+  actor.rotation.z=Math.sin(age*17)*Math.exp(-age*4)*.19*fade;
+  customer.stunStars.children.forEach((star,i)=>{
+    const angle=age*6+i*Math.PI*2/3;
+    star.position.set(Math.cos(angle)*.29,.03+Math.sin(angle+.4)*.035,Math.sin(angle)*.29);
+    star.rotation.y=-angle;
+    star.visible=fade>.18;
+  });
+}
 function addCustomerCharacter(sharedCustomer=null){
   if(!activeCharacters || !storePosition || shiftState.customer || (!sharedCustomer && shiftState.stock<4))return;
   if(!sharedCustomer && isOnlineGuest())return;
@@ -5087,7 +5239,8 @@ function addCustomerCharacter(sharedCustomer=null){
     instance:person,characterId,name:sharedCustomer?.name||nameMap[characterId]||'Müşteri',isOdd,
     state:sharedCustomer?.state||'arriving',path:[entry,aisle,queue],exitPath:[queue,...exitPath],
     pathIndex:Number(sharedCustomer?.pathIndex)||0,speed:1.25,order,
-    collider:person.userData.collider||null,queueYaw:Math.PI/2
+    collider:person.userData.collider||null,queueYaw:Math.PI/2,
+    stunId:0,stunUntil:0,stunBegan:0,stunVisualHeight:window.__polyManifest?.characters?.[characterId]?.size_m?.y
   };
   if(sharedCustomer?.position){
     person.position.set(sharedCustomer.position.x,sharedCustomer.position.y,sharedCustomer.position.z);
@@ -5120,7 +5273,7 @@ function updateShiftSimulation(delta){
     startStaffStockDelivery(activeModels);
   }
   if(!guestMirror)updateStaffDelivery(delta);
-  if(!guestMirror && customer && (customer.state==='arriving'||customer.state==='leaving')){
+  if(!guestMirror && customer && !customerStunned(customer) && (customer.state==='arriving'||customer.state==='leaving')){
     const target=customer.path[customer.pathIndex];
     if(target){
       const dx=target.x-customer.instance.position.x,dz=target.z-customer.instance.position.z;
@@ -5200,7 +5353,7 @@ function tryInteract() {
   interactWithWorld();
 }
 function toggleFlashlight() {
-  if(redCarSeat()>=0)return;
+  if(redCarSeat()>=0||localPunch)return;
   if(shiftState.carryingCrate || shiftState.carryingBox){
     interactionToastText='KOLİ TAŞIRKEN EL FENERİ KULLANILAMAZ.';
     interactionToastUntil=performance.now()+1600;
@@ -5412,6 +5565,10 @@ flashlightButton.addEventListener('pointerdown',event=>{
 });
 document.getElementById('mobile-interact').addEventListener('pointerdown',event=>{
   event.preventDefault();if(mobileWorldInputReady())tryInteract();
+});
+document.getElementById('mobile-punch').addEventListener('pointerdown',event=>{
+  event.preventDefault();
+  if(mobileWorldInputReady())startPunch();
 });
 const sprintButton=document.getElementById('mobile-sprint');
 function releaseSprint(event){
@@ -5686,6 +5843,7 @@ function snapshotSharedWorldState(){
       id:customer.instance?.userData?.sharedCustomerId||'shift-customer',
       characterId:customer.characterId,name:customer.name,isOdd:customer.isOdd,
       state:customer.state,pathIndex:customer.pathIndex,stage:shiftState.stage,
+      stunId:customer.stunId||0,stunMs:Math.max(0,(customer.stunUntil||0)-performance.now()),
       position:customerPosition?{x:customerPosition.x,y:customerPosition.y,z:customerPosition.z}:null,
       yaw:customer.instance?.rotation.y||0,
       order:serializeSharedOrder(customer.order)
@@ -5779,8 +5937,17 @@ function applySharedWorldState(world){
       if(incoming.position)current.instance.position.set(incoming.position.x,incoming.position.y,incoming.position.z);
       current.instance.rotation.y=Number(incoming.yaw)||0;
       if(incoming.order)current.order={...incoming.order,items:[...(incoming.order.items||[])],itemPrices:[...(incoming.order.itemPrices||[])]};
-      if(current.state==='waiting'||current.state==='checkout')setCharacterAnimation(current.instance,'idle');
-      else if(current.state==='arriving'||current.state==='leaving')setCharacterAnimation(current.instance,'walk');
+      const remaining=THREE.MathUtils.clamp(Number(incoming.stunMs)||0,0,CUSTOMER_STUN_MS);
+      const stunId=Number(incoming.stunId)||0;
+      if(stunId>current.stunId){
+        const now=performance.now();
+        current.stunId=stunId;current.stunUntil=now+remaining;
+        current.stunBegan=now-(CUSTOMER_STUN_MS-remaining);
+      }
+      if(!customerStunned(current)){
+        if(current.state==='waiting'||current.state==='checkout')setCharacterAnimation(current.instance,'idle');
+        else if(current.state==='arriving'||current.state==='leaving')setCharacterAnimation(current.instance,'walk');
+      }
     }
   }else if(shiftState.customer){
     removeSharedCustomer();
@@ -6625,7 +6792,7 @@ function applyRemotePlayerPose(remote){
   const carryAction=carrying || holdingProduct ||
     (action && ['lift-crate','drop-crate','trash-crate'].includes(action.type));
   const activeGesture=action && progress<1 &&
-    ['take-product','place-product','scan-product','flashlight-draw','flashlight-stow','interact','interact-door','sit-down','stand-up','use-pos','leave-pos'].includes(action.type);
+    ['punch','take-product','place-product','scan-product','flashlight-draw','flashlight-stow','interact','interact-door','sit-down','stand-up','use-pos','leave-pos'].includes(action.type);
   const flashlightWeight=getRemoteFlashlightPoseWeight(remote);
   const nativeSeated=remote.seated &&
     (remote.activeAnimationName==='sit-desk'||remote.activeAnimationName==='sit');
@@ -6723,6 +6890,16 @@ function applyRemotePlayerPose(remote){
       const handTarget=remote.avatar.worldToLocal(handWorld);
       aimRemoteArmAtPoint(remote,side+'Arm',side+'ForeArm',side+'Hand',handTarget,1-progress,sign);
     }
+  }
+  if(action?.type==='punch'&&!carrying&&!holdingProduct&&remote.bones.rightArm){
+    const {windup,strike}=punchEnvelope(progress);
+    overlay('spine1',-.12*strike,.20*strike-.12*windup,0);
+    remote.avatar.updateWorldMatrix(true,true);
+    const shoulder=remote.avatar.worldToLocal(remote.bones.rightArm.getWorldPosition(new THREE.Vector3()));
+    const side=Math.sign(shoulder.x)||1;
+    const aim=shoulder.clone().add(new THREE.Vector3(-side*(.08+.23*strike),
+      -.19+.15*strike,.32+.34*strike-.21*windup));
+    aimRemoteArmAtPoint(remote,'rightArm','rightForeArm','rightHand',aim,Math.max(strike,windup*.85),side);
   }
   const take=action?.type==='take-product'?Math.sin(progress*Math.PI):0;
   const place=action?.type==='place-product'?Math.sin(progress*Math.PI):0;
@@ -6929,6 +7106,7 @@ function sendToAllGuests(message,exceptPeerId='') {
 function applySharedAction(action,payload={},peerId){
   if(!online.isHost)return;
   switch(action){
+    case 'punch-customer':applyGuestPunch(peerId,payload);break;
     case 'fuel-start':forecourt?.startFuel(payload.id,online.remotePlayers.get(peerId)?.target);break;
     case 'toggle-shop-door':toggleShopDoor();break;
     case 'toggle-staff-room-door':toggleStaffRoomDoor();break;
@@ -7586,6 +7764,7 @@ document.addEventListener('keydown', event => {
     }
     return;
   }
+  if(event.code==='KeyV'){event.preventDefault();if(!event.repeat)startPunch();return;}
   keys[event.code]=true;
   if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight'].includes(event.code))event.preventDefault();
   if(event.code==='KeyF' && !event.repeat)toggleFlashlight();
@@ -7872,7 +8051,9 @@ function animate(timestamp=performance.now()) {
   }else{
     updateFirstPersonCamera(delta,frameMoving,frameSprinting);
   }
+  updatePunch(now);
   updateFirstPersonInventoryAnimation(delta);
+  updateCustomerStunVisual(shiftState.customer,now);
   if(!gameActive)renderCharacterPreview(delta);
   for(const entry of animatedMixers)entry.mixer.update(delta);
   applyStaffCourierPose();
