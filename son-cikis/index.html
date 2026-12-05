@@ -603,7 +603,7 @@ import {createPoliceDispatch,createPoliceResponseVisual,policeTransition,POLICE_
 import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=staged2';
 import {ARREST_BONES,ARREST_MOTIONS} from './assets/police-open/staged-arrest-data.mjs';
-import {createFirstPersonHand,FLASHLIGHT_GRIP} from './first-person-hand.mjs?v=torch-grip3';
+import {createFirstPersonHand,FLASHLIGHT_GRIP} from './first-person-hand.mjs?v=torch-grip4';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH,normalizeShelfLayout,shelfLayoutAction} from './shop-shelves.mjs?v=1';
 import {GUARD_DOG_COST,GUARD_DOG_REACH,createGuardDogState,buyGuardDog,commandGuardDog,releaseGuardDogFollower,stepGuardDog,snapshotGuardDog,createGuardDogVisual} from './guard-dog.mjs?v=1';
@@ -1239,7 +1239,7 @@ function initializeFirstPersonHands(){
   torchHand.name='Left hand closed around flashlight handle';
   // Aim the lens past the thumb. Roll about the lamp axis to keep the
   // knuckles visible and the fingertips wrapped away from the camera.
-  torchHand.rotation.set(0,Math.PI/2,-1.54,'ZYX');
+  torchHand.rotation.set(0,Math.PI/2,2.58,'ZYX');
   torchHand.add(createFirstPersonHand(THREE,skin,'left','flashlight'));
   torchHand.visible=false;
   firstPersonHands.leftAnchor.add(torchHand);
@@ -1273,8 +1273,8 @@ function initializeFirstPersonHands(){
     color:0xffedb5,emissive:0xffd36b,emissiveIntensity:2.0,
     roughness:0.28,metalness:0.08
   });
-  const torchBody=new THREE.Mesh(new THREE.CylinderGeometry(0.027,0.029,0.257,12),torchMetal);
-  torchBody.rotation.x=-Math.PI/2;torchBody.position.z=-0.041;torchBody.castShadow=true;torch.add(torchBody);
+  const torchBody=new THREE.Mesh(new THREE.CylinderGeometry(0.033,0.030,0.247,12),torchMetal);
+  torchBody.rotation.x=-Math.PI/2;torchBody.position.z=-0.038;torchBody.castShadow=true;torch.add(torchBody);
   const torchGrip=new THREE.Mesh(new THREE.CylinderGeometry(FLASHLIGHT_GRIP.radius,FLASHLIGHT_GRIP.radius,2*FLASHLIGHT_GRIP.halfLength,16),torchRubber);
   torchGrip.rotation.x=-Math.PI/2;torchGrip.position.z=0;torch.add(torchGrip);
   const torchHead=new THREE.Mesh(new THREE.CylinderGeometry(0.048,0.031,0.060,12),torchChrome);
@@ -1285,7 +1285,10 @@ function initializeFirstPersonHands(){
   torchLens.rotation.x=-Math.PI/2;torchLens.position.z=-0.212;torch.add(torchLens);
   const torchSwitch=new THREE.Mesh(new THREE.BoxGeometry(0.021,0.008,0.025),
     new THREE.MeshStandardMaterial({color:0xc3a15c,roughness:0.52,metalness:0.35}));
-  torchSwitch.position.set(0,FLASHLIGHT_GRIP.radius+.002,-FLASHLIGHT_GRIP.switchX);torch.add(torchSwitch);
+  const switchAngle=FLASHLIGHT_GRIP.switchAngle;
+  const switchRadius=FLASHLIGHT_GRIP.radius+.001;
+  torchSwitch.position.set(Math.sin(switchAngle)*switchRadius,Math.cos(switchAngle)*switchRadius,-FLASHLIGHT_GRIP.switchX);
+  torchSwitch.rotation.z=-switchAngle;torch.add(torchSwitch);
   torch.position.fromArray(FLASHLIGHT_GRIP.center);
   torch.rotation.y=-Math.PI/2;
   torch.visible=false;
@@ -8660,10 +8663,10 @@ function toggleFlashlight() {
 // All positions are in the camera rig. Solve the sleeve from the same wrist
 // used by the palm and torch so reversing a transition cannot separate them.
 const handPocket=new THREE.Vector3(-0.31,-0.73,-0.43);
-const handHoldingLight=new THREE.Vector3(-0.33,-0.41,-0.75);
+const handHoldingLight=new THREE.Vector3(-0.40,-0.37,-0.79);
 const handHoldingCarton=new THREE.Vector3(-0.74,-0.43,-1.00);
 const loweredElbow=new THREE.Vector3(-0.50,-0.96,-0.23);
-const raisedElbow=new THREE.Vector3(-0.51,-0.88,-0.39);
+const raisedElbow=new THREE.Vector3(-0.63,-0.62,-0.41);
 const cartonElbow=new THREE.Vector3(-0.56,-0.77,-0.56);
 const elbowPosition=new THREE.Vector3(),sleeveDirection=new THREE.Vector3();
 const sleeveAxis=new THREE.Vector3(0,1,0);
@@ -8691,7 +8694,10 @@ function updateLeftHandPose(delta,crateT,cartonWrist=null){
   sleeveDirection.subVectors(wrist.position,elbowPosition);
   const sleeve=hands.leftArm;
   sleeve.position.lerpVectors(elbowPosition,wrist.position,0.5);
-  sleeve.scale.y=sleeveDirection.length()/sleeve.geometry.parameters.height;
+  // The cuff follows the wrist, but pinches in slightly at the raised pose
+  // so the sleeve does not swallow the hand and the base of the thumb.
+  const cuffScale=1-.24*grip;
+  sleeve.scale.set(cuffScale,sleeveDirection.length()/sleeve.geometry.parameters.height,cuffScale);
   sleeve.quaternion.setFromUnitVectors(sleeveAxis,sleeveDirection.normalize());
   hands.flashlightRoot.visible=holdingTorch;
   flashlight.intensity=occupied?0:45*grip;
