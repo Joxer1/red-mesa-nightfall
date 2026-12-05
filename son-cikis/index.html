@@ -105,19 +105,36 @@
   </div>
 </div>
 
-<div id="start"><div id="panel"><h1>RED MESA</h1><div id="sub">NIGHT SHIFT · GAS & MART</div><p>Gece vardiyası senin. Marketin kasiyerisin.<br>Rafları doldur, müşterilerin siparişlerini al ve para üstünü eksiksiz ver.</p><p>Bazen sıradan müşteriler gelir. Bazen de geceye yakışmayan sorular soran tuhaf tipler...</p><div id="character-setup"><canvas id="character-preview" aria-label="Karakter önizlemesi"></canvas><div id="character-options"><label>KARAKTERİNİ SEÇ<select id="character-choice"><option value="gas-attendant-f">Kasiyer</option></select></label><label>KIYAFET RENGİ<input id="outfit-color" type="color" value="#a77b4d"></label><div id="character-help">Mevcut 19 low-poly karakterden seç. Kıyafet rengini değiştir; oyunda tüm bedenin, kolların ve ellerin görünür.</div></div></div><div id="online-controls">
+<div id="start"><div id="panel"><h1>RED MESA</h1><div id="sub">NIGHT SHIFT · GAS & MART</div><p>Gece vardiyası senin. Marketin kasiyerisin.<br>Rafları doldur, müşterilerin siparişlerini al ve para üstünü eksiksiz ver.</p><p>Bazen sıradan müşteriler gelir. Bazen de geceye yakışmayan sorular soran tuhaf tipler...</p><div id="character-setup"><canvas id="character-preview" aria-label="Karakter önizlemesi"></canvas><div id="character-options"><label>KARAKTERİNİ SEÇ<select id="character-choice" disabled><option value="gas-attendant-f">Kasiyer</option></select></label><label>KIYAFET RENGİ<input id="outfit-color" type="color" value="#a77b4d"></label><div id="character-help">Mevcut 19 low-poly karakterden seç. Kıyafet rengini değiştir; oyunda tüm bedenin, kolların ve ellerin görünür.</div></div></div><div id="online-controls">
   <div id="online-title">ÇOK OYUNCULU · 4 OYUNCUYA KADAR</div>
   <input id="player-name" maxlength="16" autocomplete="nickname" placeholder="Oyuncu adın (isteğe bağlı)">
   <div id="online-actions">
-    <button id="create-room">ODA OLUŞTUR</button>
-    <button id="play">TEK OYUNCULU OYNA</button>
+    <button id="create-room" disabled>ODA OLUŞTUR</button>
+    <button id="play" disabled>TEK OYUNCULU OYNA</button>
   </div>
   <div id="join-row">
     <input id="join-code" maxlength="6" inputmode="text" autocomplete="off" placeholder="6 HANELİ ODA KODU">
-    <button id="join-room">KATIL</button>
+    <button id="join-room" disabled>KATIL</button>
   </div>
   <div id="room-status">Arkadaşlarınla oynamak için oda oluştur veya bir oda koduna katıl.</div>
-</div><div id="note">Kulaklık önerilir · Masaüstü ve mobil</div></div></div>
+</div><div id="note" role="status" aria-live="polite">Oyun motoru yükleniyor…</div><button id="retry-startup" type="button" hidden>YENİDEN DENE</button></div></div>
+<script>
+(() => {
+  const startupNote=document.getElementById('note');
+  const startingText=startupNote.textContent;
+  function showModuleFailure(){
+    if(startupNote.textContent!==startingText)return;
+    startupNote.textContent='Oyun motoru yüklenemedi. İnternet bağlantını kontrol edip yeniden dene.';
+    const retry=document.getElementById('retry-startup');
+    retry.hidden=false;
+    retry.onclick=()=>location.reload();
+  }
+  window.addEventListener('error',event=>{
+    if(event.target?.id==='red-mesa-main')showModuleFailure();
+  },true);
+  setTimeout(showModuleFailure,30000);
+})();
+</script>
 <script type="importmap">
 {
   "imports": {
@@ -126,8 +143,8 @@
   }
 }
 </script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
-<script type="module">
+<script async src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script type="module" id="red-mesa-main">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {createForecourt} from './forecourt.js';
@@ -190,9 +207,32 @@ const MOBILE_GPU_MODE = navigator.maxTouchPoints>0 ||
   (window.matchMedia && window.matchMedia('(pointer:coarse)').matches);
 const mobileBasePixelRatio=Math.min(window.devicePixelRatio||1,1.0);
 let mobileCurrentPixelRatio=mobileBasePixelRatio;
-const renderer = new THREE.WebGLRenderer({
-  antialias:false,powerPreference:'high-performance',alpha:false,stencil:false,depth:true
-});
+function createStartupRenderer(Renderer,mobile){
+  const attempts=mobile?['low-power','default']:['high-performance','default','low-power'];
+  let lastError;
+  for(const powerPreference of attempts){
+    try{
+      return new Renderer({antialias:false,powerPreference,alpha:false,stencil:false,depth:true,
+        failIfMajorPerformanceCaveat:false});
+    }catch(error){lastError=error;}
+  }
+  throw lastError;
+}
+function showStartupFailure(message){
+  document.getElementById('note').textContent=message;
+  for(const id of ['play','create-room','join-room'])document.getElementById(id).disabled=true;
+  const retry=document.getElementById('retry-startup');
+  retry.hidden=false;
+  retry.onclick=()=>location.reload();
+}
+let renderer;
+try{
+  renderer=createStartupRenderer(THREE.WebGLRenderer,MOBILE_GPU_MODE);
+}catch(error){
+  showStartupFailure('3D grafik başlatılamadı (WebGL). Chrome veya Edge’de grafik hızlandırmayı açıp tarayıcıyı yeniden başlat veya açık oyun sekmelerini kapatıp tekrar dene.');
+  throw error;
+}
+document.getElementById('note').textContent='Karakterler ve benzinlik yükleniyor…';
 renderer.setPixelRatio(MOBILE_GPU_MODE?mobileCurrentPixelRatio:Math.min(devicePixelRatio,1.5));
 renderer.setSize(innerWidth,innerHeight,false);
 // Keep the WebGL canvas tied to the live viewport, not its initial portrait
@@ -1254,10 +1294,11 @@ function refreshCharacterPreview(){
   if(!activeCharacters)return;
   const gltf=activeCharacters.get(selectedCharacterId)||activeCharacters.get('gas-attendant-f')||activeCharacters.values().next().value;
   if(!gltf)return;
+  if(!gameActive)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   if(!characterPreviewRenderer){
     try{
       const canvas=document.getElementById('character-preview');
-      characterPreviewRenderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'low-power'});
+      characterPreviewRenderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:false,powerPreference:'low-power'});
       characterPreviewRenderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
       characterPreviewRenderer.setSize(150,178,false);
       characterPreviewRenderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -1266,7 +1307,11 @@ function refreshCharacterPreview(){
       characterPreviewCamera.position.set(0,1.0,3.45);characterPreviewCamera.lookAt(0,0.9,0);
       characterPreviewScene.add(new THREE.HemisphereLight(0xe8e0cf,0x483525,2.0));
       const key=new THREE.DirectionalLight(0xffd4a0,2.2);key.position.set(-2,4,4);characterPreviewScene.add(key);
-    }catch(error){console.warn('Karakter önizlemesi açılamadı:',error);return;}
+    }catch(error){
+      console.warn('Karakter önizlemesi açılamadı:',error);
+      document.getElementById('character-help').textContent='3D önizleme kullanılamıyor. Karakteri listeden seçip oyuna başlayabilirsin.';
+      return;
+    }
   }
   if(characterPreviewMixer)characterPreviewMixer.stopAllAction();
   if(characterPreviewModel)characterPreviewScene.remove(characterPreviewModel);
@@ -1275,17 +1320,18 @@ function refreshCharacterPreview(){
   characterPreviewMixer=new THREE.AnimationMixer(characterPreviewModel);
   const idle=(gltf.animations||[]).find(a=>/idle/i.test(a.name))||(gltf.animations||[])[0];
   if(idle)characterPreviewMixer.clipAction(idle).play();
-  if(!gameActive)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
 }
 function populateCharacterSelection(characters){
   const select=document.getElementById('character-choice');select.replaceChildren();
   for(const id of [...characters.keys()].sort((a,b)=>(CHARACTER_LABELS[a]||a).localeCompare(CHARACTER_LABELS[b]||b,'tr'))){
     const option=document.createElement('option');option.value=id;option.textContent=CHARACTER_LABELS[id]||id;select.appendChild(option);
   }
-  selectedCharacterId=characters.has('gas-attendant-f')?'gas-attendant-f':(characters.has('cashier')?'cashier':characters.keys().next().value);
+  if(!characters.has(selectedCharacterId))
+    selectedCharacterId=characters.has('gas-attendant-f')?'gas-attendant-f':(characters.has('cashier')?'cashier':characters.keys().next().value);
   select.value=selectedCharacterId;document.getElementById('outfit-color').value=selectedOutfitColor;
-  select.addEventListener('change',()=>{selectedCharacterId=select.value;refreshCharacterPreview();});
-  document.getElementById('outfit-color').addEventListener('input',event=>{selectedOutfitColor=event.target.value;refreshCharacterPreview();});
+  select.disabled=false;
+  select.onchange=()=>{selectedCharacterId=select.value;refreshCharacterPreview();};
+  document.getElementById('outfit-color').oninput=event=>{selectedOutfitColor=event.target.value;refreshCharacterPreview();};
   refreshCharacterPreview();
 }
 function updateFirstPersonCamera(delta=0,moving=false,sprinting=false){
@@ -3523,47 +3569,72 @@ function createNightDesertHorizon(center){
   }
 }
 
+async function mapStartupAssets(entries,limit,worker){
+  const results=new Array(entries.length);
+  let cursor=0;
+  await Promise.all(Array.from({length:Math.min(limit,entries.length)},async()=>{
+    while(cursor<entries.length){
+      const index=cursor++;
+      results[index]=await worker(entries[index]);
+    }
+  }));
+  return results;
+}
 async function loadPolyMollyScene() {
   try {
     const [manifestResponse,layoutResponse]=await Promise.all([
-      fetch('./assets/polymolly/manifest.json',{cache:'no-cache'}),
-      fetch('./assets/polymolly/gas-station-diner.json',{cache:'no-cache'})
+      fetch('./assets/polymolly/manifest.json',{cache:'no-cache',signal:AbortSignal.timeout(20000)}),
+      fetch('./assets/polymolly/gas-station-diner.json',{cache:'no-cache',signal:AbortSignal.timeout(20000)})
     ]);
-    if(!manifestResponse.ok || !layoutResponse.ok)throw new Error('Poly Molly sahne dosyaları bulunamadı');
+    if(!manifestResponse.ok || !layoutResponse.ok)throw new Error('Harita dosyaları bulunamadı.');
     const manifest=await manifestResponse.json();
     const layout=await layoutResponse.json();
     window.__polyManifest=manifest;
-    const partEntries=Object.entries(manifest.parts||{});
     const characterEntries=Object.entries(manifest.characters||{});
-    const modelPromises=partEntries.map(async([id,entry])=>{
-      try {
-        const gltf=await polyLoader.loadAsync('./assets/polymolly/'+entry.file);
-        return [id,gltf];
-      } catch(error) {
-        console.warn('Low-poly model yüklenemedi:',id,error);
-        return [id,null];
-      }
+    const partEntries=Object.entries(manifest.parts||{});
+    const characters=new Map();
+    let loadedParts=0,loadedCharacters=0;
+    const updateProgress=()=>{
+      note.textContent='Yükleniyor · karakter '+loadedCharacters+'/'+characterEntries.length+
+        ' · çevre '+loadedParts+'/'+partEntries.length;
+    };
+    async function loadStartupModel(file){
+      const path=new URL(file,new URL('./assets/polymolly/',location.href));
+      const response=await fetch(path,{signal:AbortSignal.timeout(25000)});
+      if(!response.ok)throw new Error('HTTP '+response.status);
+      return polyLoader.parseAsync(await response.arrayBuffer(),new URL('.',path).href);
+    }
+    const modelTask=mapStartupAssets(partEntries,5,async([id,entry])=>{
+      try{return [id,await loadStartupModel(entry.file)];}
+      catch(error){console.warn('Low-poly model yüklenemedi:',id,error);return [id,null];}
+      finally{loadedParts++;updateProgress();}
     });
-    const characterPromises=characterEntries.map(async([id,entry])=>{
-      try {
-        const gltf=await polyLoader.loadAsync('./assets/polymolly/'+entry.file);
-        return [id,gltf];
-      } catch(error) {
-        console.warn('Rigged character yüklenemedi:',id,error);
-        return [id,null];
-      }
-    });
-    const [modelPairs,characterPairs]=await Promise.all([
-      Promise.all(modelPromises),Promise.all(characterPromises)
-    ]);
+    const characterTask=(async()=>{
+      const preferred=characterEntries.find(([id])=>id==='gas-attendant-f')||characterEntries[0];
+      const loadCharacter=async([id,entry])=>{
+        try{
+          const gltf=await loadStartupModel(entry.file);
+          characters.set(id,gltf);
+          if(characters.size===1){
+            activeCharacters=characters;
+            populateCharacterSelection(characters);
+          }
+        }catch(error){console.warn('Karakter yüklenemedi:',id,error);}
+        finally{loadedCharacters++;updateProgress();}
+      };
+      if(preferred)await loadCharacter(preferred);
+      return mapStartupAssets(characterEntries.filter(entry=>entry!==preferred),3,loadCharacter);
+    })();
+    const [modelPairs]=await Promise.all([modelTask,characterTask]);
+    if(!characters.size)throw new Error('Karakter modelleri yüklenemedi.');
     const models=new Map(modelPairs.filter(x=>x[1]));
+    if(!models.has('convenience-store'))throw new Error('Market modeli yüklenemedi.');
     try{
-      const garageDoorAsset=await polyLoader.loadAsync('./assets/polymolly/roll-up-garage-door.glb');
+      const garageDoorAsset=await loadStartupModel('roll-up-garage-door.glb');
       models.set('garage-rollup-door',garageDoorAsset);
     }catch(garageDoorLoadError){
       console.warn('CC0 roll-up garage door could not be loaded; using the clean fallback panel:',garageDoorLoadError);
     }
-    const characters=new Map(characterPairs.filter(x=>x[1]));
     activeCharacters=characters;activeModels=models;
     populateCharacterSelection(characters);
 
@@ -3793,9 +3864,11 @@ async function loadPolyMollyScene() {
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
     note.textContent='Market ve kasa hazır · '+placed+' yerleşim · yol ve pompalar hazır · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
     mapReady=true;
+    for(const id of ['play','create-room','join-room'])document.getElementById(id).disabled=false;
   } catch(error) {
     console.error('Low-poly harita yüklenemedi:',error);
-    note.textContent='OYUN YÜKLENEMEDİ: '+(error?.message||String(error));
+    const detail=error?.name==='TimeoutError'?'Bağlantı zaman aşımına uğradı.':(error?.message||String(error));
+    showStartupFailure('Oyun yüklenemedi: '+detail);
     roomStatus.textContent='Harita yüklenemedi · tarayıcı konsolunda ayrıntı var';
     mapReady=false;
   }
@@ -4827,9 +4900,9 @@ function showMobileControls(show) {
   if (!show) resetMobileInput();
 }
 function startGame() {
+  if(!mapReady)return;
   if(isTouchDevice())void requestMobileLandscape();
   ensureGameAudio();
-  if(!mapReady){note.textContent='Low-poly modeller yükleniyor, birazdan tekrar başlat';return;}
   if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   gameActive = true;
   startScreen.style.display = 'none';
