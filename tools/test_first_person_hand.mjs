@@ -4,7 +4,7 @@ import {
 } from '../son-cikis/assets/police-open/flashlight-reaction.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {firstPersonHandData,FLASHLIGHT_GRIP,flashlightFingerRings,flashlightThumbRings,flashlightSwitchContact} from '../son-cikis/first-person-hand.mjs';
+import {firstPersonHandData,FLASHLIGHT_GRIP,flashlightFingerRings,flashlightThumbRings,flashlightSwitchContact,advanceFlashlight,sampleFlashlight,FLASHLIGHT_ANIMATION} from '../son-cikis/first-person-hand.mjs';
 test('poses create bounded low-poly indexed surfaces with a mirrored thumb',()=>{
   for(const p of ['open','grip','fist']){
     const a=firstPersonHandData('right',p),b=firstPersonHandData('left',p);
@@ -50,6 +50,33 @@ test('a flashlight power grip has four different curls and an opposed thumb at t
   assert.ok(Math.hypot(x-tx,y-ty,z-tz)<.011,'the thumb pad reaches the actual button');
   assert.ok(z>cz && y<cy,'thumb opposes the fingers from the near side');
   assert.ok(paths.every(rings=>rings[4][2]<cz&&rings.at(-1)[1]<cy));
+});
+
+test('raise, thumb click, release and pocket are reversible without an early beam',()=>{
+  const {raise,contact,duration}=FLASHLIGHT_ANIMATION;
+  const draw=[0,raise,contact-.01,contact,contact+.01,duration].map(sampleFlashlight);
+  assert.deepEqual(draw[0],{lift:0,press:0,lit:false});
+  assert.deepEqual(draw[1],{lift:1,press:0,lit:false});
+  assert.equal(draw[2].lit,false);
+  assert.deepEqual(draw[3],{lift:1,press:1,lit:true});
+  assert.deepEqual(draw.at(-1),{lift:1,press:0,lit:true});
+  const off=sampleFlashlight(advanceFlashlight(duration,duration-contact+.003,false));
+  assert.ok(off.lift===1&&off.press>.98&&!off.lit,'beam switches off while still raised');
+  assert.deepEqual(sampleFlashlight(advanceFlashlight(duration,1,false)),draw[0]);
+  assert.equal(advanceFlashlight(0,10,true),duration);
+  const aborted=advanceFlashlight(advanceFlashlight(0,.1,true),.11,false);
+  assert.deepEqual(sampleFlashlight(aborted),draw[0]);
+});
+test('press morph leaves the palm and finger vertices unchanged and moves only the thumb toward contact',()=>{
+  const thumb=flashlightThumbRings('left',0),pressed=flashlightThumbRings('left',1);
+  const [cx,cy,cz]=flashlightSwitchContact();
+  assert.deepEqual(thumb.slice(0,3),pressed.slice(0,3));
+  const distance=([x,y,z])=>Math.hypot(x-cx,y-cy,z-cz);
+  assert.ok(distance(pressed.at(-2))<distance(thumb.at(-2))*.25);
+  const open=firstPersonHandData('left','flashlight'),closed=firstPersonHandData('left','flashlight',1);
+  assert.deepEqual(closed.index,open.index);
+  assert.deepEqual(closed.position.slice(0,-58*3),open.position.slice(0,-58*3));
+  assert.ok(closed.position.some((v,i)=>v!==open.position[i]));
 });
 
 test('only a face inside the flashlight cone and range can react',()=>{
