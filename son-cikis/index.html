@@ -1071,103 +1071,25 @@ function updateFirstPersonCamera(delta=0,moving=false,sprinting=false){
 function findRearServiceDoor(root,localBounds){
   root.updateWorldMatrix(true,true);
   const inverse=root.matrixWorld.clone().invert();
-  // The official Poly Molly convenience-store GLB exposes this socket specifically
-  // for the rear staff door. It is a transform-only node, not a visible mesh.
-  let backDoorSocket=null;
+  let socket=null;
   root.traverse(node=>{
-    if(String(node.name||'').toLowerCase()==='socket_back_door')backDoorSocket=node;
+    if(String(node.name||'').toLowerCase()==='socket_back_door')socket=node;
   });
-  if(backDoorSocket){
-    const socketPosition=backDoorSocket.getWorldPosition(new THREE.Vector3()).applyMatrix4(inverse);
-    const doorWidth=1.20,doorHeight=2.20;
-    return {
-      side:'minZ',wallCoord:socketPosition.z,axisX:true,
-      x:socketPosition.x,z:socketPosition.z,
-      center:new THREE.Vector3(socketPosition.x,socketPosition.y+doorHeight*0.5,socketPosition.z),
-      width:doorWidth,height:doorHeight,floorY:socketPosition.y,
-      leafNodes:[],socketName:'socket_back_door'
-    };
-  }
-  // Known rear-door socket coordinates from the same authored model version;
-  // this fallback keeps the room attached if a GLTF exporter drops empty socket nodes.
+  // Poly Molly's authored rear service opening is represented by a transform-only socket.
+  // It is not a mesh, so mesh-only door discovery silently missed it in the previous version.
+  const local=socket
+    ?socket.getWorldPosition(new THREE.Vector3()).applyMatrix4(inverse)
+    :new THREE.Vector3(5.5,0,-5.1);
+  const width=1.20,height=2.20;
   return {
-    side:'minZ',wallCoord:-5.1,axisX:true,
-    x:5.5,z:-5.1,
-    center:new THREE.Vector3(5.5,1.10,-5.1),
-    width:1.20,height:2.20,floorY:0,
-    leafNodes:[],socketName:'socket_back_door-fallback'
-  };
-  const candidates=[];
-  const edgeDistance=(box,side)=>{
-    if(side==='minX')return Math.abs(box.min.x-localBounds.min.x);
-    if(side==='maxX')return Math.abs(localBounds.max.x-box.max.x);
-    if(side==='minZ')return Math.abs(box.min.z-localBounds.min.z);
-    return Math.abs(localBounds.max.z-box.max.z);
-  };
-  root.traverse(node=>{
-    if(!node.isMesh || !node.geometry)return;
-    if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();
-    const raw=node.geometry.boundingBox;if(!raw)return;
-    const box=raw.clone().applyMatrix4(inverse);
-    const size=box.getSize(new THREE.Vector3());
-    const center=box.getCenter(new THREE.Vector3());
-    if(size.y<1.45 || size.y>2.85)return;
-    const horizontal=[size.x,size.z].sort((a,b)=>b-a);
-    if(horizontal[0]<0.62 || horizontal[0]>2.35 || horizontal[1]>0.48)return;
-    const name=String(node.name||'').toLowerCase();
-    const namedService=/(service|staff|rear|back|stock|delivery).*(door|leaf)|(door|leaf).*(service|staff|rear|back|stock|delivery)/i.test(name);
-    const namedDoor=/door|doorleaf|door_leaf/i.test(name);
-    const mats=Array.isArray(node.material)?node.material:[node.material];
-    const dark=mats.some(m=>{
-      if(!m?.color)return false;
-      const c=m.color;return (c.r*0.2126+c.g*0.7152+c.b*0.0722)<0.24;
-    });
-    const sides=['minX','maxX','minZ','maxZ'].map(side=>({side,d:edgeDistance(box,side)})).sort((a,b)=>a.d-b.d);
-    const side=sides[0];
-    if(side.d>0.62)return;
-    // The public-facing sliding entrance is on the +Z side. Never mistake it for the staff door.
-    if(side.side==='maxZ' && !namedService)return;
-    if(!namedService && !namedDoor && !dark)return;
-    const width=side.side.endsWith('Z')?size.x:size.z;
-    if(width<0.62 || width>2.35)return;
-    candidates.push({node,box,size,center,side:side.side,edge:side.d,width,namedService,namedDoor,dark});
-  });
-  if(!candidates.length){
-    console.warn('Existing rear/service door was not detected; refusing to create a second door or detached entrance.');
-    return null;
-  }
-  candidates.sort((a,b)=>
-    Number(b.namedService)-Number(a.namedService) ||
-    Number(b.namedDoor)-Number(a.namedDoor) ||
-    Number(b.dark)-Number(a.dark) ||
-    a.edge-b.edge
-  );
-  const chosen=candidates[0];
-  const sameLeaf=candidates.filter(c=>
-    c.side===chosen.side &&
-    Math.abs(c.center.x-chosen.center.x)<0.42 &&
-    Math.abs(c.center.z-chosen.center.z)<0.42 &&
-    Math.abs(c.center.y-chosen.center.y)<0.45
-  );
-  const leafNodes=[...new Set(sameLeaf.map(c=>c.node))];
-  const axisX=chosen.side.endsWith('Z');
-  const wallCoord=chosen.side==='minZ'?localBounds.min.z:
-    chosen.side==='maxZ'?localBounds.max.z:
-    chosen.side==='minX'?localBounds.min.x:localBounds.max.x;
-  const centerAlongWall=axisX?chosen.center.x:chosen.center.z;
-  const doorFloor=chosen.box.min.y;
-  const doorHeight=chosen.size.y;
-  const position=axisX
-    ?new THREE.Vector3(centerAlongWall,doorFloor+doorHeight*0.5,wallCoord)
-    :new THREE.Vector3(wallCoord,doorFloor+doorHeight*0.5,centerAlongWall);
-  return {
-    side:chosen.side,wallCoord,axisX,
-    x:axisX?centerAlongWall:wallCoord,
-    z:axisX?wallCoord:centerAlongWall,
-    center:position,width:chosen.width,height:doorHeight,floorY:doorFloor,
-    leafNodes,candidates:sameLeaf.map(c=>c.node.name||'unnamed door mesh')
+    side:'minZ',wallCoord:local.z,axisX:true,
+    x:local.x,z:local.z,
+    center:new THREE.Vector3(local.x,local.y+height*0.5,local.z),
+    width,height,floorY:local.y,
+    leafNodes:[],socketName:socket?'socket_back_door':'socket_back_door-fallback'
   };
 }
+
 function addRoomCollider(localCenter,size){
   const yaw=staffRoomRotation,c=Math.cos(yaw),s=Math.sin(yaw);
   const world=rotateLocalPoint(staffRoomPosition,yaw,localCenter);
