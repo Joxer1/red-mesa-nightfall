@@ -95,6 +95,17 @@
 #drive-dial{color:#ffcd83;letter-spacing:2px}#drive-caption{margin:.55em 0;color:#fff3de;font-size:clamp(13px,2vw,17px)}
 #drive-ui button{padding:8px 12px;margin:0 5px 0 0;font-size:11px}
 #fuel-status{color:#a9dfcf}
+/* Game-only surfaces do not expose browser selection, drag ghosts or WebKit callouts. */
+:is(.game-render-surface,#touch-look-area,#mobile-controls,#shift-hud,#net-hud,#drive-ui,#shift-panel,#hud,#title,#prompt,#cross){
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none
+}
+.mobile-game :is(.game-render-surface,#touch-look-area,#mobile-controls,#shift-hud,#net-hud,#drive-ui){
+  touch-action:none;overscroll-behavior:none
+}
+:is(#shift-panel,#net-hud) :is(input,textarea,[contenteditable=true]){
+  user-select:text;-webkit-user-select:text;-webkit-touch-callout:default
+}
+
 </style>
 <style id="mobile-game-style">
 /* Phone-only overrides. Keep the PC layout and controls independent. */
@@ -125,7 +136,7 @@
 .mobile-game #room-status:empty{display:none}
 .mobile-game #note{margin-top:7px;font-size:10px;line-height:1.25}
 .mobile-game #retry-startup{padding:6px 10px;margin-top:5px;min-height:40px;font-size:11px}
-.mobile-game #touch-look-area{width:70vw}
+.mobile-game #touch-look-area{width:100vw}
 .mobile-game.mobile-monitor-open #touch-look-area{width:100vw}
 .mobile-game.mobile-monitor-open :is(#mobile-joystick,#shift-hud,#net-hud,#cross){display:none!important}
 .mobile-game.mobile-monitor-open #mobile-actions button:not(#mobile-menu){display:none}
@@ -348,6 +359,7 @@ renderer.domElement.style.width='100vw';
 renderer.domElement.style.height='100dvh';
 renderer.domElement.style.display='block';
 renderer.domElement.style.zIndex='0';
+renderer.domElement.classList.add('game-render-surface');
 if(MOBILE_GPU_MODE)renderer.domElement.style.imageRendering='auto';
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -5070,8 +5082,7 @@ function updateShiftSimulation(delta){
 
 let mobileSprint = false;
 let joystickPointerId = null;
-let lookPointerId = null;
-let mobileLookGesture=null;
+const mobileLookTracker=createMobileLookTracker();
 let sprintPointerId=null;
 let crouchPointerId=null;
 const TOUCH_LOOK_SENSITIVITY = 0.005;
@@ -5081,7 +5092,7 @@ function resetMobileInput() {
   mobileSprint = false;
   mobileCrouch = false;
   document.getElementById('mobile-crouch')?.classList.remove('pressed');
-  joystickPointerId=null;lookPointerId=null;mobileLookGesture=null;
+  joystickPointerId=null;mobileLookTracker.clear();
   sprintPointerId=null;crouchPointerId=null;
   joystickRect=null;
   joystickThumb.style.transform = 'translate(-50%,-50%)';
@@ -5192,6 +5203,72 @@ function isMobileLookTap(gesture,event,now){
   return event.type==='pointerup'&&!gesture.dragging&&now-gesture.startedAt<=500&&
     Math.hypot(event.clientX-gesture.startX,event.clientY-gesture.startY)<9;
 }
+function createMobileLookTracker(){
+  // Keep camera fingers separate from joystick and action-button pointers.
+  // The oldest look finger owns rotation; if it lifts, a remaining finger
+  // takes over from its own latest coordinates, not its original touch point.
+  const fingers=new Map();
+  let owner=null;
+  return {
+    get owner(){return owner;},
+    get count(){return fingers.size;},
+    add(event,now){
+      const {pointerId:id,clientX:x,clientY:y}=event;
+      if(fingers.has(id)||!Number.isFinite(x)||!Number.isFinite(y))return false;
+      const tapEligible=fingers.size===0;
+      if(!tapEligible)for(const existing of fingers.values())existing.tapEligible=false;
+      fingers.set(id,{startX:x,startY:y,lastX:x,lastY:y,startedAt:now,dragging:!tapEligible,tapEligible});
+      if(owner===null)owner=id;
+      return true;
+    },
+    move(event){
+      const finger=fingers.get(event.pointerId);
+      if(!finger)return null;
+      const delta=updateMobileLookGesture(finger,event);
+      return event.pointerId===owner?delta:null;
+    },
+    end(event,now){
+      const finger=fingers.get(event.pointerId);
+      if(!finger)return false;
+      const primary=event.pointerId===owner;
+      const tap=primary&&finger.tapEligible&&isMobileLookTap(finger,event,now);
+      fingers.delete(event.pointerId);
+      if(primary){
+        owner=fingers.keys().next().value??null;
+        const next=fingers.get(owner);
+        if(next){next.dragging=true;next.tapEligible=false;}
+      }
+      return tap;
+    },
+    clear(){fingers.clear();owner=null;}
+  };
+}
+function shouldSuppressGameBrowserUI(target,playing){
+  if(!playing)return false;
+  const element=target?.closest?target:target?.parentElement;
+  if(!element||element.isContentEditable||
+    element.closest('input,textarea,select,option,[contenteditable=true],#start,#mobile-orientation-guard'))return false;
+  return Boolean(element.closest('.game-render-surface,#touch-look-area,#mobile-controls,#shift-hud,#net-hud,#drive-ui,#shift-panel,#hud,#title,#prompt,#cross'));
+}
+function suppressGameBrowserUI(event){
+  if(event.cancelable&&shouldSuppressGameBrowserUI(event.target,gameActive))event.preventDefault();
+}
+function suppressGameBrowserGesture(event){
+  if(!MOBILE_GPU_MODE||!gameActive||!event.cancelable)return;
+  const element=event.target?.closest?event.target:event.target?.parentElement;
+  // Keep regular form controls and scrollable task panels usable.
+  if(element?.closest('#shift-panel'))return;
+  const isSurface=shouldSuppressGameBrowserUI(event.target,gameActive);
+  const docGesture=!element&&(mobileLookTracker.count>0||joystickPointerId!==null||
+    sprintPointerId!==null||crouchPointerId!==null);
+  if(isSurface||docGesture)event.preventDefault();
+}
+for(const eventName of ['contextmenu','selectstart','dragstart'])
+  document.addEventListener(eventName,suppressGameBrowserUI,{capture:true});
+if(MOBILE_GPU_MODE){
+  for(const eventName of ['touchmove','gesturestart','gesturechange','gestureend','dblclick'])
+    document.addEventListener(eventName,suppressGameBrowserGesture,{capture:true,passive:false});
+}
 function applyTouchLook(dx,dy) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
   // A lost/replaced touch sample must not spin the camera across the map.
@@ -5239,26 +5316,23 @@ function releaseJoystick(event) {
 for(const name of ['pointerup','pointercancel','lostpointercapture'])joystickElement.addEventListener(name,releaseJoystick);
 
 touchLookArea.addEventListener('pointerdown',event=>{
-  if(!mobileWorldInputReady()||lookPointerId!==null)return;
-  event.preventDefault();lookPointerId=event.pointerId;
-  mobileLookGesture={startX:event.clientX,startY:event.clientY,lastX:event.clientX,lastY:event.clientY,startedAt:performance.now(),dragging:false};
+  if(!mobileWorldInputReady()||(event.pointerType==='mouse'&&event.button!==0))return;
+  if(!mobileLookTracker.add(event,performance.now()))return;
+  event.preventDefault();
   captureMobilePointer(touchLookArea,event.pointerId);
 });
 touchLookArea.addEventListener('pointermove',event=>{
-  if(event.pointerId!==lookPointerId||!mobileLookGesture)return;
+  if(mobileLookTracker.count===0)return;
+  const delta=mobileLookTracker.move(event);
+  if(!delta)return;
   event.preventDefault();
-  const delta=updateMobileLookGesture(mobileLookGesture,event);
-  if(delta&&mobileWorldInputReady()&&!staffMonitorZoomActive&&!posZoomActive)
-    applyTouchLook(delta.dx,delta.dy);
+  if(mobileWorldInputReady()&&!staffMonitorZoomActive&&!posZoomActive)applyTouchLook(delta.dx,delta.dy);
 },{passive:false});
 function releaseLook(event){
-  if(event.pointerId!==lookPointerId)return;
-  const gesture=mobileLookGesture;
-  lookPointerId=null;mobileLookGesture=null;
-  // A short tap on the touch layer belongs to the same POS/scanner raycast
-  // as a click on the canvas; a swipe must never activate a world button.
-  if(gesture&&mobileWorldInputReady()&&isMobileLookTap(gesture,event,performance.now()))
-    handleCheckoutWorldPointerDown(event,true);
+  const tapped=mobileLookTracker.end(event,performance.now());
+  // A short single tap belongs to the monitor/scanner raycast. Additional
+  // fingers never generate accidental clicks during a camera gesture.
+  if(tapped&&mobileWorldInputReady())handleCheckoutWorldPointerDown(event,true);
 }
 for(const name of ['pointerup','pointercancel','lostpointercapture'])touchLookArea.addEventListener(name,releaseLook);
 const flashlightButton=document.getElementById('mobile-flashlight');
