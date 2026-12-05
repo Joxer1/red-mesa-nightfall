@@ -154,7 +154,7 @@ scene.add(playerBody);
 const lookYawPivot = new THREE.Object3D();
 playerBody.add(lookYawPivot);
 const pitchPivot = new THREE.Object3D();
-pitchPivot.position.set(0, 1.60, 0);
+pitchPivot.position.set(0, 1.66, 0);
 lookYawPivot.add(pitchPivot);
 pitchPivot.add(camera);
 const MAX_HEAD_YAW = THREE.MathUtils.degToRad(74);
@@ -488,7 +488,7 @@ let pauseMenuRequested=false;
 const shiftState={cash:500,stock:0,served:0,boxCount:0,stockCartonKinds:[],carryingBox:false,carryingCrate:false,restockedShelves:new Set(),customer:null,order:null,stage:'restock',panelMode:'',changeGiven:0,nextCustomerAt:0,nextShipmentAt:0,customerSequence:0,registerPoint:null,customerStand:null};
 const playerRig={
   model:null,mixer:null,actions:{},head:null,neck:null,handBone:null,
-  leftArm:null,rightArm:null,leftHand:null,rightHand:null,
+  leftArm:null,rightArm:null,leftHand:null,rightHand:null,bodyMeshes:null,
   currentAction:null,loaded:false,carriedBox:null,carriedCrate:null,
   carriedCrateData:null,carriedProduct:null,carriedProductKind:null,characterId:null
 };
@@ -1183,24 +1183,19 @@ function makePlayerAvatar(characters,id,color){
   playerRig.head=null;playerRig.neck=null;playerRig.handBone=null;
   playerRig.leftArm=null;playerRig.rightArm=null;playerRig.leftHand=null;playerRig.rightHand=null;
   const avatar=cloneCharacter(gltf);
-  const localBones=new Map();
+  const bodyMeshes=new Map();
   avatar.traverse(node=>{
-    if(node.isSkinnedMesh){node.castShadow=true;node.receiveShadow=true;}
-    if(node.isBone){
+    if(node.isSkinnedMesh){
+      node.castShadow=true;node.receiveShadow=true;
       const key=String(node.name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-      if(key)localBones.set(key,node);
+      if(key)bodyMeshes.set(key,node);
     }
   });
-  const findLocalBone=(...names)=>names.map(name=>localBones.get(name)).find(Boolean)||null;
-  playerRig.head=findLocalBone('head');
-  playerRig.neck=findLocalBone('neck');
-  playerRig.leftArm=findLocalBone('leftarm','leftupperarm','upperarml');
-  playerRig.rightArm=findLocalBone('rightarm','rightupperarm','upperarmr');
-  playerRig.leftHand=findLocalBone('lefthand','handl');
-  playerRig.rightHand=findLocalBone('righthand','handr');
-  playerRig.handBone=playerRig.rightHand||playerRig.leftHand;
-  // Keep the torso and legs visible in first person. Hide only the head and
-  // the model's duplicate arms; camera-space hands remain the visible arms.
+  // Poly Molly GLBs export body parts as separate SkinnedMesh nodes named
+  // head, neck, upperArm_L, lowerArm_L, hand_L, etc. They are not Bone nodes.
+  playerRig.bodyMeshes=bodyMeshes;
+  // Keep torso, hips and legs visible. The camera-space forearms/hands remain
+  // the first-person arms, so hide only the model's duplicate head and arms.
   avatar.visible=true;
   firstPersonHands.sleeveMaterial.color.set(color);
   firstPersonHands.root.visible=true;
@@ -6730,13 +6725,19 @@ function applyLocalFirstPersonBodyMask(){
   const avatar=playerRig.model;
   if(!avatar)return;
   avatar.visible=true;
-  // Collapse head/neck so the camera never enters the face, while preserving
-  // the shoulders, torso and legs below the first-person camera.
-  if(playerRig.head)playerRig.head.scale.setScalar(0.001);
-  if(playerRig.neck)playerRig.neck.scale.setScalar(0.001);
-  // The camera-space forearms/hands are already rendered; hide duplicate rig arms.
-  if(playerRig.leftArm)playerRig.leftArm.scale.setScalar(0.001);
-  if(playerRig.rightArm)playerRig.rightArm.scale.setScalar(0.001);
+  const hiddenFirstPersonParts=[
+    'head','neck',
+    'upperarm_l','upperarm_r',
+    'lowerarm_l','lowerarm_r',
+    'hand_l','hand_r'
+  ];
+  // Hide the actual SkinnedMesh body-part nodes, not their skeleton bones.
+  // Scaling bones deforms every vertex weighted to them and caused the giant
+  // stretched face/shoulder seen in the previous first-person build.
+  for(const key of hiddenFirstPersonParts){
+    const part=playerRig.bodyMeshes?.get(key);
+    if(part)part.visible=false;
+  }
 }
 function updatePlayerRig(delta,moving,sprinting) {
   if(!playerRig.model)return;
