@@ -644,6 +644,7 @@ import {stationRoadPlan} from './station-traffic.mjs?v=scripted1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=1';
 import {createRoadwalkers} from './roadwalkers.mjs?v=1';
 import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey} from './flashlight-emergency.mjs?v=1';
+import {createFlashlightSocial,readFlashlightSocialPacket} from './flashlight-social.mjs?v=1';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
 import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose} from './station-home.mjs?v=door-cup3';
@@ -5811,6 +5812,12 @@ async function loadPolyMollyScene() {
     createNightDesertHorizon(mapCentre,playBounds,roadPlan,desertHome);
     flashlightEmergencyView.setRoad(roadPlan);
     flashlightEmergencyView.warm();
+    polyLoader.load('./assets/flashlight-social/counter-torch.glb',gltf=>{
+      if(gltf?.scene){npcCounterFlashlight=gltf.scene;npcCounterFlashlight.scale.setScalar(.10);}
+    },undefined,()=>{});
+    polyLoader.load('./assets/flashlight-social/caller-phone.glb',gltf=>{
+      if(gltf?.scene){npcCallerPhone=gltf.scene;npcCallerPhone.scale.setScalar(.17);}
+    },undefined,()=>{});
     roadwalkers=createRoadwalkers({road:roadPlan,mobile:MOBILE_GPU_MODE,
       createActor(ids){
         const gltf=ids.map(id=>activeCharacters?.get(id)).find(Boolean);
@@ -6932,7 +6939,89 @@ function handleShiftPanelKey(event){
 }
 // NPC reactions use the authoritative world snapshot, never a client hit message.
 const flashlightReactions=createFlashlightReactions();
-let flashlightNpcView=null,flashlightNpcViewAt=0,flashlightNpcTick=-Infinity;
+const flashlightSocial=createFlashlightSocial();
+let flashlightSocialView={actors:[]},flashlightSocialAt=0;
+const flashlightSocialVisuals=new Map();
+function applyFlashlightSocial(packet,now=performance.now()){
+  flashlightSocialView=readFlashlightSocialPacket(packet);
+  flashlightSocialAt=now;
+}
+function removeFlashlightSocialVisual(key){
+  const v=flashlightSocialVisuals.get(key);if(!v)return;
+  v.lamp?.parent?.remove(v.lamp);v.lamp?.target?.parent?.remove(v.lamp.target);
+  v.badge?.parent?.remove(v.badge);v.badge?.material?.map?.dispose();v.badge?.material?.dispose();
+  v.prop?.parent?.remove(v.prop);
+  flashlightSocialVisuals.delete(key);
+}
+function resetFlashlightSocial(){
+  flashlightSocial.reset();applyFlashlightSocial(null);
+  for(const key of flashlightSocialVisuals.keys())removeFlashlightSocialVisual(key);
+}
+function resolveFlashlightSocialPoint(actor,entry){
+  const target=flashlightVictimAt(actor.target);
+  if(!target)return null;
+  const origin=getFlashlightFace(entry,new THREE.Vector3());
+  return {origin,aim:new THREE.Vector3(target.x,(target.y??0)+1.55,target.z)};
+}
+function renderFlashlightSocial(now){
+  if(!gameActive){
+    for(const key of flashlightSocialVisuals.keys())removeFlashlightSocialVisual(key);
+    return;
+  }
+  const active=new Set(),age=now-flashlightSocialAt;
+  let lit=0;
+  for(const actor of flashlightSocialView.actors){
+    if(actor.remaining<=age)continue;
+    const entry=flashlightNpcEntries.get(actor.key);
+    const points=entry?resolveFlashlightSocialPoint(actor,entry):null;
+    if(!points||Math.hypot(points.origin.x-playerBody.position.x,points.origin.z-playerBody.position.z)>25)continue;
+    if(actor.mode==='counter'&&lit++>=2)continue;
+    active.add(actor.key);
+    let visual=flashlightSocialVisuals.get(actor.key);
+    if(visual&&visual.mode!==actor.mode){removeFlashlightSocialVisual(actor.key);visual=null;}
+    if(!visual){
+      visual={mode:actor.mode};
+      if(actor.mode==='counter'){
+        const lamp=new THREE.SpotLight(0xffedc7,25,12,.30,.48,1.35);
+        scene.add(lamp,lamp.target);visual.lamp=lamp;
+      }else{
+        const badge=makeNameSprite('POLİSİ ARIYOR');
+        badge.scale.set(1.22,.31,1);scene.add(badge);visual.badge=badge;
+      }
+      flashlightSocialVisuals.set(actor.key,visual);
+    }
+    const {origin,aim}=points;
+    const direction=aim.clone().sub(origin).normalize();
+    const hand=origin.clone().addScaledVector(direction,actor.mode==='counter'?.37:.045);
+    if(actor.mode==='call'){
+      const side=new THREE.Vector3(-direction.z,0,direction.x);
+      if(entry.rig)side.set(-1,0,0).applyQuaternion(entry.rig.getWorldQuaternion(new THREE.Quaternion()));
+      hand.addScaledVector(side,.15);hand.y-=.025;
+    }else hand.y-=.20;
+    if(entry.rig){
+      const bones=entry.bones,side=actor.mode==='counter'?'right':'left';
+      for(const key of [side+'arm',side+'forearm',side+'hand'])if(bones[key])flashlightNpcArms.push([bones[key],bones[key].quaternion.clone()]);
+      solveContactArm(entry.rig,bones[side+'arm'],bones[side+'forearm'],bones[side+'hand'],hand,.72,side==='right'?1:-1);
+      if(bones[side+'hand'])bones[side+'hand'].getWorldPosition(hand);
+    }else if(entry.vehicle?.emergencyPropPose){
+      entry.vehicle.emergencyPropPose(aim,.68,hand);
+    }
+    if(visual.lamp){
+      visual.lamp.position.copy(hand);visual.lamp.target.position.copy(aim);
+      if(!visual.prop && npcCounterFlashlight){visual.prop=npcCounterFlashlight.clone(true);scene.add(visual.prop);}
+      if(visual.prop){visual.prop.position.copy(hand);visual.prop.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction);}
+    }else{
+      visual.badge.position.copy(origin).add(new THREE.Vector3(0,.38,0));
+      if(!visual.prop&&npcCallerPhone){visual.prop=npcCallerPhone.clone(true);scene.add(visual.prop);}
+      if(visual.prop){
+        visual.prop.position.copy(hand).add(new THREE.Vector3(0,.015,0));
+        visual.prop.rotation.set(0,Math.atan2(direction.x,direction.z)+Math.PI/2,-.16);
+      }
+    }
+  }
+  for(const key of flashlightSocialVisuals.keys())if(!active.has(key))removeFlashlightSocialVisual(key);
+}
+let flashlightNpcView=null,flashlightNpcViewAt=0,flashlightNpcTick=-Infinity,npcCounterFlashlight=null,npcCallerPhone=null;
 let flashlightStunUntil=0,flashlightLastStun=0,roadRageStunUntil=0,roadRageLastStun=0;
 const flashlightOccluderProbe=new THREE.Vector3();
 const flashlightNpcEntries=new Map(),flashlightBeamActors=new Map();
@@ -7034,7 +7123,7 @@ function applyRoadRageHit(hit,now=performance.now()){
 function flashlightStunned(now=performance.now()){return now<Math.max(flashlightStunUntil,roadRageStunUntil)||Boolean(localEmergencyDown(now));}
 function flashlightActorId(){return online.peer?.id||'local';}
 function resetFlashlightNpcRoom(){
-  flashlightEmergency.reset();flashlightEmergencyView.reset();lastEmergencyId=0;emergencyCaption.hidden=true;
+  flashlightEmergency.reset();flashlightEmergencyView.reset();resetFlashlightSocial();lastEmergencyId=0;emergencyCaption.hidden=true;
   flashlightReactions.reset();flashlightNpcView=null;
   flashlightNpcTick=-Infinity;flashlightLastStun=0;flashlightStunUntil=0;roadRageLastStun=0;roadRageStunUntil=0;
   flashlightWarningSoundKey='';flashlightWarningLastAt=-Infinity;
@@ -7062,6 +7151,7 @@ function collectFlashlightNpcEntries(){
     add('arrest-officer',marketOfficer,true,'left');
   add('citation-officer',citationOfficer,['approaching','ticket','returning'].includes(marketCitation?.phase||citationRemote?.phase),'left');
   walkingAgents.forEach((npc,i)=>add('walker:'+i,npc));
+  for(const actor of roadwalkers?.actors()||[])add(actor.key,actor);
   for(const entry of forecourt?.flashlightActors()||[]){
     if(entry.vehicle)flashlightNpcEntries.set(entry.key,entry);
     else add(entry.key,{instance:entry.rig},true,entry.freeArm);
@@ -7127,13 +7217,6 @@ function tickFlashlightNpcs(now){
     }
     if(best&&(!hits.has(best.key)||flashlightReactions.focus(best.key)===pid))hits.set(best.key,pid);
   }
-  flashlightReactions.tick(now,hits,(key,pid)=>{
-    const actor=flashlightBeamActors.get(pid),entry=flashlightNpcEntries.get(key);
-    if(!actor||!entry)return false;
-    const face=getFlashlightFace(entry,flashlightFace);
-    return Math.hypot(face.x-actor.x,face.y-actor.y,face.z-actor.z)<=FLASHLIGHT_REACH&&
-      canSeeFlashlightFace(entry,actor,face);
-  });
   const emergencies=new Map();
   for(const [key,target] of hits){
     if(!emergencyDriverKey(key))continue;
@@ -7152,6 +7235,17 @@ function tickFlashlightNpcs(now){
       if(online.isHost&&online.ready)sendToAllGuests({type:'flashlight-emergency',incident});
     }
   }
+  if(incident)hits.delete(incident.driverKey);
+  const social=flashlightSocial.tick(now,hits,{allowCall:key=>!key.includes('officer')&&key!=='thief'});
+  for(const call of social.calls)queueFlashlightPoliceWarning(call.target,now);
+  applyFlashlightSocial(flashlightSocial.snapshot(now),now);
+  flashlightReactions.tick(now,social.attacks,(key,pid)=>{
+    const actor=flashlightBeamActors.get(pid),entry=flashlightNpcEntries.get(key);
+    if(!actor||!entry)return false;
+    const face=getFlashlightFace(entry,flashlightFace);
+    return Math.hypot(face.x-actor.x,face.y-actor.y,face.z-actor.z)<=FLASHLIGHT_REACH&&
+      canSeeFlashlightFace(entry,actor,face);
+  });
   applyFlashlightNpcPacket(flashlightReactions.snapshot(now),now);
 }
 function restoreFlashlightNpcArms(){
@@ -7164,21 +7258,24 @@ function renderFlashlightNpcs(now){
   const down=localEmergencyDown(now);
   flashlightDaze.textContent=down?(down.treated?'TEDAVİ EDİLİYORSUN · ':'SERSEMLEDİN · ')+Math.ceil(down.remaining/1000)+' sn':roadRageStunUntil>now?'SERSEMLEDİN · '+Math.ceil((roadRageStunUntil-now)/1000)+' sn':'SERSEMLEDİN';
   if(now>=emergencyCaptionUntil)emergencyCaption.hidden=true;
-  if(!gameActive)return;
+  if(!gameActive){renderFlashlightSocial(now);return;}
   const authority=!online.peer||online.isHost;
   const hasReaction=Boolean(flashlightNpcView?.actors.length&&now-flashlightNpcViewAt<=310);
   let hasBeam=flashlightOn;
   if(authority&&!hasBeam)for(const p of online.remotePlayers.values()){
     if(p.flashlightOn&&now-p.lastSeen<400){hasBeam=true;break;}
   }
-  const due=authority&&(hasBeam||flashlightNpcView?.actors.length||flashlightNpcView?.events?.length)&&now-flashlightNpcTick>=70;
-  if(!due&&!hasReaction){
-    if(authority)flashlightEmergency.tick(now,new Map(),flashlightVictimAt);
+  const hasSocial=flashlightSocialView.actors.some(a=>a.remaining>now-flashlightSocialAt);
+  const due=authority&&(hasBeam||hasSocial||flashlightNpcView?.actors.length||flashlightNpcView?.events?.length)&&now-flashlightNpcTick>=70;
+  if(!due&&!hasReaction&&!hasSocial){
+    if(authority){flashlightEmergency.tick(now,new Map(),flashlightVictimAt);flashlightSocial.tick(now,new Map());}
+    renderFlashlightSocial(now);
     if(now-flashlightWarningLastAt>1800)flashlightWarningSoundKey='';
     return;
   }
   collectFlashlightNpcEntries();
   if(due)tickFlashlightNpcs(now);
+  renderFlashlightSocial(now);
   const elapsed=now-flashlightNpcViewAt;
   if(!flashlightNpcView||elapsed>310)return;
   camera.getWorldPosition(flashlightEye);
@@ -7725,6 +7822,16 @@ function addCustomerCitationHit(counts,queue,active,actorId,name){
   counts.delete(actorId);
   queue.push({actorId,name});return {status:'queue',count};
 }
+function queueFlashlightPoliceWarning(actorId,now){
+  if(!actorId||marketCitation?.actorId===actorId||customerCitationQueue.some(item=>item.actorId===actorId)||customerCitationQueue.length>=3)return false;
+  const remote=online.remotePlayers.get(actorId);
+  customerCitationQueue.push({actorId,name:remote?.name||online.playerName||'Oyuncu',warningOnly:true});
+  const text='Bir NPC, fener nedeniyle polisi aradı.';
+  if(remote)sendConnection(online.connections.get(actorId),{type:'customer-citation-notice',text});
+  else citationNotice(text,now);
+  return true;
+}
+const FLASHLIGHT_POLICE_WARNING='POLİS UYARISI · Feneri insanların yüzüne tutma.';
 function debitCustomerCitation(citation,cash){
   if(citation.issued)return {cash,charged:0};
   const result=chargeStationPoliceFine(stationLedger,cash,CUSTOMER_FINE);
@@ -7831,9 +7938,9 @@ function tickCustomerCitation(delta,now){
   }
   if(c.phase==='ticket'&&officer){
     if(!c.issued&&age>650){
-      const result=debitCustomerCitation(c,shiftState.cash);
-      shiftState.cash=result.cash;citationLastShown=c.id;
-      citationNotice(citationPenaltyText(result.charged),now,3800);
+      const result=c.warningOnly?{cash:shiftState.cash,charged:0}:debitCustomerCitation(c,shiftState.cash);
+      c.issued=true;shiftState.cash=result.cash;citationLastShown=c.id;
+      citationNotice(c.warningOnly?FLASHLIGHT_POLICE_WARNING:citationPenaltyText(result.charged),now,3800);
       updateShiftHud();updateStaffStockMonitor(true);
       if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
     }
@@ -7858,7 +7965,7 @@ function tickCustomerCitation(delta,now){
 }
 function snapshotCustomerCitation(now=performance.now()){
   const c=marketCitation;
-  return c?{id:c.id,phase:c.phase,age:now-c.phaseAt,issued:c.issued,paid:c.paid,
+  return c?{id:c.id,phase:c.phase,age:now-c.phaseAt,issued:c.issued,paid:c.paid,warningOnly:c.warningOnly===true,
     unit:c.unit.snapshot(now),officer:thiefActorSnapshot(citationOfficer,now)}:null;
 }
 function syncCustomerCitation(data,now=performance.now()){
@@ -7867,7 +7974,7 @@ function syncCustomerCitation(data,now=performance.now()){
   citationOfficer=thiefActorSync(citationOfficer,'officer',data.officer,now);
   if(data.issued&&data.id>citationLastShown){
     citationLastShown=data.id;
-    citationNotice(citationPenaltyText(data.paid),now,3800);
+    citationNotice(data.warningOnly===true?FLASHLIGHT_POLICE_WARNING:citationPenaltyText(data.paid),now,3800);
   }
 }
 function citationTicketMesh(){
@@ -7898,7 +8005,7 @@ function renderCustomerCitation(now){
     return;
   }
   npc.openOfficer?.begin();
-  if(c?.phase!=='ticket'){
+  if(c?.phase!=='ticket'||c.warningOnly){
     npc.openOfficer?.finish();
     if(citationPaper)citationPaper.visible=false;
     npc.contactPose=null;
@@ -9746,7 +9853,7 @@ function snapshotSharedWorldState(){
   const courierPosition=courier.courier?.position;
   const parcelPosition=courier.parcel?.position;
   return {
-    flashlightNpcs:flashlightNpcView,flashlightEmergency:flashlightEmergency.snapshot(performance.now()),fuel:forecourt?.snapshot(),redCar:forecourt?.redCar.snapshot(),homeBus:stationHome?.snapshotBus(),roadwalkers:roadwalkers?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
+    flashlightNpcs:flashlightNpcView,flashlightSocial:flashlightSocial.snapshot(performance.now()),flashlightEmergency:flashlightEmergency.snapshot(performance.now()),fuel:forecourt?.snapshot(),redCar:forecourt?.redCar.snapshot(),homeBus:stationHome?.snapshotBus(),roadwalkers:roadwalkers?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
     stage:shiftState.stage,boxCount:shiftState.boxCount,
     stockCartonKinds:[...(shiftState.stockCartonKinds||[])],
     stockCrates:stockSupplyCrates.map(crate=>{
@@ -9861,6 +9968,7 @@ function clearTruckMirror(state){
 function applySharedWorldState(world){
   if(!world || online.isHost)return;
   applyFlashlightNpcPacket(world.flashlightNpcs);
+  applyFlashlightSocial(world.flashlightSocial);
   flashlightEmergencyView.sync(world.flashlightEmergency,performance.now());
   forecourt?.sync(world.fuel);
   applyRoadRageHit(world.fuel?.traffic?.rageHit);

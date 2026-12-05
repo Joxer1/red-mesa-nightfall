@@ -1,0 +1,9 @@
+Quaternius — Torch and Phone, Survival Pack, CC0 1.0.
+Original artist and license: https://quaternius.com/packs/survival.html
+Official creator listings with GLB exports:
+Torch: https://poly.pizza/m/WGsvr4KOZd
+Phone: https://poly.pizza/m/k2kgBepoMU
+Pack: https://poly.pizza/bundle/Survival-Pack-XzvQPP0yWB
+License: https://creativecommons.org/publicdomain/zero/1.0/
+The original Poly Pizza GLBs are bundled unchanged. The game places and
+scales them at runtime. No generated model replaces either asset.

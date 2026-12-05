@@ -90,7 +90,7 @@ export function createRoadwalkers({road,mobile=false,createActor=()=>null,setAni
     lastDialogue=pose.epoch;
     play({id:'roadwalkers-'+pose.epoch,x,z,listener,lines});
   }
-  return {tick,snapshot:()=>route?{age:Math.round(age*100)/100}:null,
+  return {tick,actors:()=>actors.flatMap((actor,i)=>actor?.instance.visible?[{key:'road-walker:'+i,instance:actor.instance}]:[]),snapshot:()=>route?{age:Math.round(age*100)/100}:null,
     sync(state){
       const next=state?.age;
       if(!finite(next)||next<0||next>1e7)return;
