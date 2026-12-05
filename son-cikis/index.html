@@ -1721,11 +1721,14 @@ function enterStaffMonitorZoom(){
   // Sit the player on the office chair: eye height is aligned with the chair
   // cushion, and the fixed target is the supplier screen.
   const seatPosition=staffRoomMonitor.chairSeatCamera.clone();
-  const lookRig=new THREE.Object3D();
-  lookRig.position.copy(seatPosition);
-  lookRig.up.set(0,1,0);
-  lookRig.lookAt(lookTarget);
-  const targetQuaternion=lookRig.quaternion.clone();
+  // Cameras look along local -Z; Object3D.lookAt looks along +Z.
+  // Set the real camera at the seat and use Camera.lookAt so its view direction
+  // faces the monitor instead of turning the player away from the desk.
+  setCameraWorldPose(seatPosition,startQuaternion);
+  camera.up.set(0,1,0);
+  camera.lookAt(lookTarget);
+  camera.updateMatrixWorld(true);
+  const targetQuaternion=camera.getWorldQuaternion(new THREE.Quaternion());
   staffMonitorZoomView={
     position:seatPosition.clone(),quaternion:targetQuaternion.clone(),fov:42
   };
@@ -1834,7 +1837,11 @@ function createStaffStockMonitor(){
   root.rotation.y=staffRoomRotation-Math.PI/2;
   worldMapRoot.add(root);
   root.updateMatrixWorld(true);
-  const chairSeatCamera=root.localToWorld(new THREE.Vector3(0,1.25,1.24));
+  chair.updateWorldMatrix(true,false);
+  // Calculate the eye position from the actual chair seat, not a guessed room
+  // coordinate. The seat cushion top is Y=0.66; add 0.66 m for seated eye height.
+  // Local -Z is the front of this chair (the backrest is on its +Z side).
+  const chairSeatCamera=chair.localToWorld(new THREE.Vector3(0,1.32,-0.08));
   screen.updateWorldMatrix(true,false);
   const seatedLookTarget=screen.getWorldPosition(new THREE.Vector3());
   staffRoomMonitor={
