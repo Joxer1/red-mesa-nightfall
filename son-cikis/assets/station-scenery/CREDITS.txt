@@ -20,4 +20,4 @@ https://github.com/WaviestSun/atelier-packs/releases/tag/packs-2
 
 gravelly-sand.jpg: derived from Gravelly Sand diffuse by Dario Barresi / Poly Haven (CC0 1.0).
 https://polyhaven.com/a/gravelly_sand
-Resampled and color-graded to 512×512; softened repeating tire paths baked into the same tile.
+Resampled to a 512×512 subtle grayscale grain map for off-road ground only; no tire paths baked in.

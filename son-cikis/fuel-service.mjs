@@ -1,7 +1,32 @@
 // Customer pump rules; the room host owns this state.
 export const CUSTOMER_FUEL_PRICE=6;
 const flow=3, targetHoldTime=30;
-export const customerFuelSale=()=>({phase:'idle',id:0,time:0,litres:0,request:0,nozzle:'rack',operator:null,amount:0,complete:false,pumpId:null,orderKnown:false,windowAge:0,speechLeft:0,driverIndex:-1});
+export const customerFuelSale=()=>({phase:'idle',id:0,time:0,litres:0,request:0,nozzle:'rack',operator:null,amount:0,complete:false,pumpId:null,orderKnown:false,windowAge:0,speechLeft:0,driverIndex:-1,dialogue:null,dialogueSeq:0});
+const FUEL_CONVERSATIONS=new Set(['order','manual-order','thanks']);
+const FUEL_DIALOGUE_HORIZON=9;
+export function startFuelConversation(s,kind,session){
+  if(!FUEL_CONVERSATIONS.has(kind)||!Number.isInteger(s.id)||s.id<1||
+    !Number.isInteger(s.request)||s.request<8||s.request>16)return false;
+  // Pressing E again still reveals the amount but can't spam clips.
+  if(s.dialogue?.kind===kind&&s.dialogue.elapsed<7)return false;
+  const seq=(s.dialogueSeq||0)+1;
+  s.dialogueSeq=seq;
+  s.dialogue={kind,id:'fuel:'+session+':'+s.id+':'+seq,elapsed:0};
+  return true;
+}
+export function fuelConversationLines(kind,litres,workerVoice,driverVoice){
+  if(!FUEL_CONVERSATIONS.has(kind)||!Number.isInteger(litres)||litres<8||litres>16)return [];
+  const worker=(key)=>({key,voice:workerVoice==='f'?'f':'m',name:'Pompacı'});
+  const driver=(key,extra={})=>({key,voice:driverVoice==='f'?'f':'m',name:'Sürücü',...extra});
+  if(kind==='order')return [worker('fuel_hello'),driver('fuel_request',{litres}),worker('fuel_confirm')];
+  if(kind==='thanks')return [worker('fuel_done'),driver('fuel_thanks')];
+  return [driver('fuel_request',{litres})];
+}
+export function freshFuelConversation(event){
+  return Boolean(event&&FUEL_CONVERSATIONS.has(event.kind)&&typeof event.id==='string'&&
+    /^fuel:[a-z0-9]{1,20}:\d{1,12}:\d{1,8}$/.test(event.id)&&
+    Number.isFinite(event.elapsed)&&event.elapsed>=0&&event.elapsed<.70);
+}
 export function customerFuelAction(s,{id,actor,action,location,litres}){
   if(!actor||id!==s.id||!['waiting','filled'].includes(s.phase))return 'stale';
   if(action==='talk'&&location==='window'&&s.phase==='waiting'){s.orderKnown=true;s.speechLeft=2.5;s.time=0;return 'ok';}
@@ -47,6 +72,10 @@ export function nextFuelDriverIndex(previous,random=Math.random){
 }
 export function tickCustomerFuel(s,dt,random=Math.random,selectPump=()=> 'pump-b1'){
   const elapsed=Math.max(0,dt);s.time+=elapsed;
+  if(s.dialogue){
+    s.dialogue.elapsed+=elapsed;
+    if(s.dialogue.elapsed>=FUEL_DIALOGUE_HORIZON)s.dialogue=null;
+  }
   if(['waiting','filling','filled'].includes(s.phase))s.windowAge+=elapsed;
   s.speechLeft=Math.max(0,s.speechLeft-elapsed);
   if(s.phase==='idle'&&s.time>=(s.id?11:2)){

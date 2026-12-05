@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cashierAction,cashierJob,cashierStatus,CASHIER_COST,PREMIUM_PRODUCTS,baseProductKind,
+import {cashierAction,cashierJob,cashierStatus,cashierDialogueLines,CASHIER_COST,PREMIUM_PRODUCTS,baseProductKind,
   isStoreProduct,premiumCart,premiumLabelKind,SUPPLIER_IDS} from '../son-cikis/store-economy.mjs';
 import {cleanShiftSave,SHIFT_SAVE_VERSION} from '../son-cikis/shift-save.mjs';
 
@@ -25,6 +25,18 @@ test('auto checkout waits for other cashier, pauses for panic/leave, scans befor
   assert.equal(cashierJob({...base,waiting:false,owned:true,remaining:0}),'pay');
   assert.equal(cashierJob({...base,waiting:false,owned:true,remaining:0,blocked:true}),null);
 });
+test('cashier dialogue is two alternating lines cast for the actual character models',()=>{
+  assert.deepEqual(cashierDialogueLines('greet','cashier','camper-f'),[
+    {key:'cashier_greet',voice:'m',name:'Kasiyer'},
+    {key:'shopper_greet',voice:'f',name:'Müşteri'}
+  ]);
+  assert.deepEqual(cashierDialogueLines('done','gas-attendant-f','grandpa'),[
+    {key:'cashier_done',voice:'f',name:'Kasiyer'},
+    {key:'shopper_done',voice:'m',name:'Müşteri'}
+  ]);
+  assert.deepEqual(cashierDialogueLines('invalid','cashier','barista'),[]);
+});
+
 test('premium carts conserve original variant and charge per unit',()=>{
   assert.equal(PREMIUM_PRODUCTS.length,3);
   for(const p of PREMIUM_PRODUCTS){
