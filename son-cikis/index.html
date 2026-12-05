@@ -218,6 +218,7 @@ function onMouseMove(event) {
 }
 document.addEventListener('mousemove', onMouseMove, { passive: true });
 renderer.domElement.addEventListener('pointerdown',handleCheckoutWorldPointerDown);
+renderer.domElement.addEventListener('pointermove',handleStaffStockPointerMove,{passive:true});
 renderer.domElement.addEventListener('click',()=>{
   if(checkoutPointerHandled){checkoutPointerHandled=false;return;}
   if(gameActive && !posZoomActive && !shiftState.panelMode && !isTouchDevice() && !controls.isLocked)controls.lock();
@@ -1373,6 +1374,7 @@ function drawSupplyIcon(ctx,kind,x,y,color){
 }
 function drawStaffStockMonitor(){
   const m=staffRoomMonitor;if(!m)return;
+  if(m.notice && m.noticeUntil>0 && performance.now()>=m.noticeUntil){m.notice='';m.noticeUntil=0;}
   const {canvas,ctx}=m;
   const totals=getStaffSupplyTotals();
   const signature=[
@@ -2662,9 +2664,13 @@ function handleCheckoutWorldPointerDown(event){
   if(staffRoomMonitor?.screen){
     const stockHits=checkoutRaycaster.intersectObject(staffRoomMonitor.screen,false);
     if(stockHits.length && stockHits[0].distance<4.8){
-      checkoutPointerHandled=true;touchStaffStockMonitor(stockHits[0]);return;
+      checkoutPointerHandled=true;
+      if(!staffMonitorZoomActive)enterStaffMonitorZoom();
+      else touchStaffStockMonitor(stockHits[0]);
+      return;
     }
   }
+  if(staffMonitorZoomActive){checkoutPointerHandled=true;return;}
   if(checkoutTerminal3D?.screen){
     const screenHits=checkoutRaycaster.intersectObject(checkoutTerminal3D.screen,false);
     if(screenHits.length && screenHits[0].distance<4.8){
@@ -2856,10 +2862,12 @@ function removeShiftCustomer(){
 function updateShiftSimulation(delta){
   const customer=shiftState.customer;
   if(staffStockDeliveryPending && staffStockDeliveryAt>0 && performance.now()>=staffStockDeliveryAt){
-    shiftState.boxCount+=3;shiftState.nextShipmentAt=0;staffStockDeliveryAt=0;staffStockDeliveryPending=false;
+    shiftState.stockCartonKinds=staffStockPendingKinds.slice();
+    shiftState.boxCount=shiftState.stockCartonKinds.length;
+    staffStockPendingKinds=[];shiftState.nextShipmentAt=0;staffStockDeliveryAt=0;staffStockDeliveryPending=false;
     createStockSupply(activeModels);updateStaffStockMonitor(true);updateShiftHud();
     playGameSound('delivery');
-    interactionToastText='Kargo teslim edildi. 3 yeni koli personel odasinda.';
+    interactionToastText='Odenmis kargo teslim edildi. '+shiftState.boxCount+' koli palete birakildi.';
     interactionToastUntil=performance.now()+2800;
   }
   if(customer && (customer.state==='arriving'||customer.state==='leaving')){
@@ -3337,6 +3345,9 @@ controls.addEventListener('lock', () => {
 
 document.addEventListener('keydown', event => {
   if (!gameActive && !controls.isLocked) return;
+  if(event.code==='Escape' && !event.repeat && staffMonitorZoomActive){
+    event.preventDefault();exitStaffMonitorZoom(true);return;
+  }
   if(handleShiftPanelKey(event)){event.preventDefault();return;}
   if(event.code==='Escape' && !event.repeat){
     event.preventDefault();
@@ -3444,8 +3455,9 @@ function animate() {
   if(gameActive || controls.isLocked) {
     const sprinting=!posZoomActive && Boolean(keys.ShiftLeft||keys.ShiftRight||mobileSprint);
     const speed=sprinting?8:4.2;
-    const strafe=posZoomActive?0:(keys.KeyD?1:0)-(keys.KeyA?1:0)+mobileMove.x;
-    const forward=posZoomActive?0:(keys.KeyW?1:0)-(keys.KeyS?1:0)-mobileMove.y;
+    const interfaceLocked=posZoomActive||staffMonitorZoomActive;
+    const strafe=interfaceLocked?0:(keys.KeyD?1:0)-(keys.KeyA?1:0)+mobileMove.x;
+    const forward=interfaceLocked?0:(keys.KeyW?1:0)-(keys.KeyS?1:0)-mobileMove.y;
     const previousX=playerBody.position.x,previousZ=playerBody.position.z;
     movePlayer(strafe,forward,speed*delta);
     playerBody.position.x=THREE.MathUtils.clamp(playerBody.position.x,playBounds.minX,playBounds.maxX);
@@ -3460,7 +3472,7 @@ function animate() {
     }else footstepDistance=0;
     updatePlayerRig(delta,moved,sprinting);
 
-    const interactionText=posZoomActive?'[ ESC ] POS YAKIN GÖRÜNÜMÜNDEN ÇIK':currentInteractionPrompt();
+    const interactionText=staffMonitorZoomActive?'[ ESC ] TEDARİK SİTESİNDEN ÇIK':(posZoomActive?'[ ESC ] POS YAKIN GÖRÜNÜMÜNDEN ÇIK':currentInteractionPrompt());
     document.getElementById('mobile-interact').classList.toggle('pressed',Boolean(interactionText));
     prompt.textContent=interactionText;
     prompt.style.display=interactionText?'block':'none';
