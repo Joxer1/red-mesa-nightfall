@@ -1530,22 +1530,7 @@ function handleStaffStockPointerMove(event){
   }else m.cursorInside=false;
   updateStaffStockMonitor();
 }
-function createStaffRoomPallet(){
-  if(!staffRoomPosition || staffRoomPallet)return;
-  const root=new THREE.Group();root.name='Staff room delivery pallet';
-  const wood=new THREE.MeshStandardMaterial({color:0x96613a,roughness:1,flatShading:true});
-  const darkWood=new THREE.MeshStandardMaterial({color:0x63432e,roughness:1,flatShading:true});
-  const add=(w,h,d,x,y,z,material)=>{
-    const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
-    mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
-  };
-  for(const z of [-0.92,0,0.92])add(3.35,0.12,0.18,0,0.06,z,darkWood);
-  for(const x of [-1.22,-0.40,0.40,1.22])add(0.68,0.055,2.10,x,0.145,0,wood);
-  const position=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.17,3.45));
-  root.position.copy(position);root.rotation.y=staffRoomRotation;worldMapRoot.add(root);
-  staffRoomPallet=root;
-  staffStockCratePosition=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.18,3.45));
-}
+
 
 function createOpenStockCarton(){
   const carton=new THREE.Group();
