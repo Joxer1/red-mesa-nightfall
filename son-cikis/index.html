@@ -346,7 +346,7 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {addStationScenery} from './station-scenery.mjs';
-import {createStationHome} from './station-home.mjs?v=shuttle3';
+import {createStationHome} from './station-home.mjs?v=shared4';
 import {createBusHeadLook,stationViewMode,relocateLegacyHomeSave} from './home-camera.mjs';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -1642,7 +1642,7 @@ function currentInteractionPrompt() {
   if(shiftState.panelMode)return '';
   if(performance.now()<interactionToastUntil)return interactionToastText;
   const useText=isTouchDevice()?'[ KULLAN ] ':'[ E ] ';
-  if(stationHome?.riding)return 'OTOBÜS YOLCULUĞU';
+  if(stationHome?.riding)return stationHome.stage==='ready'?'MİNİBÜSTESİN · DİĞER YOLCULAR BEKLENİYOR':'OTOBÜS YOLCULUĞU';
   if(stationHome?.sleeping)return '';
   if(homeInteractionAvailable()){
     const home=stationHome?.prompt(playerBody.position,businessContext());
@@ -5109,6 +5109,8 @@ async function loadPolyMollyScene() {
     stationHome=createStationHome({THREE,root:worldMapRoot,loader:polyLoader,layout,collisionBoxes,mobile:MOBILE_GPU_MODE,
       notice:text=>citationNotice(text,performance.now(),3100),teleport:teleportHomeTrip,onSleep:()=>sleepAtHome(playerBody.position),
       sound:key=>playGameSound(key==='slideEnd'?'slideStop':key),
+      actorId:pumpActor,onlineRoom:()=>Boolean(online.peer&&online.ready),guest:isOnlineGuest,
+      requestBus:(kind,trip)=>sendSharedAction('station-bus',{kind,trip}),
       getPlayerView:()=>({yaw:getViewYaw(),pitch:pitchPivot.rotation.x})});
     void addStationScenery({THREE,root:worldMapRoot,loader:polyLoader,layout,mobile:MOBILE_GPU_MODE});
     warm.position.set(mapCentre.x,5,mapCentre.z);
@@ -8409,7 +8411,7 @@ function snapshotSharedWorldState(){
     supplierCart:{...staffSupplyCart},
     shelfLayout:{installed:[...shopShelfLayout.installed],available:shopShelfLayout.available},
     theft:thiefSnapshot(),guardDog:snapshotGuardDog(guardDog),citation:snapshotCustomerCitation(),cashier:storeCashierStatus,
-    stationLedger,pumpWorkers,businessClosed,
+    stationLedger,pumpWorkers,businessClosed,bus:stationHome?.snapshotBus(),
     shelves:shelfInteractionPoints.map(shelf=>({
       id:shelf.id,
       products:(shelf.generatedProducts||[]).map((product,index)=>({
@@ -8505,6 +8507,7 @@ function clearTruckMirror(state){
 }
 function applySharedWorldState(world){
   if(!world || online.isHost)return;
+  stationHome?.syncBus(world.bus);
   forecourt?.sync(world.fuel);
   forecourt?.redCar.sync(world.redCar);
   shiftState.cash=Number(world.cash)||0;
@@ -9838,6 +9841,7 @@ function updateRemotePlayer(state) {
 function removeRemotePlayer(id) {
   const remote=online.remotePlayers.get(id);
   if(!remote)return;
+  stationHome?.releaseRider(id);
   scene.remove(remote.group);
   if(online.isHost){forecourt?.releaseCustomerPump(id);releaseThiefCarrier(id,remote.target);recoverUndeliveredTruckGrant(id,remote.target);releaseGuardDogFollower(guardDog,id);}
   if(online.isHost&&forecourt&&forecourt.redCar.seatOf(id)>=0){
@@ -9907,6 +9911,12 @@ function applySharedAction(action,payload={},peerId){
         shiftState.boxCount+=1;
         updateStaffStockMonitor(true);updateShiftHud();
       }
+      break;
+    }
+    case 'station-bus':{
+      const remote=online.remotePlayers.get(peerId);
+      if(remote&&!remote.seated&&remote.activity==='standing'&&!remote.carryingCrate&&!remote.carryingProduct)
+        stationHome?.busAction(payload.kind,peerId,remote.target,businessContext(),payload.trip);
       break;
     }
     case 'station-business':{
@@ -10161,7 +10171,7 @@ function openSavedRoom(){
 }
 function createOnlineRoom({fromSave=false}={}) {
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
-  if(online.peer)leaveOnline(false);else {releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
+  if(online.peer)leaveOnline(false);else {stationHome?.resetBus();releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
   online.playerName=getPlayerName(); online.roomCode=makeRoomCode(); online.isHost=true; online.ready=false;
   roomCodeDisplay.textContent=fromSave?'------':online.roomCode; netHud.style.display='block';
   if(fromSave){
@@ -10209,7 +10219,7 @@ function joinOnlineRoom() {
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
   const code=document.getElementById('join-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(!/^[A-Z0-9]{6}$/.test(code)){setOnlineStatus('Lütfen 6 karakterli oda kodu gir.');return;}
-  if(online.peer)leaveOnline(false);else {releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
+  if(online.peer)leaveOnline(false);else {stationHome?.resetBus();releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
   online.playerName=getPlayerName(); online.roomCode=code; online.isHost=false; online.ready=false;
   roomCodeDisplay.textContent=code; netHud.style.display='block';
   setOnlineStatus('Bağlantı kuruluyor...');
@@ -10224,6 +10234,7 @@ function joinOnlineRoom() {
   peer.on('close',()=>setOnlineStatus('Bağlantı kapandı.'));
 }
 function leaveOnline(unlock=true) {
+  stationHome?.resetBus();
   clearTimeout(savedRoomTimer);savedRoomConnecting=false;
   forecourt?.releaseCustomerPump(pumpActor());
   pendingTruckCargo=null;
@@ -10741,7 +10752,9 @@ function smoothRemotePlayers(delta) {
     // the mixer may leave unchanged this frame.
     restoreRemoteMixerPose(remote);
     resetContactRoot(remote);
-    remote.group.position.lerp(remote.target,blend);
+    const busEye=remote.activity==='station-bus-seat'&&stationHome?.seatPosition(remote.id,remote.group.position);
+    if(busEye)remote.group.position.y-=1.66;
+    else remote.group.position.lerp(remote.target,blend);
     const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
     remote.group.rotation.y+=yawDelta*blend;
     const desiredSeatBlend=remote.seated?1:0;
@@ -11467,6 +11480,7 @@ function animate(timestamp=performance.now()) {
     if(mobilePlaying)updateMobileRenderQuality(frameTime);
   }
   const delta=Math.min(frameTime,MOBILE_GPU_MODE ? .075 : .05);
+  if(gameActive&&(mobileLandscape||online.ready))stationHome?.tick(delta,playerBody.position);
   const guide=gameActive&&mobileLandscape&&!forecourt?.driving&&!shiftState.panelMode&&
     !staffMonitorZoomActive&&!posZoomActive&&redCarSeat()<0?stationHome?.routeHint(playerBody.position,getViewYaw(),businessContext()):'';
   if(tripGuide.textContent!==(guide||''))tripGuide.textContent=guide||'';
@@ -11474,13 +11488,14 @@ function animate(timestamp=performance.now()) {
   if(gameActive && forecourt?.driving){
     forecourt.updateDrive(Math.min(frameTime,.25),camera.aspect);
     if(forecourt.driving){
+      if(online.ready)sendOnlineState(performance.now());
       if(mobileLandscape)renderer.render(scene,forecourt.camera);
       return;
     }
   }
   const now=performance.now();
   if(forecourt?.parked)updateRedCarSession(delta,now);
-  if(gameActive&&mobileLandscape)stationHome?.tick(delta,playerBody.position);
+
   const viewMode=stationViewMode({sleeping:gameActive&&stationHome?.sleeping,bus:gameActive&&stationHome?.riding,redCar:redCarSeat()>=0});
   const riding=viewMode==='bus'||viewMode==='red-car';
   const homeSleeping=viewMode==='sleep';

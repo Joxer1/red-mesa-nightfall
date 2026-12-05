@@ -149,7 +149,7 @@ function busPath(plan,from,ride){
 }
 
 export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mobile=false,
-    notice=()=>{},teleport=()=>{},onSleep=()=>{},sound=()=>{},getPlayerView=()=>null}){
+    notice=()=>{},teleport=()=>{},onSleep=()=>{},actorId=()=>'local',onlineRoom=()=>false,guest=()=>false,requestBus=()=>{},sound=()=>{},getPlayerView=()=>null}){
   const plan=homePlan(layout),state=homeTravelState();
   const homeGroup=new THREE.Group();homeGroup.name='RED MESA bus stops and playable home';root.add(homeGroup);
   const busGroup=new THREE.Group();busGroup.name='Grab3D village minibus';homeGroup.add(busGroup);
@@ -206,14 +206,45 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const mesh=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide}));
     mesh.rotation.y=yaw;mesh.position.set(x,y,z);parent.add(mesh);return mesh;
   }
+  function transitSign(group,north,name,y,yaw){
+    if(typeof document==='undefined')return;
+    const key='route-'+name;
+    let map=signTextures.get(key);
+    if(!map){
+      const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=144;
+      const g=canvas.getContext('2d');
+      if(!g)return;
+      const accent=north?'#ffba62':'#aed2af';
+      g.fillStyle='#182c32';g.fillRect(0,0,1024,144);
+      g.fillStyle=accent;g.fillRect(0,0,122,144);
+      g.textAlign='center';g.fillStyle='#182c32';g.font='bold 25px sans-serif';g.fillText('HAT',60,47);
+      g.font='bold 60px sans-serif';g.fillText('01',60,109);
+      g.textAlign='left';g.fillStyle='#fff6de';g.font='bold 53px sans-serif';g.fillText(name,151,65);
+      g.fillStyle=accent;g.font='31px sans-serif';g.fillText(north?'Köy Meydanı yönü':'Red Mesa İstasyonu yönü',153,116);
+      // Front-view bus pictogram, cut-out windscreen and headlights.
+      g.fillStyle=accent;g.beginPath();g.roundRect(914,24,72,86,13);g.fill();
+      g.fillRect(920,103,12,15);g.fillRect(968,103,12,15);
+      g.fillStyle='#182c32';g.fillRect(923,36,54,36);g.fillRect(923,87,11,8);g.fillRect(966,87,11,8);
+      map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;signTextures.set(key,map);
+    }
+    const panel=new THREE.Mesh(new THREE.PlaneGeometry(4.9,.69),new THREE.MeshBasicMaterial({map}));
+    panel.position.set(0,y,1.48+(yaw===0?.09:-.09));panel.rotation.y=yaw;group.add(panel);
+  }
   function shelter(at,north,stopName){
     const group=new THREE.Group();group.position.set(at.x,0,at.z);group.rotation.y=north?0:Math.PI;homeGroup.add(group);
     box(group,0,.002,0,8.05,.08,3.35,0x9c8871);
     const frame=north?0x24484e:0x81583c;
     if(north){
-      const canopy=box(group,0,2.91,-.06,7.93,.15,3.18,frame);
-      canopy.rotation.x=-.13;
-      box(group,0,3.10,1.50,7.93,.13,.12,0xefae54);
+      // A shallow barrel vault runs across the platform, open at both ends.
+      const profile=new THREE.Shape();
+      profile.moveTo(-1.65,2.87);profile.quadraticCurveTo(0,4.03,1.65,2.87);
+      profile.lineTo(1.65,2.76);profile.quadraticCurveTo(0,3.92,-1.65,2.76);profile.closePath();
+      const vault=new THREE.Mesh(new THREE.ExtrudeGeometry(profile,{depth:7.96,bevelEnabled:false,curveSegments:12}),mat(0x42777a));
+      vault.rotation.y=Math.PI/2;vault.position.x=-3.98;group.add(vault);
+      for(const z of [-1.64,1.64]){
+        const edge=box(group,0,2.84,z,8.02,.095,.10,0xf1aa54);
+        edge.material=new THREE.MeshBasicMaterial({color:0xe1a253});
+      }
     }else{
       for(const side of [-1,1]){
         const roof=box(group,0,3.04,side*.76,7.96,.16,1.76,0x9f553e);
@@ -221,11 +252,11 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       }
       box(group,0,3.34,0,8.03,.12,.19,0x653e34);
     }
-    box(group,0,1.26,-1.42,7.26,.85,.083,0x587068);
+    box(group,0,.67,-1.42,7.26,.24,.083,frame);
     const glass=new THREE.MeshStandardMaterial({color:0x76999b,transparent:true,opacity:.38,roughness:.26,depthWrite:false});
     for(const x of [-2.48,0,2.48]){
-      const pane=new THREE.Mesh(new THREE.BoxGeometry(2.37,.79,.045),glass);
-      pane.position.set(x,2.06,-1.42);group.add(pane);
+      const pane=new THREE.Mesh(new THREE.BoxGeometry(2.37,1.84,.045),glass);
+      pane.position.set(x,1.69,-1.42);group.add(pane);
     }
     for(const x of [-3.63,-1.21,1.21,3.63])box(group,x,1.30,-1.42,.13,2.6,.13,0x3e4c47);
     for(const x of [-3.63,3.63]){
@@ -245,14 +276,19 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       for(const off of [-1.03,1.03])box(group,x+off,.24,-.93,.12,.46,.13,0x414844);
     }
     box(group,4.18,1.14,.47,.12,2.34,.12,0x425b50);
-    const headerY=north?2.78:2.52;
-    box(group,0,headerY,1.48,4.95,.57,.12,frame);
+    const headerY=north?2.57:2.52;
+    box(group,0,headerY,1.48,5.05,.77,.12,frame);
     for(const face of [1,-1]){
       const yaw=face===1?0:Math.PI;
-      label(group,stopName,0,headerY,1.48+.07*face,4.76,.48,yaw);
+      transitSign(group,north,stopName,headerY,yaw);
       label(group,'HAT 01',4.18,2.16,.47+.08*face,1.28,.46,yaw);
     }
-    label(group,north?'KÖY EVLERİNE GİDER':'BENZİN İSTASYONUNA GİDER',0,1.43,-1.347,3.0,.48);
+    for(const x of [-2.5,2.5]){
+      const strip=box(group,x,2.57,-1.30,2.22,.055,.08,0xffd489);
+      strip.material=new THREE.MeshBasicMaterial({color:0xffdda0});
+    }
+    const curb=box(group,0,.051,1.52,7.88,.018,.16,0xd4aa60);
+    curb.material=mat(north?0xf0b760:0xc4bd92);
     const bulb=new THREE.Mesh(new THREE.BoxGeometry(1.45,.044,.16),new THREE.MeshBasicMaterial({color:0xffd584}));
     bulb.position.set(0,2.606,.63);group.add(bulb);
     const stopLamp=new THREE.PointLight(0xffdda7,11,9,2);
@@ -419,15 +455,70 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   function isHomePosition(position){
     return !!position&&Math.abs(position.x-plan.inside.x)<HOME_ZONE&&Math.abs(position.z-plan.inside.z)<2.95;
   }
+  const riders=[null,null,null,null];
+  let trip=0;
+  const seated=()=>riders.includes(actorId());
+  function stopAt(position){
+    for(const [name,stop] of [['station',plan.stationStop],['home',plan.homeStop]])
+      if(Math.abs(position.x-stop.x)<=4.85&&Math.abs(position.z-stop.z)<=2.8)return name;
+    return null;
+  }
+  function busAction(kind,id,position,opts,expectedTrip){
+    const from=stopAt(position);
+    if(!from||departing||expectedTrip!==trip)return false;
+    if(kind==='call'){
+      if(startHomeBus(state,from,{...opts,modelReady:busModel})!=='waiting')return false;
+      trip++;riders.fill(null);return true;
+    }
+    if(kind!=='board'||state.phase!=='ready'||state.from!==from||riders.includes(id))return false;
+    const slot=riders.indexOf(null);
+    if(slot<0)return false;
+    if(!riders.some(Boolean)&&onlineRoom())state.elapsed=HOME_DURATIONS.board-8;
+    riders[slot]=id;
+    if(!onlineRoom())boardHomeBus(state,true);
+    return true;
+  }
+  function seatPosition(id,out){
+    const slot=riders.indexOf(id);
+    if(slot<0)return null;
+    return busGroup.localToWorld(out.set(slot%2?-seatX:seatX,seatY,seatZ-(slot>>1)*.92));
+  }
+  function land(from){
+    const landing=from==='station'?plan.homeArrival:plan.stationArrival;
+    teleport({...landing,yaw:0},{riding:false});
+    arrivedAtVillage=from==='station';enteredHome=false;rideCamera=null;
+    notice(from==='station'?'Eve geldin. Patikadan eve doğru yürü.':'İstasyona geldin. Yaya geçidinden geç.');
+  }
+  function syncBus(packet){
+    if(!packet||!Array.isArray(packet.riders))return;
+    const wasSeated=seated(),oldFrom=state.from;
+    if(wasSeated&&!packet.riders.includes(actorId())&&oldFrom)land(oldFrom);
+    const changed=packet.trip!==trip||packet.phase!==state.phase;
+    trip=packet.trip;
+    Object.assign(state,{phase:packet.phase,from:packet.from,elapsed:packet.elapsed});
+    for(let i=0;i<4;i++)riders[i]=packet.riders[i]||null;
+    if(packet.departure){
+      const d=packet.departure;
+      if(!departing||changed){
+        busGroup.position.set(d.x,0,d.z);busGroup.visible=true;depart(d.from);
+      }
+      departing.time=d.time;
+    }else if(changed||departing){departing=null;changePhase();}
+  }
+  function resetBus(){
+    if(seated()&&state.from)teleport({...idleCheckpoint(state.from),yaw:0},{riding:false});
+    riders.fill(null);departing=null;boardingView=null;trip=0;
+    Object.assign(state,homeTravelState());changePhase();
+  }
   function waypoint(position,opts){
-    if(state.phase==='riding')return {label:'OTOBÜS YOLDA',action:null};
+    if(seated())return {label:'MİNİBÜSTESİN',action:null};
     if(busy)return {label:HOME_ACTIONS[busy.key].hint+'…',action:null};
-    const atStop=stop=>Math.abs(position.x-stop.x)<=4.85&&Math.abs(position.z-stop.z)<=2.8;
-    const from=atStop(plan.stationStop)?'station':atStop(plan.homeStop)?'home':null;
+    const from=stopAt(position);
     if(from){
       if(departing)return {label:'MİNİBÜS DURAKTAN AYRILIYOR…',action:null};
       if(state.from===from&&state.phase==='ready')return {label:'OTOBÜSE BİN',action:'board'};
       if(state.from===from&&state.phase==='approach')return {label:'OTOBÜS YAKLAŞIYOR…',action:null};
+      if(state.phase!=='idle')return {label:'MİNİBÜS SEFERDE',action:null};
       if(!busModel)return {label:busFailed?'OTOBÜS ŞU ANDA HİZMET DIŞI':'OTOBÜS YÜKLENİYOR…',action:null};
       if(from==='station'&&!opts.night)return {label:'EVE GİDEN OTOBÜS GECE ÇALIŞIR',action:null};
       if(from==='station'&&!opts.closed)return {label:'ÖNCE DÜKKÂNI KAPAT',action:null};
@@ -451,14 +542,14 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     if(!action)return false;
     if(!action.action)return true;
     const kind=action.action;
-    if(kind==='call'){
-      const status=startHomeBus(state,action.from,{night:opts.night,closed:opts.closed,modelReady:busModel});
-      if(status==='waiting'){sound('button');notice('Durakta bekliyorsun. Otobüs yolda.');}
-    }else if(kind==='board'){
-      if(boardHomeBus(state,true)){
+    if(kind==='call'||kind==='board'){
+      if(kind==='board'){
         const view=getPlayerView()||{};
         boardingView={eye:new THREE.Vector3(position.x,(position.y||0)+1.66,position.z),yaw:view.yaw||0,pitch:view.pitch||0};
-        sound('accept');notice('Otobüse bindin.');}
+      }
+      if(guest())requestBus(kind,trip);
+      else busAction(kind,actorId(),position,opts,trip);
+      sound(kind==='board'?'accept':'button');
     }else if(kind==='door'){
       if(!doorClosed&&Math.abs(position.x-doorPosition.x)<DOOR_WIDTH*.66&&Math.abs(position.z-doorPosition.z)<.54){
         notice('Kapıyı kapatmak için eşikten bir adım çekil.');return true;
@@ -509,13 +600,13 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     previousDistance=distance;
     busGroup.position.copy(point);
     busGroup.rotation.y=yaw;
-    if(state.phase==='riding'){
+    if(seated()){
       busGroup.updateMatrixWorld(true);
-      busGroup.localToWorld(seat.set(seatX,seatY,seatZ));
+      seatPosition(actorId(),seat);
       const face=Math.atan2(-dir.x,-dir.z);
       const time=state.elapsed,remaining=HOME_DURATIONS.ride-time;
       let eye=seat,yaw=face,pitch=-.027,blink=0;
-      if(time<1.2&&boardingView){
+      if(!onlineRoom()&&time<1.2&&boardingView){
         const entry=ease(clamp((time-.38)/.44,0,1));
         eye=point.copy(boardingView.eye).lerp(seat,entry);
         yaw=boardingView.yaw+ANGLE_DELTA(boardingView.yaw,face)*entry;
@@ -541,6 +632,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         false,'centripetal');
       busGroup.visible=true;ridePose(0);
     }else{
+      busGroup.visible=true;
       busGroup.rotation.y=state.from==='station'?-Math.PI/2:Math.PI/2;
       busGroup.position.set(state.from==='station'?plan.stationStop.x:plan.homeStop.x,0,
         plan.roadZ+(state.from==='station'?-4.8:4.8));
@@ -578,21 +670,30 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     if(busPhase!==state.phase)changePhase();
     if(curve&&state.phase==='approach'){
       const progress=state.elapsed/HOME_DURATIONS.approach;
-      ridePose(1-(1-progress)**1.50);
+      ridePose(1-(1-clamp(progress,0,1))**1.50);
     }else if(curve&&state.phase==='riding'){
       const progress=clamp((state.elapsed-1.2)/(HOME_DURATIONS.ride-2.4),0,1);
       ridePose(ease(progress));
+    }
+    if(state.phase==='ready'&&seated()){
+      const eye=seatPosition(actorId(),seat);
+      const yaw=busGroup.rotation.y+Math.PI;
+      rideCamera={position:eye.clone(),yaw,pitch:-.027,roll:0};
+      teleport({x:eye.x,y:eye.y-1.66,z:eye.z,yaw},{riding:true});
+    }
+    if(guest()){
+      if(state.phase!=='idle')state.elapsed=Math.min(state.elapsed+dt,HOME_DURATIONS[state.phase==='ready'?'board':state.phase==='riding'?'ride':'approach']);
+      return;
+    }
+    if(state.phase==='ready'&&riders.some(Boolean)&&state.elapsed+dt>=HOME_DURATIONS.board){
+      boardHomeBus(state,true);changePhase();return;
     }
     const event=stepHomeBus(state,dt);
     if(event?.event==='ready'){
       changePhase();notice('Otobüs durakta. Binmek için E / KULLAN.');
     }else if(event?.event==='arrived'){
-      const landing=event.from==='station'?plan.homeArrival:plan.stationArrival;
-      teleport({...landing,yaw:0},{riding:false});
-      arrivedAtVillage=event.from==='station';
-      enteredHome=false;
-      depart(event.from);
-      notice(event.from==='station'?'Eve geldin. Patikadan eve doğru yürü.':'İstasyona geldin. Yaya geçidinden geç.');
+      if(seated())land(event.from);
+      riders.fill(null);depart(event.from);
     }else if(event?.event==='missed'){
       depart(event.from);notice('Otobüs ayrıldı. Bir sonrakini bekleyebilirsin.');
     }
@@ -602,10 +703,10 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const end=start.clone();end.x+=sign*42;end.z=plan.roadZ+sign*2;
     const middle=start.clone();middle.x+=sign*9;middle.z=end.z;
     curve=new THREE.CatmullRomCurve3([start,middle,end]);
-    previousDistance=0;departing={time:0};busPhase='idle';rideCamera=null;boardingView=null;
+    previousDistance=0;departing={time:0,x:start.x,z:start.z,from};busPhase='idle';rideCamera=null;boardingView=null;
   }
   function routeHint(position,yaw,opts){
-    if(busy||state.phase==='riding')return '';
+    if(busy||seated())return '';
     const village=dist(position,plan.homeStop)<dist(position,plan.stationStop);
     if(isHomePosition(position)){
       if(position.z<doorPosition.z-.25)enteredHome=true;
@@ -628,14 +729,17 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     return arrow+'  '+title+' · '+Math.round(distance)+' m';
   }
   function checkpoint(position){
-    const save=state.phase==='riding'?idleCheckpoint(state.from):position;
+    const save=seated()?idleCheckpoint(state.from):position;
     return {x:save.x,y:save.y??0,z:save.z};
   }
   return {
     tick,prompt,use,checkpoint,isHomePosition,routeHint,
+    busAction,syncBus,resetBus,seatPosition,
+    snapshotBus(){return {...state,trip,riders:[...riders],departure:departing?{...departing}:null};},
+    releaseRider(id){const slot=riders.indexOf(id);if(slot>=0)riders[slot]=null;},
     get stage(){return state.phase;},
     isBedPosition(position){return dist(position,stations[0].point)<=1.42&&isHomePosition(position);},
-    get riding(){return state.phase==='riding';},
+    get riding(){return seated();},
     get sleeping(){return busy?.key==='sleep';},
     get rideCamera(){return rideCamera;},
     get sleepCamera(){return sleepCamera;},
