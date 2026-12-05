@@ -48,7 +48,7 @@ export function manualDoorFrame(kind,now,move){
 }
 // Use the closed frame's normal, not the rotating leaf, to reliably
 // keep the player's feet on the side from which they took the handle.
-export function manualDoorRetreat(start,center,normal,side,blocked=()=>false){
+export function manualDoorRetreat(start,center,normal,side,blocked=()=>false,options={}){
   if(![start?.x,start?.z,center?.x,center?.z,normal?.x,normal?.z].every(Number.isFinite)
       || ![1,-1].includes(side))return null;
   const length=Math.hypot(normal.x,normal.z);
@@ -58,20 +58,50 @@ export function manualDoorRetreat(start,center,normal,side,blocked=()=>false){
   if(depth<-.018||depth>1.75)return null;
   const clearDepth=.55;
   const retreat=Math.max(.34,.65-depth);
-  for(const distance of [retreat,Math.max(.19,clearDepth-depth)]){
-    const x=start.x+nx*distance,z=start.z+nz*distance;
-    // Sample the whole foot path. A blocked start can still escape the frame
-    // if only the first samples are in the same contact margin.
+  const tight=Math.max(.19,clearDepth-depth);
+  // A jamb, wall or cabinet may prevent stepping straight back from the
+  // handle. Use a short diagonal on the same side rather than refusing E.
+  const candidates=options.diagonal
+    ?[[retreat,0],[tight,0],[retreat,.29],[retreat,-.29],[tight,.44],[tight,-.44],
+      [Math.max(.45,retreat),.54],[Math.max(.45,retreat),-.54],[Math.max(.72,retreat),0],
+      [retreat,.76],[retreat,-.76],[Math.max(.20,tight),.91],[Math.max(.20,tight),-.91]]
+    :[[retreat,0],[tight,0]];
+  for(const [distance,slide] of candidates){
+    if(Math.hypot(distance,slide)>.98)continue;
+    const x=start.x+nx*distance-nz*slide,z=start.z+nz*distance+nx*slide;
     let escaped=false,safe=true;
-    for(let i=1;i<=12;i++){
-      const t=i/12,obstacle=blocked(start.x+(x-start.x)*t,start.z+(z-start.z)*t);
+    for(let i=1;i<=18;i++){
+      const t=i/18,obstacle=blocked(start.x+(x-start.x)*t,start.z+(z-start.z)*t);
       if(!obstacle)escaped=true;
       else if(escaped||t>.60){safe=false;break;}
     }
-    if(safe&&escaped&&depth+distance>=clearDepth)
-      return {x0:start.x,z0:start.z,x1:x,z1:z};
+    if(!safe||!escaped||depth+distance<clearDepth)continue;
+    const path={x0:start.x,z0:start.z,x1:x,z1:z};
+    if(manualDoorSweepClear(path,options.leafAt,options.radius))return path;
   }
   return null;
+}
+export function manualDoorSweepClear(path,leafAt,radius=.28){
+  if(!leafAt)return true;
+  const clearance=(point,leaf)=>{
+    const dx=leaf.tip.x-leaf.hinge.x,dz=leaf.tip.z-leaf.hinge.z;
+    const length=dx*dx+dz*dz;
+    if(length<.001)return Infinity;
+    const t=clamp(((point.x-leaf.hinge.x)*dx+(point.z-leaf.hinge.z)*dz)/length,0,1);
+    return Math.hypot(point.x-leaf.hinge.x-dx*t,point.z-leaf.hinge.z-dz*t);
+  };
+  // The player can already be touching the open leaf. They must move away
+  // rather than get swept through it while pulling it shut.
+  const initial=clearance({x:path.x0,z:path.z0},leafAt(1));
+  let escaped=initial>=radius;
+  for(let i=1;i<=36;i++){
+    const t=i/36;
+    const feet=manualDoorRetreatFrame(path,t);
+    const separation=clearance(feet,leafAt(1-easeContact((t-.22)/.56)));
+    if(separation>=radius)escaped=true;
+    else if(escaped||separation<initial-.035||t>=.66)return false;
+  }
+  return escaped;
 }
 export function manualDoorRetreatFrame(path,t){
   if(!path||!Number.isFinite(t))return null;
@@ -82,7 +112,7 @@ export function manualDoorRetreatFrame(path,t){
 function readDoorRetreat(value){
   if(!value||![value.x0,value.z0,value.x1,value.z1].every(n=>Number.isFinite(n)&&Math.abs(n)<2000))return null;
   const distance=Math.hypot(value.x1-value.x0,value.z1-value.z0);
-  if(distance<.12||distance>.74)return null;
+  if(distance<.12||distance>.98)return null;
   return {x0:value.x0,z0:value.z0,x1:value.x1,z1:value.z1};
 }
 export function readManualDoorMoves(packet,previous,now){

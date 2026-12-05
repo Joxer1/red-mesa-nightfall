@@ -42,3 +42,28 @@ test('host snapshots preserve one bounded closing trajectory for all players',()
   assert.equal(readManualDoorMoves({staff:{...row,retreat:{...retreat,x1:15}}},null,350).staff.retreat,undefined);
   assert.equal(readManualDoorMoves({staff:{...row,retreat:{...retreat,x1:NaN}}},null,350).staff.retreat,undefined);
 });
+
+test('staff door steps around a jamb while staying inside its original room',()=>{
+  const start={x:.33,z:-.29},center={x:0,z:0},normal={x:0,z:1};
+  const wall=(x,z)=>x>.275&&z<-.36&&z>-.73;
+  assert.equal(manualDoorRetreat(start,center,normal,-1,wall),null);
+  const plan=manualDoorRetreat(start,center,normal,-1,wall,{diagonal:true});
+  assert.ok(plan&&plan.x1<plan.x0&&plan.z1<-.54);
+  for(let i=0;i<=50;i++){
+    const p=manualDoorRetreatFrame(plan,i/50);
+    assert.ok(p.z<0);assert.equal(wall(p.x,p.z),false);
+  }
+});
+
+test('staff leaf free edge retreat clears actual swing and can replicate a longer diagonal',async()=>{
+  const {manualDoorSweepClear}=await import('../son-cikis/rig-contact.mjs');
+  const hinge={x:-.46,z:-.04};
+  const leafAt=p=>({hinge,tip:{x:hinge.x+.9*Math.cos(p*1.658),z:hinge.z-.9*Math.sin(p*1.658)}});
+  const unsafe={x0:-.10,z0:-.62,x1:-.10,z1:-.62};
+  assert.equal(manualDoorSweepClear(unsafe,leafAt),false);
+  const edge={x:-.48,z:-1.08};
+  const safe=manualDoorRetreat(edge,{x:0,z:0},{x:0,z:1},-1,()=>false,{diagonal:true,leafAt});
+  assert.ok(safe&&safe.z1<edge.z&&manualDoorSweepClear(safe,leafAt));
+  const move={id:3,actor:'guest',open:false,side:-1,elapsed:525,retreat:{x0:-.5,z0:-.2,x1:.03,z1:-.82}};
+  assert.deepEqual(readManualDoorMoves({staff:move},null,900).staff.retreat,move.retreat);
+});
