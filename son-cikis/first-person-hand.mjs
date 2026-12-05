@@ -2,16 +2,39 @@ const cross=([ax,ay,az],[bx,by,bz])=>[ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx];
 const sub=(a,b)=>a.map((x,i)=>x-b[i]);
 const unit=v=>{const d=Math.hypot(...v)||1;return v.map(x=>x/d);};
 const up=[0,1,0],right=[1,0,0];
-// In hand coordinates the lamp crosses the four fingers, not along them.
-// The wrist mount rotates the whole grip so the lamp still aims forward.
-export const FLASHLIGHT_GRIP=Object.freeze({center:Object.freeze([0,-.075,-.110]),radius:.049});
-export function flashlightFingerCurl(x,z,thick,index){
+// Power grasp of a cylinder: palmar contact, three finger joints and opposed thumb.
+// Hand-space +X points toward the lens on the left hand.
+export const FLASHLIGHT_GRIP=Object.freeze({
+  center:Object.freeze([0,-.057,-.083]),radius:.032,halfLength:.081,switchX:.073
+});
+const torchFingers=[
+  [.047,-.065,.016,.0113,[.04,.46,.94,1.44,1.97,2.40,2.66]],
+  [.015,-.074,.0158,.0118,[.10,.55,1.09,1.63,2.20,2.69,2.94]],
+  [-.016,-.071,.0149,.0109,[.07,.51,1.02,1.55,2.08,2.54,2.83]],
+  [-.045,-.061,.0125,.0097,[-.09,.32,.76,1.20,1.64,2.06,2.34]]
+];
+export function flashlightFingerRings(i,side='left'){
+  const [x,z,w,t,angles]=torchFingers[i],sign=side==='left'?1:-1;
   const [,cy,cz]=FLASHLIGHT_GRIP.center;
-  const r=FLASHLIGHT_GRIP.radius+thick+.003;
-  return [[x,.005,z+.014],[x,-.004,z-.007],...[.13,.61,1.24,1.89,2.52,2.99].map((a,i)=>{
-    const angle=a-index*i*.019;
-    return [x,cy+r*Math.cos(angle),cz-r*Math.sin(angle)];
-  })];
+  const taper=[1,.98,.92,.83,.73,.57,.20];
+  const rings=[[x*sign,.004,z+.013,w*.98,t,.97]];
+  for(let j=0;j<angles.length;j++){
+    const a=angles[j],r=FLASHLIGHT_GRIP.radius+t*taper[j]+.0018;
+    const drift=(1.5-i)*.0025*(j/6);
+    rings.push([(x+drift)*sign,cy+r*Math.cos(a),cz-r*Math.sin(a),w*taper[j],t*taper[j],.99-.048*j/6]);
+  }
+  return rings;
+}
+export function flashlightThumbRings(side='left'){
+  const [,cy,cz]=FLASHLIGHT_GRIP.center,top=cy+FLASHLIGHT_GRIP.radius;
+  return [
+    [.031,-.003,-.003,.025,.019,.96],
+    [.052,-.009,-.029,.023,.018,.99],
+    [.067,top+.012,-.052,.018,.014,.995],
+    [.078,top+.010,-.073,.015,.012,.98],
+    [.079,top+.008,cz-.003,.012,.009,.965],
+    [.076,top+.006,cz-.013,.005,.004,.95]
+  ].map(([x,...tail])=>[side==='left'?x:-x,...tail]);
 }
 // A low-poly, anatomically tapered hand, with wrist bevel, metacarpal ridge,
 // unequal finger lengths, bent phalanges, and an opposed/mirrored thumb.
@@ -22,11 +45,11 @@ export function firstPersonHandData(side='right',pose='open'){
     const id=position.length/3;position.push(...v);color.push(light,light*.993,light*.982);return id;
   }
   // Each ring is [x,y,z, lateralRadius, dorsalRadius, shade].
-  function shell(rings,sides){
+  function shell(rings,sides,axisHint=null){
     const start=position.length/3;
     rings.forEach(([x,y,z,wide,thick,shade],i)=>{
       const p=[x,y,z],axis=unit(sub(rings[Math.min(i+1,rings.length-1)].slice(0,3),rings[Math.max(0,i-1)].slice(0,3)));
-      let tangent=cross(up,axis);
+      let tangent=axisHint?sub(axisHint,axis.map(v=>v*axis.reduce((d,u,k)=>d+u*axisHint[k],0))):cross(up,axis);
       if(Math.hypot(...tangent)<.001)tangent=cross(right,axis);
       tangent=unit(tangent);
       const normal=unit(cross(axis,tangent));
@@ -51,8 +74,8 @@ export function firstPersonHandData(side='right',pose='open'){
   shell([
     [0,0,.052,.036,.026,.91],[0,0,.039,.043,.031,.96],
     [-source*.003,.006,.024,.061,.041,.99],[-source*.004,.008,-.019,.076,.045,1],
-    [-source*.005,.006,-.067,.075,closed?.044:.037,.985],
-    [-source*.006,.003,-.083,.060,.031,.96]
+    [-source*.005,.006,torch?-.053:-.067,torch?.068:.075,closed?.044:torch?.032:.037,.985],
+    [-source*.006,torch?-.009:.003,torch?-.069:-.083,torch?.055:.060,torch?.024:.031,.96]
   ],10);
   // Index, middle, ring, little. The distal sizes and joint bends are not
   // interchangeable; the little finger is noticeably shorter and narrower.
@@ -63,11 +86,7 @@ export function firstPersonHandData(side='right',pose='open'){
   for(const [i,[x0,z,length,radius,thick]] of fingers.entries()){
     const x=x0*source,spread=x*.17;
     if(torch){
-      const widths=[.94,1,.99,.95,.88,.75,.60,.28];
-      const shades=[.95,.975,.99,1,.98,.965,.94,.93];
-      shell(flashlightFingerCurl(x,z,thick,i).map((point,j)=>[
-        ...point,radius*widths[j],thick*widths[j],shades[j]
-      ]),7);
+      shell(flashlightFingerRings(i,side),8,right);
     }else if(closed){
       shell([
         [x,.017,z+.014,radius*.91,thick*.95,.93],
@@ -97,11 +116,11 @@ export function firstPersonHandData(side='right',pose='open'){
       ],7);
     }
   }
-  const thumb=torch?[
-    [.050,-.006,.010,.023,.019,.94],[.078,-.015,-.019,.021,.019,1],
-    [.090,-.025,-.048,.019,.016,.985],[.082,-.031,-.071,.016,.013,.98],
-    [.069,-.027,-.094,.013,.010,.95],[.054,-.025,-.114,.006,.006,.95]
-  ]:closed?[
+  if(torch){
+    shell(flashlightThumbRings(side),8);
+    return {position,color,index};
+  }
+  const thumb=closed?[
     [.054,-.005,.002,.024,.017,.96],[.071,-.022,-.018,.023,.019,1],
     [.063,-.036,-.049,.021,.016,.97],[.037,-.046,-.072,.017,.013,.96],
     [.020,-.044,-.079,.008,.008,.95]
