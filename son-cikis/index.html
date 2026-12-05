@@ -5314,6 +5314,12 @@ function buildRemoteAvatar(remote,state){
       remote.currentAction.enabled=true;
       remote.currentAction.setEffectiveWeight(1);
       remote.currentAction.play();
+      // Evaluate a real idle-animation frame before recording the seated base.
+      // Capturing bones immediately after play() records the GLTF bind pose
+      // (usually a T-pose), which is exactly what remote viewers saw in chairs.
+      const idleClip=remote.currentAction.getClip();
+      remote.currentAction.time=Math.min(0.28,Math.max(0,idleClip.duration*0.12));
+      remote.mixer.update(0);
     }
     remote.proceduralFallback=false;
     remote.animationClock=0;
