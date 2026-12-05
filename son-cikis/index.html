@@ -5194,6 +5194,10 @@ function disposeRemoteAvatar(remote){
     remote.mixer.stopAllAction();
     if(remote.avatar)remote.mixer.uncacheRoot(remote.avatar);
   }
+  for(const key of ['heldProduct','flashlightVisual','scannerVisual']){
+    if(remote[key])disposeRemoteHeldItem(remote[key]);
+    remote[key]=null;
+  }
   if(remote.avatar)remote.group.remove(remote.avatar);
   remote.avatar=null;remote.mixer=null;remote.actions={};remote.currentAction=null;remote.head=null;
   if(remote.fallbackVisual){
