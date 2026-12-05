@@ -1,4 +1,4 @@
-import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=scripted1';
+import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=living1';
 // Lane geometry follows the authored road tiles and two sample lane offsets.
 import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=1";
 export function stationRoadPlan(layout) {
