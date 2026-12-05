@@ -643,8 +643,8 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
 import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose} from './station-home.mjs?v=door-cup3';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=1';
-import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=npc-local1';
-import {createNpcConversations,mountNpcLocalSetting} from './assets/station-scenery/npc-conversation.mjs?v=1';
+import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=nvidia1';
+import {createNpcConversations,mountNpcLocalSetting} from './assets/station-scenery/npc-conversation.mjs?v=nvidia1';
 import {playNpcDialogue,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=2';
 const npcTextPoint=new THREE.Vector3();
 configureNpcDialogue({
@@ -9385,7 +9385,7 @@ async function speakLocalNpcReply(reply,person,signal){
   if(!npcVoiceEnabled()||signal.aborted)return;
   const bridge=localNpcBridge;
   try{
-    if(!bridge||reply.matchedVoice===false)throw Error('voice not configured');
+    if(!bridge||bridge.provider==='nvidia'||reply.matchedVoice===false)throw Error('voice not configured');
     const encoded=await bridge.voice(reply.text,person.label,person.voice,signal);
     if(!npcVoiceEnabled()||signal.aborted||bridge!==localNpcBridge)return;
     const ctx=punchAudioContext;
@@ -9422,8 +9422,11 @@ const npcTalkPanel=mountNpcTalk({
       localNpcLine=line;
       signal.addEventListener('abort',()=>{if(localNpcLine===line){localNpcLine=null;localNpcCaption.hidden=true;}},{once:true});
       void speakLocalNpcReply(reply,person,signal);
-    }).catch(error=>{if(!signal.aborted)display(error?.message==='Bağlantı kodunu kontrol et.'?
-      'Bağlantı kodunu kontrol et.':'Yerel yardımcı veya Ollama açık değil. Hazır sözleri yine kullanabilirsin.');});
+    }).catch(error=>{if(!signal.aborted){
+      const message=error?.name==='TimeoutError'?'NPC yanıtı gecikti. Tekrar dene.':
+        (error instanceof TypeError?'Yardımcı açık değil veya tarayıcı bağlantıya izin vermedi.':error?.message);
+      display((message||'NPC yanıt veremedi.')+' Hazır sözleri yine kullanabilirsin.');
+    }});
     return true;
   },
   canListen:()=>!document.querySelector('#room-chat-widget .rc-mic[aria-pressed="true"]'),

@@ -58,3 +58,17 @@ test('in-game speech drives the existing host fuel state, not a second payment p
   assert.match(forecourt,/voiceWorkerServe\(task\)[\s\S]+?active\.id!==task\.id[\s\S]+?customerFuelAction\(sale,[^\n]+action:'take'/);
   assert.match(game,/if\(isOnlineGuest\(\)\|\|task\.target!==person\.key\|\|!localNpcReach\(person\)\)/);
 });
+test('NVIDIA needs an explicit opt-in after provider discovery, unlike an older local bridge',async()=>{
+  const calls=[];
+  const bridge=npcLocalBridge({key:'helper-token',fetchImpl:async(url,init)=>{
+    calls.push([url,JSON.parse(init.body)]);
+    return {ok:true,json:async()=>url.endsWith('/status')?{ready:true,provider:'nvidia'}:{reply:'Merhaba'}};
+  }});
+  await bridge.ready();
+  const recent=[{role:'user',text:'Selam'}];
+  await assert.rejects(bridge.reply('Pompacı',recent),/NVIDIA bağlantısına izin ver/);
+  assert.equal(calls.length,1);
+  bridge.allowNvidia();
+  assert.equal((await bridge.reply('Pompacı',recent)).reply,'Merhaba');
+  assert.deepEqual(calls[1][1],{role:'Pompacı',history:recent,protocol:2,nvidiaConsent:true});
+});
