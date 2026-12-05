@@ -603,7 +603,7 @@ import {createPoliceDispatch,createPoliceResponseVisual,policeTransition,POLICE_
 import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=staged2';
 import {ARREST_BONES,ARREST_MOTIONS} from './assets/police-open/staged-arrest-data.mjs';
-import {createFirstPersonHand,FLASHLIGHT_GRIP} from './first-person-hand.mjs?v=torch-grip3';
+import {createFirstPersonHand,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashlight,advanceFlashlight} from './first-person-hand.mjs?v=torch-switch1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH,normalizeShelfLayout,shelfLayoutAction} from './shop-shelves.mjs?v=1';
 import {GUARD_DOG_COST,GUARD_DOG_REACH,createGuardDogState,buyGuardDog,commandGuardDog,releaseGuardDogFollower,stepGuardDog,snapshotGuardDog,createGuardDogVisual} from './guard-dog.mjs?v=1';
@@ -873,8 +873,7 @@ function updateHomeView(mode,delta){
     if(activeBus)busHeadLook.reset();
     if(sleeping||homeAction)sleepWalkView={yaw:getViewYaw(),pitch:pitchPivot.rotation.x};
     if(activeBus||sleeping||homeAction){
-      if(flashlightOn)toggleFlashlightOffForCar();
-      firstPersonHands.flashlightProgress=0;flashlight.intensity=0;viewBobStrength=0;
+      resetFlashlight();viewBobStrength=0;
     }
     else if(['sleep','home-action'].includes(lastHomeView)&&sleepWalkView){
       playerBody.rotation.y=sleepWalkView.yaw;lookYawPivot.rotation.set(0,0,0);
@@ -1207,7 +1206,7 @@ const playerRig={
 const firstPersonHands={
   root:new THREE.Group(),leftAnchor:new THREE.Group(),rightAnchor:new THREE.Group(),
   sleeveMaterial:null,skinMaterial:null,scannerRoot:null,scannerBeam:null,scanPulseUntil:0,
-  leftArm:null,rightArm:null,flashlightRoot:null,leftTorchAssembly:null,flashlightProgress:0,
+  leftArm:null,rightArm:null,flashlightRoot:null,leftTorchAssembly:null,flashlightProgress:0,flashlightTime:0,flashlightRequested:false,flashlightThumb:null,flashlightSwitch:null,flashlightLens:null,
   crateCarryProgress:0,crateCarryTarget:0,crateLiftStart:null,inventoryAction:null,queuedE:0,
   networkAction:null,networkActionSeq:0,pendingShelfPlacement:null
 };
@@ -1239,8 +1238,9 @@ function initializeFirstPersonHands(){
   torchHand.name='Left hand closed around flashlight handle';
   // Aim the lens past the thumb. Roll about the lamp axis to keep the
   // knuckles visible and the fingertips wrapped away from the camera.
-  torchHand.rotation.set(0,Math.PI/2,-1.54,'ZYX');
-  torchHand.add(createFirstPersonHand(THREE,skin,'left','flashlight'));
+  torchHand.rotation.set(0,Math.PI/2,2.58,'ZYX');
+  firstPersonHands.flashlightThumb=createFirstPersonHand(THREE,skin,'left','flashlight');
+  torchHand.add(firstPersonHands.flashlightThumb);
   torchHand.visible=false;
   firstPersonHands.leftAnchor.add(torchHand);
   firstPersonHands.leftTorchAssembly=torchHand;
@@ -1270,11 +1270,11 @@ function initializeFirstPersonHands(){
   const torchRubber=new THREE.MeshStandardMaterial({color:0x101718,roughness:0.94,metalness:0.08});
   const torchChrome=new THREE.MeshStandardMaterial({color:0x77817e,roughness:0.32,metalness:0.78});
   const torchLensMaterial=new THREE.MeshStandardMaterial({
-    color:0xffedb5,emissive:0xffd36b,emissiveIntensity:2.0,
+    color:0x747b76,emissive:0xffd36b,emissiveIntensity:0,
     roughness:0.28,metalness:0.08
   });
-  const torchBody=new THREE.Mesh(new THREE.CylinderGeometry(0.027,0.029,0.257,12),torchMetal);
-  torchBody.rotation.x=-Math.PI/2;torchBody.position.z=-0.041;torchBody.castShadow=true;torch.add(torchBody);
+  const torchBody=new THREE.Mesh(new THREE.CylinderGeometry(0.033,0.030,0.247,12),torchMetal);
+  torchBody.rotation.x=-Math.PI/2;torchBody.position.z=-0.038;torchBody.castShadow=true;torch.add(torchBody);
   const torchGrip=new THREE.Mesh(new THREE.CylinderGeometry(FLASHLIGHT_GRIP.radius,FLASHLIGHT_GRIP.radius,2*FLASHLIGHT_GRIP.halfLength,16),torchRubber);
   torchGrip.rotation.x=-Math.PI/2;torchGrip.position.z=0;torch.add(torchGrip);
   const torchHead=new THREE.Mesh(new THREE.CylinderGeometry(0.048,0.031,0.060,12),torchChrome);
@@ -1285,7 +1285,12 @@ function initializeFirstPersonHands(){
   torchLens.rotation.x=-Math.PI/2;torchLens.position.z=-0.212;torch.add(torchLens);
   const torchSwitch=new THREE.Mesh(new THREE.BoxGeometry(0.021,0.008,0.025),
     new THREE.MeshStandardMaterial({color:0xc3a15c,roughness:0.52,metalness:0.35}));
-  torchSwitch.position.set(0,FLASHLIGHT_GRIP.radius+.002,-FLASHLIGHT_GRIP.switchX);torch.add(torchSwitch);
+  const switchAngle=FLASHLIGHT_GRIP.switchAngle;
+  const switchRadius=FLASHLIGHT_GRIP.radius+.001;
+  torchSwitch.position.set(Math.sin(switchAngle)*switchRadius,Math.cos(switchAngle)*switchRadius,-FLASHLIGHT_GRIP.switchX);
+  torchSwitch.rotation.z=-switchAngle;torch.add(torchSwitch);
+  firstPersonHands.flashlightSwitch=torchSwitch;
+  firstPersonHands.flashlightLens=torchLensMaterial;
   torch.position.fromArray(FLASHLIGHT_GRIP.center);
   torch.rotation.y=-Math.PI/2;
   torch.visible=false;
@@ -4824,11 +4829,7 @@ function beginStockCrateCarry(crate,source=null,origin=null){
   shiftState.carryingCrate=true;
   markPlayerNetworkAction('lift-crate',0.48);
   if(origin)firstPersonHands.networkAction.targetWorld=origin.clone();
-  if(flashlightOn){
-    flashlightOn=false;
-    const torchButton=document.getElementById('mobile-flashlight');
-    if(torchButton){torchButton.classList.remove('pressed');torchButton.textContent='FENER';}
-  }
+  resetFlashlight();
   updateStaffStockMonitor(true);
   playGameSound('pickup');
   updateShiftHud();
@@ -8648,34 +8649,59 @@ function toggleFlashlight() {
     interactionToastUntil=performance.now()+1600;
     return;
   }
-  flashlightOn=!flashlightOn;
-  markPlayerNetworkAction(flashlightOn?'flashlight-draw':'flashlight-stow',0.34);
-  const button=document.getElementById('mobile-flashlight');
-  if(button){
-    button.classList.toggle('pressed',flashlightOn);
-    button.textContent=flashlightOn?'FENER AÇIK':'FENER';
+  firstPersonHands.flashlightRequested=!firstPersonHands.flashlightRequested;
+  markPlayerNetworkAction(firstPersonHands.flashlightRequested?'flashlight-draw':'flashlight-stow',FLASHLIGHT_ANIMATION.duration);
+}
+function syncFlashlightLamp(lit,click=false){
+  const changed=flashlightOn!==lit;
+  flashlightOn=lit;
+  flashlight.intensity=lit?45:0;
+  const lens=firstPersonHands.flashlightLens;
+  if(lens){
+    lens.emissiveIntensity=lit?2:0;
+    lens.color.setHex(lit?0xffedb5:0x747b76);
   }
-  playGameSound('switch');
+  if(changed){
+    const button=document.getElementById('mobile-flashlight');
+    if(button){button.classList.toggle('pressed',lit);button.textContent=lit?'FENER AÇIK':'FENER';}
+    if(click)playGameSound('switch');
+  }
+}
+function resetFlashlight(){
+  const h=firstPersonHands;
+  h.flashlightTime=h.flashlightProgress=0;
+  h.flashlightRequested=false;
+  if(h.flashlightRoot)h.flashlightRoot.visible=false;
+  if(h.leftTorchAssembly)h.leftTorchAssembly.visible=false;
+  if(h.leftHoldHand)h.leftHoldHand.visible=true;
+  syncFlashlightLamp(false);
 }
 // All positions are in the camera rig. Solve the sleeve from the same wrist
 // used by the palm and torch so reversing a transition cannot separate them.
 const handPocket=new THREE.Vector3(-0.31,-0.73,-0.43);
-const handHoldingLight=new THREE.Vector3(-0.33,-0.41,-0.75);
+const handHoldingLight=new THREE.Vector3(-0.40,-0.37,-0.79);
 const handHoldingCarton=new THREE.Vector3(-0.74,-0.43,-1.00);
 const loweredElbow=new THREE.Vector3(-0.50,-0.96,-0.23);
-const raisedElbow=new THREE.Vector3(-0.51,-0.88,-0.39);
+const raisedElbow=new THREE.Vector3(-0.63,-0.62,-0.41);
 const cartonElbow=new THREE.Vector3(-0.56,-0.77,-0.56);
 const elbowPosition=new THREE.Vector3(),sleeveDirection=new THREE.Vector3();
 const sleeveAxis=new THREE.Vector3(0,1,0);
 function updateLeftHandPose(delta,crateT,cartonWrist=null){
   const hands=firstPersonHands;
   const occupied=shiftState.carryingCrate || shiftState.carryingBox;
-  const step=delta/0.34;
-  hands.flashlightProgress=flashlightOn && !occupied
-    ? Math.min(1,hands.flashlightProgress+step)
-    : Math.max(0,hands.flashlightProgress-step);
-  const t=hands.flashlightProgress;
+  if(occupied&&hands.flashlightTime>0)resetFlashlight();
+  hands.flashlightTime=advanceFlashlight(hands.flashlightTime,delta,hands.flashlightRequested&&!occupied);
+  const {lift:t,press,lit}=sampleFlashlight(hands.flashlightTime);
+  hands.flashlightProgress=t;
   const grip=t*t*(3-2*t);
+  if(flashlightOn!==lit)syncFlashlightLamp(lit,true);
+  const thumb=hands.flashlightThumb;
+  if(thumb?.morphTargetInfluences)thumb.morphTargetInfluences[0]=press;
+  const button=hands.flashlightSwitch;
+  if(button){
+    const a=FLASHLIGHT_GRIP.switchAngle,r=FLASHLIGHT_GRIP.radius+.001-FLASHLIGHT_ANIMATION.buttonTravel*press;
+    button.position.set(r*Math.sin(a),r*Math.cos(a),-FLASHLIGHT_GRIP.switchX);
+  }
   const wrist=hands.leftAnchor;
   wrist.position.lerpVectors(handPocket,handHoldingLight,grip).lerp(cartonWrist||handHoldingCarton,crateT);
   const holdingTorch=t>.035&&!occupied;
@@ -8691,10 +8717,12 @@ function updateLeftHandPose(delta,crateT,cartonWrist=null){
   sleeveDirection.subVectors(wrist.position,elbowPosition);
   const sleeve=hands.leftArm;
   sleeve.position.lerpVectors(elbowPosition,wrist.position,0.5);
-  sleeve.scale.y=sleeveDirection.length()/sleeve.geometry.parameters.height;
+  // The cuff follows the wrist, but pinches in slightly at the raised pose
+  // so the sleeve does not swallow the hand and the base of the thumb.
+  const cuffScale=1-.24*grip;
+  sleeve.scale.set(cuffScale,sleeveDirection.length()/sleeve.geometry.parameters.height,cuffScale);
   sleeve.quaternion.setFromUnitVectors(sleeveAxis,sleeveDirection.normalize());
   hands.flashlightRoot.visible=holdingTorch;
-  flashlight.intensity=occupied?0:45*grip;
 }
 
 function updateMobileMonitorUI(){
@@ -8863,7 +8891,7 @@ for(const name of ['pointerup','pointercancel','lostpointercapture'])touchLookAr
 const flashlightButton=document.getElementById('mobile-flashlight');
 flashlightButton.addEventListener('pointerdown',event=>{
   event.preventDefault();if(!mobileWorldInputReady())return;
-  toggleFlashlight();flashlightButton.classList.toggle('pressed',flashlightOn);
+  toggleFlashlight();
 });
 document.getElementById('mobile-interact').addEventListener('pointerdown',event=>{
   event.preventDefault();if(mobileWorldInputReady())tryInteract();
@@ -11478,7 +11506,7 @@ function updateRedCarSession(delta,now){
     firstPersonHands.root.visible=seat<0;
     redCarHudUntil=0;
     if(seat>=0){
-      if(flashlightOn)toggleFlashlightOffForCar();
+      resetFlashlight();
     }else{
       camera.position.set(0,0,0);camera.rotation.set(0,0,0);
       camera.fov=72;camera.updateProjectionMatrix();
@@ -11499,12 +11527,6 @@ function updateRedCarSession(delta,now){
     playerBody.position.set(p.x,0,p.z);
     playerBody.rotation.y=car.shown.yaw+Math.PI;
   }
-}
-function toggleFlashlightOffForCar(){
-  flashlightOn=false;
-  const button=document.getElementById('mobile-flashlight');
-  button.classList.remove('pressed');
-  button.textContent='FENER';
 }
 function updateRedCarCamera(delta){
   const car=forecourt.redCar.shown;

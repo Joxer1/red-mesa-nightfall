@@ -5,40 +5,66 @@ const up=[0,1,0],right=[1,0,0];
 // Power grasp of a cylinder: palmar contact, three finger joints and opposed thumb.
 // Hand-space +X points toward the lens on the left hand.
 export const FLASHLIGHT_GRIP=Object.freeze({
-  center:Object.freeze([0,-.057,-.083]),radius:.032,halfLength:.081,switchX:.073
+  center:Object.freeze([0,-.057,-.083]),radius:.032,halfLength:.075,switchX:.083,switchAngle:2.48
 });
+export const FLASHLIGHT_ANIMATION=Object.freeze({raise:.31,contact:.42,duration:.54,buttonTravel:.004});
+const clamp01=x=>Math.max(0,Math.min(1,x));
+const smooth=x=>{const t=clamp01(x);return t*t*(3-2*t);};
+export function sampleFlashlight(time){
+  const {raise,contact,duration}=FLASHLIGHT_ANIMATION;
+  return {
+    lift:clamp01(time/raise),
+    press:time<=contact?smooth((time-raise)/(contact-raise)):smooth((duration-time)/(duration-contact)),
+    lit:time>=contact
+  };
+}
+export function advanceFlashlight(time,dt,equipped){
+  return Math.min(FLASHLIGHT_ANIMATION.duration,Math.max(0,time+Math.max(0,dt)*(equipped?1:-1)));
+}
 const torchFingers=[
-  [.047,-.065,.016,.0113,[.04,.46,.94,1.44,1.97,2.40,2.66]],
-  [.015,-.074,.0158,.0118,[.10,.55,1.09,1.63,2.20,2.69,2.94]],
-  [-.016,-.071,.0149,.0109,[.07,.51,1.02,1.55,2.08,2.54,2.83]],
-  [-.045,-.061,.0125,.0097,[-.09,.32,.76,1.20,1.64,2.06,2.34]]
+  // Knuckle, first hinge, second hinge and pad. The four digits settle
+  // at different axial positions rather than tracing identical rings.
+  [.041,-.066,.016,.0115,[.08,.42,.91,1.47,2.06,2.57,2.83],.009],
+  [.011,-.074,.016,.0122,[.13,.56,1.10,1.67,2.25,2.83,3.19],.004],
+  [-.020,-.071,.015,.0114,[.07,.50,1.03,1.57,2.13,2.66,3.02],-.002],
+  [-.048,-.060,.0128,.0104,[-.11,.32,.72,1.19,1.71,2.27,2.63],-.004]
 ];
 export function flashlightFingerRings(i,side='left'){
-  const [x,z,w,t,angles]=torchFingers[i],sign=side==='left'?1:-1;
+  const [x,z,w,t,angles,drift]=torchFingers[i],sign=side==='left'?1:-1;
   const [,cy,cz]=FLASHLIGHT_GRIP.center;
-  const taper=[1,.98,.92,.83,.73,.57,.20];
-  const rings=[[x*sign,.004,z+.013,w*.98,t,.97]];
+  const widths=[1,.97,.91,.80,.74,.68,.36],depths=[1,.97,.91,.83,.76,.72,.41];
+  const rings=[[x*sign,.004,z+.014,w*.98,t,.975]];
   for(let j=0;j<angles.length;j++){
-    const a=angles[j],r=FLASHLIGHT_GRIP.radius+t*taper[j]+.0018;
-    const drift=(1.5-i)*.0025*(j/6);
-    rings.push([(x+drift)*sign,cy+r*Math.cos(a),cz-r*Math.sin(a),w*taper[j],t*taper[j],.99-.048*j/6]);
+    const a=angles[j],r=FLASHLIGHT_GRIP.radius+t*depths[j]+.0013;
+    rings.push([(x+drift*(j/6)**1.3)*sign,cy+r*Math.cos(a),cz-r*Math.sin(a),w*widths[j],t*depths[j],.987-.029*j/6]);
   }
   return rings;
 }
-export function flashlightThumbRings(side='left'){
-  const [,cy,cz]=FLASHLIGHT_GRIP.center,top=cy+FLASHLIGHT_GRIP.radius;
+export function flashlightSwitchContact(){
+  const {center:[,cy,cz],radius,switchX,switchAngle:a}=FLASHLIGHT_GRIP;
+  return [switchX,cy+(radius+.004)*Math.cos(a),cz+(radius+.004)*Math.sin(a)];
+}
+export function flashlightThumbRings(side='left',press=0){
+  const [tx,ty,tz]=flashlightSwitchContact();
+  // The thenar pad rises out of the palm. The distal phalanx extends
+  // along the near side of the lamp rather than crossing the index finger.
   return [
-    [.031,-.003,-.003,.025,.019,.96],
-    [.052,-.009,-.029,.023,.018,.99],
-    [.067,top+.012,-.052,.018,.014,.995],
-    [.078,top+.010,-.073,.015,.012,.98],
-    [.079,top+.008,cz-.003,.012,.009,.965],
-    [.076,top+.006,cz-.013,.005,.004,.95]
-  ].map(([x,...tail])=>[side==='left'?x:-x,...tail]);
+    [.028,-.010,.007,.025,.019,.955],
+    [.045,-.030,-.012,.024,.019,.984],
+    [.056,-.056,-.032,.020,.016,.995],
+    [.062,-.080,-.048,.017,.0137,.99],
+    [.070,ty-.012,tz+.009,.014,.012,.98],
+    [tx,ty-.007,tz+.005,.011,.009,.968],
+    [tx+.013,ty-.003,tz+.002,.0045,.0048,.958]
+  ].map(([x,y,z,...tail],i)=>{
+    const depth=.008*clamp01(press)*[0,0,0,.20,.64,1,1][i];
+    const a=FLASHLIGHT_GRIP.switchAngle;
+    return [side==='left'?x:-x,y-depth*Math.cos(a),z-depth*Math.sin(a),...tail];
+  });
 }
 // A low-poly, anatomically tapered hand, with wrist bevel, metacarpal ridge,
 // unequal finger lengths, bent phalanges, and an opposed/mirrored thumb.
-export function firstPersonHandData(side='right',pose='open'){
+export function firstPersonHandData(side='right',pose='open',press=0){
   const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight';
   const position=[], color=[], index=[];
   function point(v,light){
@@ -117,7 +143,7 @@ export function firstPersonHandData(side='right',pose='open'){
     }
   }
   if(torch){
-    shell(flashlightThumbRings(side),8);
+    shell(flashlightThumbRings(side,press),8);
     return {position,color,index};
   }
   const thumb=closed?[
@@ -137,6 +163,11 @@ export function createFirstPersonHand(THREE,material,side,pose){
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(data.position,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(data.color,3));
   geometry.setIndex(data.index);
+  if(pose==='flashlight'){
+    // Precompute both ends of this morph. No mesh rebuilds during input.
+    const pressed=firstPersonHandData(side,pose,1);
+    geometry.morphAttributes.position=[new THREE.Float32BufferAttribute(pressed.position,3)];
+  }
   geometry.computeVertexNormals();geometry.computeBoundingSphere();
   const mesh=new THREE.Mesh(geometry,material);
   mesh.name='Tapered articulated first-person '+side+' '+pose;
