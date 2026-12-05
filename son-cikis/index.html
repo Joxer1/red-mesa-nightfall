@@ -87,12 +87,13 @@
   </div>
 </div>
 <div id="mobile-controls">
-  <div id="mobile-hint">SOL: YÜRÜ · SAĞ: BAK</div>
+  <div id="mobile-hint">SOL: YÜRÜ · SAĞ: BAK · ÇÖMEL: BASILI TUT</div>
   <div id="mobile-joystick" aria-label="Hareket joystick'i"><div id="joystick-thumb"></div></div>
   <div id="mobile-actions">
     <button id="mobile-flashlight" type="button">FENER</button>
     <button id="mobile-interact" type="button">KULLAN</button>
     <button id="mobile-sprint" type="button">KOŞ</button>
+    <button id="mobile-crouch" type="button">ÇÖMEL</button>
     <button id="mobile-menu" type="button">MENÜ</button>
   </div>
 </div>
@@ -3812,6 +3813,8 @@ const mobileOrientationGuard=document.getElementById('mobile-orientation-guard')
 const mobileMove = new THREE.Vector2();
 let gameActive = false;
 let joystickRect=null;
+let mobileCrouch=false;
+let crouchBlend=0;
 function updateMobileOrientationGuard(){
   if(!isTouchDevice() || !gameActive){
     mobileOrientationGuard.style.display='none';
@@ -4803,6 +4806,8 @@ const TOUCH_LOOK_SENSITIVITY = 0.005;
 function resetMobileInput() {
   mobileMove.set(0,0);
   mobileSprint = false;
+  mobileCrouch = false;
+  document.getElementById('mobile-crouch')?.classList.remove('pressed');
   joystickPointerId = null;
   lookPointerId = null;
   joystickRect=null;
@@ -4985,6 +4990,21 @@ sprintButton.addEventListener('pointerdown',event=>{
 sprintButton.addEventListener('pointerup',releaseSprint);
 sprintButton.addEventListener('pointercancel',releaseSprint);
 sprintButton.addEventListener('lostpointercapture',releaseSprint);
+const crouchButton=document.getElementById('mobile-crouch');
+function releaseCrouch(){
+  mobileCrouch=false;
+  crouchButton.classList.remove('pressed');
+}
+crouchButton.addEventListener('pointerdown',event=>{
+  event.preventDefault();
+  if(!gameActive)return;
+  mobileCrouch=true;
+  crouchButton.classList.add('pressed');
+  crouchButton.setPointerCapture?.(event.pointerId);
+});
+crouchButton.addEventListener('pointerup',releaseCrouch);
+crouchButton.addEventListener('pointercancel',releaseCrouch);
+crouchButton.addEventListener('lostpointercapture',releaseCrouch);
 document.getElementById('mobile-menu').addEventListener('pointerdown',event=>{
   event.preventDefault();gameActive=false;shiftHudElement.style.display='none';closeShiftPanel();showMobileControls(false);
   playButton.textContent=online.peer?'OYUNA DÖN':'TEK OYUNCULU OYNA';
@@ -5475,6 +5495,7 @@ function localPlayerState() {
     carryingCrate:Boolean(shiftState.carryingCrate),
     carryingProduct:Boolean(shiftState.carryingBox),
     carriedProductKind:playerRig.carriedProductKind||null,
+    crouching:crouchBlend>0.45,
     action:getPlayerNetworkActionState()
   };
 }
@@ -5489,6 +5510,7 @@ function snapshotAllPlayers() {
       carryingCrate:remote.carryingCrate,carryingProduct:remote.carryingProduct,
       carriedProductKind:remote.carriedProductKind,action:remote.actionPacket||null,
       animation:remote.animation,activity:remote.activity,seated:remote.seated,
+      crouching:remote.targetCrouching,
       seatPosition:remote.seatPosition,seatYaw:remote.seatYaw
     });
   }
@@ -5943,6 +5965,7 @@ function applyRemotePlayerPose(remote){
   const action=remote.action;
   const progress=remote.actionProgress||0;
   const seated=remote.seated?THREE.MathUtils.clamp(remote.seatBlend||0,0,1):0;
+  const crouch=remote.seated?0:THREE.MathUtils.clamp(remote.crouchBlend||0,0,1);
   const activity=remote.activity||'standing';
   const carrying=Boolean(remote.carryingCrate);
   const holdingProduct=Boolean(remote.carryingProduct);
@@ -5958,7 +5981,7 @@ function applyRemotePlayerPose(remote){
     remote.lastRemotePose='native-sit';
     return;
   }
-  if(!seated && !carryAction && !activeGesture && flashlightWeight<=0.001 &&
+  if(!seated && crouch<=0.001 && !carryAction && !activeGesture && flashlightWeight<=0.001 &&
       activity!=='pos-terminal' && activity!=='interaction-panel'){
     remote.lastRemotePose='native-animation';
     return;
@@ -5972,6 +5995,19 @@ function applyRemotePlayerPose(remote){
     const offset=new THREE.Quaternion().setFromEuler(new THREE.Euler(x*weight,y*weight,z*weight,'XYZ'));
     bone.quaternion.multiply(offset).normalize();
   };
+  if(crouch>0.001){
+    // Controlled half-squat: hips and thighs lower the body, knees bend,
+    // and the chest leans only slightly forward. This is additive to locomotion.
+    overlay('hips',0.16,0,0,crouch);
+    overlay('spine',-0.11,0,0,crouch);
+    overlay('spine1',-0.045,0,0,crouch);
+    overlay('leftUpLeg',-0.62,0,0,crouch);
+    overlay('rightUpLeg',-0.62,0,0,crouch);
+    overlay('leftLeg',0.96,0,0,crouch);
+    overlay('rightLeg',0.96,0,0,crouch);
+    overlay('leftFoot',-0.18,0,0,crouch);
+    overlay('rightFoot',-0.18,0,0,crouch);
+  }
   if(seated>0.001){
     // Stronger seated posture: rotate the thighs forward at the hips and fold
     // the lower legs down at the knees. Keep the spine mostly upright, with a
@@ -6088,6 +6124,7 @@ function createRemotePlayer(state) {
     id:state.id,name:state.name||'Gezgin',group,nameSprite,head:null,neck:null,avatar:null,mixer:null,
     actions:{},currentAction:null,currentActions:[],compositeActions:{},fallbackVisual:null,characterId:null,outfitColor:null,sprinting:false,
     animation:'idle',activity:'standing',seated:false,seatBlend:0,seatPosition:null,seatYaw:null,
+    targetCrouching:Boolean(state.crouching),crouchBlend:0,
     proceduralFallback:false,animationClock:0,walkClip:null,carryClip:null,
     bones:null,restBones:null,restBonePositions:null,hasProceduralPose:false,carryCrateVisual:null,heldProduct:null,
     flashlightVisual:null,scannerVisual:null,carryingCrate:false,carryingProduct:false,carriedProductKind:null,
@@ -6118,6 +6155,7 @@ function updateRemotePlayer(state) {
     (state.sprinting?'run':'idle');
   remote.activity=String(state.activity||'standing');
   remote.seated=Boolean(state.seated);
+  remote.targetCrouching=Boolean(state.crouching);
   remote.seatPosition=state.seatPosition && Number.isFinite(state.seatPosition.x)
     ?new THREE.Vector3(state.seatPosition.x,state.seatPosition.y,state.seatPosition.z):null;
   remote.seatYaw=Number.isFinite(Number(state.seatYaw))?Number(state.seatYaw):Number(state.yaw)||0;
@@ -6492,6 +6530,8 @@ function smoothRemotePlayers(delta) {
     remote.group.rotation.y+=yawDelta*blend;
     const desiredSeatBlend=remote.seated?1:0;
     remote.seatBlend+=(desiredSeatBlend-remote.seatBlend)*(1-Math.exp(-delta*5.5));
+    const desiredCrouch=remote.targetCrouching?1:0;
+    remote.crouchBlend+=(desiredCrouch-remote.crouchBlend)*(1-Math.exp(-delta*9));
     const lookBlend=1-Math.exp(-delta*13);
     remote.currentHeadYaw=THREE.MathUtils.lerp(
       remote.currentHeadYaw??remote.targetHeadYaw,remote.targetHeadYaw,lookBlend
@@ -6640,6 +6680,10 @@ document.addEventListener('keydown', event => {
   keys[event.code]=true;
   if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight'].includes(event.code))event.preventDefault();
   if(event.code==='KeyF' && !event.repeat)toggleFlashlight();
+  if(event.code==='KeyC' || event.code==='ControlLeft' || event.code==='ControlRight'){
+    event.preventDefault();
+    keys[event.code]=true;
+  }
   if(event.code==='KeyQ' && !event.repeat && shiftState.carryingCrate && !shiftState.carryingBox){
     event.preventDefault();dropStockCrate();return;
   }
@@ -6767,9 +6811,14 @@ function animate() {
   let frameSprinting=false;
 
   if(gameActive || controls.isLocked) {
-    const sprinting=!posZoomActive && Boolean(keys.ShiftLeft||keys.ShiftRight||mobileSprint);
-    const speed=sprinting?8:4.2;
     const interfaceLocked=posZoomActive||staffMonitorZoomActive;
+    const wantsCrouch=!interfaceLocked && Boolean(keys.KeyC||keys.ControlLeft||keys.ControlRight||mobileCrouch);
+    const crouchTarget=wantsCrouch?1:0;
+    crouchBlend+=(crouchTarget-crouchBlend)*(1-Math.exp(-delta*10));
+    if(!interfaceLocked)
+      pitchPivot.position.y=THREE.MathUtils.lerp(1.66,1.08,crouchBlend);
+    const sprinting=!wantsCrouch && !posZoomActive && Boolean(keys.ShiftLeft||keys.ShiftRight||mobileSprint);
+    const speed=wantsCrouch?2.1:(sprinting?8:4.2);
     const strafe=interfaceLocked?0:(keys.KeyD?1:0)-(keys.KeyA?1:0)+mobileMove.x;
     const forward=interfaceLocked?0:(keys.KeyW?1:0)-(keys.KeyS?1:0)-mobileMove.y;
     const previousX=playerBody.position.x,previousZ=playerBody.position.z;
@@ -6800,6 +6849,8 @@ function animate() {
     updateStaffGarageDoor(delta);
     applyStoreDoorCollision();
   } else {
+    crouchBlend+=(0-crouchBlend)*(1-Math.exp(-delta*10));
+    pitchPivot.position.y=THREE.MathUtils.lerp(1.66,1.08,crouchBlend);
     localNetworkLocomotion='idle';
     updatePlayerRig(delta,false,false);
   }
