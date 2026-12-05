@@ -2922,6 +2922,12 @@ function createSharedStockCrateFromData(data){
         ?existing.root.parent.worldToLocal(targetWorld.clone())
         :targetWorld);
       existing.root.rotation.y=Number(data.yaw)||0;
+      existing.root.updateMatrixWorld(true);
+      const movedWorld=existing.root.getWorldPosition(new THREE.Vector3());
+      if(existing.root.userData.stockCollider){
+        existing.root.userData.stockCollider.x=movedWorld.x;
+        existing.root.userData.stockCollider.z=movedWorld.z;
+      }
       return existing;
     }
     const oldCollider=existing.root.userData.stockCollider;
