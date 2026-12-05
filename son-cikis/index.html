@@ -1238,8 +1238,8 @@ function createStaffRoom(){
   const trim=new THREE.MeshStandardMaterial({color:0x26292a,roughness:0.82,flatShading:true});
   const redFascia=new THREE.MeshStandardMaterial({color:0x651710,roughness:0.9,flatShading:true});
   const roofTop=new THREE.MeshStandardMaterial({color:0x2d3030,roughness:0.9,flatShading:true});
-  const floorA=new THREE.MeshStandardMaterial({color:0xbdb09b,roughness:0.98,flatShading:true});
-  const floorB=new THREE.MeshStandardMaterial({color:0x76523f,roughness:0.98,flatShading:true});
+  const floorA=new THREE.MeshStandardMaterial({color:0xb0b3b5,roughness:0.98,flatShading:true});
+  const floorB=new THREE.MeshStandardMaterial({color:0x85898d,roughness:0.98,flatShading:true});
   const addBox=(name,w,h,d,x,y,z,material)=>{
     const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
     mesh.name=name;mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;room.add(mesh);return mesh;
@@ -1302,7 +1302,7 @@ function createStaffRoomPallet(){
   const position=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.17,3.45));
   root.position.copy(position);root.rotation.y=staffRoomRotation;worldMapRoot.add(root);
   staffRoomPallet=root;
-  staffStockCratePosition=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.18,3.45));
+  staffStockCratePosition=rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0.2225,3.45));
 }
 function enterStaffMonitorZoom(){
   if(staffMonitorZoomActive || !staffRoomMonitor?.screen || !gameActive)return;
@@ -2863,6 +2863,7 @@ function updateShiftSimulation(delta){
     staffStockPendingKinds=[];shiftState.nextShipmentAt=0;staffStockDeliveryAt=0;staffStockDeliveryPending=false;
     createStockSupply(activeModels);updateStaffStockMonitor(true);updateShiftHud();
     playGameSound('delivery');
+    showStaffSupplyNotice('TESLİMAT GELDİ · '+shiftState.boxCount+' KOLİ PALETE BIRAKILDI');
     interactionToastText='Odenmis kargo teslim edildi. '+shiftState.boxCount+' koli palete birakildi.';
     interactionToastUntil=performance.now()+2800;
   }
