@@ -441,7 +441,11 @@ const playerRig={model:null,mixer:null,actions:{},head:null,handBone:null,curren
 
 // First-person arms are camera-space meshes: this prevents the camera from ever
 // entering the avatar's head/torso while keeping a visible hand grip for carried items.
-const firstPersonHands={root:new THREE.Group(),leftAnchor:new THREE.Group(),rightAnchor:new THREE.Group(),sleeveMaterial:null,skinMaterial:null,scannerRoot:null,scannerBeam:null,scanPulseUntil:0};
+const firstPersonHands={
+  root:new THREE.Group(),leftAnchor:new THREE.Group(),rightAnchor:new THREE.Group(),
+  sleeveMaterial:null,skinMaterial:null,scannerRoot:null,scannerBeam:null,scanPulseUntil:0,
+  flashlightRoot:null,flashlightProgress:0,flashlightTarget:0
+};
 firstPersonHands.root.name='First-person hands';
 camera.add(firstPersonHands.root);
 function initializeFirstPersonHands(){
@@ -496,6 +500,34 @@ function initializeFirstPersonHands(){
   const beam=new THREE.Mesh(new THREE.CylinderGeometry(0.006,0.018,0.9,6),new THREE.MeshBasicMaterial({color:0xff3b32,transparent:true,opacity:0.55}));
   beam.rotation.x=Math.PI/2;beam.position.set(0,0.045,-0.64);scanner.add(beam);
   firstPersonHands.scannerBeam=beam;beam.visible=false;scanner.visible=false;
+
+  // Low-poly metal torch attached to the left palm.
+  const torch=new THREE.Group();torch.name='Animated hand-held flashlight';
+  const torchMetal=new THREE.MeshStandardMaterial({color:0x252c2d,roughness:0.42,metalness:0.72});
+  const torchRubber=new THREE.MeshStandardMaterial({color:0x101718,roughness:0.94,metalness:0.08});
+  const torchChrome=new THREE.MeshStandardMaterial({color:0x77817e,roughness:0.32,metalness:0.78});
+  const torchLensMaterial=new THREE.MeshStandardMaterial({
+    color:0xffedb5,emissive:0xffd36b,emissiveIntensity:2.0,
+    roughness:0.28,metalness:0.08
+  });
+  const torchBody=new THREE.Mesh(new THREE.CylinderGeometry(0.041,0.048,0.31,10),torchMetal);
+  torchBody.rotation.x=-Math.PI/2;torchBody.position.z=-0.065;torchBody.castShadow=true;torch.add(torchBody);
+  const torchGrip=new THREE.Mesh(new THREE.CylinderGeometry(0.049,0.049,0.12,10),torchRubber);
+  torchGrip.rotation.x=-Math.PI/2;torchGrip.position.z=0.055;torch.add(torchGrip);
+  const torchHead=new THREE.Mesh(new THREE.CylinderGeometry(0.064,0.050,0.09,12),torchChrome);
+  torchHead.rotation.x=-Math.PI/2;torchHead.position.z=-0.245;torchHead.castShadow=true;torch.add(torchHead);
+  const torchBezel=new THREE.Mesh(new THREE.CylinderGeometry(0.058,0.058,0.016,12),torchRubber);
+  torchBezel.rotation.x=-Math.PI/2;torchBezel.position.z=-0.296;torch.add(torchBezel);
+  const torchLens=new THREE.Mesh(new THREE.CylinderGeometry(0.047,0.047,0.012,16),torchLensMaterial);
+  torchLens.rotation.x=-Math.PI/2;torchLens.position.z=-0.309;torch.add(torchLens);
+  const torchSwitch=new THREE.Mesh(new THREE.BoxGeometry(0.045,0.018,0.055),
+    new THREE.MeshStandardMaterial({color:0xc3a15c,roughness:0.52,metalness:0.35}));
+  torchSwitch.position.set(0,0.052,0.04);torch.add(torchSwitch);
+  torch.position.set(0,-0.48,0.02);
+  torch.rotation.set(0.10,0.02,0.18);
+  torch.visible=false;
+  firstPersonHands.leftAnchor.add(torch);
+  firstPersonHands.flashlightRoot=torch;
 }
 initializeFirstPersonHands();
 let cashierPosition=null;
@@ -1367,6 +1399,13 @@ function createStaffRoom(models){
   const floorMat=new THREE.MeshStandardMaterial({color:0xbcbab2,roughness:0.98,flatShading:true});
   const ceilingMat=new THREE.MeshStandardMaterial({color:0xc6bda9,roughness:0.98,flatShading:true});
   const add=(name,w,h,d,x,y,z,material)=>{
+    if(/wall/i.test(name)){
+      h=Math.max(0.04,h-0.018);
+      y+=0.009;
+    }else if(/base/i.test(name)){
+      h=Math.max(0.04,h-0.018);
+      y+=0.009;
+    }
     if(!Number.isFinite(w+h+d+x+y+z) || w<0.04 || h<0.04 || d<0.04)return null;
     const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
     mesh.name=name;
@@ -1389,15 +1428,16 @@ function createStaffRoom(models){
   const rearLeftWidth=Math.max(0,-garageHalf-wallMinX);
   const rearRightWidth=Math.max(0,wallMaxX-garageHalf);
   const sideWallThickness=Math.max(0.38,Math.min(0.48,(door.roomLeftThickness+door.roomRightThickness)*0.5));
-  const doorHalf=door.width*0.5+0.07;
+  // Keep the wall opening almost flush with the imported door's outer frame.
+  const doorHalf=door.width*0.5+0.015;
   const openingX=staffRoomDoorRoomX;
   const openingLeft=openingX-doorHalf;
   const openingRight=openingX+doorHalf;
   const leftWidth=Math.max(0,openingLeft-wallMinX);
   const rightWidth=Math.max(0,wallMaxX-openingRight);
 
-  // Raise the concrete top slightly above the outdoor grass mesh to prevent z-fighting.
-  add('Depot concrete floor',width,0.14,depth,0,-0.045,depth*0.5,floorMat);
+  // A 15 mm raised finish sits just below the adjusted wall toe-kicks.
+  add('Depot concrete floor',width,0.12,depth,0,-0.045,depth*0.5,floorMat);
 
   // The original shop rear wall is replaced by two short wall sections and one header.
   // The single opening lines up with the built-in socket_back_door.
@@ -1405,8 +1445,14 @@ function createStaffRoom(models){
     (wallMinX+openingLeft)*0.5,height*0.5,0,exterior);
   add('Depot entrance wall right',rightWidth,height,wallThickness,
     (openingRight+wallMaxX)*0.5,height*0.5,0,exterior);
-  add('Depot entrance wall header',door.width+0.14,height-door.height,wallThickness,
+  add('Depot entrance wall header',door.width+0.03,height-door.height,wallThickness,
     openingX,(height+door.height)*0.5,0,exterior);
+  add('Depot entrance base left',leftWidth,0.18,0.16,
+    (wallMinX+openingLeft)*0.5,0.09,0.045,dark);
+  add('Depot entrance base right',rightWidth,0.18,0.16,
+    (openingRight+wallMaxX)*0.5,0.09,0.045,dark);
+  add('Depot personnel door threshold',door.width+0.10,0.035,0.24,
+    openingX,0.0325,0.055,dark);
 
   // Side walls match the shop. The outer rear wall has a vehicle-sized opening.
   add('Depot left side wall',sideWallThickness,height,depth,
@@ -1610,14 +1656,14 @@ function createStaffRoom(models){
   if(door.rearWallNode)door.rearWallNode.visible=false;
 
   // Room collision: the shop rear-wall collider is already split around this door.
-  addRoomCollider(new THREE.Vector3(door.roomLeftX,height*0.5,depth*0.5),
-    new THREE.Vector3(sideWallThickness,height,depth));
-  addRoomCollider(new THREE.Vector3(door.roomRightX,height*0.5,depth*0.5),
-    new THREE.Vector3(sideWallThickness,height,depth));
-  addRoomCollider(new THREE.Vector3((wallMinX-garageHalf)*0.5,height*0.5,rearZ),
-    new THREE.Vector3(rearLeftWidth,height,wallThickness));
-  addRoomCollider(new THREE.Vector3((wallMaxX+garageHalf)*0.5,height*0.5,rearZ),
-    new THREE.Vector3(rearRightWidth,height,wallThickness));
+  addRoomCollider(new THREE.Vector3(door.roomLeftX,height*0.5+0.009,depth*0.5),
+    new THREE.Vector3(sideWallThickness,height-0.018,depth));
+  addRoomCollider(new THREE.Vector3(door.roomRightX,height*0.5+0.009,depth*0.5),
+    new THREE.Vector3(sideWallThickness,height-0.018,depth));
+  addRoomCollider(new THREE.Vector3((wallMinX-garageHalf)*0.5,height*0.5+0.009,rearZ),
+    new THREE.Vector3(rearLeftWidth,height-0.018,wallThickness));
+  addRoomCollider(new THREE.Vector3((wallMaxX+garageHalf)*0.5,height*0.5+0.009,rearZ),
+    new THREE.Vector3(rearRightWidth,height-0.018,wallThickness));
 
   staffRoomWidth=width;
   staffRoomDepth=depth;
@@ -3666,9 +3712,38 @@ function tryInteract() {
   interactWithWorld();
 }
 function toggleFlashlight() {
-  flashlightOn = !flashlightOn;
-  flashlight.intensity = flashlightOn ? 45 : 0;
+  flashlightOn=!flashlightOn;
+  firstPersonHands.flashlightTarget=flashlightOn?1:0;
+  const button=document.getElementById('mobile-flashlight');
+  if(button){
+    button.classList.toggle('pressed',flashlightOn);
+    button.textContent=flashlightOn?'FENER AÇIK':'FENER';
+  }
   playGameSound('switch');
+}
+function updateFlashlightAnimation(delta){
+  const hands=firstPersonHands;
+  if(!hands.flashlightRoot)return;
+  const blend=1-Math.exp(-delta*8.5);
+  hands.flashlightProgress+=(hands.flashlightTarget-hands.flashlightProgress)*blend;
+  if(Math.abs(hands.flashlightProgress-hands.flashlightTarget)<0.001)
+    hands.flashlightProgress=hands.flashlightTarget;
+  const t=THREE.MathUtils.clamp(hands.flashlightProgress,0,1);
+  const eased=t*t*(3-2*t);
+  const torch=hands.flashlightRoot;
+  torch.position.set(
+    0.015,
+    THREE.MathUtils.lerp(-0.48,-0.025,eased),
+    THREE.MathUtils.lerp(0.02,-0.105,eased)
+  );
+  torch.rotation.set(
+    THREE.MathUtils.lerp(0.10,0.02,eased),
+    THREE.MathUtils.lerp(0.02,-0.08,eased),
+    THREE.MathUtils.lerp(0.18,0.08,eased)
+  );
+  torch.scale.setScalar(THREE.MathUtils.lerp(0.86,1,eased));
+  torch.visible=eased>0.006;
+  flashlight.intensity=45*eased;
 }
 function applyTouchLook(dx,dy) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
@@ -4223,6 +4298,7 @@ function animate() {
   }
   if(posZoomActive){camera.position.set(0,0,0);camera.rotation.set(0,0,0);}
   else updateFirstPersonCamera(delta,frameMoving,frameSprinting);
+  updateFlashlightAnimation(delta);
   if(!gameActive && characterPreviewRenderer && characterPreviewScene){
     if(characterPreviewMixer)characterPreviewMixer.update(delta);
     if(characterPreviewModel)characterPreviewModel.rotation.y+=delta*0.12;
