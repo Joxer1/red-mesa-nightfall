@@ -667,7 +667,7 @@ const firstPersonHands={
   sleeveMaterial:null,skinMaterial:null,scannerRoot:null,scannerBeam:null,scanPulseUntil:0,
   leftArm:null,rightArm:null,flashlightRoot:null,flashlightProgress:0,
   crateCarryProgress:0,crateCarryTarget:0,inventoryAction:null,queuedE:0,
-  networkAction:null,networkActionSeq:0
+  networkAction:null,networkActionSeq:0,pendingShelfPlacement:null
 };
 firstPersonHands.root.name='First-person hands';
 camera.add(firstPersonHands.root);
@@ -2016,6 +2016,15 @@ function setCameraWorldPose(worldPosition,worldQuaternion){
   }else camera.position.copy(worldPosition);
   camera.updateMatrixWorld(true);
 }
+function setLockedSeatCameraPose(worldPosition,worldQuaternion){
+  // The seat is a fixed world-space view. Do not feed it through the free-look
+  // yaw clamp (which can rotate the player body) on every frame.
+  const parent=camera.parent;
+  parent.updateWorldMatrix(true,false);
+  camera.position.copy(parent.worldToLocal(worldPosition.clone()));
+  camera.quaternion.copy(parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(worldQuaternion));
+  camera.updateMatrixWorld(true);
+}
 function getStaffMonitorFrontView(maxDistance=4.8){
   if(!staffRoomMonitor?.screen)return false;
   const screen=staffRoomMonitor.screen;
@@ -2063,11 +2072,9 @@ function enterStaffMonitorZoom(lockGranted=false){
   // Cameras look along local -Z; Object3D.lookAt looks along +Z.
   // Set the real camera at the seat and use Camera.lookAt so its view direction
   // faces the monitor instead of turning the player away from the desk.
-  setCameraWorldPose(seatPosition,startQuaternion);
-  camera.up.set(0,1,0);
-  camera.lookAt(lookTarget);
-  camera.updateMatrixWorld(true);
-  const targetQuaternion=camera.getWorldQuaternion(new THREE.Quaternion());
+  const targetQuaternion=new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().lookAt(seatPosition,lookTarget,camera.up)
+  );
   staffMonitorZoomView={
     position:seatPosition.clone(),quaternion:targetQuaternion.clone(),fov:42
   };
@@ -3374,7 +3381,7 @@ function pickUpStockCrate(){
   crate.root.parent?.remove(crate.root);
   camera.add(crate.root);
   // Center the open carton between the player's two camera-space hands.
-  crate.root.position.set(0,-0.52,-1.06);
+  crate.root.position.set(-0.38,-0.90,-1.13);
   crate.root.rotation.set(-0.08,0.02,0);
   crate.root.scale.setScalar(0.58);
   firstPersonHands.crateCarryTarget=1;
@@ -3627,11 +3634,28 @@ function placeProductOnShelfSlot(shelf,product,kind,slot){
   shelf.generatedProducts.push(product);
   return true;
 }
+function nextAvailableShelfSlot(shelf){
+  if(!shelf)return -1;
+  const filled=new Set((shelf.generatedProducts||[]).map(
+    (product,index)=>product.userData?.sharedShelfSlot??index
+  ));
+  for(let slot=0;slot<PRODUCTS_PER_SHELF;slot++)if(!filled.has(slot))return slot;
+  return -1;
+}
 function placeCarriedBoxOnShelf(shelf){
   const product=playerRig.carriedProduct;
   const kind=playerRig.carriedProductKind;
   if(!product || !shelf)return false;
-  const slot=shelf.generatedProducts?.length||0;
+  const slot=nextAvailableShelfSlot(shelf);
+  if(slot<0)return false;
+  if(isOnlineGuest()){
+    if(firstPersonHands.pendingShelfPlacement)return false;
+    const token=firstPersonHands.inventoryAction?.networkToken||0;
+    if(!sendSharedAction('shelf-place',{shelfId:shelf.id,kind,slot,token}))return false;
+    firstPersonHands.pendingShelfPlacement={token,product,expiresAt:performance.now()+4000};
+    product.visible=false;
+    return true;
+  }
   if(!placeProductOnShelfSlot(shelf,product,kind,slot))return false;
   playerRig.carriedProduct=null;
   playerRig.carriedProductKind=null;
@@ -4194,15 +4218,15 @@ function showShiftPanel(mode,title,copy,actions,hint){
   for(const key in keys)keys[key]=false;
 }
 function finishRestockShelf(shelf){
-  const placedKind=playerRig.carriedProductKind;
-  const placedSlot=shelf?.generatedProducts?.length||0;
   if(!shiftState.carryingBox || !playerRig.carriedProduct || !placeCarriedBoxOnShelf(shelf)){
     interactionToastText='Ürün rafa yerleştirilemedi. Tekrar dene.';
     interactionToastUntil=performance.now()+1600;return false;
   }
-  if(isOnlineGuest())sendSharedAction('shelf-place',{
-    shelfId:shelf.id,kind:placedKind,slot:placedSlot
-  });
+  if(isOnlineGuest()){
+    interactionToastText='Raf eşitleniyor…';
+    interactionToastUntil=performance.now()+1200;
+    return true; // Host publishes the committed product and stock count.
+  }
   shiftState.stock=Math.min(30,shiftState.stock+1);
   const completed=syncShelfCompletion();
   updateStaffStockMonitor(true);
@@ -4216,6 +4240,25 @@ function finishRestockShelf(shelf){
   interactionToastUntil=performance.now()+1600;
   if(shiftState.stage==='ready' && !shiftState.customer)shiftState.nextCustomerAt=performance.now()+1400;
   return true;
+}
+function settleGuestShelfPlacement(token,accepted){
+  const pending=firstPersonHands.pendingShelfPlacement;
+  if(!pending || pending.token!==token)return;
+  firstPersonHands.pendingShelfPlacement=null;
+  if(pending.product!==playerRig.carriedProduct)return;
+  if(accepted){
+    pending.product.parent?.remove(pending.product);
+    playerRig.carriedProduct=null;
+    playerRig.carriedProductKind=null;
+    shiftState.carryingBox=false;
+    playGameSound('place');
+  }else{
+    pending.product.visible=true;
+    firstPersonHands.queuedE=0;
+  }
+  interactionToastText=accepted?'Ürün rafa yerleştirildi.':'Ürün elinde kaldı. Rafı kontrol edip tekrar dene.';
+  interactionToastUntil=performance.now()+1800;
+  updateShiftHud();
 }
 function getShelfProductWorldTarget(shelf,slot){
   if(!shelf?.instance)return null;
@@ -4232,6 +4275,7 @@ function getShelfProductWorldTarget(shelf,slot){
   return shelf.instance.localToWorld(new THREE.Vector3(targetX,surface.y+0.13,targetZ));
 }
 function restockShelf(shelf){
+  if(firstPersonHands.pendingShelfPlacement)return;
   if(!shiftState.carryingBox || !playerRig.carriedProduct){
     interactionToastText='Önce koliden bir ürün al.';interactionToastUntil=performance.now()+1800;return;
   }
@@ -4243,7 +4287,8 @@ function restockShelf(shelf){
   if(firstPersonHands.inventoryAction)return;
   // The right hand extends toward the shelf; the product leaves the hand only
   // after the reaching motion has reached the shelf.
-  const slot=shelf.generatedProducts?.length||0;
+  const slot=nextAvailableShelfSlot(shelf);
+  if(slot<0)return;
   const targetWorld=getShelfProductWorldTarget(shelf,slot);
   firstPersonHands.inventoryAction={
     type:'place',shelf,elapsed:0,duration:0.34,committed:false,
@@ -4253,6 +4298,8 @@ function restockShelf(shelf){
 }
 function updateFirstPersonInventoryAnimation(delta){
   const hands=firstPersonHands;
+  if(hands.pendingShelfPlacement && performance.now()>hands.pendingShelfPlacement.expiresAt)
+    settleGuestShelfPlacement(hands.pendingShelfPlacement.token,false);
   const crate=playerRig.carriedCrate;
   const carryingCrate=Boolean(shiftState.carryingCrate && crate);
   const target=carryingCrate?1:0;
@@ -4265,6 +4312,12 @@ function updateFirstPersonInventoryAnimation(delta){
   const rightHold=restRight;
   const rightTarget=rightHold.clone();
   let rightRotation=0.02;
+  const lift=hands.networkAction?.type==='lift-crate'?1-crateT:0;
+  if(carryingCrate && lift>0.005){
+    const support=new THREE.Vector3(-0.12,-0.81,-1.04);
+    rightTarget.lerp(support,lift);
+    rightRotation+=lift*0.28;
+  }
 
   const action=hands.inventoryAction;
   if(action){
@@ -4314,14 +4367,19 @@ function updateFirstPersonInventoryAnimation(delta){
       -0.63+0.36*reachT,
       -0.66-0.48*reachT
     );
-    hands.rightArm.position.lerp(armTarget,follow);
-    hands.rightArm.rotation.z+=(0.58+0.28*reachT-hands.rightArm.rotation.z)*follow;
+    // Anchor the sleeve to the same wrist that holds the product so the
+    // arm does not separate from the hand during quick pickup/place transitions.
+    const sleeve=hands.rightArm,wrist=hands.rightAnchor.position;
+    const direction=new THREE.Vector3().subVectors(wrist,armTarget);
+    sleeve.position.lerpVectors(armTarget,wrist,0.5);
+    sleeve.scale.y=direction.length()/sleeve.geometry.parameters.height;
+    if(direction.lengthSq()>1e-8)sleeve.quaternion.setFromUnitVectors(sleeveAxis,direction.normalize());
   }
 
   if(crate){
     // The carton sits beside the left palm, leaving its opening exposed
     // to the right hand. Keep the carton parented to the camera rig.
-    const openPosition=new THREE.Vector3(-0.52,-0.55,-1.05);
+    const openPosition=new THREE.Vector3(-0.38,-0.90,-1.13);
     const leftHandPosition=new THREE.Vector3(-0.53,-0.53,-1.08);
     crate.position.lerpVectors(openPosition,leftHandPosition,crateT);
     const openRotation=new THREE.Euler(-0.12,0.10,0);
@@ -4334,7 +4392,7 @@ function updateFirstPersonInventoryAnimation(delta){
   }
 
   // One queued E press launches exactly one next pickup/place action.
-  if(!hands.inventoryAction && hands.queuedE>0){
+  if(!hands.inventoryAction && !hands.pendingShelfPlacement && hands.queuedE>0){
     const shelf=nearestShelf();
     if(shelf && shiftState.carryingBox && playerRig.carriedProduct){
       hands.queuedE--;restockShelf(shelf);
@@ -5421,7 +5479,7 @@ function isOnlineGuest(){
   return Boolean(online.peer && online.ready && !online.isHost);
 }
 function sendSharedAction(action,payload={}){
-  if(!isOnlineGuest() || !online.hostConnection)return false;
+  if(!isOnlineGuest() || !online.hostConnection?.open)return false;
   sendConnection(online.hostConnection,{type:'shared-action',action,payload});
   return true;
 }
@@ -5863,7 +5921,7 @@ function localPlayerState() {
     activity:activity.activity,seated:activity.seated,
     seatPosition:activity.seatPosition,seatYaw:activity.seatYaw,
     carryingCrate:Boolean(shiftState.carryingCrate),
-    carryingProduct:Boolean(shiftState.carryingBox),
+    carryingProduct:Boolean(shiftState.carryingBox&&!firstPersonHands.pendingShelfPlacement),
     carriedProductKind:playerRig.carriedProductKind||null,
     crouching:crouchBlend>0.45,
     action:getPlayerNetworkActionState()
@@ -6117,6 +6175,8 @@ function updateRemoteFootwearGrounding(remote){
 
 function buildRemoteAvatar(remote,state){
   disposeRemoteAvatar(remote);
+  remote.mixerPose=null;
+  remote.activeAnimationName=null;
   const requestedId=String(state.characterId||selectedCharacterId||'gas-attendant-f');
   const characterId=resolveActiveCharacterId(requestedId,'gas-attendant-f');
   const outfitColor=/^#[0-9a-f]{6}$/i.test(String(state.outfitColor||''))?state.outfitColor:'#a77b4d';
@@ -6269,7 +6329,9 @@ function syncRemoteHeldItems(remote){
     const dropProgress=remote.action &&
       (remote.action.type==='drop-crate'||remote.action.type==='trash-crate')
       ?THREE.MathUtils.clamp(remote.actionProgress,0,1):0;
-    const dropEase=dropProgress*dropProgress*(3-2*dropProgress);
+    const liftProgress=remote.action?.type==='lift-crate'?remote.actionProgress:1;
+    const raise=1-liftProgress*liftProgress*(3-2*liftProgress);
+    const dropEase=Math.max(raise,dropProgress*dropProgress*(3-2*dropProgress));
     remote.carryCrateVisual.position.set(
       0,1.02-0.70*dropEase,-0.36-0.18*dropEase
     );
@@ -6464,24 +6526,23 @@ function getRemoteFlashlightAimDirections(remote){
   const modelDirection=new THREE.Vector3(Math.sin(yaw)*cp,Math.sin(pitch),Math.cos(yaw)*cp).normalize();
   return {groupDirection,modelDirection};
 }
-function resetRemoteProceduralPose(remote){
-  if(!remote?.bones || !remote.restBones)return;
-  // Restore every joint modified by procedural crouch/seat/IK before the
-  // GLTF mixer runs. Also restore pelvis translation so the crouch drop is
-  // applied once per frame rather than accumulating over time.
-  const keys=[
-    'hips','spine','spine1','spine2',
-    'leftUpLeg','rightUpLeg','leftLeg','rightLeg','leftFoot','rightFoot',
-    'leftShoulder','leftArm','leftForeArm','leftHand',
-    'rightShoulder','rightArm','rightForeArm','rightHand'
-  ];
-  for(const key of keys){
-    const bone=remote.bones[key],rest=remote.restBones[key];
-    if(bone&&rest)bone.quaternion.copy(rest);
+function restoreRemoteMixerPose(remote){
+  for(const {bone,rotation,position} of remote.mixerPose||[]){
+    bone.quaternion.copy(rotation);
+    bone.position.copy(position);
   }
-  const hips=remote.bones.hips;
-  const restHipPosition=remote.restBonePositions?.hips;
-  if(hips&&restHipPosition)hips.position.copy(restHipPosition);
+}
+function captureRemoteMixerPose(remote){
+  if(!remote.bones)return;
+  remote.mixerPose??=Array.from(new Set(
+    [...Object.values(remote.bones),remote.head,remote.neck].filter(Boolean)
+  ),bone=>({bone,rotation:bone.quaternion.clone(),position:bone.position.clone()}));
+  // Three's mixer skips writing constant samples. Restore the last sampled
+  // pose, not the idle pose, or static Sit/Carry tracks can snap back to idle.
+  for(const {bone,rotation,position} of remote.mixerPose){
+    rotation.copy(bone.quaternion);
+    position.copy(bone.position);
+  }
 }
 function applyRemoteFlashlightPose(remote,weight){
   if(weight<=0.001 || !remote.bones?.leftArm ||
@@ -6641,13 +6702,23 @@ function applyRemotePlayerPose(remote){
     overlay('rightArm',0,0.22,0.10,0.7);
     overlay('rightForeArm',0,0.14,0,0.65);
   }
+  if(action?.type==='lift-crate' && remote.carryCrateVisual){
+    for(const [side,sign] of [['left',-1],['right',1]]){
+      const handWorld=remote.carryCrateVisual.localToWorld(new THREE.Vector3(sign*0.37,0.10,0));
+      const handTarget=remote.avatar.worldToLocal(handWorld);
+      aimRemoteArmAtPoint(remote,side+'Arm',side+'ForeArm',side+'Hand',handTarget,1-progress,sign);
+    }
+  }
   const take=action?.type==='take-product'?Math.sin(progress*Math.PI):0;
   const place=action?.type==='place-product'?Math.sin(progress*Math.PI):0;
   const scan=action?.type==='scan-product'?Math.sin(progress*Math.PI):0;
-  if(take||scan){
-    const reach=Math.max(take,scan);
-    overlay('rightArm',0,0.20*reach,0.06*reach,reach);
-    overlay('rightForeArm',0,0.14*reach,-0.03*reach,reach);
+  if(take&&remote.carryCrateVisual){
+    const target=remote.carryCrateVisual.localToWorld(new THREE.Vector3(0,0.32,0));
+    aimRemoteArmAtPoint(remote,'rightArm','rightForeArm','rightHand',remote.avatar.worldToLocal(target),take,1);
+  }
+  if(scan){
+    overlay('rightArm',0,0.20*scan,0.06*scan,scan);
+    overlay('rightForeArm',0,0.14*scan,-0.03*scan,scan);
   }
   if(place>0.001 && action?.targetWorld){
     const t=THREE.MathUtils.clamp(progress,0,1);
@@ -6748,6 +6819,36 @@ function createRemotePlayer(state) {
   updateRemoteCount();
   return remote;
 }
+function acceptRemoteAction(remote,packet,now=performance.now()){
+  if(!packet)return;
+  const token=Number(packet.token);
+  if(!Number.isSafeInteger(token)||token<=0||token<(remote.actionToken||0))return;
+  const duration=Math.max(0.08,Number(packet.duration)||0.3);
+  const progress=THREE.MathUtils.clamp(Number(packet.progress)||0,0,1);
+  const target=packet.targetWorld;
+  const validTarget=target&&[target.x,target.y,target.z].every(Number.isFinite);
+  if(token!==remote.actionToken){
+    remote.actionToken=token;
+    remote.actionProgress=progress;
+    remote.action={
+      type:String(packet.type||''),duration,startedAt:now-progress*duration*1000,
+      targetWorld:validTarget?new THREE.Vector3(target.x,target.y,target.z):null
+    };
+  }else if(remote.action){
+    // Sender frame pacing and network jitter can produce a stale sample.
+    // Catch up if needed, but never rewind a reach or re-show a placed item.
+    remote.action.startedAt=Math.min(remote.action.startedAt,now-progress*remote.action.duration*1000);
+    if(validTarget&&!remote.action.targetWorld)
+      remote.action.targetWorld=new THREE.Vector3(target.x,target.y,target.z);
+  }
+  updateRemoteActionProgress(remote,now);
+}
+function updateRemoteActionProgress(remote,now=performance.now()){
+  if(!remote.action){remote.actionProgress=0;return;}
+  remote.actionProgress=Math.max(remote.actionProgress||0,
+    THREE.MathUtils.clamp((now-remote.action.startedAt)/(remote.action.duration*1000),0,1));
+  if(remote.actionProgress>=1)remote.action=null;
+}
 function updateRemotePlayer(state) {
   if(!state || !state.id || (online.peer && state.id===online.peer.id))return;
   const remote=createRemotePlayer(state);
@@ -6779,26 +6880,7 @@ function updateRemotePlayer(state) {
   remote.carryingCrate=Boolean(state.carryingCrate);
   remote.carryingProduct=Boolean(state.carryingProduct);
   remote.carriedProductKind=String(state.carriedProductKind||'product-box');
-  if(state.action && Number(state.action.token)!==remote.actionToken){
-    const duration=Math.max(0.08,Number(state.action.duration)||0.3);
-    const progress=THREE.MathUtils.clamp(Number(state.action.progress)||0,0,1);
-    remote.actionToken=Number(state.action.token)||0;
-    remote.action={
-      type:String(state.action.type||''),
-      duration,startedAt:performance.now()-progress*duration*1000,
-      targetWorld:state.action.targetWorld&&Number.isFinite(Number(state.action.targetWorld.x))
-        ?new THREE.Vector3(Number(state.action.targetWorld.x),Number(state.action.targetWorld.y),Number(state.action.targetWorld.z))
-        :null
-    };
-  }else if(state.action && remote.action){
-    const duration=Math.max(0.08,Number(state.action.duration)||remote.action.duration);
-    const progress=THREE.MathUtils.clamp(Number(state.action.progress)||0,0,1);
-    remote.action.duration=duration;
-    remote.action.startedAt=performance.now()-progress*duration*1000;
-    remote.action.targetWorld=state.action.targetWorld&&Number.isFinite(Number(state.action.targetWorld.x))
-      ?new THREE.Vector3(Number(state.action.targetWorld.x),Number(state.action.targetWorld.y),Number(state.action.targetWorld.z))
-      :remote.action.targetWorld||null;
-  }
+  acceptRemoteAction(remote,state.action);
   remote.actionPacket=state.action||null;
   remote.lastSeen=performance.now();
   syncRemoteHeldItems(remote);
@@ -6854,7 +6936,15 @@ function applySharedAction(action,payload={},peerId){
       break;
     }
     case 'shelf-place':{
-      const placed=addSharedShelfProduct(String(payload.shelfId||''),String(payload.kind||'product-box'),Math.floor(Number(payload.slot)));
+      const shelf=shelfInteractionPoints.find(entry=>entry.id===String(payload.shelfId||''));
+      const kind=String(payload.kind||'product-box');
+      const slot=nextAvailableShelfSlot(shelf);
+      const placed=slot>=0 && ['product-box','product-bottle','product-bag'].includes(kind) &&
+        addSharedShelfProduct(shelf.id,kind,slot);
+      const token=Number(payload.token);
+      if(Number.isSafeInteger(token)&&token>0)sendConnection(online.connections.get(peerId),{
+        type:'shelf-place-result',token,accepted:placed
+      });
       if(placed){
         shiftState.stock=Math.min(30,shiftState.stock+1);
         const completed=syncShelfCompletion();
@@ -6930,9 +7020,9 @@ function hostHandleMessage(connection,message) {
     updateRemoteCount();
   } else if(message.type==='state' && message.player && message.player.id===connection.peer) {
     updateRemotePlayer(message.player);
-    sendToAllGuests({
-      type:'state',player:message.player,world:snapshotSharedWorldState()
-    });
+    // Relay the guest pose only; world snapshots come from the host's tick
+    // (or immediately after an authoritative world action).
+    sendToAllGuests({type:'state',player:message.player},connection.peer);
   } else if(message.type==='monitor-lock-request'){
     hostHandleMonitorLockRequest(connection.peer,String(message.kind||''));
   } else if(message.type==='monitor-lock-release'){
@@ -6984,6 +7074,8 @@ function handleGuestMessage(message) {
   } else if(message.type==='state' || message.type==='player-joined') {
     updateRemotePlayer(message.player);
     if(message.world)applySharedWorldState(message.world);
+  } else if(message.type==='shelf-place-result'){
+    settleGuestShelfPlacement(Number(message.token),message.accepted===true);
   } else if(message.type==='world'){
     applySharedWorldState(message.world);
   } else if(message.type==='player-left') {
@@ -7059,6 +7151,8 @@ function joinOnlineRoom() {
   peer.on('close',()=>setOnlineStatus('Bağlantı kapandı.'));
 }
 function leaveOnline(unlock=true) {
+  if(firstPersonHands.pendingShelfPlacement)
+    settleGuestShelfPlacement(firstPersonHands.pendingShelfPlacement.token,false);
   if(online.hostConnection){sendConnection(online.hostConnection,{type:'leave'});online.hostConnection.close();}
   sendToAllGuests({type:'player-left',id:online.peer?online.peer.id:''});
   for(const connection of online.connections.values()){try{connection.close();}catch{}}
@@ -7100,8 +7194,11 @@ function syncObjective() {
   else sendConnection(online.hostConnection,message);
 }
 function sendOnlineState(now) {
-  if(!online.peer || !online.ready || !gameActive || now-online.lastSend<65)return;
+  if(!online.peer || !online.ready || !gameActive)return;
+  const actionToken=firstPersonHands.networkActionSeq;
+  if(now-online.lastSend<65 && actionToken===online.lastActionSent)return;
   online.lastSend=now;
+  online.lastActionSent=actionToken;
   const message={
     type:'state',player:localPlayerState(),
     ...(online.isHost?{world:snapshotSharedWorldState()}: {})
@@ -7132,12 +7229,9 @@ function updateRemoteHeldPropTransforms(remote){
 function smoothRemotePlayers(delta) {
   const blend=1-Math.exp(-delta*14);
   for(const remote of online.remotePlayers.values()){
-    // Undo last frame's view offset before the GLTF mixer evaluates its pose.
-    if(remote.neck && remote.neckLookOffset)
-      remote.neck.quaternion.multiply(remote.neckLookOffset.clone().invert());
-    if(remote.head && remote.headLookOffset)
-      remote.head.quaternion.multiply(remote.headLookOffset.clone().invert());
-    resetRemoteProceduralPose(remote);
+    // Undo procedural pose and look overlays without overwriting tracks
+    // the mixer may leave unchanged this frame.
+    restoreRemoteMixerPose(remote);
     remote.group.position.lerp(remote.target,blend);
     const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
     remote.group.rotation.y+=yawDelta*blend;
@@ -7152,6 +7246,7 @@ function smoothRemotePlayers(delta) {
     remote.currentHeadPitch=THREE.MathUtils.lerp(
       remote.currentHeadPitch??remote.targetPitch,remote.targetPitch,lookBlend
     );
+    updateRemoteActionProgress(remote);
     const dropping=remote.action && ['drop-crate','trash-crate'].includes(remote.action.type) && remote.actionProgress<0.88;
     const carrying=remote.carryingCrate || remote.carryingProduct || dropping;
     const moving=remote.animation==='walk'||remote.animation==='run';
@@ -7200,15 +7295,10 @@ function smoothRemotePlayers(delta) {
     }
 
     remote.animationClock=(remote.animationClock||0)+delta;
-    if(remote.action){
-      remote.actionProgress=THREE.MathUtils.clamp(
-        (performance.now()-remote.action.startedAt)/(remote.action.duration*1000),0,1
-      );
-      if(remote.actionProgress>=1)remote.action=null;
-    }else remote.actionProgress=0;
+    captureRemoteMixerPose(remote);
+    syncRemoteHeldItems(remote);
     applyRemotePlayerPose(remote);
     updateRemoteFootwearGrounding(remote);
-    syncRemoteHeldItems(remote);
     updateRemoteHeldPropTransforms(remote);
     // Apply look pitch after the animation mixer so the selected rig keeps it.
     if(remote.head){
@@ -7501,10 +7591,12 @@ function animate(timestamp=performance.now()) {
     const strafe=interfaceLocked?0:(keys.KeyD?1:0)-(keys.KeyA?1:0)+mobileMove.x;
     const forward=interfaceLocked?0:(keys.KeyW?1:0)-(keys.KeyS?1:0)-mobileMove.y;
     const previousX=playerBody.position.x,previousZ=playerBody.position.z;
-    movePlayer(strafe,forward,speed*delta);
-    playerBody.position.x=THREE.MathUtils.clamp(playerBody.position.x,playBounds.minX,playBounds.maxX);
-    playerBody.position.z=THREE.MathUtils.clamp(playerBody.position.z,playBounds.minZ,playBounds.maxZ);
-    resolvePlayerCollision(previousX,previousZ);
+    if(!interfaceLocked){
+      movePlayer(strafe,forward,speed*delta);
+      playerBody.position.x=THREE.MathUtils.clamp(playerBody.position.x,playBounds.minX,playBounds.maxX);
+      playerBody.position.z=THREE.MathUtils.clamp(playerBody.position.z,playBounds.minZ,playBounds.maxZ);
+      resolvePlayerCollision(previousX,previousZ);
+    }
     const moved=Math.hypot(playerBody.position.x-previousX,playerBody.position.z-previousZ)>0.0005;
     if(moved){
       playerBody.rotation.y=getViewYaw();
@@ -7566,10 +7658,10 @@ function animate(timestamp=performance.now()) {
       const t=transition.progress,eased=t*t*(3-2*t);
       const position=transition.startPosition.clone().lerp(transition.targetPosition,eased);
       const quaternion=transition.startQuaternion.clone().slerp(transition.targetQuaternion,eased);
-      setCameraWorldPose(position,quaternion);
+      setLockedSeatCameraPose(position,quaternion);
       if(t>=1)staffMonitorSeatTransition=null;
     }else{
-      setCameraWorldPose(staffMonitorZoomView.position,staffMonitorZoomView.quaternion);
+      setLockedSeatCameraPose(staffMonitorZoomView.position,staffMonitorZoomView.quaternion);
     }
     camera.fov=staffMonitorZoomView.fov;
     camera.updateProjectionMatrix();
