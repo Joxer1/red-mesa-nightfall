@@ -107,7 +107,102 @@ function batchCabinTrim(T,cockpit,controls){
   }
 }
 
-export function buildPlayerCarCabin(T,owner,hasModel){
+const carBoneKey=name=>String(name||'').toLowerCase().replace(/^mixamorig:?/,'').replace(/[^a-z0-9]/g,'');
+
+function aimCabinSegment(T,bone,child,target){
+  const pivot=bone.getWorldPosition(new T.Vector3());
+  const from=child.getWorldPosition(new T.Vector3()).sub(pivot);
+  const toward=target.clone().sub(pivot);
+  if(from.lengthSq()<1e-8||toward.lengthSq()<1e-8)return;
+  const world=new T.Quaternion().setFromUnitVectors(from.normalize(),toward.normalize())
+    .multiply(bone.getWorldQuaternion(new T.Quaternion()));
+  bone.quaternion.copy(bone.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(world));
+  bone.updateWorldMatrix(true,true);
+}
+
+function solveCabinChain(T,upper,lower,tip,target,bend){
+  if(!upper||!lower||!tip)return;
+  const a=upper.getWorldPosition(new T.Vector3());
+  const b=lower.getWorldPosition(new T.Vector3());
+  const c=tip.getWorldPosition(new T.Vector3());
+  const u=a.distanceTo(b),l=b.distanceTo(c),direction=target.clone().sub(a);
+  if(direction.lengthSq()<1e-8||Math.min(u,l)<.01)return;
+  const d=T.MathUtils.clamp(direction.length(),Math.abs(u-l)+.006,u+l-.003);
+  direction.normalize();
+  const pole=bend.clone().addScaledVector(direction,-bend.dot(direction)).normalize();
+  const reach=(u*u+d*d-l*l)/(2*d);
+  const joint=a.clone().addScaledVector(direction,reach)
+    .addScaledVector(pole,Math.sqrt(Math.max(0,u*u-reach*reach)));
+  aimCabinSegment(T,upper,lower,joint);
+  aimCabinSegment(T,lower,tip,a.clone().addScaledVector(direction,d));
+}
+
+export function fitCarAvatar(T,asset,cloneResult,anchor,driver){
+  const avatar=cloneResult?.object;
+  const clip=asset?.animations?.find(a=>a.name.toLowerCase()==='sit');
+  if(!avatar||!clip)return null;
+  const bones={},heads=[],skinMeshes=[];
+  avatar.traverse(node=>{
+    if(node.isBone)bones[carBoneKey(node.name)]=node;
+    if(node.isMesh&&/^(head|neck|hair|cap|hat|face|eye)/i.test(node.name||''))heads.push(node);
+    if(node.isSkinnedMesh)skinMeshes.push(node);
+  });
+  const {head,leftupleg,rightupleg}=bones;
+  if(!head||!leftupleg||!rightupleg)return null;
+  avatar.rotation.set(0,0,0);avatar.position.set(0,0,0);avatar.scale.setScalar(1);
+  const mixer=new T.AnimationMixer(avatar);
+  mixer.clipAction(clip).play();mixer.setTime(clip.duration*.54);
+  avatar.updateMatrixWorld(true);
+  const thighs=leftupleg.getWorldPosition(new T.Vector3()).lerp(rightupleg.getWorldPosition(new T.Vector3()),.5);
+  const headCenter=head.getWorldPosition(new T.Vector3());
+  const headBounds=new T.Box3();
+  for(const mesh of heads)if(!/^neck/i.test(mesh.name))headBounds.union(new T.Box3().setFromObject(mesh,true));
+  const headTop=Number.isFinite(headBounds.max.y)?headBounds.max.y:headCenter.y+.17;
+  const baseY=anchor.cushionY+.049;
+  const scale=T.MathUtils.clamp(Math.min(
+    (anchor.eyeY+.015-baseY)/Math.max(.28,headCenter.y-thighs.y),
+    (1.353-baseY)/Math.max(.35,headTop-thighs.y)
+  ),.43,.94);
+  avatar.scale.setScalar(scale);
+  const hipZ=driver?.062:.010;
+  avatar.position.set(-thighs.x*scale,baseY-thighs.y*scale,hipZ-thighs.z*scale);
+  avatar.updateMatrixWorld(true);
+  const arms=new Map();
+  for(const side of [-1,1]){
+    const prefix=side===1?'left':'right';
+    const upper=bones[prefix+'upleg'],lower=bones[prefix+'leg'],foot=bones[prefix+'foot'];
+    if(upper&&lower&&foot){
+      const soleOrientation=foot.getWorldQuaternion(new T.Quaternion());
+      const footTag=side===1?'L':'R';
+      const sole=new T.Box3();
+      for(const name of ['foot_'+footTag,'toe_'+footTag]){
+        const mesh=avatar.getObjectByName(name);
+        if(mesh)sole.union(new T.Box3().setFromObject(mesh,true));
+      }
+      const restingAnkle=foot.getWorldPosition(new T.Vector3());
+      const soleDepth=Number.isFinite(sole.min.y)?Math.max(.025,restingAnkle.y-sole.min.y):.056;
+      const ankle=new T.Vector3(side*.094,(anchor.z>-.5?.534:.522)+soleDepth,driver?.303:.258);
+      solveCabinChain(T,upper,lower,foot,ankle,new T.Vector3(0,.14,1));
+      foot.quaternion.copy(foot.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(soleOrientation));
+      foot.updateWorldMatrix(true,true);
+    }
+    const arm=bones[prefix+'arm'],fore=bones[prefix+'forearm'],hand=bones[prefix+'hand'];
+    if(arm&&fore&&hand)arms.set(side,{arm,fore,hand,baseArm:arm.quaternion.clone(),baseFore:fore.quaternion.clone(),baseHand:hand.quaternion.clone()});
+  }
+  for(const mesh of skinMeshes){
+    mesh.computeBoundingSphere();
+    // Seat animation sweeps a hand from rim to console; let that remain
+    // visible at the camera edge without disabling normal frustum culling.
+    if(/arm|hand/i.test(mesh.name)&&mesh.boundingSphere)mesh.boundingSphere.radius+=.26;
+  }
+  return {avatar,heads,arms,dispose(){
+    mixer.stopAllAction();mixer.uncacheRoot(avatar);avatar.removeFromParent();
+    for(const skeleton of new Set(skinMeshes.map(mesh=>mesh.skeleton)))skeleton.dispose();
+    cloneResult.dispose?.();
+  }};
+}
+
+export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
   const sidePanes=[];
   let usedAuthoredGlass=false;
   if(hasModel){
@@ -218,7 +313,7 @@ export function buildPlayerCarCabin(T,owner,hasModel){
     box(cockpit,'Seat back insert',[x,.955,z-.118],[.269,.382,.022],seatInset).rotation.x=-.23;
     box(cockpit,'Seat headrest',[x,1.207,z-.225],[.238,.132,.103],seat);
   }
-  const steering=new T.Group();steering.name='Red car steering column';steering.position.set(.445,1.005,.389);
+  const steering=new T.Group();steering.name='Red car steering column';steering.position.set(.445,1.034,.228);
   steering.rotation.x=-.36;cockpit.add(steering);
   cylinder(steering,'Steering column housing',[0,0,.101],.048,.20,charcoal);
   const wheel=new T.Group();wheel.name='Red car turning steering wheel';steering.add(wheel);
@@ -258,7 +353,7 @@ export function buildPlayerCarCabin(T,owner,hasModel){
       arms.push({side,upper,fore,palm,finger});
     }
     seatGroup.visible=false;
-    return {seatGroup,face,shirt,arms,id:null};
+    return {seatGroup,body,face,shirt,arms,id:null,model:null,color:null,rig:null};
   }
   const riders=RED_CAR_CABIN_SEATS.map((anchor,i)=>createOccupant(i,anchor));
   const up=new T.Vector3(0,1,0),line=new T.Vector3(),contact=new T.Vector3(),point=new T.Vector3();
@@ -297,15 +392,32 @@ export function buildPlayerCarCabin(T,owner,hasModel){
       seatIds=seats||[];
       for(const [i,r] of riders.entries()){
         const id=seatIds[i];
-        if(!id){r.seatGroup.visible=false;r.id=null;continue;}
-        r.seatGroup.visible=true;r.face.visible=i!==viewer;
-        const visual=visualFor(id);
-        const color=visual?.outfitColor;
-        if(typeof color==='string'&&/^#[a-f0-9]{6}$/i.test(color))r.shirt.color.set(color);
+        if(!id){
+          r.seatGroup.visible=false;r.id=null;r.model=null;r.rig?.dispose();r.rig=null;continue;
+        }
+        r.seatGroup.visible=true;
+        const visual=visualFor(id), color=visual?.outfitColor;
+        const model=visual?.model??null;
+        if(id!==r.id||model!==r.model||color!==r.color){
+          r.rig?.dispose();r.rig=null;r.model=model;r.color=color;
+          if(model&&clonePlayerCarOccupant){
+            const cloned=clonePlayerCarOccupant(model,color);
+            r.rig=fitCarAvatar(T,model,cloned,RED_CAR_CABIN_SEATS[i],i===0);
+            if(r.rig)r.seatGroup.add(r.rig.avatar);
+            else cloned?.dispose?.();
+          }
+        }
+        r.face.visible=!r.rig&&i!==viewer;r.body.visible=!r.rig;
+        if(r.rig)for(const node of r.rig.heads)node.visible=i!==viewer;
+        if(!r.rig&&typeof color==='string'&&/^#[a-f0-9]{6}$/i.test(color))r.shirt.color.set(color);
         else if(r.id!==id)r.shirt.color.setHex(0x935e40);
         r.id=id;
         for(const a of r.arms){
           const side=a.side,driver=i===0;
+          const outfitArm=r.rig?.arms.get(side);
+          a.upper.visible=a.fore.visible=a.palm.visible=!r.rig;
+          a.finger.visible=false;
+          if(r.rig&&!driver)continue;
           const shoulder=new T.Vector3(side*.137,1.019,-.035);
           const elbow=new T.Vector3(side*.187,.843,.054);
           const wrist=new T.Vector3(side*.125,.811,.192);
@@ -323,6 +435,17 @@ export function buildPlayerCarCabin(T,owner,hasModel){
               elbow.lerp(new T.Vector3(side*(side===1?.233:.182),.860,.172),bend);
               if(side===1)finger=windowHand;
             }
+          }
+          if(r.rig){
+            if(outfitArm){
+              const {arm,fore,hand,baseArm,baseFore,baseHand}=outfitArm;
+              arm.quaternion.copy(baseArm);fore.quaternion.copy(baseFore);hand.quaternion.copy(baseHand);
+              arm.updateWorldMatrix(true,true);
+              const wristWorld=r.seatGroup.localToWorld(wrist.clone());
+              const bendWorld=new T.Vector3(side,-.85,.38).applyQuaternion(r.seatGroup.getWorldQuaternion(new T.Quaternion()));
+              solveCabinChain(T,arm,fore,hand,wristWorld,bendWorld);
+            }
+            continue;
           }
           orientSegment(a.upper,shoulder,elbow);orientSegment(a.fore,elbow,wrist);
           a.palm.position.copy(wrist);

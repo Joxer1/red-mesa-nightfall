@@ -72,3 +72,11 @@ test('desktop and touch raycasts dispatch only to the active physical monitor wh
   assert.deepEqual(calls,[]);
   assert.equal(env.checkoutPointerHandled,true);
 });
+test('POS zoom locks the camera to the actual monitor world pose while picking',()=>{
+  const pos=functionBlock('enterPhysicalPosZoom','exitPhysicalPosZoom');
+  assert.match(pos,/\.lookAt\(zoomCameraPosition,screenCenter,camera\.up\)/);
+  assert.match(pos,/setLockedSeatCameraPose\(posZoomView.position,posZoomView.quaternion\)/);
+  assert.match(page,/else if\(posZoomActive&&posZoomView\)\{\s*setLockedSeatCameraPose\(/);
+  assert.match(functionBlock('setCheckoutRayFromPointer','touchPhysicalCheckoutScreen'),
+    /camera\.updateWorldMatrix\(true,false\);\s*checkoutRaycaster\.setFromCamera/);
+});

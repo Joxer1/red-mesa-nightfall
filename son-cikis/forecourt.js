@@ -333,7 +333,7 @@ function createMobileRadioMedia(){
   }catch{return null;}
 }
 
-export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, trafficAudio=()=>null, trafficListener=()=>null, getPlayerCarOccupant=()=>null, mobile=false}) {
+export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, trafficAudio=()=>null, trafficListener=()=>null, getPlayerCarOccupant=()=>null, clonePlayerCarOccupant=()=>null, mobile=false}) {
   const items = new Map(layout.items.map(item => [item.id,item]));
   const at = id => new THREE.Vector3().fromArray(items.get(id).position);
   const bay = at('bay-patio-0'), adjacent = at('bay-patio-1');
@@ -377,7 +377,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   }
 
   const owner = sedan(models.get('passenger-car'),0x814334);
-  const cockpit=buildPlayerCarCabin(THREE,owner,Boolean(models.get('passenger-car')));
+  const cockpit=buildPlayerCarCabin(THREE,owner,Boolean(models.get('passenger-car')),clonePlayerCarOccupant);
   const headlights = new THREE.SpotLight(0xffe5ac,110,38,.4,.65,1.25);
   headlights.position.set(0,.8,2.2);
   headlights.target.position.set(0,.02,22);

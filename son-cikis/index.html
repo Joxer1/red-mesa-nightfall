@@ -641,7 +641,7 @@ import {addStationScenery,planDesertRidges,addDesertSurface} from './station-sce
 import {stationRoadPlan} from './station-traffic.mjs?v=traffic-voice2';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame} from './station-home.mjs?v=door-pull2';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose} from './station-home.mjs?v=door-cup3';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=1';
 import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=1';
 import {playNpcDialogue,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=2';
@@ -1224,7 +1224,7 @@ let checkoutBagItemCount=0;
 const customerCarriedBags=[];
 let checkoutTerminal3D=null;
 let posZoomActive=false;
-let posZoomReturnState=null;
+let posZoomReturnState=null,posZoomView=null;
 const checkoutRaycaster=new THREE.Raycaster();
 const checkoutPointerNdc=new THREE.Vector2(0,0);
 let checkoutPointerHandled=false;
@@ -5673,7 +5673,27 @@ async function loadPolyMollyScene() {
       mobile:MOBILE_GPU_MODE,
       layout,models,root:worldMapRoot,collisionBoxes,credit:recordSale,handPosition:pumpNozzleGrip,getFuelCharacters:()=>activeCharacters,getPumpWorkers:()=>pumpWorkers,
       trafficAudio:()=>punchAudioContext,trafficListener:()=>playerBody.position,
-      getPlayerCarOccupant:id=>id===redCarId()?{outfitColor:selectedOutfitColor}:online.remotePlayers.get(id),
+      getPlayerCarOccupant:id=>{
+        const isLocal=id===redCarId(),remote=online.remotePlayers.get(id);
+        const characterId=isLocal?selectedCharacterId:remote?.characterId;
+        const outfitColor=isLocal?selectedOutfitColor:remote?.outfitColor||'#a77b4d';
+        const model=activeCharacters?.get(characterId)||activeCharacters?.get('gas-attendant-f')||activeCharacters?.values().next().value;
+        return {model,outfitColor};
+      },
+      clonePlayerCarOccupant:(gltf,color)=>{
+        const object=SkeletonUtils.clone(gltf.scene);
+        const sourceMaterials=new Set();
+        object.traverse(mesh=>{
+          if(mesh.isMesh)for(const mat of [].concat(mesh.material))sourceMaterials.add(mat);
+        });
+        applyOutfitTint(object,color);
+        const ownedMaterials=new Set();
+        object.traverse(mesh=>{
+          if(!mesh.isMesh)return;
+          for(const mat of [].concat(mesh.material))if(!sourceMaterials.has(mat))ownedMaterials.add(mat);
+        });
+        return {object,dispose:()=>{for(const mat of ownedMaterials)mat.dispose();}};
+      },
       notice:text=>{interactionToastText=text;interactionToastUntil=performance.now()+3700;},
       onPark:position=>{
         if(!online.peer||online.isHost)forecourt.redCar.activate();
@@ -6552,7 +6572,7 @@ function setCheckoutRayFromPointer(event){
       -(((event.clientY-rect.top)/rect.height)*2-1)
     );
   }
-  camera.updateMatrixWorld(true);scene.updateMatrixWorld(true);
+  scene.updateMatrixWorld(true);camera.updateWorldMatrix(true,false);
   checkoutRaycaster.setFromCamera(checkoutPointerNdc,camera);
 }
 function touchPhysicalCheckoutScreen(hit){
@@ -6586,6 +6606,10 @@ function enterPhysicalPosZoom(lockGranted=false){
   zoomCameraPosition.y+=0.018;
   const direction=screenCenter.clone().sub(zoomCameraPosition).normalize();
   const horizontal=Math.hypot(direction.x,direction.z);
+  const zoomCameraQuaternion=new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().lookAt(zoomCameraPosition,screenCenter,camera.up)
+  );
+  posZoomView={position:zoomCameraPosition,quaternion:zoomCameraQuaternion};
   posZoomReturnState={
     position:playerBody.position.clone(),
     yaw:playerBody.rotation.y,
@@ -6606,8 +6630,7 @@ function enterPhysicalPosZoom(lockGranted=false){
   playerBody.rotation.y=Math.atan2(-direction.x,-direction.z);
   lookYawPivot.rotation.y=0;
   pitchPivot.rotation.x=Math.atan2(direction.y,horizontal);
-  camera.position.set(0,0,0);
-  camera.rotation.set(0,0,0);
+  setLockedSeatCameraPose(posZoomView.position,posZoomView.quaternion);
   camera.fov=44;
   camera.updateProjectionMatrix();
   updateCheckoutTerminal(true);
@@ -6618,7 +6641,7 @@ function exitPhysicalPosZoom(relock=true){
   posZoomActive=false;
   if(MOBILE_GPU_MODE)updateMobileMonitorUI();
   markPlayerNetworkAction('leave-pos',0.34);
-  posZoomReturnState=null;
+  posZoomReturnState=null;posZoomView=null;
   playerBody.position.copy(saved.position);
   playerBody.rotation.y=saved.yaw;
   lookYawPivot.rotation.y=saved.headYaw||0;
@@ -12178,10 +12201,14 @@ function applyRemoteHomePose(remote,frame){
   const wash=key==='wash',eat=key==='eat';
   const weight=wash?frame.scooping:frame.reach;
   const mouth=remote.head?.getWorldPosition(new THREE.Vector3())||group.position.clone().add(new THREE.Vector3(0,1.5,0));
-  mouth.add(new THREE.Vector3(0,-.085,-.14));
+  const faceRotation=group.getWorldQuaternion(new THREE.Quaternion());
+  mouth.add(new THREE.Vector3(0,-.085,-.14).applyQuaternion(faceRotation));
+  const drink=!wash&&!eat;
+  const cup=drink?homeCupSipPose(group.worldToLocal(fixture.clone()),group.worldToLocal(mouth.clone()),frame.mouth):null;
   if(weight>.005){
-    const right=fixture.clone().add(new THREE.Vector3(.055,.005,.055))
-      .lerp(mouth.clone().add(new THREE.Vector3(.07,-.068,.012)),frame.mouth);
+    const right=cup?group.localToWorld(new THREE.Vector3(cup.wrist.x,cup.wrist.y,cup.wrist.z)):
+      fixture.clone().add(new THREE.Vector3(.055,.005,.055))
+        .lerp(mouth.clone().add(new THREE.Vector3(.07,-.068,.012)),frame.mouth);
     setRemoteContactArm(remote,'right',right,weight);
     if(wash){
       const left=fixture.clone().add(new THREE.Vector3(-.073,.025,.05))
@@ -12196,10 +12223,16 @@ function applyRemoteHomePose(remote,frame){
       if(remote.homeProp){remote.homePropKey=key;group.add(remote.homeProp);}
     }
     if(remote.homeProp){
-      const grip=bones.rightHand.getWorldPosition(new THREE.Vector3());
-      remote.homeProp.position.copy(group.worldToLocal(grip.add(new THREE.Vector3(-.05,.057,-.036))));
+      const grip=group.worldToLocal(bones.rightHand.getWorldPosition(new THREE.Vector3()));
+      if(cup){
+        // Between reaches it rides the actual hand, but during the sip the
+        // near edge is pinned to the lips even if the elbow solver clamps.
+        const handToCenter=new THREE.Vector3(cup.center.x-cup.wrist.x,cup.center.y-cup.wrist.y,cup.center.z-cup.wrist.z);
+        const lipLocked=new THREE.Vector3(cup.center.x,cup.center.y,cup.center.z);
+        remote.homeProp.position.copy(grip.add(handToCenter).lerp(lipLocked,frame.mouth));
+      }else remote.homeProp.position.copy(grip.add(new THREE.Vector3(-.05,.057,-.036)));
       remote.homeProp.scale.setScalar(eat?(frame.t>.72?.42:frame.t>.44?.72:1):1);
-      remote.homeProp.rotation.set(eat?.23*frame.mouth:-.96*frame.mouth,0,0);
+      remote.homeProp.rotation.set(cup?cup.angle:.23*frame.mouth,0,0);
     }
   }else if(remote.homeProp)clearRemoteHomeProp(remote);
   remote.lastRemotePose='home-'+key;
@@ -13143,8 +13176,8 @@ function animate(timestamp=performance.now()) {
     }
     camera.fov=staffMonitorZoomView.fov;
     camera.updateProjectionMatrix();
-  }else if(posZoomActive){
-    camera.position.set(0,0,0);camera.rotation.set(0,0,0);
+  }else if(posZoomActive&&posZoomView){
+    setLockedSeatCameraPose(posZoomView.position,posZoomView.quaternion);
   }else{
     updateFirstPersonCamera(delta,frameMoving,frameSprinting);
   }
