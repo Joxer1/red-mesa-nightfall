@@ -65,6 +65,13 @@
 #shift-hud{display:none;position:fixed;z-index:7;top:62px;right:18px;width:min(290px,calc(100vw - 36px));padding:13px 15px;background:#090c0eea;border:1px solid #987247;color:#eee0ca;box-shadow:0 8px 28px #0009;font-size:12px;line-height:1.7;pointer-events:none}
 #shift-hud strong{display:block;margin-bottom:5px;color:#e2b477;letter-spacing:2px;font-size:12px}
 #shift-hud .shift-stat{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #ffffff18;padding-top:3px}
+#shift-hud-toggle{position:absolute;top:5px;right:5px;width:25px;height:25px;margin:0;padding:0;border-radius:5px;background:#101314e0;color:#e8c18a;letter-spacing:0;font-size:17px;line-height:1;pointer-events:auto;touch-action:manipulation}
+#shift-hud-toggle:focus-visible{outline:2px solid #e8c18a;outline-offset:2px}
+#shift-hud-content>strong{padding-right:22px}
+#shift-hud.shift-hud-collapsed{width:max-content;padding:0;border:0;background:transparent;box-shadow:none}
+#shift-hud.shift-hud-collapsed #shift-hud-content{display:none}
+#shift-hud.shift-hud-collapsed #shift-hud-toggle{position:relative;top:auto;right:auto;width:29px;height:29px}
+
 #character-setup{display:grid;grid-template-columns:150px 1fr;gap:15px;align-items:center;margin:16px 0 18px;padding:13px;border:1px solid #6f583c;background:#101312;text-align:left}
 #character-preview{width:150px;height:178px;background:radial-gradient(ellipse at 50% 65%,#59452d,#101313 72%)}
 #character-options{display:grid;gap:10px;min-width:0}
@@ -129,15 +136,15 @@
 .mobile-game #mobile-actions button{width:100%;height:clamp(44px,11dvh,54px);font-size:10px;letter-spacing:0;border-radius:8px;padding:2px;pointer-events:auto}
 .mobile-game #mobile-actions #mobile-menu{position:absolute;right:0;bottom:calc(100% + 5px);width:max(46px,50%);height:44px}
 .mobile-game #shift-hud{top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));right:auto;width:min(46vw,260px);padding:5px 7px;background:#090c0ecb;box-shadow:none;font-size:11px;line-height:1.25}
-.mobile-game #shift-hud>strong{display:none}
-.mobile-game #mobile-shift-toggle{display:inline-block;min-height:30px;margin:0;padding:2px 5px;font-size:10px;letter-spacing:0}
-.mobile-game #shift-stats{display:none;margin:3px 0}
-.mobile-game #shift-hud.mobile-stats-open #shift-stats{display:block}
+.mobile-game #shift-hud-content>strong{display:none}
+.mobile-game #shift-hud-toggle{position:relative;top:auto;right:auto;width:36px;height:36px;min-height:0;margin:0;padding:0;font-size:18px}
+.mobile-game #shift-hud-toggle::after{content:"";position:absolute;inset:-4px}
+.mobile-game #shift-hud.shift-hud-collapsed{width:max-content;padding:0;border:0;background:transparent}
+.mobile-game #shift-hud.shift-hud-collapsed #shift-hud-toggle{width:36px;height:36px}
+.mobile-game #shift-stats{margin:3px 0}
 .mobile-game #shift-hud .shift-stat{gap:4px;padding-top:2px}
 .mobile-game :is(#shift-task,#fuel-status){margin:4px 0 0;overflow-wrap:anywhere}
 .mobile-game #fuel-status:empty{display:none}
-.mobile-game :is(#shift-task,#fuel-status):not(:empty){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.mobile-game #shift-hud.mobile-stats-open :is(#shift-task,#fuel-status):not(:empty){display:block;overflow:visible}
 .mobile-game #net-hud{top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));width:auto;max-width:min(35vw,190px);padding:4px 6px;font-size:9px;line-height:1.2;box-shadow:none}
 .mobile-game #net-hud strong{display:none}
 .mobile-game #net-hud button{min-height:32px;padding:2px 4px;margin:1px 2px 0 0;letter-spacing:0;font-size:9px}
@@ -171,7 +178,7 @@
   <button id="copy-room-code">KODU KOPYALA</button>
   <button id="leave-online">ODADAN ÇIK</button>
 </div><div id="overlay"></div>
-<div id="shift-hud"><strong>RED MESA · GECE VARDİYASI</strong><button id="mobile-shift-toggle" hidden type="button" aria-controls="shift-stats" aria-expanded="false">VARDİYA ▾</button><div id="shift-stats"><div class="shift-stat"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Depo kutusu</span><b id="shift-boxes">3 kutu</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div></div><div id="fuel-status"></div><div id="shift-task">Görev: Rafları doldur</div></div>
+<div id="shift-hud"><button id="shift-hud-toggle" type="button" aria-controls="shift-hud-content" aria-expanded="true" aria-label="Görev kutusunu küçült">−</button><div id="shift-hud-content"><strong>RED MESA · GECE VARDİYASI</strong><div id="shift-stats"><div class="shift-stat"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Depo kutusu</span><b id="shift-boxes">3 kutu</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div></div><div id="fuel-status"></div><div id="shift-task">Görev: Rafları doldur</div></div></div>
 <div id="drive-ui"><strong id="drive-dial"></strong><p id="drive-caption"></p>
 <button type="button" id="drive-radio">R · Frekansı değiştir</button><button type="button" id="drive-skip">Boşluk · Sahneyi geç</button></div>
 <div id="shift-panel"><h2 id="shift-panel-title">MÜŞTERİ</h2><div id="shift-panel-copy"></div><div id="shift-panel-actions"></div><div id="shift-panel-hint">Seçim yapmak için düğmelere tıkla veya klavyeyi kullan.</div></div>
@@ -4089,14 +4096,30 @@ const shiftPanelTitle=document.getElementById('shift-panel-title');
 const shiftPanelCopy=document.getElementById('shift-panel-copy');
 const shiftPanelActions=document.getElementById('shift-panel-actions');
 const shiftPanelHint=document.getElementById('shift-panel-hint');
-const mobileShiftToggle=document.getElementById('mobile-shift-toggle');
+const shiftHudToggle=document.getElementById('shift-hud-toggle');
+const shiftHudStorageKey='red-mesa.shift-hud.'+(MOBILE_GPU_MODE?'mobile':'desktop');
+function initialShiftHudCollapsed(saved,mobile){
+  return saved==='collapsed'||(saved!=='expanded'&&mobile);
+}
+function setShiftHudCollapsed(collapsed,remember=true){
+  shiftHudElement.classList.toggle('shift-hud-collapsed',collapsed);
+  shiftHudToggle.setAttribute('aria-expanded',String(!collapsed));
+  const label=collapsed?'Görevleri göster':'Görev kutusunu küçült';
+  shiftHudToggle.setAttribute('aria-label',label);
+  shiftHudToggle.title=label+(MOBILE_GPU_MODE?'':' (H)');
+  shiftHudToggle.textContent=collapsed?'☷':'−';
+  if(remember){
+    try{localStorage.setItem(shiftHudStorageKey,collapsed?'collapsed':'expanded');}catch{}
+  }
+}
+function toggleShiftHud(){
+  setShiftHudCollapsed(!shiftHudElement.classList.contains('shift-hud-collapsed'));
+}
+let savedShiftHud;
+try{savedShiftHud=localStorage.getItem(shiftHudStorageKey);}catch{}
+setShiftHudCollapsed(initialShiftHudCollapsed(savedShiftHud,MOBILE_GPU_MODE),false);
+shiftHudToggle.addEventListener('click',toggleShiftHud);
 if(MOBILE_GPU_MODE){
-  mobileShiftToggle.hidden=false;
-  mobileShiftToggle.addEventListener('click',()=>{
-    const expanded=shiftHudElement.classList.toggle('mobile-stats-open');
-    mobileShiftToggle.setAttribute('aria-expanded',String(expanded));
-    mobileShiftToggle.textContent=expanded?'VARDİYA ▴':'VARDİYA ▾';
-  });
   document.getElementById('drive-radio').textContent='RADYO';
   document.getElementById('drive-skip').textContent='SAHNEYİ GEÇ';
 }
@@ -7182,6 +7205,7 @@ document.addEventListener('keydown', event => {
     event.preventDefault();return;
   }
   if (!gameActive && !controls.isLocked) return;
+  if(!MOBILE_GPU_MODE&&event.code==='KeyH'&&!event.repeat){event.preventDefault();toggleShiftHud();return;}
   if(event.code==='Escape' && !event.repeat && staffMonitorZoomActive){
     event.preventDefault();exitStaffMonitorZoom(true);return;
   }
