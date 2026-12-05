@@ -4636,6 +4636,227 @@ function sendConnection(connection, data) {
     try { connection.send(data); } catch (error) { console.warn('Online gönderim hatası:', error); }
   }
 }
+function isOnlineGuest(){
+  return Boolean(online.peer && online.ready && !online.isHost);
+}
+function sendSharedAction(action,payload={}){
+  if(!isOnlineGuest() || !online.hostConnection)return false;
+  sendConnection(online.hostConnection,{type:'shared-action',action,payload});
+  return true;
+}
+function serializeSharedOrder(order){
+  if(!order)return null;
+  return {
+    id:order.id||'shared-order',
+    items:[...(order.items||[])],itemPrices:[...(order.itemPrices||[])],
+    total:Number(order.total)||0,paid:Number(order.paid)||0,
+    change:Number(order.change)||0,units:Number(order.units)||0,
+    scanned:Number(order.scanned)||0,scannedTotal:Number(order.scannedTotal)||0,
+    scanItems:(order.scanItems||[]).map(item=>({
+      label:item.label,kind:item.kind,price:item.price,barcode:item.barcode,
+      scanned:Boolean(item.scanned)
+    }))
+  };
+}
+function snapshotSharedWorldState(){
+  const customer=shiftState.customer;
+  const courier=staffDeliveryState;
+  const customerPosition=customer?.instance?.position;
+  const truckPosition=courier.truck?.position;
+  const courierPosition=courier.courier?.position;
+  const parcelPosition=courier.parcel?.position;
+  return {
+    cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
+    stage:shiftState.stage,boxCount:shiftState.boxCount,
+    stockCartonKinds:[...(shiftState.stockCartonKinds||[])],
+    stockCrates:stockSupplyCrates.map(crate=>({
+      id:crate.id||crate.root?.userData?.stockCrateId,
+      kind:crate.kind||'product-box',
+      position:crate.root?.position?{x:crate.root.position.x,y:crate.root.position.y,z:crate.root.position.z}:null
+    })),
+    supplierCart:{...staffSupplyCart},
+    storeDoor:{open:storeDoor.open,target:storeDoor.target,progress:storeDoor.progress},
+    staffRoomDoor:staffRoomDoor?{open:staffRoomDoor.open,target:staffRoomDoor.target,progress:staffRoomDoor.progress}:null,
+    staffGarageDoor:staffGarageDoor?{open:staffGarageDoor.open,target:staffGarageDoor.target,progress:staffGarageDoor.progress}:null,
+    delivery:{
+      pending:staffStockDeliveryPending,
+      remainingMs:staffStockDeliveryAt>0?Math.max(0,staffStockDeliveryAt-performance.now()):0,
+      kinds:[...(staffStockPendingKinds||[])],
+      phase:courier.phase,total:courier.total,delivered:courier.delivered,
+      timer:courier.timer,loadingProgress:courier.loadingProgress,
+      loadingGrabbed:courier.loadingGrabbed,crouchProgress:courier.crouchProgress,
+      placeProgress:courier.placeProgress,tailgateProgress:courier.tailgateProgress,
+      tailgateTarget:courier.tailgateTarget,
+      truckPosition:truckPosition?{x:truckPosition.x,y:truckPosition.y,z:truckPosition.z}:null,
+      truckRotation:courier.truck?{x:courier.truck.rotation.x,y:courier.truck.rotation.y,z:courier.truck.rotation.z}:null,
+      courierPosition:courierPosition?{x:courierPosition.x,y:courierPosition.y,z:courierPosition.z}:null,
+      courierRotation:courier.courier?.rotation.y??null,
+      parcelAttached:Boolean(courier.parcel),
+      parcelPosition:parcelPosition?{x:parcelPosition.x,y:parcelPosition.y,z:parcelPosition.z}:null,
+      dropProps:(courier.dropProps||[]).map(parcel=>({
+        position:parcel.position?{x:parcel.position.x,y:parcel.position.y,z:parcel.position.z}:null,
+        rotationY:parcel.rotation?.y||0,kind:parcel.userData?.kind||'product-box'
+      }))
+    },
+    customer:customer?{
+      id:customer.instance?.userData?.sharedCustomerId||'shift-customer',
+      characterId:customer.characterId,name:customer.name,isOdd:customer.isOdd,
+      state:customer.state,pathIndex:customer.pathIndex,stage:shiftState.stage,
+      position:customerPosition?{x:customerPosition.x,y:customerPosition.y,z:customerPosition.z}:null,
+      yaw:customer.instance?.rotation.y||0,
+      order:serializeSharedOrder(customer.order)
+    }:null,
+    order:serializeSharedOrder(shiftState.order),
+    changeGiven:shiftState.changeGiven
+  };
+}
+function removeSharedCustomer(){
+  const customer=shiftState.customer;
+  if(!customer)return;
+  if(customer.collider){
+    const index=collisionBoxes.indexOf(customer.collider);
+    if(index>=0)collisionBoxes.splice(index,1);
+  }
+  worldMapRoot.remove(customer.instance);
+  shiftState.customer=null;
+}
+function applySharedWorldState(world){
+  if(!world || online.isHost)return;
+  shiftState.cash=Number(world.cash)||0;
+  shiftState.stock=Number(world.stock)||0;
+  shiftState.served=Number(world.served)||0;
+  shiftState.stage=world.stage||shiftState.stage;
+  shiftState.changeGiven=Number(world.changeGiven)||0;
+  staffSupplyCart.bottle=THREE.MathUtils.clamp(Number(world.supplierCart?.bottle)||0,0,3);
+  staffSupplyCart.bag=THREE.MathUtils.clamp(Number(world.supplierCart?.bag)||0,0,3);
+  staffSupplyCart.box=THREE.MathUtils.clamp(Number(world.supplierCart?.box)||0,0,3);
+  if(world.storeDoor){
+    storeDoor.open=Boolean(world.storeDoor.open);
+    storeDoor.target=Number(world.storeDoor.target)||0;
+    storeDoor.progress=Number(world.storeDoor.progress)||0;
+  }
+  if(world.staffRoomDoor && staffRoomDoor){
+    staffRoomDoor.open=Boolean(world.staffRoomDoor.open);
+    staffRoomDoor.target=Number(world.staffRoomDoor.target)||0;
+    staffRoomDoor.progress=Number(world.staffRoomDoor.progress)||0;
+    setStaffRoomDoorCollision(!staffRoomDoor.open);
+  }
+  if(world.staffGarageDoor && staffGarageDoor){
+    staffGarageDoor.open=Boolean(world.staffGarageDoor.open);
+    staffGarageDoor.target=Number(world.staffGarageDoor.target)||0;
+    staffGarageDoor.progress=Number(world.staffGarageDoor.progress)||0;
+    setStaffGarageDoorCollision(staffGarageDoor.progress<0.12);
+  }
+  const crateKinds=Array.isArray(world.stockCartonKinds)?world.stockCartonKinds.slice():[];
+  const crateSignature=crateKinds.join('|')+'#'+(Number(world.boxCount)||0);
+  if(crateSignature!==lastSharedStockSignature){
+    lastSharedStockSignature=crateSignature;
+    shiftState.stockCartonKinds=crateKinds;
+    shiftState.boxCount=Math.max(0,Number(world.boxCount)||0);
+    if(!shiftState.carryingCrate && !shiftState.carryingBox && activeModels && stockSupplyPosition)
+      createStockSupply(activeModels);
+  }
+  if(world.customer){
+    const incoming=world.customer;
+    if(!shiftState.customer || shiftState.customer.characterId!==incoming.characterId ||
+       shiftState.customer.order?.id!==incoming.order?.id){
+      if(shiftState.customer)removeSharedCustomer();
+      addCustomerCharacter(incoming);
+    }
+    const current=shiftState.customer;
+    if(current){
+      current.state=incoming.state||current.state;
+      current.pathIndex=Number(incoming.pathIndex)||0;
+      current.name=incoming.name||current.name;
+      if(incoming.position)current.instance.position.set(incoming.position.x,incoming.position.y,incoming.position.z);
+      current.instance.rotation.y=Number(incoming.yaw)||0;
+      if(incoming.order)current.order={...incoming.order,items:[...(incoming.order.items||[])],itemPrices:[...(incoming.order.itemPrices||[])]};
+      if(current.state==='waiting')setCharacterAnimation(current.instance,'idle');
+      else if(current.state==='arriving'||current.state==='leaving')setCharacterAnimation(current.instance,'walk');
+    }
+  }else if(shiftState.customer){
+    removeSharedCustomer();
+  }
+  if(world.order){
+    const orderData=world.order;
+    if(!shiftState.order || shiftState.order.id!==orderData.id){
+      shiftState.order={...orderData,items:[...(orderData.items||[])],itemPrices:[...(orderData.itemPrices||[])],scanItems:[]};
+      spawnCheckoutOrderProducts(shiftState.order);
+    }
+    const order=shiftState.order;
+    order.scanned=Number(orderData.scanned)||0;
+    order.scannedTotal=Number(orderData.scannedTotal)||0;
+    if(order.scanItems?.length && orderData.scanItems?.length){
+      order.scanItems.forEach((item,index)=>{
+        if(orderData.scanItems[index])item.scanned=Boolean(orderData.scanItems[index].scanned);
+      });
+    }
+    if(shiftState.customer)shiftState.customer.state='checkout';
+  }else if(shiftState.order){
+    clearCheckoutOrderProducts();
+    shiftState.order=null;
+  }
+  const delivery=world.delivery;
+  if(delivery){
+    if(delivery.kinds?.length && staffDeliveryState.phase==='idle'){
+      staffStockPendingKinds=delivery.kinds.slice();
+      if(delivery.phase==='idle'){
+        staffStockDeliveryPending=Boolean(delivery.pending);
+        staffStockDeliveryAt=delivery.pending?performance.now()+Math.max(50,Number(delivery.remainingMs)||50):0;
+      }else{
+        staffStockDeliveryPending=Boolean(delivery.pending);
+        staffStockDeliveryAt=0;
+        startStaffStockDelivery(activeModels);
+      }
+    }
+    const state=staffDeliveryState;
+    if(state.truck && delivery.truckPosition){
+      state.truck.position.set(delivery.truckPosition.x,delivery.truckPosition.y,delivery.truckPosition.z);
+      if(delivery.truckRotation)state.truck.rotation.set(
+        delivery.truckRotation.x,delivery.truckRotation.y,delivery.truckRotation.z
+      );
+    }
+    if(state.tailgateNode && Number.isFinite(delivery.tailgateProgress)){
+      state.tailgateProgress=delivery.tailgateProgress;
+      state.tailgateTarget=Number(delivery.tailgateTarget)||0;
+      state.tailgateNode.rotation.x=state.tailgateBaseX-1.570796*state.tailgateProgress;
+    }
+    if(delivery.courierPosition){
+      if(!state.courier && state.truckCargoItems.length)beginStaffCourierTrip();
+      if(state.courier){
+        state.courier.position.set(delivery.courierPosition.x,delivery.courierPosition.y,delivery.courierPosition.z);
+        state.courier.rotation.y=Number(delivery.courierRotation)||0;
+      }
+    }
+    if(state.courier && delivery.parcelAttached && !state.parcel)
+      attachStaffCourierParcel(state);
+    if(state.phase!=='idle' && delivery.phase && delivery.phase!=='idle'){
+      state.phase=delivery.phase;
+      state.timer=Number(delivery.timer)||0;
+      state.loadingProgress=Number(delivery.loadingProgress)||0;
+      state.loadingGrabbed=Boolean(delivery.loadingGrabbed);
+      state.crouchProgress=Number(delivery.crouchProgress)||0;
+      state.placeProgress=Number(delivery.placeProgress)||0;
+      state.delivered=Number(delivery.delivered)||0;
+      state.total=Number(delivery.total)||state.total;
+    }
+    if(state.parcel && delivery.parcelPosition)
+      state.parcel.position.set(delivery.parcelPosition.x,delivery.parcelPosition.y,delivery.parcelPosition.z);
+    if(delivery.phase==='idle' && state.phase==='truck_departing'){
+      state.phase='idle';
+      state.truck?.parent?.remove(state.truck);
+      state.truck=null;state.courier=null;state.parcel=null;state.truckCargoItems=[];
+      finalizeStaffStockProducts();
+    }
+  }
+  if(staffRoomMonitor){
+    staffRoomMonitor.lastSignature='';
+    updateStaffStockMonitor(true);
+  }
+  if(checkoutTerminal3D)updateCheckoutTerminal(true);
+  updateShiftHud();
+}
+
 function localPlayerState() {
   return {
     id: online.peer ? online.peer.id : 'local',
