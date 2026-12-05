@@ -1183,20 +1183,13 @@ function makePlayerAvatar(characters,id,color){
   playerRig.head=null;playerRig.neck=null;playerRig.handBone=null;
   playerRig.leftArm=null;playerRig.rightArm=null;playerRig.leftHand=null;playerRig.rightHand=null;
   const avatar=cloneCharacter(gltf);
-  const bodyMeshes=new Map();
   avatar.traverse(node=>{
-    if(node.isSkinnedMesh){
-      node.castShadow=true;node.receiveShadow=true;
-      const key=String(node.name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-      if(key)bodyMeshes.set(key,node);
-    }
+    if(node.isSkinnedMesh){node.castShadow=true;node.receiveShadow=true;}
   });
-  // Poly Molly GLBs export body parts as separate SkinnedMesh nodes named
-  // head, neck, upperArm_L, lowerArm_L, hand_L, etc. They are not Bone nodes.
-  playerRig.bodyMeshes=bodyMeshes;
-  // Keep torso, hips and legs visible. The camera-space forearms/hands remain
-  // the first-person arms, so hide only the model's duplicate head and arms.
-  avatar.visible=true;
+  // Original first-person presentation: hide the full local avatar mesh and
+  // keep the existing camera-space hands/arms visible.
+  playerRig.bodyMeshes=null;
+  avatar.visible=false;
   firstPersonHands.sleeveMaterial.color.set(color);
   firstPersonHands.root.visible=true;
   applyOutfitTint(avatar,color);
@@ -6721,33 +6714,14 @@ function setPlayerAnimation(name) {
   if(playerRig.currentAction)playerRig.currentAction.fadeOut(0.18);
   playerRig.currentAction=next;
 }
-function applyLocalFirstPersonBodyMask(){
-  const avatar=playerRig.model;
-  if(!avatar)return;
-  avatar.visible=true;
-  // Use a deny-list, not an allow-list: character packs name their trouser,
-  // leg and footwear meshes differently. Hiding only the head, upper torso
-  // and duplicate model arms lets every remaining body part render naturally.
-  const hiddenFirstPersonParts=new Set([
-    'head','neck','hips','spine','chest','upperchest',
-    'upperarml','upperarmr','lowerarml','lowerarmr','handl','handr'
-  ]);
-  const hiddenNames=[],visibleNames=[];
-  for(const [key,part] of (playerRig.bodyMeshes||new Map())){
-    const hide=hiddenFirstPersonParts.has(key);
-    part.visible=!hide;
-    (hide?hiddenNames:visibleNames).push(key);
-  }
-  // Retain exact runtime mesh names for diagnosis if a character pack changes.
-  avatar.userData.firstPersonMeshMask={hiddenNames,visibleNames};
-}
 function updatePlayerRig(delta,moving,sprinting) {
   if(!playerRig.model)return;
-  applyLocalFirstPersonBodyMask();
+  // Preserve the original first-person setup: the full avatar mesh stays
+  // hidden while camera-space hands/arms render as before.
+  playerRig.model.visible=false;
   if(!playerRig.loaded || !playerRig.mixer)return;
   setPlayerAnimation(moving?(sprinting?'run':'walk'):'idle');
   playerRig.mixer.update(delta);
-  applyLocalFirstPersonBodyMask();
 }
 function animate() {
   requestAnimationFrame(animate);
