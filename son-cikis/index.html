@@ -2606,6 +2606,7 @@ function mirrorCourierCarriedParcel(state,delivery){
     // Reuse the exact parcel that was still sitting in the mirrored truck bed.
     // Host has already lifted it, so remove the matching local cargo copy first.
     const parcel=state.truckCargoItems.shift()||createCourierParcel(state.delivered||0,delivery.parcelKind||'product-box');
+    if(parcel && parcel.parent)state.sharedDeliveredCount=(Number(state.sharedDeliveredCount)||0)+1;
     applyStaffCourierPose();
     const grip=state.courier.userData?.staffCourierRig?.gripAnchor;
     if(!grip)return;
