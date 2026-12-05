@@ -2106,6 +2106,7 @@ function createStockSupply(models){
   for(const oldCrate of stockSupplyCrates){
     const oldCollider=oldCrate.root.userData.stockCollider;
     if(oldCollider){const colliderIndex=collisionBoxes.indexOf(oldCollider);if(colliderIndex>=0)collisionBoxes.splice(colliderIndex,1);}
+    oldCrate.root.parent?.remove(oldCrate.root);
   }
   stockSupplyGroup=new THREE.Group();stockSupplyGroup.name='Paid staff-room stock deliveries';worldMapRoot.add(stockSupplyGroup);
   stockSupplyGroup.position.copy(stockSupplyPosition||new THREE.Vector3());
@@ -2905,6 +2906,65 @@ function consumeSharedStockCrate(crateId){
   updateShiftHud();
   return true;
 }
+function createSharedStockCrateFromData(data){
+  if(!data?.id || !data.position || !worldMapRoot)return null;
+  const existing=stockSupplyCrates.find(entry=>entry.id===data.id);
+  if(existing){
+    existing.root.position.set(data.position.x,data.position.y,data.position.z);
+    existing.root.rotation.y=Number(data.yaw)||0;
+    return existing;
+  }
+  const kind=String(data.kind||'product-box');
+  const root=new THREE.Group();
+  root.name='Shared dropped stock carton · '+data.id;
+  root.userData.stockCrateId=data.id;
+  root.position.set(data.position.x,data.position.y,data.position.z);
+  root.rotation.y=Number(data.yaw)||0;
+  root.add(createOpenStockCarton());
+  const slots=[[-0.25,0.22,-0.17],[0,0.22,-0.17],[0.25,0.22,-0.17],[-0.25,0.22,0.16],[0,0.22,0.16],[0.25,0.22,0.16]];
+  const items=[];
+  for(const [index,itemKind] of (data.items||[]).entries()){
+    const itemSource=activeModels?.get(itemKind||kind);
+    if(!itemSource)continue;
+    const product=itemSource.scene.clone(true);
+    product.scale.setScalar((itemKind||kind)==='product-box'?0.70:0.64);
+    product.position.set(slots[index%slots.length][0],0,slots[index%slots.length][2]);
+    product.rotation.y=(index%3)*0.18;
+    root.add(product);
+    product.updateMatrixWorld(true);
+    const bounds=new THREE.Box3().setFromObject(product);
+    product.position.y+=0.145-bounds.min.y;
+    product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+    items.push({kind:itemKind||kind,mesh:product});
+  }
+  worldMapRoot.add(root);
+  root.updateMatrixWorld(true);
+  const world=root.getWorldPosition(new THREE.Vector3());
+  const collider={x:world.x,z:world.z,halfX:0.47,halfZ:0.37};
+  root.userData.stockCollider=collider;
+  collisionBoxes.push(collider);
+  const entry={root,items,kind,id:data.id};
+  stockSupplyCrates.push(entry);
+  stockSupplyMeshes.push(root);
+  return entry;
+}
+function syncSharedStockCrates(sharedCrates){
+  if(!Array.isArray(sharedCrates))return;
+  const incoming=new Map(sharedCrates.filter(crate=>crate?.id).map(crate=>[crate.id,crate]));
+  for(let i=stockSupplyCrates.length-1;i>=0;i--){
+    const crate=stockSupplyCrates[i];
+    if(incoming.has(crate.id||crate.root?.userData?.stockCrateId))continue;
+    const collider=crate.root.userData.stockCollider;
+    if(collider){
+      const index=collisionBoxes.indexOf(collider);
+      if(index>=0)collisionBoxes.splice(index,1);
+    }
+    crate.root.parent?.remove(crate.root);
+    stockSupplyCrates.splice(i,1);
+  }
+  for(const data of incoming.values())createSharedStockCrateFromData(data);
+  stockSupplyMeshes=stockSupplyCrates.map(entry=>entry.root);
+}
 function nearestStockCrate(maxDistance=2.7){
   let nearest=null,best=maxDistance;
   const worldPosition=new THREE.Vector3();
@@ -3032,6 +3092,13 @@ function dropStockCrate(){
   if(!stockSupplyMeshes.includes(root))stockSupplyMeshes.push(root);
   shiftState.stockCartonKinds.push(data.kind||data.items[0]?.kind||'product-box');
   shiftState.boxCount+=1;
+  if(isOnlineGuest())sendSharedAction('drop-stock-crate',{
+    id:data.id||root.userData.stockCrateId,
+    kind:data.kind||data.items[0]?.kind||'product-box',
+    position:{x:root.position.x,y:root.position.y,z:root.position.z},
+    yaw:root.rotation.y,
+    items:data.items.map(item=>item.kind)
+  });
   playerRig.carriedCrate=null;
   playerRig.carriedCrateData=null;
   shiftState.carryingCrate=false;
@@ -4802,7 +4869,9 @@ function snapshotSharedWorldState(){
     stockCrates:stockSupplyCrates.map(crate=>({
       id:crate.id||crate.root?.userData?.stockCrateId,
       kind:crate.kind||'product-box',
-      position:crate.root?.position?{x:crate.root.position.x,y:crate.root.position.y,z:crate.root.position.z}:null
+      yaw:crate.root?.rotation?.y||0,
+      position:crate.root?.position?{x:crate.root.position.x,y:crate.root.position.y,z:crate.root.position.z}:null,
+      items:(crate.items||[]).map(item=>item.kind||crate.kind||'product-box')
     })),
     supplierCart:{...staffSupplyCart},
     shelves:shelfInteractionPoints.map(shelf=>({
@@ -4915,6 +4984,7 @@ function applySharedWorldState(world){
     if(!shiftState.carryingCrate && !shiftState.carryingBox && activeModels && stockSupplyPosition)
       createStockSupply(activeModels);
   }
+  syncSharedStockCrates(world.stockCrates);
   if(world.customer){
     const incoming=world.customer;
     if(!shiftState.customer || shiftState.customer.characterId!==incoming.characterId ||
@@ -5406,6 +5476,15 @@ function applySharedAction(action,payload={}){
     }
     case 'take-stock-crate':{
       consumeSharedStockCrate(String(payload.id||''));
+      break;
+    }
+    case 'drop-stock-crate':{
+      const entry=createSharedStockCrateFromData(payload);
+      if(entry){
+        shiftState.stockCartonKinds.push(entry.kind);
+        shiftState.boxCount+=1;
+        updateStaffStockMonitor(true);updateShiftHud();
+      }
       break;
     }
     case 'shelf-place':{
