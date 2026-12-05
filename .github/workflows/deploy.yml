@@ -248,6 +248,29 @@ jobs:
       - name: Publish RED MESA SON CIKIS web prototype
         run: |
           mkdir -p web/son-cikis/assets
+          mkdir -p web/son-cikis/assets/polymolly
+          # Innerscene original roll-up garage door, released into the public domain (CC0).
+          curl --fail --location --retry 4 --retry-all-errors --silent --show-error \
+            -A "Mozilla/5.0 RED-MESA-build" \
+            "https://www.innerscene.com/api/library/roller-roll-up-garage-door-f99fbdba/download" \
+            -o web/son-cikis/assets/polymolly/roll-up-garage-door.glb
+          python3 - <<'PY'
+          from pathlib import Path
+          asset=Path("web/son-cikis/assets/polymolly/roll-up-garage-door.glb")
+          data=asset.read_bytes()
+          if len(data)<100000 or data[:4]!=b"glTF":
+              raise SystemExit(f"CC0 garage door GLB is invalid: {len(data)} bytes")
+          print(f"CC0 garage door ready: {len(data):,} bytes")
+          PY
+          cat > web/son-cikis/assets/polymolly/ROLL-UP-GARAGE-DOOR-LICENSE.txt <<'EOF'
+          ROLL-UP GARAGE DOOR
+          Source: Innerscene - Roller - Roll-Up Garage Door
+          Source page: https://www.innerscene.com/tools/library/3d-parts/roller-roll-up-garage-door-f99fbdba
+          Download endpoint: https://www.innerscene.com/api/library/roller-roll-up-garage-door-f99fbdba/download
+          License: Public domain / CC0 1.0
+          The original model is dedicated to the public domain. It may be used, modified and redistributed, including commercially, without attribution.
+          License information: https://creativecommons.org/publicdomain/zero/1.0/
+          EOF
           mkdir -p web/son-cikis/assets/sfx/kenney-rpg-audio
           SFX_BASE="https://raw.githubusercontent.com/rowink/CC0-Sounds-Web/main/public/sounds"
           mkdir -p web/son-cikis/assets/sfx/cc0
@@ -322,6 +345,8 @@ jobs:
           test -f web/son-cikis/assets/polymolly/manifest.json
           test -f web/son-cikis/assets/polymolly/gas-station-diner.json
           test -f web/son-cikis/assets/polymolly/LICENSE.txt
+          test -s web/son-cikis/assets/polymolly/roll-up-garage-door.glb
+          test -s web/son-cikis/assets/polymolly/ROLL-UP-GARAGE-DOOR-LICENSE.txt
           python3 - <<'PY'
           import json
           from pathlib import Path
