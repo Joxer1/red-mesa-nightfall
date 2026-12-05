@@ -6725,23 +6725,23 @@ function applyLocalFirstPersonBodyMask(){
   const avatar=playerRig.model;
   if(!avatar)return;
   avatar.visible=true;
-  // Keys use the same normalized form as bodyMeshes (punctuation removed).
-  const hiddenFirstPersonParts=[
-    // The upper torso sits directly underneath the eye camera. Hide those
-    // mesh sections in first person to prevent the chest filling the screen;
-    // keep pelvis, trousers, legs and feet visible when looking down.
-    'head','neck','spine','chest','upperchest',
-    'upperarml','upperarmr',
-    'lowerarml','lowerarmr',
-    'handl','handr'
-  ];
-  // Hide the actual SkinnedMesh body-part nodes, not their skeleton bones.
-  // Scaling bones deforms every vertex weighted to them and caused the giant
-  // stretched face/shoulder seen in the previous first-person build.
-  for(const key of hiddenFirstPersonParts){
-    const part=playerRig.bodyMeshes?.get(key);
-    if(part)part.visible=false;
+  // The eye camera sits above the rig's hips. Leaving the hips mesh visible
+  // makes its bib/overall geometry fill the screen when the player looks down.
+  // First-person mode therefore renders only the lower-body pieces plus the
+  // camera-space hands. All meshes remain fully rigged; no bone is scaled.
+  const visibleLowerBody=new Set([
+    'upperlegl','upperlegr',
+    'lowerlegl','lowerlegr',
+    'footl','footr','toel','toer'
+  ]);
+  let hidden=0,shown=0;
+  for(const [key,part] of (playerRig.bodyMeshes||new Map())){
+    const visible=visibleLowerBody.has(key);
+    part.visible=visible;
+    if(visible)shown++;else hidden++;
   }
+  // Keep a diagnostic count on the avatar for debugging unusual character packs.
+  avatar.userData.firstPersonMeshMask={hidden,shown};
 }
 function updatePlayerRig(delta,moving,sprinting) {
   if(!playerRig.model)return;
