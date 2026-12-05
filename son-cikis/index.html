@@ -2599,7 +2599,7 @@ function updateStaffDelivery(delta){
         state.parcel=parcel;
         state.loadingParcel=null;
         state.loadingGrabbed=true;
-        if(state.courier.userData.characterId==='yard-worker')setStaffCourierAnimation('carry-walk');
+        if(state.courier.userData.characterId==='yard-worker')setStaffCourierAnimation('carry');
         if(window.__RED_MESA_DELIVERY__)
           window.__RED_MESA_DELIVERY__.truckBedCount=state.truckCargoItems.length;
         playGameSound('pickup');
