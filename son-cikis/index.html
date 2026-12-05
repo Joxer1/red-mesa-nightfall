@@ -3703,6 +3703,7 @@ async function loadPolyMollyScene() {
     }
     playerBody.position.copy(SPAWN_POSITION);
     playerBody.rotation.y=SPAWN_YAW;
+    lookYawPivot.rotation.set(0,0,0);
     pitchPivot.position.set(0,1.66,0);
     createPhysicalCheckoutTerminal();
 
@@ -5224,7 +5225,8 @@ function getLocalOnlineActivity(){
   return {
     activity:posZoomActive?'pos-terminal':(shiftState.panelMode?'interaction-panel':'standing'),
     seated:false,position:playerBody.position,
-    yaw:playerBody.rotation.y,seatPosition:null,seatYaw:null
+    yaw:playerBody.rotation.y,headYaw:lookYawPivot.rotation.y,
+    pitch:pitchPivot.rotation.x,seatPosition:null,seatYaw:null
   };
 }
 function localPlayerState() {
@@ -6080,6 +6082,9 @@ function updateRemoteHeldPropTransforms(remote){
 function smoothRemotePlayers(delta) {
   const blend=1-Math.exp(-delta*14);
   for(const remote of online.remotePlayers.values()){
+    // Undo last frame's view offset before the GLTF mixer evaluates its pose.
+    if(remote.head && remote.headLookOffset)
+      remote.head.quaternion.multiply(remote.headLookOffset.clone().invert());
     remote.group.position.lerp(remote.target,blend);
     const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
     remote.group.rotation.y+=yawDelta*blend;
@@ -6140,10 +6145,9 @@ function smoothRemotePlayers(delta) {
     updateRemoteHeldPropTransforms(remote);
     // Apply look pitch after the animation mixer so the selected rig keeps it.
     if(remote.head){
-      // Remove the prior frame's additive offset before sampling the animation
-      // pose, then smoothly apply replicated horizontal and vertical head look.
+      // Smoothly apply replicated horizontal and vertical head look on top of
+      // the current GLTF animation pose.
       const offset=remote.headLookOffset||new THREE.Quaternion();
-      remote.head.quaternion.multiply(offset.clone().invert());
       const targetOffset=new THREE.Quaternion().setFromEuler(new THREE.Euler(
         -THREE.MathUtils.clamp(remote.targetPitch,-MAX_HEAD_PITCH,MAX_HEAD_PITCH),
         THREE.MathUtils.clamp(remote.targetHeadYaw,-MAX_HEAD_YAW,MAX_HEAD_YAW),
