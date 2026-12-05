@@ -159,8 +159,10 @@ function addSand({THREE,parent,poses}){
   mesh.name='Dirt and sand drifts';
   parent.add(mesh);
 }
-export async function addStationScenery({THREE,root,loader,layout,mobile=false,road=null,bounds=null,home=null}){
-  const placements=planStationScenery(layout,{mobile}).concat(planRoadsideDetails(road,bounds,home,{mobile}));
+export async function addStationScenery({THREE,root,loader,layout,mobile=false,road=null,bounds=null,home=null,terrain=null}){
+  const old=planStationScenery(layout,{mobile});
+  if(terrain)for(const p of old)p.y+=terrain.heightAt(p.x,p.z)-ground;
+  const placements=old.concat(planRoadsideDetails(road,bounds,home,{mobile,terrain}));
   if(!placements.length||!root||!loader)return null;
   const group=new THREE.Group();
   group.name='Red Mesa open-license landscape';
@@ -187,7 +189,7 @@ function field(x,z){
 }
 export function desertClearance(x,z,road,home){
   const roadGap=Math.abs(z-road.z)-road.width*.5-1.85;
-  const forecourt=Math.max(road.first-10-x,x-(road.last+10),road.z-51-z,z-(road.z+2));
+  const forecourt=Math.max(road.first-10-x,x-(road.last+10),road.z-59-z,z-(road.z+2));
   const stopX=home?.homeStop?.x??road.first-171;
   const stationX=home?.stationStop?.x??road.first-10;
   const homeX=home?.exterior?.x??stopX,homeZ=home?.exterior?.z??road.z-25;
@@ -197,12 +199,20 @@ export function desertClearance(x,z,road,home){
 }
 export function desertHeightAt(x,z,road,home){
   if(!road)return -.16;
-  const edge=cubic(clamp01(desertClearance(x,z,road,home)/9));
-  return -.16+edge*(.044+Math.pow(clamp01(field(x,z)),1.65)*.24);
+  const edge=cubic(clamp01((desertClearance(x,z,road,home)-4.2)/13));
+  const grain=field(x,z)*2-1;
+  // Warped ridges have gentler windward slopes and irregular shallow basins.
+  const roll=Math.sin((z+Math.sin(x*.049)*9)*.158+x*.025)+.48*Math.cos((x+z*.38)*.102);
+  const crest=Math.max(0,roll*.77-.14);
+  const basin=Math.max(0,-roll*.76-.13);
+  const outer=cubic(clamp01((desertClearance(x,z,road,home)-11)/20));
+  return -.16+edge*(grain*.22+crest**1.55*(.86+outer*1.59)-basin**1.17*(.42+outer*.37));
+
 }
-export function planRoadsideDetails(road,bounds,home,{mobile=false}={}){
+export function planRoadsideDetails(road,bounds,home,{mobile=false,terrain=null}={}){
   if(!road||!bounds)return [];
   const r=rand(655811),out=[];
+  const height=(x,z)=>terrain?terrain.heightAt(x,z):desertHeightAt(x,z,road,home);
   const step=mobile?17:11;
   const minX=Math.max(bounds.minX+7,road.west-12),maxX=Math.min(bounds.maxX-7,road.east+12);
   const rows=mobile?[8.7,-14.3,26,-51,53]:[8.7,-13.6,19,-27,33,-54,56];
@@ -210,7 +220,7 @@ export function planRoadsideDetails(road,bounds,home,{mobile=false}={}){
     for(let x0=minX+n%3*4;x0<maxX;x0+=step+(n%3)*2.6){
       const x=x0+(r()-.5)*6.2,z=road.z+offset+(r()-.5)*(n<2?3.2:8);
       if(z<bounds.minZ+5||z>bounds.maxZ-5||desertClearance(x,z,road,home)<2.4)continue;
-      const y=desertHeightAt(x,z,road,home)-.06;
+      const y=height(x,z)-.025;
       const size=(n<2?1.72:1.36)+r()*2.30;
       const cactus=n===0||r()>.44?'cactus_tall':'cactus_short';
       out.push(modelPose(cactus,x,z,size,r,{y}));
@@ -219,14 +229,26 @@ export function planRoadsideDetails(road,bounds,home,{mobile=false}={}){
         const kind=detail>.83?'rock_tallB':detail>.56?'rock_largeA':detail>.31?'rock_smallA':'plant_bushSmall';
         const tintScale=kind==='plant_bushSmall'?1.35:kind==='rock_tallB'?.81:1;
         if(desertClearance(x+side,rz,road,home)>3.5)
-          out.push(modelPose(kind,x+side,rz,(1.00+r()*1.80)*tintScale,r,{y:desertHeightAt(x+side,rz,road,home)-.075}));
+          out.push(modelPose(kind,x+side,rz,(1.00+r()*1.80)*tintScale,r,{y:height(x+side,rz)-.032}));
       }
       if(n>0&&r()>(mobile?.71:.55)){
         const side=z>road.z?2.1:-2.1;
         const dz=z+side,dx=x-2.6;
         if(desertClearance(dx,dz,road,home)>4.5)
-          out.push(modelPose('sand',dx,dz,1.38+r()*2.4,r,{y:desertHeightAt(dx,dz,road,home)-.012}));
+          out.push(modelPose('sand',dx,dz,1.38+r()*2.4,r,{y:height(dx,dz)-.025}));
       }
+    }
+  }
+  // Small oaks and thin trees read as sheltered groves, not a planted grid.
+  // Keep big silhouettes far beyond the roadside plant and road clearances.
+  for(let i=0;i<(mobile?9:14);i++){
+    const cx=lerp(minX,maxX,(i+.35)/(mobile?9:14));
+    const side=i%2?1:-1,cz=road.z+side*(30+10*r());
+    for(let j=0;j<(mobile?2:3);j++){
+      const x=cx+(r()-.5)*9,z=cz+(r()-.5)*7;
+      if(desertClearance(x,z,road,home)<9)continue;
+      const tree=r()>.52?'tree_thin':'tree_oak';
+      out.push(modelPose(tree,x,z,1.45+r()*1.5,r,{y:height(x,z)-.10}));
     }
   }
   return out;
@@ -249,50 +271,27 @@ function sandTexture(THREE){
   map.needsUpdate=true;
   return map;
 }
-export function sandRoadSurface(x,z,width=8,length=10){
-  const cross=x/width;
-  const rut=Math.min(...[-.34,-.13,.13,.34].map(c=>Math.abs(cross-c)));
-  const tire=1-cubic(clamp01(rut/.095));
-  // Tile ends and the center line stay flush; no seams under chassis/wheels.
-  const join=Math.sin(Math.PI*clamp01(.5+z/length))**2;
-  const middle=cubic(clamp01(Math.abs(x)/.65))*cubic(clamp01((width*.5-Math.abs(x))/.55));
-  const relief=join*middle*(.025+.015*Math.sin(z*2.8+x*1.8)-.015*tire);
-  return {y:.011+relief,track:tire,tint:.58+.26*(1-tire)+.10*Math.sin(x*1.5+z*.72)};
-}
-export function createSandyRoadModel(THREE,plan,{mobile=false}={}){
-  if(!plan)return null;
-  const {width,length}=plan,cols=mobile?16:24,rows=mobile?7:12;
-  const geometry=new THREE.BufferGeometry(),p=[],uv=[],indices=[],colors=[];
-  const light=new THREE.Color(0xfff3df),dark=new THREE.Color(0xe5d2bb),color=new THREE.Color();
-  for(let iz=0;iz<=rows;iz++)for(let ix=0;ix<=cols;ix++){
-    const x=(ix/cols-.5)*width,z=(iz/rows-.5)*length;
-    const point=sandRoadSurface(x,z,width,length);
-    p.push(x,point.y,z);uv.push(ix/cols,iz/rows);
-    const tint=lerp(.67-.27*point.track,point.tint,Math.sin(Math.PI*iz/rows)**2);
-    color.copy(dark).lerp(light,clamp01(tint));colors.push(color.r,color.g,color.b);
-    if(iz<rows&&ix<cols){
-      const i=iz*(cols+1)+ix,j=i+cols+1;
-      indices.push(i,j,i+1,i+1,j,j+1);
-    }
+export function createDesertHeightfield(bounds,road,home,{mobile=false}={}){
+  const size=mobile?6.6:4.4,pad=30;
+  const minX=bounds.minX-pad,minZ=bounds.minZ-pad,maxX=bounds.maxX+pad,maxZ=bounds.maxZ+pad;
+  const nx=Math.ceil((maxX-minX)/size),nz=Math.ceil((maxZ-minZ)/size),stride=nx+1;
+  const dx=(maxX-minX)/nx,dz=(maxZ-minZ)/nz,heights=new Float32Array(stride*(nz+1));
+  const edgeHeight=-.180;
+  for(let iz=0;iz<=nz;iz++)for(let ix=0;ix<=nx;ix++){
+    const near=cubic(clamp01(Math.min(ix,iz,nx-ix,nz-iz)/3));
+    heights[iz*stride+ix]=lerp(edgeHeight,desertHeightAt(minX+dx*ix,minZ+dz*iz,road,home),near);
   }
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
-  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  geometry.setIndex(indices);geometry.computeVertexNormals();
-  // Low-resolution CC0 photogrammetry albedo with the ruts baked into
-  // one local tile: one texture lookup, no normal/displacement pass on phones.
-  const fallback=sandTexture(THREE);
-  const material=new THREE.MeshStandardMaterial({map:fallback,vertexColors:true,roughness:1,flatShading:true});
-  if(typeof document!=='undefined')new THREE.TextureLoader().load(SCENERY_ASSET_BASE+'gravelly-sand.jpg?v=1',texture=>{
-    texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=mobile?2:4;
-    texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
-    material.map=texture;material.needsUpdate=true;
-    fallback.dispose();
-  },undefined,()=>{});
-  const scene=new THREE.Group(),mesh=new THREE.Mesh(geometry,material);
-  mesh.name='Compacted sand and shallow tire ruts';mesh.receiveShadow=true;
-  scene.name='Red Mesa sandy road tile';scene.add(mesh);
-  return {scene,animations:[]};
+  function heightAt(x,z){
+    if(x<minX||x>maxX||z<minZ||z>maxZ)return edgeHeight;
+    const rx=(x-minX)/dx,rz=(z-minZ)/dz;
+    const ix=Math.min(Math.floor(rx),nx-1),iz=Math.min(Math.floor(rz),nz-1);
+    const u=rx-ix,v=rz-iz,i=iz*stride+ix;
+    const a=heights[i],b=heights[i+1],c=heights[i+stride],d=heights[i+stride+1];
+    if((ix+iz)%2===0)return u+v<=1?a+(b-a)*u+(c-a)*v:d+(c-d)*(1-u)+(b-d)*(1-v);
+    return u<=v?a+(c-a)*v+(d-c)*u:a+(b-a)*u+(d-b)*v;
+  }
+  return {minX,minZ,maxX,maxZ,nx,nz,dx,dz,heights,edgeHeight,heightAt,
+    walkHeightAt:(x,z)=>heightAt(x,z)*cubic(clamp01((desertClearance(x,z,road,home)-1.4)/4.8))};
 }
 
 function addSandyShoulders(THREE,root,road,map,home,mobile){
@@ -328,31 +327,35 @@ function addSandyShoulders(THREE,root,road,map,home,mobile){
 }
 
 export function addDesertSurface({THREE,root,center,bounds,road,home,mobile=false}){
-  if(!root)return;
-  const map=sandTexture(THREE);
-  const base=new THREE.PlaneGeometry(1800,1800);
-  base.rotateX(-Math.PI/2);
-  const repeat=base.attributes.uv;
-  for(let n=0;n<repeat.count;n++)repeat.setXY(n,(base.attributes.position.getX(n)+center.x)/6.7,(base.attributes.position.getZ(n)+center.z)/6.7);
-  const ground=new THREE.Mesh(base,new THREE.MeshStandardMaterial({map,color:0xc39a6c,roughness:1,flatShading:true}));
-  ground.name='Continuous sand horizon';ground.position.set(center.x,-.181,center.z);
-  ground.receiveShadow=true;root.add(ground);
-  if(!road)return;
-  addSandyShoulders(THREE,root,road,map,home,mobile);
-  const size=mobile?7.2:4.6,pad=30;
-  const x0=bounds.minX-pad,z0=bounds.minZ-pad,xSpan=bounds.maxX-bounds.minX+pad*2,zSpan=bounds.maxZ-bounds.minZ+pad*2;
-  const nx=Math.ceil(xSpan/size),nz=Math.ceil(zSpan/size);
+  if(!root||!road)return null;
+  const fieldMesh=createDesertHeightfield(bounds,road,home,{mobile});
+  const {minX,minZ,maxX,maxZ,nx,nz,dx,dz,heights,edgeHeight}=fieldMesh;
+  const fallback=sandTexture(THREE);
+  const surfaceMat=new THREE.MeshStandardMaterial({map:fallback,vertexColors:true,roughness:1,flatShading:true});
+  const horizonMat=new THREE.MeshStandardMaterial({map:fallback,color:0xc39a6c,roughness:1,flatShading:true});
+  // Optional licensed sand texture belongs exclusively to the off-road surfaces.
+  if(typeof document!=='undefined')new THREE.TextureLoader().load(SCENERY_ASSET_BASE+'gravelly-sand.jpg?v=terrain2',texture=>{
+    texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=mobile?2:4;
+    texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+    surfaceMat.map=horizonMat.map=texture;surfaceMat.needsUpdate=horizonMat.needsUpdate=true;
+  },undefined,()=>{});
+  const horizon=new THREE.Group();horizon.name='Continuous sand horizon';
+  const edge=900,x0=center.x-edge,z0=center.z-edge,x1=center.x+edge,z1=center.z+edge;
+  for(const [ax,az,bx,bz] of [[x0,z0,x1,minZ],[x0,maxZ,x1,z1],[x0,minZ,minX,maxZ],[maxX,minZ,x1,maxZ]]){
+    const g=new THREE.PlaneGeometry(bx-ax,bz-az);g.rotateX(-Math.PI/2);g.translate((ax+bx)*.5,edgeHeight,(az+bz)*.5);
+    for(let n=0;n<g.attributes.uv.count;n++)g.attributes.uv.setXY(n,g.attributes.position.getX(n)/6.7,g.attributes.position.getZ(n)/6.7);
+    const mesh=new THREE.Mesh(g,horizonMat);mesh.receiveShadow=true;horizon.add(mesh);
+  }
+  root.add(horizon);
+  addSandyShoulders(THREE,root,road,fallback,home,mobile);
   const colors=[],indices=[],positions=[],uv=[];
-  const light=new THREE.Color(0xe1b77d),dark=new THREE.Color(0xb4835d),edgeColor=new THREE.Color(0xc39a6c),color=new THREE.Color();
+  const light=new THREE.Color(0xe8bd86),dark=new THREE.Color(0x946945),edgeColor=new THREE.Color(0xc39a6c),color=new THREE.Color();
   for(let iz=0;iz<=nz;iz++){
     for(let ix=0;ix<=nx;ix++){
-      const n=iz*(nx+1)+ix;
-      const x=x0+xSpan*ix/nx+(ix&&ix<nx?Math.sin(n*12.9898)*size*.22:0);
-      const z=z0+zSpan*iz/nz+(iz&&iz<nz?Math.sin(n*4.413)*size*.20:0);
+      const n=iz*(nx+1)+ix,x=minX+dx*ix,z=minZ+dz*iz,y=heights[n];
       const edge=cubic(clamp01(Math.min(ix,iz,nx-ix,nz-iz)/3));
-      const y=lerp(-.178,desertHeightAt(x,z,road,home),edge);
       positions.push(x,y,z);uv.push(x/6.7,z/6.7);
-      color.copy(dark).lerp(light,clamp01(.15+field(x,z)*.84)).lerp(edgeColor,1-edge);
+      color.copy(dark).lerp(light,clamp01(.27+field(x,z)*.46+y*.22)).lerp(edgeColor,1-edge);
       colors.push(color.r,color.g,color.b);
       if(iz<nz&&ix<nx){
         const j=n+nx+1;
@@ -366,6 +369,7 @@ export function addDesertSurface({THREE,root,center,bounds,road,home,mobile=fals
   surface.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   surface.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   surface.setIndex(indices);surface.computeVertexNormals();
-  const sand=new THREE.Mesh(surface,new THREE.MeshStandardMaterial({map,vertexColors:true,roughness:1,flatShading:true}));
+  const sand=new THREE.Mesh(surface,surfaceMat);
   sand.receiveShadow=true;sand.name='Low sandy ridges around the station';root.add(sand);
+  return fieldMesh;
 }

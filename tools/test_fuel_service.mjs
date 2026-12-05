@@ -84,3 +84,33 @@ test('random driver selection is stored with the sale and avoids immediate repea
   sale.phase='idle';tickCustomerFuel(sale,12,()=>.5);
   assert.notEqual(sale.driverIndex,snap.driverIndex);
 });
+
+
+test('replicated fuel dialogue gives real litres and does not replay after an old snapshot',async()=>{
+  const {startFuelConversation,freshFuelConversation,fuelConversationLines}=await import('../son-cikis/fuel-service.mjs');
+  const s=customerFuelSale(); s.id=5;s.phase='waiting';s.request=13;
+  assert.equal(startFuelConversation(s,'order','home1'),true);
+  const seq=s.dialogue.id;
+  assert.equal(startFuelConversation(s,'order','home1'),false);
+  assert.deepEqual(fuelConversationLines(s.dialogue.kind,s.request,'f','m'),[
+    {key:'fuel_hello',voice:'f',name:'Pompacı'},
+    {key:'fuel_request',voice:'m',name:'Sürücü',litres:13},
+    {key:'fuel_confirm',voice:'f',name:'Pompacı'}
+  ]);
+  assert.equal(freshFuelConversation(JSON.parse(JSON.stringify(s.dialogue))),true);
+  for(let frame=0;frame<20;frame++)tickCustomerFuel(s,.05);
+  assert.equal(freshFuelConversation(s.dialogue),false);
+  assert.equal(startFuelConversation(s,'order','home1'),false);
+  assert.equal(s.dialogue.id,seq);
+  assert.equal(startFuelConversation(s,'thanks','home1'),true);
+  assert.notEqual(s.dialogue.id,seq);
+  assert.deepEqual(fuelConversationLines('thanks',13,'m','f').map(({key,voice})=>[key,voice]),[
+    ['fuel_done','m'],['fuel_thanks','f']
+  ]);
+  for(let n=8;n<=16;n++)
+    assert.deepEqual(fuelConversationLines('manual-order',n,'m','f'),[
+      {key:'fuel_request',voice:'f',name:'Sürücü',litres:n}
+    ]);
+  assert.deepEqual(fuelConversationLines('manual-order',7,'m','f'),[]);
+  assert.equal(freshFuelConversation({kind:'thanks',id:'untrusted-id',elapsed:0}),false);
+});

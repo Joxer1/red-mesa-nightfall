@@ -160,3 +160,20 @@ test('leaving while microphone permission is pending immediately stops any late 
   const track={stop(){stopped=true;}};resolve({getAudioTracks:()=>[track],getTracks:()=>[track]});
   await permission;assert.equal(stopped,true);
 });
+
+test('Turkish NPC requests expose only fixed intents and target IDs', async()=>{
+  const {classifyNpcPhrase,npcTalkRequest,npcReactionFrame}=await import('../son-cikis/assets/station-scenery/npc-interact.mjs');
+  assert.equal(classifyNpcPhrase('Selam, nasılsın?'),'greet');
+  assert.equal(classifyNpcPhrase('TEŞEKKÜRLER!'),'thanks');
+  assert.equal(classifyNpcPhrase('Kolay gelsin, iyi çalışmalar.'),'pleasant');
+  assert.equal(classifyNpcPhrase('Lütfen acele et.'),'rude');
+  assert.equal(classifyNpcPhrase('Selam ama biraz çabuk ol.'),'rude');
+  assert.equal(classifyNpcPhrase('Bu benim özel, paylaşılmayan cümlem.'),null);
+  assert.deepEqual(npcTalkRequest('fuel-driver:14','thanks'),{target:'fuel-driver:14',intent:'thanks'});
+  assert.equal(npcTalkRequest('other-player','greet'),null);
+  assert.equal(npcTalkRequest('shop:customer-1','__proto__'),null);
+  assert.equal(npcTalkRequest('cashier','Bu benim metnim.'),null);
+  assert.notEqual(npcReactionFrame('annoyed',625).yaw,0);
+  assert.notEqual(npcReactionFrame('happy',625).pitch,0);
+  assert.ok(Math.abs(npcReactionFrame('happy',1450).pitch)<1e-9);
+});
