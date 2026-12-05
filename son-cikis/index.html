@@ -5690,15 +5690,15 @@ function createRemoteFootwear(remote){
   const bounds=new THREE.Box3().setFromObject(remote.avatar);
   const height=Math.max(1,bounds.getSize(new THREE.Vector3()).y);
   const unit=THREE.MathUtils.clamp(height/1.72,0.78,1.18);
-  // Narrow separate shoes prevent the two feet from merging into one slab.
+  // Slim shoe proportions with a rounded sole outline; no separate block heel
+  // or rectangular welt underneath the shoe.
   const width=0.096*unit,length=0.245*unit,heightShoe=0.112*unit;
-  const soleHeight=0.016*unit;
-  const material=(color)=>new THREE.MeshStandardMaterial({
+  const soleHeight=0.012*unit;
+  const material=color=>new THREE.MeshStandardMaterial({
     color,roughness:0.94,metalness:0,flatShading:true
   });
   const materials={
     sole:material(0x171513),
-    welt:material(0x806044),
     upper:material(0x493326),
     toe:material(0x60432f),
     tongue:material(0x3b2a20),
@@ -5717,16 +5717,31 @@ function createRemoteFootwear(remote){
     if(!foot)continue;
     const shoe=new THREE.Group();
     shoe.name='RED MESA fitted low-poly work shoe '+key;
-    // Heel is behind the ankle; rounded toe projects forward along foot heading.
-    const sole=box('New shoe rubber sole',
-      new THREE.Vector3(width*1.04,soleHeight,length*1.02),materials.sole);
-    sole.position.set(0,soleHeight*0.50,length*0.13);
-    const heel=box('New shoe heel',
-      new THREE.Vector3(width*0.78,soleHeight*0.82,length*0.19),materials.sole);
-    heel.position.set(0,soleHeight*0.45,-length*0.22);
-    const welt=box('New shoe welt',
-      new THREE.Vector3(width*1.08,soleHeight*0.30,length*0.96),materials.welt);
-    welt.position.set(0,soleHeight*1.08,length*0.13);
+
+    // One continuous sole with a tapered heel and rounded toe. This replaces
+    // the old box sole, separate cube heel and square brown welt.
+    const outline=new THREE.Shape();
+    outline.moveTo(-width*0.36,-length*0.50);
+    outline.lineTo(width*0.36,-length*0.50);
+    outline.quadraticCurveTo(width*0.49,-length*0.48,width*0.49,-length*0.30);
+    outline.lineTo(width*0.47,length*0.20);
+    outline.quadraticCurveTo(width*0.45,length*0.42,width*0.20,length*0.48);
+    outline.quadraticCurveTo(0,length*0.53,-width*0.20,length*0.48);
+    outline.quadraticCurveTo(-width*0.45,length*0.42,-width*0.47,length*0.20);
+    outline.lineTo(-width*0.49,-length*0.30);
+    outline.quadraticCurveTo(-width*0.49,-length*0.48,-width*0.36,-length*0.50);
+    outline.closePath();
+    const soleGeometry=new THREE.ExtrudeGeometry(outline,{
+      depth:soleHeight,steps:1,bevelEnabled:false,curveSegments:3
+    });
+    soleGeometry.rotateX(Math.PI/2);
+    soleGeometry.translate(0,soleHeight,0);
+    const sole=new THREE.Mesh(soleGeometry,materials.sole);
+    sole.name='Single rounded rubber shoe sole';
+    sole.castShadow=true;sole.receiveShadow=true;
+    shoe.add(sole);
+
+    // Leather upper follows the foot, with a rounded front cap and tongue.
     const upper=oval('New shoe leather upper',
       new THREE.Vector3(width*0.47,heightShoe*0.30,length*0.47),materials.upper);
     upper.position.set(0,soleHeight+heightShoe*0.28,length*0.19);
@@ -5743,7 +5758,7 @@ function createRemoteFootwear(remote){
       lace.position.set(0,soleHeight+heightShoe*(0.31+i*0.095),length*0.045);
       laces.push(lace);
     }
-    for(const part of [sole,heel,welt,upper,toe,tongue,...laces])shoe.add(part);
+    for(const part of [upper,toe,tongue,...laces])shoe.add(part);
     shoe.userData.followBone=foot;
     shoe.userData.groundClearance=0.012;
     remote.group.add(shoe);
