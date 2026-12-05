@@ -2465,6 +2465,7 @@ function clearStaffCourier(){
   }
   worldMapRoot.remove(courier);
   staffDeliveryState.courier=null;
+  staffDeliveryState.sharedCourierAnimation=null;
   staffDeliveryState.courierGltf=null;
   staffDeliveryState.courierRig=null;
   staffDeliveryState.parcel=null;
@@ -4895,10 +4896,16 @@ function applySharedWorldState(world){
       state.total=Number(delivery.total)||state.total;
     }
     if(state.courier){
-      if(delivery.phase==='courier_loading')setStaffCourierAnimation('idle');
-      else if(delivery.phase==='courier_to_bay')setStaffCourierAnimation('carry-walk');
-      else if(delivery.phase==='courier_placing')setStaffCourierAnimation('carry');
-      else if(delivery.phase==='courier_returning')setStaffCourierAnimation('walk');
+      let desiredAnimation=null;
+      if(delivery.phase==='courier_loading')desiredAnimation=delivery.loadingGrabbed?'carry':'idle';
+      else if(delivery.phase==='courier_to_bay')desiredAnimation='carry-walk';
+      else if(delivery.phase==='courier_placing')desiredAnimation='carry';
+      else if(delivery.phase==='courier_pause')desiredAnimation='idle';
+      else if(delivery.phase==='courier_returning')desiredAnimation='walk';
+      if(desiredAnimation && state.sharedCourierAnimation!==desiredAnimation){
+        setStaffCourierAnimation(desiredAnimation);
+        state.sharedCourierAnimation=desiredAnimation;
+      }
     }
     if(state.parcel && delivery.parcelPosition)
       state.parcel.position.set(delivery.parcelPosition.x,delivery.parcelPosition.y,delivery.parcelPosition.z);
@@ -4910,11 +4917,8 @@ function applySharedWorldState(world){
       finalizeStaffStockProducts();
     }
   }
-  if(staffRoomMonitor){
-    staffRoomMonitor.lastSignature='';
-    updateStaffStockMonitor(true);
-  }
-  if(checkoutTerminal3D)updateCheckoutTerminal(true);
+  if(staffRoomMonitor)updateStaffStockMonitor();
+  if(checkoutTerminal3D)updateCheckoutTerminal();
   updateShiftHud();
 }
 
