@@ -1,11 +1,11 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=flashlight-reaction1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=road-rage1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=2';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=road-accessories1';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump} from './fuel-service.mjs?v=fuel-driver-choice1';
-import {createFuelCustomerCar,fuelWindowInteraction} from './fuel-customer-car.mjs?v=flashlight-reaction1';
+import {createFuelCustomerCar,fuelWindowInteraction} from './fuel-customer-car.mjs?v=road-rage1';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
@@ -70,7 +70,6 @@ function dressApproach(root, models, highway, collisionBoxes) {
   for (const side of [-1,1]) {
     const start = side<0 ? lastX+length/2 : west;
     const shoulderZ=z+side*(width/2+.8);
-    put('box',(start+east)/2,-.085,shoulderZ,east-start,.12,1.6,0x80644b);
     for (let x=start+5;x<east-1;x+=10) {
       put('box',x,.38,shoulderZ,.11,.91,.13,0xc1ac8b);
       put('box',x+.064,.68,shoulderZ,.025,.15,.095,0xffb462);
@@ -378,6 +377,58 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   const headlights = new THREE.SpotLight(0xffe5ac,110,38,.4,.65,1.25);
   headlights.position.set(0,.8,2.2);
   headlights.target.position.set(0,.02,22);
+  // Both physical headlamps glow; one shadowless projected beam is enough
+  // to illuminate the drive without increasing the mobile light count twice.
+  const playerLamp=new THREE.SpotLight(0xffe6b5,0,29,.49,.68,1.32);
+  playerLamp.name='Player car projected headlights';
+  playerLamp.position.set(0,.72,2.31);
+  const lampMat=new THREE.MeshStandardMaterial({
+    color:0xffecbc,emissive:0xffe2a2,emissiveIntensity:0,roughness:.34,metalness:0
+  });
+  const lampGeo=new THREE.BoxGeometry(.47,.09,.017);
+  const authoredLamps=Boolean(models.get('passenger-car'));
+  const lamps=[-.62,.62].map(x=>{
+    const part=new THREE.Mesh(lampGeo,lampMat);
+    part.name='Player car emissive headlight';
+    part.position.set(x,authoredLamps?.69:.72,authoredLamps?2.328:2.235);
+    part.visible=false;owner.add(part);return part;
+  });
+  let previousBeam=-1,lastPlayerHonk=0;
+  function setPlayerBeam(mode){
+    if(mode===previousBeam)return;
+    previousBeam=mode;
+    for(const lens of lamps)lens.visible=mode!==0;
+    if(!mode){owner.remove(playerLamp,playerLamp.target);return;}
+    const high=mode===2;
+    playerLamp.intensity=high?170:89;
+    playerLamp.distance=high?55:26;
+    playerLamp.angle=high?.29:.48;
+    playerLamp.target.position.set(0,high?.54:.03,high?36:11);
+    lampMat.emissiveIntensity=high?3.2:1.7;
+    if(playerLamp.parent!==owner)owner.add(playerLamp,playerLamp.target);
+  }
+  function updatePlayerHorn(event){
+    if(!event||event.id<=lastPlayerHonk)return;
+    lastPlayerHonk=event.id;
+    const context=trafficAudio(),listener=trafficListener();
+    if(!context||context.state!=='running')return;
+    const d=listener?Math.hypot(listener.x-event.x,listener.z-event.z):13;
+    if(d>62)return;
+    const t=context.currentTime,level=.12/(1+(d/12)**2);
+    // A short two-tone horn with distance falloff. Nodes release on sound end.
+    const gain=context.createGain();
+    gain.gain.setValueAtTime(.0001,t);
+    gain.gain.linearRampToValueAtTime(level,t+.022);
+    gain.gain.setValueAtTime(level*.84,t+.24);
+    gain.gain.exponentialRampToValueAtTime(.0001,t+.38);
+    gain.connect(context.destination);
+    const voices=[352,470].map(hz=>{
+      const osc=context.createOscillator();
+      osc.type='triangle';osc.frequency.value=hz;
+      osc.connect(gain);osc.start(t);osc.stop(t+.4);return osc;
+    });
+    voices.at(-1).onended=()=>{for(const osc of voices)osc.disconnect();gain.disconnect();};
+  }
   const customerCar=createFuelCustomerCar(THREE,{getCharacters:getFuelCharacters}),visitor=customerCar.root;
   root.add(owner,visitor);
   positionOnRoute(owner,drive,1);
@@ -420,6 +471,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     const pose=redCar.render(dt,guest);
     owner.position.set(pose.x,0,pose.z);
     owner.rotation.y=pose.yaw;
+    setPlayerBeam(pose.headlights);
+    updatePlayerHorn(redCar.horn);
     Object.assign(ownerBlock,{x:pose.x,z:pose.z,...redCarExtent(pose.yaw)});
     // Use the exact host position so a just-received guest fill cannot hook
     // the hose to the car's last interpolated driving position.
@@ -684,7 +737,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     else positionOnRoute(visitor,stop.inbound,sale.phase==='arriving'?sale.time/8:1);
   }
   function tick(dt,actors){
-    traffic.tick(dt,actors);
+    traffic.tick(dt,actors,redCar.ready&&redCar.pose.headlights===2?redCar.pose:null);
     const originPhase=sale.phase, waiting=originPhase==='idle'?traffic.waiting():null;
     // Let the arriving car use an open pump immediately. When there is an
     // active sale, the trailing customer stays safely clear of the lanes.

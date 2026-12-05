@@ -107,3 +107,56 @@ test('transport verifies the signed request and its acknowledgement on one chann
     assert.equal(received[0].to,b.code);
   }finally{left.destroy();right.destroy();}
 });
+
+test('room chat normalizes and bounds text with per-sender throttling',async()=>{
+  const {roomChatText,createRoomChatThrottle,ROOM_CHAT_LIMIT}=await import('../son-cikis/assets/station-scenery/room-chat.mjs');
+  assert.equal(roomChatText(' <b>selam</b>\u202e\u0000 '),'<b>selam</b>');
+  assert.equal([...roomChatText('📻'.repeat(400))].length,ROOM_CHAT_LIMIT);
+  assert.equal(roomChatText({text:'x'}),'');
+  let now=100;const t=createRoomChatThrottle(()=>now);
+  assert.equal(t.allows('a'),true);assert.equal(t.allows('a'),false);
+  assert.equal(t.allows('b'),true);
+  now+=750;assert.equal(t.allows('a'),true);t.remove('a');assert.equal(t.allows('a'),true);
+});
+
+test('voice is receive-only by default, verifies roster and stops capture on reset',async()=>{
+  const {createRoomVoice}=await import('../son-cikis/assets/station-scenery/room-chat.mjs');
+  const {EventEmitter}=await import('node:events');
+  class Media extends EventEmitter{
+    constructor(id,metadata){super();this.peer=id;this.metadata=metadata;this.closed=false;this.open=false;}
+    answer(...args){this.open=true;this.answerArgs=args;}
+    close(){if(this.closed)return;this.closed=true;this.emit('close');}
+  }
+  const peer=new EventEmitter();peer.id='me';const calls=[];
+  peer.call=(id,stream,{metadata})=>{const call=new Media(id,metadata);calls.push(call);return call;};
+  const track={stopCount:0,stop(){this.stopCount++;}},stream={getTracks:()=>[track],getAudioTracks:()=>[track]};
+  let captured=0;const events=[],timers=new Map();let serial=0;
+  const voice=createRoomVoice({getMic:async()=>{captured++;return stream;},onAudio:(...a)=>events.push(a),
+    schedule(fn){timers.set(++serial,fn);return serial;},cancel(id){timers.delete(id);}});
+  voice.bind(peer,'123ABC');voice.roster(['me','friend']);
+  assert.equal(captured,0);assert.equal(calls.length,0);
+  const incoming=(id,room='123ABC',session='s1')=>new Media(id,{feature:'red-mesa-room-voice-v1',room,session});
+  const stranger=incoming('stranger');peer.emit('call',stranger);
+  assert.equal(stranger.answerArgs,undefined);
+  const otherRoom=incoming('friend','999ABC');peer.emit('call',otherRoom);assert.ok(otherRoom.closed);
+  const ally=incoming('friend');peer.emit('call',ally);
+  assert.deepEqual(ally.answerArgs,[]);ally.emit('stream',stream);
+  assert.deepEqual(events,[['friend',stream]]);
+  const newer=incoming('friend','123ABC','s2');peer.emit('call',newer);
+  assert.ok(ally.closed);voice.closeIncoming('friend','s1');assert.equal(newer.closed,false);
+  voice.closeIncoming('friend','s2');assert.ok(newer.closed);
+  await voice.toggleMic();
+  assert.equal(captured,1);assert.deepEqual(calls.map(c=>c.peer),['friend']);
+  voice.reset();
+  assert.ok(stranger.closed&&calls[0].closed);assert.equal(track.stopCount,1);assert.equal(timers.size,0);
+});
+test('leaving while microphone permission is pending immediately stops any late stream',async()=>{
+  const {createRoomVoice}=await import('../son-cikis/assets/station-scenery/room-chat.mjs');
+  let resolve,stopped=false;
+  const micPermission=new Promise(r=>{resolve=r;});
+  const voice=createRoomVoice({getMic:()=>micPermission});
+  voice.bind({id:'self',on(){}},'A12345');
+  const permission=voice.toggleMic();voice.reset();
+  const track={stop(){stopped=true;}};resolve({getAudioTracks:()=>[track],getTracks:()=>[track]});
+  await permission;assert.equal(stopped,true);
+});

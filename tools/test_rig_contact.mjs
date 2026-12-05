@@ -33,3 +33,35 @@ test('world contact target replicates and wrist poses are rebuilt between animat
   assert.match(source,/restoreRemoteMixerPose\(remote\);\s*resetContactRoot\(remote\);/);
   assert.match(source,/restoreActorContact\(marketOfficer\);\s*(?:restoreActorContact\(shiftState\.customer\);\s*)?for\(const entry of animatedMixers\)entry\.mixer\.update\(delta\);\s*applyThiefContactRigs\(now\);/);
 });
+
+test('door handles are grasped before the hinge moves and held until it stops',async()=>{
+  const {manualDoorFrame,MANUAL_DOOR_MS}=await import('../son-cikis/rig-contact.mjs');
+  const now=1234,opening={at:now,open:true},closing={at:now,open:false};
+  for(const kind of ['home','staff']){
+    const span=MANUAL_DOOR_MS[kind];
+    const before=manualDoorFrame(kind,now+span*.17,opening);
+    assert.equal(before.progress,0);
+    assert.ok(before.hand>.80);
+    for(const t of [.23,.48,.61,.76]){
+      const frame=manualDoorFrame(kind,now+t*span,opening);
+      assert.equal(frame.hand,1);
+      assert.ok(frame.progress>0&&frame.progress<1);
+      assert.ok(Math.abs(frame.progress+manualDoorFrame(kind,now+t*span,closing).progress-1)<1e-10);
+    }
+    const last=manualDoorFrame(kind,now+span,opening);
+    assert.equal(last.progress,1);assert.equal(last.hand,0);
+  }
+  const garage=manualDoorFrame('garage',now+MANUAL_DOOR_MS.garage*.9,opening);
+  assert.equal(garage.hand,0);assert.equal(garage.progress,1);
+});
+
+test('host door snapshots cannot override the actor during an active motion',async()=>{
+  const {readManualDoorMoves,manualDoorFrame}=await import('../son-cikis/rig-contact.mjs');
+  const move={id:7,actor:'Guest',open:true,side:-1,elapsed:400};
+  const first=readManualDoorMoves({home:move},null,850);
+  assert.equal(first.home.at,450);
+  const next=readManualDoorMoves({home:{...move,actor:'Other',open:false,elapsed:100}},first,975);
+  assert.deepEqual(next,first);
+  assert.ok(manualDoorFrame('home',975,next.home).progress>manualDoorFrame('home',850,first.home).progress);
+  assert.deepEqual(readManualDoorMoves({home:{...move,id:-2},garage:{...move,elapsed:9000}},null,1000),{});
+});

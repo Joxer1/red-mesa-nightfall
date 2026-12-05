@@ -120,3 +120,42 @@ test('smoothed local camera inputs do not turn the vehicle and reset for each ri
   look.reset();
   assert.deepEqual(look.step(1),{yaw:0,pitch:0});
 });
+
+test('the driver owns the replicated headlight cycle and the lamps turn off on exit',()=>{
+  const car=createRedCar(start),guest=createRedCar(start);
+  assert.equal(car.accessory('driver','headlights',0),false);
+  car.activate();car.enter('driver',start);car.enter('rider',start);
+  assert.equal(car.accessory('rider','headlights',30),false);
+  assert.equal(car.accessory('driver','headlights',100),true);
+  assert.equal(car.pose.headlights,1);
+  assert.equal(car.accessory('driver','headlights',120),false);
+  assert.equal(car.accessory('driver','headlights',260),true);
+  const packet=car.snapshot();guest.sync(packet);guest.render(.1,true);
+  assert.equal(guest.shown.headlights,2);
+  assert.equal(car.accessory('driver','headlights',420),true);
+  assert.equal(car.pose.headlights,0);
+  assert.equal(car.accessory('driver','headlights',580),true);
+  car.remove('driver');
+  assert.equal(car.pose.headlights,0);
+  guest.sync({...packet,headlights:999});
+  assert.equal(guest.pose.headlights,0);
+  guest.sync({...packet,headlights:undefined});
+  assert.equal(guest.pose.headlights,0);
+});
+test('horn events are spatial, short lived, increasing and driver-authorized',()=>{
+  const car=createRedCar(start),guest=createRedCar(start);
+  car.activate();car.enter('driver',start);car.enter('rider',start);
+  assert.equal(car.accessory('rider','horn',100),false);
+  assert.equal(car.accessory('driver','beep',100),false);
+  assert.equal(car.accessory('driver','horn',NaN),false);
+  assert.equal(car.accessory('driver','horn',100),true);
+  assert.equal(car.accessory('driver','horn',475),false);
+  assert.deepEqual(car.snapshot().horn,{id:1,x:start.x,z:start.z});
+  guest.sync(car.snapshot());assert.deepEqual(guest.horn,{id:1,x:start.x,z:start.z});
+  car.step(0,651,bounds,[]);
+  assert.equal(car.snapshot().horn,null);
+  assert.equal(car.accessory('driver','horn',760),true);
+  assert.equal(car.snapshot().horn.id,2);
+  car.clear();
+  assert.equal(car.snapshot().horn,null);
+});

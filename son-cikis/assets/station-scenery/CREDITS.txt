@@ -12,3 +12,12 @@ Creator's archive: https://opengameart.org/content/car-kit
 
 The above model files are unmodified. The game recolors and instances the nature geometry
 at runtime to fit the desert palette. The colormap is local and retains the source path.
+
+Additional cactus, rock and dry shrub variants: Kenney Nature Kit 2.1 (CC0 1.0)
+https://kenney.nl/assets/nature-kit
+The archive was verified against SHA-256 published with the byte-for-byte mirror:
+https://github.com/WaviestSun/atelier-packs/releases/tag/packs-2
+
+gravelly-sand.jpg: derived from Gravelly Sand diffuse by Dario Barresi / Poly Haven (CC0 1.0).
+https://polyhaven.com/a/gravelly_sand
+Resampled and color-graded to 512×512; softened repeating tire paths baked into the same tile.
