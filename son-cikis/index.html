@@ -11729,7 +11729,7 @@ function applyRemoteHomePose(remote,frame){
 }
 function smoothRemotePlayers(delta) {
   const blend=1-Math.exp(-delta*14),now=performance.now();
-  let sharedHomeFixture=null;
+  let sharedHomeFixture=null,guestMealTaken=false,guestCupTaken=false;
   for(const remote of online.remotePlayers.values()){
     resetRemoteHomeRoot(remote);
     remote.group.visible=(forecourt?.redCar.seatOf(remote.id)??-1)<0;
@@ -11744,9 +11744,11 @@ function smoothRemotePlayers(delta) {
     const homeFrame=!busSeat&&!remote.seated?remoteHomeActivityFrame(remote.homeActivity,now):null;
     if((homeFrame?.key==='toilet'||homeFrame?.key==='wash')&&
         (!sharedHomeFixture||homeFrame.key==='toilet'))sharedHomeFixture=homeFrame;
+    if(homeFrame?.key==='eat'&&homeFrame.t>.19)guestMealTaken=true;
+    if(homeFrame?.key==='drink'&&homeFrame.t>.19&&homeFrame.t<.84)guestCupTaken=true;
     const usingToilet=homeFrame?.key==='toilet'&&homeFrame.seat>.35;
     const seatedVisual=remote.seated||Boolean(busSeat)||usingToilet;
-    remote.nameSprite.visible=!busSeat;
+    remote.nameSprite.visible=!busSeat&&!(homeFrame?.key==='sleep'&&homeFrame.lying>.75);
     if(busSeat){
       remote.group.position.copy(busSeat.floor);
       remote.group.rotation.y=busSeat.yaw;
@@ -11869,6 +11871,7 @@ function smoothRemotePlayers(delta) {
     remote.remoteLamp.intensity=remote.flashlightOn?2.2:0;
   }
   stationHome?.updateRemoteActivityEffects(sharedHomeFixture);
+  stationHome?.syncRemoteCounterProps(guestMealTaken,guestCupTaken);
 }
 // ---------------- END ONLINE MULTIPLAYER ----------------
 

@@ -733,6 +733,12 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       flowRing.rotation.z=f.flush*13;flowRing.scale.setScalar(1+.46*Math.sin(f.flush*Math.PI));
     }
   }
+  function syncRemoteCounterProps(eating,drinking){
+    for(const [key,hidden] of [['meal',eating],['cup',drinking]]){
+      const prop=furnishings.get(key);
+      if(prop&&prop!==hiddenHouseProp)prop.visible=!hidden;
+    }
+  }
   let remoteFixtures=false;
   function updateRemoteActivityEffects(f){
     if(busy){remoteFixtures=false;return;}
@@ -908,7 +914,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     return {x:save.x,y:save.y??0,z:save.z};
   }
   return {
-    tick,tickBus,prompt,use,checkpoint,isHomePosition,updateActivityVisual,updateRemoteActivityEffects,
+    tick,tickBus,prompt,use,checkpoint,isHomePosition,updateActivityVisual,updateRemoteActivityEffects,syncRemoteCounterProps,
     activityLocators,createRemoteActivityProp,
     readRemoteActivity:(packet,position)=>sanitizeHomeActivity(packet,position,stationPoints),
     snapshotActivity:()=>busy?{key:busy.key,seq:busy.seq,elapsed:busy.time}:null,
