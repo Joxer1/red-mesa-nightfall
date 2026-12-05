@@ -5092,9 +5092,10 @@ function applySharedWorldState(world){
       state.sharedDeliveredCount++;
     }
     state.delivered=hostDelivered;
-    if(delivery.dropPoint)
+    if(delivery.dropPoint){
+      if(!state.dropPoint)state.dropPoint=new THREE.Vector3();
       state.dropPoint.set(delivery.dropPoint.x,delivery.dropPoint.y,delivery.dropPoint.z);
-    else if(delivery.dropPoint===null)state.dropPoint=null;
+    }else if(delivery.dropPoint===null)state.dropPoint=null;
     if(state.truck && delivery.truckPosition){
       state.truck.position.set(delivery.truckPosition.x,delivery.truckPosition.y,delivery.truckPosition.z);
       if(delivery.truckRotation)state.truck.rotation.set(
