@@ -1,5 +1,5 @@
-import {normalizeHomeNeeds} from './station-home.mjs';
-import {makeStationLedger} from './station-ledger.mjs';
+import {normalizeHomeNeeds} from './station-home.mjs?v=walkin2';
+import {makeStationLedger} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {isStoreProduct,cashierStatus,SUPPLIER_IDS} from './store-economy.mjs';
 export const SHIFT_SAVE_KEY='red-mesa.shift-save.v1';
@@ -79,6 +79,7 @@ export function cleanShiftSave(raw){
           .filter(slot=>w.pumpWorkers?.[slot.id]===true).map(slot=>[slot.id,true]))}),
         ...(w.businessClosed===undefined?{}:{businessClosed:boolean(w.businessClosed)}),
         ...(w.houseNeeds===undefined?{}:{houseNeeds:normalizeHomeNeeds(w.houseNeeds)}),
+        ...(w.homeRevision===undefined?{}:{homeRevision:number(w.homeRevision,1,2,true)}),
         shelfLayout:{installed,available:number(l.available,0,80,true)},shelves,crates,
         supplier:Object.fromEntries(SUPPLIER_IDS.filter((key,i)=>i<3||w.supplier[key]!==undefined)
           .map(key=>[key,number(w.supplier[key],0,3,true)])),

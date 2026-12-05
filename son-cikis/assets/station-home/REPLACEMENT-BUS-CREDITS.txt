@@ -1,0 +1,5 @@
+Grab3D, "Minibus" (light GLB, Cozy Cars Kit), CC0 1.0 Universal
+Creator and preview: https://grab3d.com/models/vehicles/minibus/
+Original model: https://grab3d.com/dl/minibus/minibus-light.glb
+Publisher license: https://grab3d.com/dl/minibus/LICENSE.txt
+No geometry or texture was generated for Son Çıkış. The original GLB is included unchanged.

@@ -1,6 +1,7 @@
 // The host advances this ledger from active play time only. Guests render the
 // same snapshot; a pause, refresh or disconnect is never a billing timer.
-export const STATION_DAY_MS=180_000;
+export const STATION_DAY_MS=20*60_000;
+const LEGACY_DAY_MS=180_000;
 export const STATION_BILL_DAYS=30;
 export const STATION_ELECTRICITY=600;
 const MAX_CASH=1e12, MAX_DAY=1_000_001;
@@ -10,8 +11,9 @@ const wholeDay=value=>Number.isInteger(value)&&value>0?Math.min(MAX_DAY,value):1
 
 export function makeStationLedger(raw){
   const day=wholeDay(raw?.day);
-  const elapsed=raw?.elapsedMs;
-  const elapsedMs=Number.isFinite(elapsed)&&elapsed>=0&&elapsed<STATION_DAY_MS?elapsed:0;
+  const elapsed=raw?.elapsedMs,previousLength=raw?.cycleMs===STATION_DAY_MS?STATION_DAY_MS:LEGACY_DAY_MS;
+  const elapsedMs=Number.isFinite(elapsed)&&elapsed>=0&&elapsed<previousLength?
+    (previousLength===STATION_DAY_MS?elapsed:elapsed/previousLength*STATION_DAY_MS):0;
   const invoice=raw?.lastInvoice;
   let lastInvoice=null;
   if(invoice&&Number.isInteger(invoice.day)&&invoice.day>0&&
@@ -21,7 +23,7 @@ export function makeStationLedger(raw){
     const paid=Math.min(total,money(invoice.paid));
     lastInvoice={day:invoice.day,electricity,police,arrears,total,paid,remaining:money(total-paid)};
   }
-  return {day,elapsedMs,due:money(raw?.due),pendingPolice:money(raw?.pendingPolice),lastInvoice};
+  return {day,elapsedMs,cycleMs:STATION_DAY_MS,due:money(raw?.due),pendingPolice:money(raw?.pendingPolice),lastInvoice};
 }
 
 // Receipts count only the actual debit; insufficient funds remain in one
