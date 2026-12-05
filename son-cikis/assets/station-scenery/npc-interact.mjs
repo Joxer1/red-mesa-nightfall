@@ -39,7 +39,9 @@ const css=`
 #npc-talk-panel header{justify-content:space-between}#npc-talk-panel p{margin:.3rem 0}
 #npc-talk-panel button{margin:0;padding:5px 10px;min-height:34px;border:1px solid #9a7754;border-radius:5px;color:#f7e2bf;background:#352619;touch-action:manipulation;font:650 12px system-ui}
 #npc-talk-panel button[aria-pressed=true]{background:#7b4233}
-#npc-talk-panel input{flex:1;min-width:100px;color:#f7e2bf;background:#0d0c0a;border:1px solid #73614a;padding:6px 8px;border-radius:5px;font:inherit}
+#npc-talk-panel form input{flex:1;min-width:100px;color:#f7e2bf;background:#0d0c0a;border:1px solid #73614a;padding:6px 8px;border-radius:5px;font:inherit}
+#npc-talk-panel .npct-room-opt:not([hidden]){display:block;border:1px solid #9a7754;padding:5px 7px;margin:5px 0;border-radius:5px;font-size:.9em}
+#npc-talk-panel .npct-room-opt input{vertical-align:middle}
 #npc-talk-panel .npct-note{color:#d8c7a8;font-size:.9em}
 #npc-talk-panel .npct-status{min-height:1.45em}
 #npc-talk-reaction{z-index:11;position:fixed;transform:translate(-50%,-108%);padding:4px 8px;border-radius:6px;background:#261d13ef;color:#ffe6b7;border:1px solid #b18e63;max-width:min(58vw,350px);text-align:center;pointer-events:none;font:650 clamp(11px,1.6vw,15px)/1.25 system-ui}
@@ -54,7 +56,7 @@ export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{},can
   panel.id='npc-talk-panel';panel.hidden=true;panel.setAttribute('aria-label','Karakterle konuş');
   panel.innerHTML='<header><strong>Karakterle konuş</strong><button class="npct-close" type="button">Kapat</button></header><p class="npct-note">Düğmeye bir kez dokun, sonra konuş. Cümlen bitince mikrofon kapanır. Tarayıcın sesi tanımak için kendi hizmetine gönderebilir. Hazır sözler için yapay zekâ gerekmez. Kendi yapay zekân açıksa metin Ayarlar’da onayladığın sağlayıcıya gider.</p><label class="npct-room-opt" hidden><input type="checkbox"> Oda NPC sohbetine izin ver. Metin oda sahibi üzerinden NVIDIA’ya gider; mikrofon sesin gönderilmez. Kişisel bilgi yazma.</label><button class="npct-mic" type="button" aria-pressed="false">Mikrofonu aç</button><div class="npct-options"><button type="button" data-intent="greet">Selam</button><button type="button" data-intent="thanks">Teşekkür et</button><button type="button" data-intent="pleasant">Kolay gelsin</button><button type="button" data-intent="rude">Acele et</button></div><form><input type="text" maxlength="120" aria-label="Karaktere ne söylemek istersin?" placeholder="Veya yaz…" autocomplete="off"><button type="submit">Söyle</button></form><p class="npct-status" role="status"></p>';
   document.body.append(launch,panel);
-  const label=panel.querySelector('strong'),mic=panel.querySelector('.npct-mic'),status=panel.querySelector('.npct-status'),input=panel.querySelector('input');
+  const label=panel.querySelector('strong'),mic=panel.querySelector('.npct-mic'),status=panel.querySelector('.npct-status'),input=panel.querySelector('form input');
   const roomOpt=panel.querySelector('.npct-room-opt'),roomConsent=roomOpt.querySelector('input');
   roomConsent.onchange=()=>onRoomConsent(roomConsent.checked);
   let chosen=null,recognition=null,generation=0,limit=null,stopping=false,dialogue=null,draft='',submitted=false;

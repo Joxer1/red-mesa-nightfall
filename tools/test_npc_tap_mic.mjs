@@ -48,7 +48,7 @@ test('single mic tap waits after release, allows the browser to finalize after s
   assert.equal(second.stops,1);
   second.onend();
   assert.equal(mic.disabled,false);
-  assert.equal(panel.querySelector("input").value,"Bugün işler nasıl?");
+  assert.equal(panel.querySelector("form input").value,"Bugün işler nasıl?");
   mic.emit('click');
   const third=sessions[2];
   win.dispatchEvent(new Event('blur'));
