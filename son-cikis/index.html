@@ -5291,8 +5291,6 @@ function buildRemoteAvatar(remote,state){
       clipByName(activeCharacters?.get('yard-worker')?.animations||[],'carry');
     avatar.userData.sourceClips={walk:remote.walkClip,carry:remote.carryClip};
     const sharedRigClips=activeCharacters?.get('yard-worker')?.animations||[];
-    const clipByName=(clips,name)=>clips.find(clip=>clip.name.toLowerCase()===name)||
-      clips.find(clip=>clip.name.toLowerCase().includes(name));
     for(const name of ['idle','walk','run','wave']){
       const clip=clipByName(selectedClips,name);
       if(clip)remote.actions[name]=remote.mixer.clipAction(clip);
