@@ -5455,8 +5455,11 @@ function syncRemoteHeldItems(remote){
     const lens=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.012,10),
       new THREE.MeshStandardMaterial({color:0xffe6a5,emissive:0xffc95c,emissiveIntensity:1.2}));
     lens.rotation.x=-Math.PI/2;lens.position.z=-0.21;torch.add(lens);
-    torch.position.set(0,0,-0.04);
-    remote.bones.leftHand.add(torch);
+    // Parent the torch to the player root, then place it from the actual
+    // animated hand world position each frame. Hand-bone local axes differ
+    // between rigs and were making the flashlight float beside the wrist.
+    torch.rotation.set(0,0,0);
+    remote.group.add(torch);
     remote.flashlightVisual=torch;
   }else if(!showFlashlight && remote.flashlightVisual){
     disposeRemoteHeldItem(remote.flashlightVisual);
@@ -5942,6 +5945,35 @@ function sendOnlineState(now) {
   if(online.isHost)sendToAllGuests(message);
   else sendConnection(online.hostConnection,message);
 }
+function updateRemoteHeldPropTransforms(remote){
+  if(!remote?.avatar || !remote.group)return;
+  if(remote.flashlightVisual && remote.bones?.leftHand){
+    remote.avatar.updateMatrixWorld(true);
+    const handWorld=remote.bones.leftHand.getWorldPosition(new THREE.Vector3());
+    const handLocal=remote.group.worldToLocal(handWorld.clone());
+    remote.flashlightVisual.position.copy(handLocal);
+    remote.flashlightVisual.position.add(new THREE.Vector3(0,-0.005,-0.035));
+    // The root follows the avatar forward axis; the flashlight's cylinder
+    // points forward instead of inheriting a twisted wrist-bone orientation.
+    remote.flashlightVisual.rotation.set(0,0,0);
+  }
+  if(remote.scannerVisual && remote.bones?.rightHand){
+    remote.avatar.updateMatrixWorld(true);
+    const handWorld=remote.bones.rightHand.getWorldPosition(new THREE.Vector3());
+    const handLocal=remote.group.worldToLocal(handWorld.clone());
+    remote.scannerVisual.position.copy(handLocal);
+    remote.scannerVisual.position.add(new THREE.Vector3(0,-0.025,-0.025));
+    remote.scannerVisual.rotation.set(0,0,0);
+  }
+  if(remote.heldProduct && remote.bones?.rightHand){
+    remote.avatar.updateMatrixWorld(true);
+    const handWorld=remote.bones.rightHand.getWorldPosition(new THREE.Vector3());
+    const handLocal=remote.group.worldToLocal(handWorld.clone());
+    remote.heldProduct.position.copy(handLocal);
+    remote.heldProduct.position.add(new THREE.Vector3(0,-0.02,-0.10));
+    remote.heldProduct.rotation.set(0,0,0);
+  }
+}
 function smoothRemotePlayers(delta) {
   const blend=1-Math.exp(-delta*14);
   for(const remote of online.remotePlayers.values()){
@@ -5968,6 +6000,7 @@ function smoothRemotePlayers(delta) {
     }else remote.actionProgress=0;
     applyRemotePlayerPose(remote);
     syncRemoteHeldItems(remote);
+    updateRemoteHeldPropTransforms(remote);
     // Apply look pitch after the animation mixer so the selected rig keeps it.
     if(remote.head)remote.head.rotation.x+=(remote.targetPitch-remote.head.rotation.x)*blend;
     remote.remoteLamp.intensity=remote.flashlightOn?2.2:0;
