@@ -5905,8 +5905,19 @@ function getRemoteFlashlightAimDirections(remote){
   const modelDirection=new THREE.Vector3(Math.sin(yaw)*cp,Math.sin(pitch),Math.cos(yaw)*cp).normalize();
   return {groupDirection,modelDirection};
 }
+function resetRemoteFlashlightArmPose(remote){
+  if(!remote?.bones || !remote.restBones)return;
+  // The arm IK is procedural. Restore the arm chain to the current animation's
+  // base pose before solving it again, so rotations never accumulate frame-to-frame.
+  for(const key of ['leftShoulder','leftArm','leftForeArm','leftHand']){
+    const bone=remote.bones[key],rest=remote.restBones[key];
+    if(bone&&rest)bone.quaternion.copy(rest);
+  }
+}
 function applyRemoteFlashlightPose(remote,weight){
-  if(weight<=0.001 || !remote.bones?.leftArm)return;
+  if(weight<=0.001 || !remote.bones?.leftArm ||
+     !remote.bones?.leftForeArm || !remote.bones?.leftHand)return;
+
   const action=remote.action;
   const raw=THREE.MathUtils.clamp(remote.actionProgress||0,0,1);
   const eased=raw*raw*(3-2*raw);
@@ -5919,41 +5930,51 @@ function applyRemoteFlashlightPose(remote,weight){
   const pitch=THREE.MathUtils.clamp(
     remote.currentHeadPitch??remote.targetPitch??0,-MAX_HEAD_PITCH,MAX_HEAD_PITCH
   );
-  // The arm follows only part of the head movement. The wrist/torch can aim
-  // accurately, while shoulder and elbow stay inside comfortable human limits.
-  const armYaw=THREE.MathUtils.clamp(yaw*0.38,-0.42,0.42);
-  const armPitch=THREE.MathUtils.clamp(pitch*0.34,-0.34,0.34);
-  const sideSign=remote.bones.leftArm.position.x<0?-1:1;
+  // Make the complete arm follow a useful portion of the view angle.
+  // The wrist still aims the torch precisely; shoulder and elbow follow a
+  // reduced, anatomically limited arc instead of remaining fixed.
+  const armYaw=THREE.MathUtils.clamp(yaw*0.68,-0.62,0.62);
+  const armPitch=THREE.MathUtils.clamp(pitch*0.70,-0.52,0.52);
 
   remote.avatar.updateMatrixWorld(true);
-  // Slight clavicle lift/rotation makes the shoulder visibly join the motion
-  // instead of leaving the flashlight floating at the wrist.
+  const shoulderWorld=remote.bones.leftArm.getWorldPosition(new THREE.Vector3());
+  const shoulderModel=remote.avatar.worldToLocal(shoulderWorld.clone());
+  const side=Math.sign(shoulderModel.x)||-1;
+
   if(remote.bones.leftShoulder){
     const shoulderAim=new THREE.Vector3(
-      sideSign*0.94,
-      -0.10+Math.sin(armPitch)*0.20,
-      0.12+Math.sin(armYaw)*0.22
+      side*0.88,
+      -0.12+Math.sin(armPitch)*0.28,
+      0.36+Math.sin(armYaw)*0.30
     ).normalize();
-    aimRemoteBoneToward(
-      remote,'leftShoulder','leftArm',shoulderAim,weight*0.22
-    );
+    aimRemoteBoneToward(remote,'leftShoulder','leftArm',shoulderAim,weight*0.48);
     remote.avatar.updateMatrixWorld(true);
   }
 
-  const shoulderWorld=remote.bones.leftArm.getWorldPosition(new THREE.Vector3());
-  const shoulderModel=remote.avatar.worldToLocal(shoulderWorld.clone());
-  const side=Math.sign(shoulderModel.x)||sideSign;
-  // The held hand travels a small, bounded arc with the look direction.
-  // It remains outside the ribs; the elbow pole in aimRemoteArmAtPoint keeps
-  // the bend on the outside of the torso.
-  const pocketTarget=shoulderModel.clone().add(
-    new THREE.Vector3(side*0.28,-0.34,0.08)
+  const shoulderNow=remote.avatar.worldToLocal(
+    remote.bones.leftArm.getWorldPosition(new THREE.Vector3())
   );
-  const heldTarget=shoulderModel.clone().add(new THREE.Vector3(
-    side*0.30+Math.sin(armYaw)*0.12,
-    -0.16+Math.sin(armPitch)*0.16,
-    0.34+Math.cos(armYaw)*0.045+Math.sin(armPitch)*0.045
+  const pocketTarget=shoulderNow.clone().add(
+    new THREE.Vector3(side*0.27,-0.34,0.08)
+  );
+
+  const lookForward=new THREE.Vector3(
+    Math.sin(armYaw)*Math.cos(armPitch),
+    Math.sin(armPitch),
+    Math.cos(armYaw)*Math.cos(armPitch)
+  ).normalize();
+
+  // The wrist target follows yaw and pitch far enough to visibly move the arm.
+  // Keep the hand outboard of the ribs even when looking across the body.
+  const targetSide=side*Math.max(0.22,Math.abs(shoulderNow.x)+0.16);
+  const heldTarget=shoulderNow.clone().add(new THREE.Vector3(
+    targetSide+lookForward.x*0.19,
+    -0.08+lookForward.y*0.22,
+    0.10+lookForward.z*0.34
   ));
+  if(heldTarget.x*side<Math.abs(shoulderNow.x)+0.14)
+    heldTarget.x=side*(Math.abs(shoulderNow.x)+0.14);
+
   const handTarget=pocketTarget.lerp(heldTarget,grip);
   aimRemoteArmAtPoint(
     remote,'leftArm','leftForeArm','leftHand',handTarget,weight,side
@@ -6525,6 +6546,7 @@ function smoothRemotePlayers(delta) {
       remote.neck.quaternion.multiply(remote.neckLookOffset.clone().invert());
     if(remote.head && remote.headLookOffset)
       remote.head.quaternion.multiply(remote.headLookOffset.clone().invert());
+    resetRemoteFlashlightArmPose(remote);
     remote.group.position.lerp(remote.target,blend);
     const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
     remote.group.rotation.y+=yawDelta*blend;
