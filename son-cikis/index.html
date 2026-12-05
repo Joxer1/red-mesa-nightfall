@@ -1096,11 +1096,9 @@ function findRearServiceDoor(root,localBounds){
     x,z:wallCoord,
     center:new THREE.Vector3(x,wallBounds.min.y+height*0.5,wallCoord),
     width,height,floorY:wallBounds.min.y,
-    rearWallNode:backWall,
+    rearWallNode:backWall,wallMinX,wallMaxX,
     socketName:'socket_back_door'
   };
-}
-
 }
 
 function addRoomCollider(localCenter,size){
@@ -1259,8 +1257,8 @@ function createStaffRoom(models){
   // Rebuild the deleted rear wall as two full-height wings plus a header above the only doorway.
   // Opening coordinates are measured from the original socket and centered on the source wall plane.
   const wallThickness=0.48;
-  const wallMinX=convenienceStoreBounds.min.x-roomCenterX;
-  const wallMaxX=convenienceStoreBounds.max.x-roomCenterX;
+  const wallMinX=door.wallMinX-roomCenterX;
+  const wallMaxX=door.wallMaxX-roomCenterX;
   const openingHalf=door.width*0.5+0.06;
   const openingLeft=staffRoomDoorRoomX-openingHalf;
   const openingRight=staffRoomDoorRoomX+openingHalf;
