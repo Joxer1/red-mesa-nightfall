@@ -1935,6 +1935,7 @@ function finalizeStaffStockProducts(){
   staffStockPendingKinds=[];
   staffStockDeliveryPending=false;
   staffStockDeliveryAt=0;
+  shiftState.nextShipmentAt=0;
   createStockSupply(activeModels);
   updateStaffStockMonitor(true);
   updateShiftHud();
@@ -1968,9 +1969,11 @@ function beginStaffCourierTrip(){
     }
     staffDeliveryState.courier=courier;
   }
+  // Match createStockSupply's nine exact restock-carton positions.
   const offsets=[
-    [-0.82,-0.82],[0,-0.82],[0.82,-0.82],
-    [-0.82,0],[0.82,0],[-0.82,0.82],[0,0.82],[0.82,0.82]
+    [-1.0,-0.80],[0,-0.80],[1.0,-0.80],
+    [-1.0,0],[0,0],[1.0,0],
+    [-1.0,0.80],[0,0.80],[1.0,0.80]
   ];
   const offset=offsets[staffDeliveryState.delivered%offsets.length];
   const dropX=offset[0];
