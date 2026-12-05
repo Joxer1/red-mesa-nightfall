@@ -66,6 +66,21 @@ export function createPoliceSirenSamples(sampleRate){
   }
   return buffer;
 }
+const patrolUrl=new URL('./assets/police/patrol-kenney.glb?v=1',import.meta.url).href;
+let patrolScene=null,patrolLoad=null;
+function preloadPatrol(){
+  if(patrolLoad)return patrolLoad;
+  patrolLoad=import('three/addons/loaders/GLTFLoader.js')
+    .then(({GLTFLoader})=>new GLTFLoader().loadAsync(patrolUrl))
+    .then(gltf=>{patrolScene=gltf.scene;return patrolScene;})
+    .catch(()=>null); // Keep the schematic fallback if the local asset is unavailable.
+  return patrolLoad;
+}
+if(typeof window!=='undefined'&&typeof document!=='undefined'){
+  // Prefetch without blocking the first load or parsing a 3D model in Node tests.
+  if(window.requestIdleCallback)window.requestIdleCallback(preloadPatrol,{timeout:2300});
+  else window.setTimeout(preloadPatrol,1350);
+}
 function policeLivery(THREE){
   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;
   const ctx=canvas.getContext('2d');
@@ -83,6 +98,7 @@ function policeLivery(THREE){
 }
 export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mobile=false}){
   const group=new THREE.Group();group.name='Red Mesa police response – patrol car';root.add(group);group.visible=false;
+  const placeholder=new THREE.Group();placeholder.name='Police patrol fallback';group.add(placeholder);
   const paint=new THREE.MeshStandardMaterial({color:0xe8ebed,roughness:.46,metalness:.20});
   const navy=new THREE.MeshStandardMaterial({color:0x131e35,roughness:.48,metalness:.23});
   const glass=new THREE.MeshStandardMaterial({color:0x182d39,roughness:.2,metalness:.34});
@@ -92,7 +108,7 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
   const tail=new THREE.MeshStandardMaterial({color:0xff532a,emissive:0xef3017,emissiveIntensity:.85});
   const red=new THREE.MeshStandardMaterial({color:0xc71926,emissive:0xff0d18,emissiveIntensity:.3});
   const blue=new THREE.MeshStandardMaterial({color:0x173abd,emissive:0x2657ff,emissiveIntensity:.3});
-  const shape=(geometry,mat,x,y,z,parent=group)=>{
+  const shape=(geometry,mat,x,y,z,parent=placeholder)=>{
     const mesh=new THREE.Mesh(geometry,mat);mesh.position.set(x,y,z);parent.add(mesh);return mesh;
   };
   const box=(w,h,l,mat,x,y,z,parent)=>shape(new THREE.BoxGeometry(w,h,l),mat,x,y,z,parent);
@@ -118,7 +134,7 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
   const labelMat=liveryTexture?new THREE.MeshBasicMaterial({map:liveryTexture,transparent:true,depthWrite:false}):null;
   const doors=[];
   for(const side of [-1,1])for(const z of [1.05,-.10]){
-    const pivot=new THREE.Group();pivot.position.set(side*.963,.885,z);group.add(pivot);
+    const pivot=new THREE.Group();pivot.position.set(side*.963,.885,z);placeholder.add(pivot);
     box(.092,.43,1.073,paint,-side*.015,-.05,-.535,pivot);
     box(.092,.107,1.073,navy,-side*.013,-.215,-.535,pivot);
     box(.056,.348,.97,glass,-side*.055,.333,-.505,pivot);
@@ -132,7 +148,7 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
   }
   const tyres=[],tyreGeom=new THREE.CylinderGeometry(.35,.35,.225,14),capGeom=new THREE.CylinderGeometry(.186,.186,.239,10);
   for(const side of [-1,1])for(const z of [-1.427,1.427]){
-    const hub=new THREE.Group();hub.position.set(side*.934,.345,z);group.add(hub);
+    const hub=new THREE.Group();hub.position.set(side*.934,.345,z);placeholder.add(hub);
     const tyre=shape(tyreGeom,matte,0,0,0,hub),cap=shape(capGeom,wheels,0,0,0,hub);
     tyre.rotation.z=cap.rotation.z=Math.PI/2;
     for(let i=0;i<3;i++){
@@ -148,6 +164,54 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
   const redLight=mobile?null:new THREE.PointLight(0xff2738,0,7,1.8);
   const blueLight=mobile?null:new THREE.PointLight(0x386bff,0,7,1.8);
   if(redLight&&blueLight){redLight.position.set(-.3,1.56,-.15);blueLight.position.set(.3,1.56,-.15);group.add(redLight,blueLight);}
+  let authored=null;
+  function installPatrol(asset){
+    if(!asset||authored)return;
+    const model=asset.clone(true);model.name='Kenney police patrol (Car Kit 3.1, CC0)';
+    const front=model.getObjectByName('PoliceDriverDoor'),rear=model.getObjectByName('PoliceRearDoor');
+    const redLens=model.getObjectByName('PoliceBeaconRed'),blueLens=model.getObjectByName('PoliceBeaconBlue');
+    if(!front||!rear||!redLens||!blueLens)return;
+    const bounds=new THREE.Box3().setFromObject(model), size=bounds.getSize(new THREE.Vector3());
+    if(size.x<=0||size.y<=0||size.z<=0)return;
+    // Match the original collision box and boarding points instead of letting
+    // the toy-sized upstream asset alter any gameplay geometry.
+    const fitted=new THREE.Group();fitted.name='Ground-aligned authored police car';
+    fitted.scale.set(1.92/size.x,1.61/size.y,4.32/size.z);
+    const center=bounds.getCenter(new THREE.Vector3());
+    model.position.set(-center.x,-bounds.min.y,-center.z);
+    fitted.add(model);group.add(fitted);
+    function authorDecal(parent,x,y,z,yaw){
+      if(!labelMat)return;
+      const decal=shape(new THREE.PlaneGeometry(.55,.139),labelMat,x,y,z,parent);
+      decal.rotation.y=yaw;
+    }
+    authorDecal(front,-.013,-.184,-.308,-Math.PI/2);
+    const body=model.getObjectByName('body');
+    if(body){
+      authorDecal(body,.562,.436,.206,Math.PI/2);
+      // The outside-only source mesh reveals its cabin when a door is opened.
+      // Add compact interior seats, floor and steering wheel behind the sill.
+      box(.96,.055,1.23,matte,0,.306,-.13,body);
+      const seatMat=new THREE.MeshStandardMaterial({color:0x273141,roughness:.95});
+      for(const x of [-.32,.30]){
+        box(.28,.10,.30,seatMat,x,.41,.04,body);
+        const back=box(.29,.35,.10,seatMat,x,.57,-.13,body);back.rotation.x=-.13;
+      }
+      box(.89,.11,.31,seatMat,0,.40,-.52,body);
+      const rearBack=box(.88,.32,.095,seatMat,0,.55,-.705,body);rearBack.rotation.x=-.15;
+      const steering=shape(new THREE.TorusGeometry(.092,.015,6,12),matte,-.31,.63,.416,body);
+      steering.rotation.x=-.24;
+    }
+    redLens.material=redLens.material.clone();blueLens.material=blueLens.material.clone();
+    redLens.material.emissive.setHex(0xff0d18);blueLens.material.emissive.setHex(0x2657ff);
+    const rolling=[];
+    model.traverse(node=>{if(node.isMesh&&/^wheel-/.test(node.name))rolling.push(node);});
+    if(redLight){redLight.position.set(.35,1.53,.16);blueLight.position.set(-.35,1.53,.16);}
+    placeholder.visible=false;
+    authored={front,rear,redLens,blueLens,rolling};
+  }
+  if(patrolScene)installPatrol(patrolScene);
+  else void preloadPatrol().then(installPatrol);
   const camPos=new THREE.Vector3(),camRot=new THREE.Quaternion(),right=new THREE.Vector3();
   let siren=null, buffer=null, lastAt=null, shown=false,spin=0,lastSirenContext=null;
   function stop(){
@@ -192,10 +256,18 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
       group.rotation.y+=Math.atan2(Math.sin(yaw-group.rotation.y),Math.cos(yaw-group.rotation.y))*f;
       if(shown)spin+=Math.min(.8,Math.hypot(group.position.x-beforeX,group.position.z-beforeZ))/.35;
       group.visible=true;shown=true;
-      tyres.forEach(w=>w.rotation.x=spin);
-      doors.forEach(({pivot,front})=>pivot.rotation.y=1.13*(front?state.driverDoor:state.rearDoor));
       const flashing=policeBeacon(state.age);
-      red.emissiveIntensity=.26+flashing.red*6;blue.emissiveIntensity=.26+flashing.blue*6;
+      if(authored){
+        authored.rolling.forEach(w=>w.rotation.x=spin);
+        authored.front.rotation.y=1.13*state.driverDoor;
+        authored.rear.rotation.y=1.13*state.rearDoor;
+        authored.redLens.material.emissiveIntensity=.2+flashing.red*4.9;
+        authored.blueLens.material.emissiveIntensity=.2+flashing.blue*4.9;
+      }else{
+        tyres.forEach(w=>w.rotation.x=spin);
+        doors.forEach(({pivot,front})=>pivot.rotation.y=1.13*(front?state.driverDoor:state.rearDoor));
+        red.emissiveIntensity=.26+flashing.red*6;blue.emissiveIntensity=.26+flashing.blue*6;
+      }
       if(redLight){redLight.intensity=flashing.red*11;blueLight.intensity=flashing.blue*11;}
       updateSiren(liveAudio&&['incoming','departing'].includes(state.mode),x,z,state.age);
     },

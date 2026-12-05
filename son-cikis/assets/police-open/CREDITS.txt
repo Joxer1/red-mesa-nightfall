@@ -1,0 +1,18 @@
+SON ÇIKIŞ — POLİS SAHNESİ MODEL KREDİLERİ
+
+Male Officer — J-Toastie, Poly Pizza
+Model: https://poly.pizza/m/ipEgtSYI8u
+License: Creative Commons Attribution 3.0 Unported
+https://creativecommons.org/licenses/by/3.0/
+Changes in game: added articulated low-poly sleeves and contact rig; original mesh retained, combined with authored game poses.
+
+Handcuffs (Prison Complex Builder) — 3DAssets.dev
+Model and license: https://3dassets.dev/assets/prison-complex-builder-handcuffs-f5c3fd9b
+License: CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Police Car and traffic cone — Kenney, Car Kit 3.1
+https://kenney.nl/assets/car-kit
+License: CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+Car changes: adapted palette, door pivots, and lightbar for the animated scene. The cone is unmodified and scaled at runtime.

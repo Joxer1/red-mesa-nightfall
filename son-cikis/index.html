@@ -252,6 +252,7 @@
   </div>
   <button id="open-friends" type="button" aria-haspopup="dialog">ARKADAŞLAR</button>
   <div id="room-status">Arkadaşlarınla oynamak için oda oluştur veya bir oda koduna katıl.</div>
+  <a href="./assets/police-open/CREDITS.txt" target="_blank" rel="noopener" style="font-size:10px;color:#bca98b">Polis sahnesi model kredileri</a>
 </div><div id="note" role="status" aria-live="polite">Oyun motoru yükleniyor…</div><button id="retry-startup" type="button" hidden>YENİDEN DENE</button></div></div>
 <dialog id="friends-panel" aria-labelledby="friends-heading">
   <header><h2 id="friends-heading">Arkadaşlar</h2><button id="friend-close" type="button" aria-label="Arkadaşlar panelini kapat">Kapat</button></header>
@@ -302,7 +303,9 @@ import {createForecourt} from './forecourt.js?v=red-car-1';
 import {RED_CAR_SEATS,redCarOffset,redCarSeatPosition,redCarExitPosition} from './player-car.mjs?v=1';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact} from './rig-contact.mjs?v=1';
-import {createPoliceDispatch,createPoliceResponseVisual,policeTransition,POLICE_TIMING} from './police-response.mjs?v=1';
+import {createPoliceDispatch,createPoliceResponseVisual,policeTransition,POLICE_TIMING} from './police-response.mjs?v=kenney-2';
+import {createOpenOfficer} from './open-officer.mjs?v=1';
+import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -3398,7 +3401,7 @@ function nearestStockCrate(maxDistance=2.7){
   let nearest=null,best=maxDistance;
   const worldPosition=new THREE.Vector3();
   for(const crate of stockSupplyCrates){
-    if(!crate.root.parent || !crate.items.length)continue;
+    if(!crate.root.parent)continue; // Empty cartons can still be carried to the bin.
     crate.root.getWorldPosition(worldPosition);
     const distance=Math.hypot(playerBody.position.x-worldPosition.x,playerBody.position.z-worldPosition.z);
     if(distance<best){best=distance;nearest=crate;}
@@ -3606,7 +3609,9 @@ function beginStockCrateCarry(crate,source=null){
   updateStaffStockMonitor(true);
   playGameSound('pickup');
   updateShiftHud();
-  interactionToastText='Koli elinde. E ile ürün al, Q ile yere bırak; rafın yanında E ile yerleştir.';
+  interactionToastText=crate.items.length?
+    'Koli elinde. E ile ürün al, Q ile yere bırak; rafın yanında E ile yerleştir.':
+    'Boş koli elinde. Çöpün yanında E / KULLAN ile at.';
   interactionToastUntil=performance.now()+2500;
 }
 function dropStockCrate(){
@@ -5493,14 +5498,16 @@ function thiefNPC(role){
   const roster=role==='officer'?['detective','yard-worker','office-worker','gas-attendant-f']:['camper','office-worker','gas-attendant-f'];
   const characterId=roster.find(id=>activeCharacters?.has(id));
   if(!characterId)return null;
-  const src=activeCharacters.get(characterId), instance=cloneCharacter(src);
-  applyOutfitTint(instance,role==='officer'?'#263b56':'#33292e');
+  const openOfficer=role==='officer'&&openOfficerSource?createOpenOfficer(THREE,openOfficerSource,cloneCharacter):null;
+  const src=openOfficer?.source||activeCharacters.get(characterId);
+  const instance=openOfficer?.instance||cloneCharacter(src);
+  if(!openOfficer)applyOutfitTint(instance,role==='officer'?'#263b56':'#33292e');
   instance.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
   const badge=makeNameSprite(role==='officer'?'POLİS':'HIRSIZ');
   instance.add(badge);
   worldMapRoot.add(instance);
   startCharacterAnimation(instance,src,'walk');
-  return {instance,badge,mode:'walk',role,phase:role==='officer'?'approach':'arriving',hits:0};
+  return {instance,badge,openOfficer,mode:'walk',role,phase:role==='officer'?'approach':'arriving',hits:0};
 }
 function thiefRemoveNPC(npc){
   if(!npc)return;
@@ -5512,6 +5519,8 @@ function thiefRemoveNPC(npc){
     controller.mixer.uncacheRoot(actor);
   }
   actor.parent?.remove(actor);
+  releaseOfficerCue(npc);
+  npc.openOfficer?.dispose();
   npc.badge?.material?.map?.dispose();
   npc.badge?.material?.dispose();
 }
@@ -5610,9 +5619,171 @@ function tryHitThief(actor,now=performance.now()){
   }else thiefSetPhase(npc,'stunned',now);
   return true;
 }
+let openOfficerSource=null,openCuffSource=null,openSceneAssetsStarted=false,openSceneCuffs=null;
+function primeOpenPoliceAssets(){
+  if(openSceneAssetsStarted)return;
+  openSceneAssetsStarted=true;
+  polyLoader.load('./assets/police-open/jtoastie-officer.glb',
+    gltf=>{openOfficerSource=gltf;},undefined,()=>{});
+  polyLoader.load('./assets/police-open/cc0-handcuffs.glb',gltf=>{
+    const src=gltf.scene,box=new THREE.Box3().setFromObject(src),size=box.getSize(new THREE.Vector3());
+    if(box.isEmpty()||size.x<.001)return;
+    const pivot=new THREE.Group();
+    pivot.userData.cuffSpan=size.x*.63;
+    src.position.copy(box.getCenter(new THREE.Vector3()).multiplyScalar(-1));
+    // Increase the brushed-metal visibility without shining a new scene light.
+    src.traverse(node=>{
+      if(!node.isMesh)return;
+      node.castShadow=true;
+      if(!Array.isArray(node.material)&&node.material?.isMeshStandardMaterial){
+        node.material=node.material.clone();
+        node.material.metalness=Math.min(.57,node.material.metalness);
+      }
+    });
+    pivot.add(src);openCuffSource=pivot;
+  },undefined,()=>{});
+}
+function updateOpenSceneCuffs(now){
+  const npc=marketThief;
+  const showing=Boolean(npc?.instance.visible&&openCuffSource&&
+    (npc.phase==='escorted'||npc.phase==='police-boarding'||
+     (npc.phase==='arresting'&&now-npc.phaseAt>=COMIC_CUFF_MS)));
+  if(!showing){
+    if(openSceneCuffs)openSceneCuffs.visible=false;
+    return;
+  }
+  const bones=contactBones(npc.instance);
+  if(!bones.lefthand||!bones.righthand)return;
+  if(!openSceneCuffs){
+    openSceneCuffs=openCuffSource.clone(true);
+    openSceneCuffs.name='Open-license handcuffs on both wrists';
+    worldMapRoot.add(openSceneCuffs);
+  }
+  const left=bones.lefthand.getWorldPosition(new THREE.Vector3()),right=bones.righthand.getWorldPosition(new THREE.Vector3());
+  const axis=right.clone().sub(left),span=axis.length();
+  // Hands can overlap for a frame during the handoff; retain the visible
+  // model and a stable shoulder-based basis instead of blinking the cuffs.
+  if(span<.025)axis.set(1,0,0).applyQuaternion(npc.instance.getWorldQuaternion(new THREE.Quaternion()));
+  const center=left.clone().lerp(right,.5);
+  const out=new THREE.Vector3(0,0,-.019).applyQuaternion(npc.instance.getWorldQuaternion(new THREE.Quaternion()));
+  openSceneCuffs.visible=true;
+  openSceneCuffs.position.copy(worldMapRoot.worldToLocal(center.add(out)));
+  const x=axis.normalize(),forearm=bones.rightforearm?.getWorldPosition(new THREE.Vector3());
+  const z=forearm?right.clone().sub(forearm):new THREE.Vector3(0,0,1);
+  z.addScaledVector(x,-z.dot(x));
+  if(z.lengthSq()<1e-6)z.set(0,1,0).addScaledVector(x,-x.y);
+  if(z.lengthSq()<1e-6)z.set(0,0,1);
+  z.normalize();
+  const y=new THREE.Vector3().crossVectors(z,x).normalize();
+  openSceneCuffs.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z));
+  openSceneCuffs.scale.setScalar(THREE.MathUtils.clamp(Math.max(.09,span)/openSceneCuffs.userData.cuffSpan,.74,1.56));
+}
+let policeConeSource=null,policeConeLoading=false;
+let policeCones=[];
+function primePoliceCone(){
+  if(policeConeLoading)return;
+  policeConeLoading=true;
+  polyLoader.load('./assets/police-open/kenney-cone.glb',gltf=>{
+    const src=gltf.scene;
+    const box=new THREE.Box3().setFromObject(src),size=box.getSize(new THREE.Vector3());
+    if(box.isEmpty()||size.y<=0)return;
+    const pivot=new THREE.Group();
+    const k=.49/size.y;
+    const center=box.getCenter(new THREE.Vector3());
+    src.position.set(-center.x*k,-box.min.y*k,-center.z*k);src.scale.setScalar(k);
+    pivot.add(src);policeConeSource=pivot;
+  },undefined,()=>{});
+}
+function updatePoliceCones(state){
+  const amount=state?roadsideConeProgress(state.mode,state.age):0;
+  if(!state||amount<=0||!policeConeSource){
+    for(const cone of policeCones)cone.visible=false;
+    return;
+  }
+  if(!policeCones.length){
+    policeCones=[policeConeSource.clone(true),policeConeSource.clone(true)];
+    for(const cone of policeCones){cone.name='Open low-poly patrol safety cone';worldMapRoot.add(cone);}
+  }
+  const c=Math.cos(state.yaw),s=Math.sin(state.yaw);
+  policeCones.forEach((cone,i)=>{
+    const x=1.52+i*.34,z=-2.24-i*.55;
+    cone.visible=true;
+    cone.position.set(state.x+x*c+z*s,.018,state.z-x*s+z*c);
+    cone.scale.setScalar(Math.max(.001,amount));
+    cone.rotation.set(0,state.yaw,(i?-.13:.12)*(1-amount));
+  });
+}
+function releaseOfficerCue(officer){
+  const sprite=officer?.comicCue;
+  if(!sprite)return;
+  sprite.parent?.remove(sprite);
+  sprite.material?.map?.dispose();
+  sprite.material?.dispose();
+  officer.comicCue=null;
+  officer.comicCueText='';
+}
+function updateOfficerCue(officer,text,now){
+  if(!text||!officer.instance.visible){
+    releaseOfficerCue(officer);
+    officer.badge.visible=officer.instance.visible;
+    return;
+  }
+  officer.badge.visible=false;
+  if(officer.comicCueText!==text){
+    releaseOfficerCue(officer);
+    officer.comicCueText=text;
+    const sprite=makeNameSprite(text);officer.comicCue=sprite;
+    sprite.name='Playful police scene caption';
+    sprite.position.set(0,2.36,0);
+    officer.instance.add(sprite);
+    officer.comicCueAt=now;
+  }
+  const pop=easeContact((now-officer.comicCueAt)/160);
+  officer.comicCue.scale.set((.76+.51*pop),(.24+.12*pop),1);
+}
+let openCuffClickBuffer=null;
+function playComicCuffClick(actor){
+  const audio=punchAudioContext;
+  if(!gameActive||document.hidden||audio?.state!=='running')return;
+  try{
+    if(!openCuffClickBuffer){
+      const rate=audio.sampleRate,length=Math.floor(rate*.15);
+      openCuffClickBuffer=audio.createBuffer(1,length,rate);
+      const pcm=openCuffClickBuffer.getChannelData(0);
+      for(let i=0;i<length;i++){
+        const t=i/rate,a=Math.exp(-t*58),r=t-.045,b=r>0?Math.exp(-r*103)*.43:0;
+        pcm[i]=Math.sin(2*Math.PI*(1880*t-3820*t*t))*.16*a+
+          Math.sin(2*Math.PI*2790*Math.max(0,r))*.12*b;
+      }
+    }
+    const source=audio.createBufferSource(),level=audio.createGain();
+    const p=actor.getWorldPosition(new THREE.Vector3()),eye=camera.getWorldPosition(new THREE.Vector3());
+    level.gain.value=THREE.MathUtils.clamp(.50-p.distanceTo(eye)*.025,.06,.45);
+    source.buffer=openCuffClickBuffer;
+    source.connect(level);level.connect(audio.destination);
+    source.onended=()=>{source.disconnect();level.disconnect();};
+    source.start();
+  }catch{/* The sound is optional on restricted browsers. */}
+}
+function applyOfficerComedy(officer,bones,phase,age,now){
+  const beat=comicBeat(phase,age);
+  if(bones.head)bones.head.rotateZ(beat.peek);
+  if(bones.spine1)bones.spine1.rotateZ(-beat.peek*.28);
+  if(bones.hips?.parent&&beat.bounce>.001){
+    const hip=bones.hips,y=hip.getWorldPosition(new THREE.Vector3()),ty=y.clone().add(new THREE.Vector3(0,beat.bounce,0));
+    hip.position.add(hip.parent.worldToLocal(ty).sub(hip.parent.worldToLocal(y)));
+  }
+  if(phase==='arresting'&&age>=COMIC_CUFF_MS&&!officer.cuffSoundDone){
+    officer.cuffSoundDone=true;
+    if(age<COMIC_CUFF_MS+340)playComicCuffClick(officer.instance);
+  }
+  updateOfficerCue(officer,beat.cue,now);
+}
 function clearPoliceResponse(){
   marketPolice=policeRemote=null;
   policeVisual?.update(null,performance.now());
+  updatePoliceCones(null);
+  if(openSceneCuffs)openSceneCuffs.visible=false;
   if(policeCarCollider){
     const index=collisionBoxes.indexOf(policeCarCollider);
     if(index>=0)collisionBoxes.splice(index,1);
@@ -5627,6 +5798,7 @@ function policeVisualFrame(now){
     root:worldMapRoot,camera,getAudioContext:()=>punchAudioContext,mobile:MOBILE_GPU_MODE
   });
   policeVisual?.update(state,now,{liveAudio:gameActive&&!document.hidden,mirror:guest});
+  updatePoliceCones(state);
   const parked=state&&!['incoming','departing'].includes(state.mode);
   if(parked){
     const c=Math.abs(Math.cos(state.yaw)),sin=Math.abs(Math.sin(state.yaw));
@@ -5720,7 +5892,7 @@ function thiefProcess(delta,now){
       thiefMode(officer,'idle');
       thiefNotice('Polis hırsızı gözaltına alıyor.');
     }
-  }else if(npc.phase==='arresting'&&age>=1350){
+  }else if(npc.phase==='arresting'&&age>=COMIC_ARREST_MS){
     npc.route=[thiefLaneFor(npc.instance.position),npc.aisle,npc.entry,marketPolice.anchors.rearDoor];
     if(thiefDistance(npc.instance.position,npc.outside)<3.5)npc.route=npc.route.slice(-1);
     npc.step=0;thiefSetPhase(npc,'escorted',now);
@@ -5832,7 +6004,7 @@ function restoreActorContact(npc){
   }
 }
 function takeContactPose(npc,bones){
-  const joints=[bones.leftarm,bones.leftforearm,bones.rightarm,bones.rightforearm,bones.spine1,bones.hips].filter(Boolean);
+  const joints=[bones.leftarm,bones.leftforearm,bones.rightarm,bones.rightforearm,bones.spine1,bones.hips,bones.head].filter(Boolean);
   npc.contactPose??=joints.map(bone=>({bone,rotation:bone.quaternion.clone(),
     position:bone===bones.hips?bone.position.clone():null}));
   for(const {bone,rotation,position} of npc.contactPose){
@@ -5872,7 +6044,17 @@ function applyThiefContactRigs(now){
   }
   const officer=marketOfficer;
   const arrest=npc.phase==='arresting',escort=npc.phase==='escorted';
-  if(!officer?.instance?.visible||(!arrest&&!escort))return;
+  if(!officer?.instance?.visible){releaseOfficerCue(officer);return;}
+  const copBones=officer.openOfficer?.contactBones||contactBones(officer.instance);
+  takeContactPose(officer,copBones);
+  applyOfficerComedy(officer,copBones,arrest||escort?npc.phase:officer.phase,
+    arrest||escort?age:now-officer.phaseAt,now);
+  officer.openOfficer?.begin();
+  if(!arrest&&!escort)return;
+  if(arrest&&bones.head){
+    const beat=comicBeat(npc.phase,age);
+    bones.head.rotateZ(-.19*beat.shrug);bones.head.rotateX(.12*beat.shrug);
+  }
   const lift=arrest?easeContact((age-260)/740):1;
   const targetStrength=arrest?easeContact((age-95)/500):1;
   const waist=bones.hips?.getWorldPosition(new THREE.Vector3())||npc.instance.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,.92,0));
@@ -5881,12 +6063,14 @@ function applyThiefContactRigs(now){
     const cuff=waist.clone().add(new THREE.Vector3(offset,.02,-.24).applyQuaternion(q));
     solveActorHand(npc,bones,hand,cuff,lift);
   }
-  const copBones=contactBones(officer.instance);
-  takeContactPose(officer,copBones);
   const wrists=[bones.lefthand,bones.righthand].filter(Boolean);
   if(!wrists.length)return;
-  // Choose the nearer arm pair once. Re-selecting on every walk frame
-  // produces a visible left/right grip switch as the characters overlap.
+  // The imported officer has a shorter sleeve rig: choose the standing
+  // grip once the suspect is lifted, then keep that same hand for the escort.
+  if(arrest&&officer.openOfficer&&lift>.72&&!officer.openStandingGrip){
+    officer.openStandingGrip=true;
+    officer.gripPair=null;
+  }
   if(!officer.gripPair){
     let distance=Infinity;
     for(const hand of ['left','right'])for(const wrist of wrists){
@@ -5919,6 +6103,7 @@ function applyThiefContactRigs(now){
       const after=hip.parent.worldToLocal(pelvis.add(lean));
       hip.position.add(after.sub(before));
       officer.instance.updateWorldMatrix(true,true);
+      officer.openOfficer?.offsetShoulders(lean);
     }
   }
   const reached=solveActorHand(officer,copBones,officer.gripPair.hand,target,targetStrength);
@@ -5927,7 +6112,12 @@ function applyThiefContactRigs(now){
     // suspect's wrist as well. Neither skeleton needs a stretched arm.
     const suspectHand=officer.gripPair.wrist===bones.lefthand?'left':'right';
     const meeting=target.clone().lerp(reached,.92*lift);
-    solveActorHand(npc,bones,suspectHand,meeting,targetStrength);
+    const meetingHand=solveActorHand(npc,bones,suspectHand,meeting,targetStrength);
+    if(officer.openOfficer&&meetingHand&&lift>.75){
+      // A second short solve lets the two authored rig lengths share the
+      // wrist grip instead of leaving a gap when the cartoon settles.
+      solveActorHand(officer,copBones,officer.gripPair.hand,meetingHand,targetStrength);
+    }
   }
 }
 function thiefVisual(now){
@@ -5954,7 +6144,7 @@ function thiefVisual(now){
   const officer=marketOfficer;
   if(officer){
     const a=Math.max(0,now-officer.phaseAt);
-    officer.instance.rotation.x=officer.phase==='arrest'?.32*contactWindow(a/1350,.28,.13):0;
+    officer.instance.rotation.x=officer.phase==='arrest'?.32*contactWindow(a/COMIC_ARREST_MS,.23,.12):0;
   }
   const propPhase=stolenItem?.phase, showGround=propPhase==='dropped', showHeld=propPhase==='stolen'&&npc,
     showLocal=thiefCarryLocal();
@@ -6147,6 +6337,8 @@ function showMobileControls(show) {
 }
 function startGame() {
   if(!mapReady)return;
+  primePoliceCone();
+  primeOpenPoliceAssets();
   ensureGameAudio();
   preparePunchAudio();
   if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
@@ -9341,10 +9533,13 @@ function animate(timestamp=performance.now()) {
   updateCustomerStunVisual(shiftState.customer,now);
   thiefVisual(now);
   if(!gameActive)renderCharacterPreview(delta);
+  marketOfficer?.openOfficer?.restore();
   restoreActorContact(marketThief);
   restoreActorContact(marketOfficer);
   for(const entry of animatedMixers)entry.mixer.update(delta);
   applyThiefContactRigs(now);
+  marketOfficer?.openOfficer?.finish();
+  updateOpenSceneCuffs(now);
   applyStaffCourierPose();
   updateCustomerCarriedBags();
   sendOnlineState(performance.now());
