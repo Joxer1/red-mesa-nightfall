@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
 const pricePerLitre = 6;
-const introDuration = 16;
+const introDuration = 26;
 const stations = [
   ['88.2 FM · Mesa Gece', '“Son şarkımız gece vardiyasına gidenlere. Red Mesa sapağı hemen sağınızda.”'],
   ['103.7 FM · Yol bülteni', '“Eski köprü iki yıldır kapalı. Köprü yönünden gelen trafik ihbarlarını merkeze bildirin.”'],
@@ -31,6 +31,148 @@ function sedan(model, color) {
   for (const x of [-.91,.91]) for (const z of [-1.35,1.35]) box(x,.34,z,.22,.61,.69,0x17191a);
   for (const x of [-.64,.64]) box(x,.72,2.21,.34,.17,.04,0xffe3ae);
   return car;
+}
+
+// Build repeated roadside details in batches so the desert also fits the mobile renderer.
+function dressApproach(root, models, road, collisionBoxes) {
+  const [lastX, y, z] = road.position;
+  const length = road.params.length;
+  const width = road.params.width;
+  const east = lastX + length * 9.5;
+  const west = -lastX - length * 5.5;
+  const shapes = {
+    box: new THREE.BoxGeometry(1,1,1),
+    stone: new THREE.CylinderGeometry(.74,1,1,7),
+    leaf: new THREE.ConeGeometry(.5,1,4)
+  };
+  const batches = {box:[], stone:[], leaf:[]};
+  const pose = new THREE.Object3D();
+  function put(shape,x,h,depth,sx,sy,sz,color,rx=0,ry=0,rz=0) {
+    pose.position.set(x,h,depth); pose.rotation.set(rx,ry,rz); pose.scale.set(sx,sy,sz);
+    pose.updateMatrix();
+    batches[shape].push([pose.matrix.clone(),color]);
+  }
+  function block(x,depth,halfX,halfZ) { collisionBoxes.push({x,z:depth,halfX,halfZ}); }
+
+  // Continue both ends with the same asphalt the player sees at the station.
+  const tile = models.get('road-tile')?.scene;
+  for (let x=west+length/2; x<east; x+=length) {
+    if (Math.abs(x)<=lastX) continue;
+    if (tile) {
+      const slab=tile.clone(true);
+      slab.position.set(x,y,z); slab.rotation.y=THREE.MathUtils.degToRad(road.rotY);
+      root.add(slab);
+    } else {
+      put('box',x,y-.02,z,length,.04,width,0x424349);
+    }
+    put('box',x,.009,z,2.8,.014,.1,0xd0bc82);
+  }
+  for (const side of [-1,1]) {
+    const start = side<0 ? lastX+length/2 : west;
+    const shoulderZ=z+side*(width/2+.8);
+    put('box',(start+east)/2,-.085,shoulderZ,east-start,.12,1.6,0x80644b);
+    for (let x=start+5;x<east-1;x+=10) {
+      put('box',x,.38,shoulderZ,.11,.91,.13,0xc1ac8b);
+      put('box',x+.064,.68,shoulderZ,.025,.15,.095,0xffb462);
+    }
+  }
+
+  // Red sandstone shelves, with the nearest cut visible from the highway.
+  for (const [x,depth,r,h] of [[101,-6,10,5],[79,-13,15,8],[57,-8,7,4],
+    [60,44,9,5],[28,53,12,7],[-31,42,11,5],[-48,-14,9,5],[15,-51,12,8]]) {
+    put('stone',x,h*.33-.15,depth,r,h*.66,r*.57,0x98583e,0,.25);
+    put('stone',x-.3,h*.74-.15,depth,r*.78,h*.18,r*.44,0xc38a5c,0,.25);
+    put('stone',x-.55,h*.91-.15,depth,r*.65,h*.18,r*.37,0x9c624a,0,.25);
+    block(x,depth,r*.80,r*.44);
+  }
+  // Yucca clusters and loose stones. Keep both carriageways and the parking apron clear.
+  for (let i=0;i<37;i++) {
+    const x=west+4+i*5.4;
+    const depth=i%2===0 ? z+10+(i*7%13) : (x>35 ? z-9-(i*3%7) : z+16+(i*3%7));
+    const size=.68+(i*11%7)*.09;
+    put('stone',x+.83,.11,depth+.3,.65,.53,.45,0x926e54,0,i);
+    for (let j=0;j<6;j++) {
+      const a=j*Math.PI/3+i;
+      put('leaf',x+Math.sin(a)*.27,.29,depth+Math.cos(a)*.27,.23,size,.19,
+        j%2===0?0x6c7852:0x8b905b,0,a,-.66);
+    }
+  }
+
+  const poleZ=z+14;
+  for(let x=-60;x<=108;x+=24) {
+    put('box',x,3.5,poleZ,.24,7.3,.24,0x805b40);
+    put('box',x,6.68,poleZ,.19,.22,2.5,0x836c50);
+    block(x,poleZ,.16,.16);
+    for(const side of [-1,1]){
+      const wireZ=poleZ+side*.94;
+      put('box',x,6.89,wireZ,.15,.26,.15,0xb1af99);
+      if(x===108) continue;
+      for(let j=0;j<4;j++) {
+        const height=t=>6.99-2.4*t*(1-t);
+        const a=height(j/4),b=height((j+1)/4);
+        put('box',x+j*6+3,(a+b)/2,wireZ,Math.hypot(6,b-a),.045,.045,0x393639,0,0,Math.atan2(b-a,6));
+      }
+    }
+  }
+
+  // A fenced rest stop beside the shop, clear of the marked bays and rear delivery door.
+  put('box',9,-.022,-17,7,.07,5.2,0xa18b6d);
+  for (const x of [5.7,9,12.3]) {
+    put('box',x,.50,-19.5,.19,1.04,.19,0x806148);
+  }
+  for (const height of [.40,.84]) put('box',9,height,-19.5,6.6,.12,.13,0x977653);
+  block(9,-19.5,3.4,.12);
+  const table=models.get('picnic-table')?.scene;
+  if (table) {
+    for (const x of [7.3,10.6]) {
+      const bench=table.clone(true);
+      bench.position.set(x,.03,-17.3); bench.rotation.y=.13;
+      root.add(bench); block(x,-17.3,.96,.81);
+    }
+  }
+  const tree=models.get('tree')?.scene;
+  if (tree) {
+    for (const [x,depth,scale] of [[4,-20.7,.92],[13.8,-21.3,1.25],[23,-27,.94],[-22,-22,1.1]]) {
+      const plant=tree.clone(true);
+      plant.position.set(x,0,depth); plant.scale.setScalar(scale); plant.rotation.y=x;
+      root.add(plant); block(x,depth,.25*scale,.25*scale);
+    }
+  }
+  const lamp=new THREE.PointLight(0xffc78e,15,10,2);
+  lamp.position.set(9,2.76,-19.22); root.add(lamp);
+  put('box',9,1.37,-19.5,.13,2.8,.13,0x55483d);
+  const globe=new THREE.Mesh(new THREE.BoxGeometry(.32,.36,.32),
+    new THREE.MeshBasicMaterial({color:0xffd899}));
+  globe.position.copy(lamp.position); root.add(globe);
+  put('box',9,2.98,-19.22,.42,.09,.42,0x4b4941);
+
+  // An enamel service sign faces the driver's lane.
+  const signX=lastX+40, signZ=z-width/2-2.3;
+  const canvas=document.createElement('canvas'); canvas.width=512; canvas.height=256;
+  const c=canvas.getContext('2d');
+  c.fillStyle='#21413b'; c.fillRect(0,0,512,256);
+  c.strokeStyle='#e4d7ad'; c.lineWidth=9; c.strokeRect(10,10,492,236);
+  c.fillStyle='#ffe3a0'; c.font='bold 64px sans-serif'; c.fillText('RED MESA',28,99);
+  c.font='bold 34px sans-serif'; c.fillText('BENZİN  •  MARKET',30,153);
+  c.fillStyle='#e5c27c'; c.fillRect(32,186,96,12);
+  c.beginPath(); c.moveTo(127,168); c.lineTo(157,192); c.lineTo(127,215); c.fill();
+  const tex=new THREE.CanvasTexture(canvas); tex.colorSpace=THREE.SRGBColorSpace;
+  const face=new THREE.Mesh(new THREE.PlaneGeometry(3.6,1.8),new THREE.MeshBasicMaterial({map:tex}));
+  face.position.set(signX+.095,2.24,signZ); face.rotation.y=Math.PI/2; root.add(face);
+  put('box',signX,2.24,signZ,.16,1.84,3.64,0x55605a);
+  for (const d of [-1.25,1.25]) {
+    put('box',signX,.94,signZ+d,.12,2.25,.12,0x8a8c82);
+    block(signX,signZ+d,.09,.09);
+  }
+  const material=new THREE.MeshStandardMaterial({roughness:1,flatShading:true});
+  for (const [shape,instances] of Object.entries(batches)) {
+    const mesh=new THREE.InstancedMesh(shapes[shape],material,instances.length);
+    instances.forEach(([matrix,color],i)=>{
+      mesh.setMatrixAt(i,matrix);
+      mesh.setColorAt(i,new THREE.Color(color));
+    });
+    root.add(mesh);
+  }
 }
 
 function radio() {
@@ -83,7 +225,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   const entryX = at('kerb-4').x;
   const exitX = at('kerb-1').x;
   const startX = at('road-6').x;
-  const drive = route(point(startX,roadZ),point(entryX+6,roadZ),point(entryX,roadZ-2),
+  const approachStart = startX+68;
+  dressApproach(root,models,items.get('road-6'),collisionBoxes);
+  const drive = route(point(approachStart,roadZ),point(startX+8,roadZ),point(entryX+6,roadZ),point(entryX,roadZ-2),
     point(entryX-1,9),point(bay.x,1),point(bay.x,bay.z));
   const pump = at('pump-b1');
   const dock = point(pump.x,pump.z+2.65);
@@ -93,6 +237,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     point(exitX,roadZ-3),point(exitX-4,roadZ),point(at('road-0').x-2,roadZ));
 
   const owner = sedan(models.get('passenger-car'),0x814334);
+  const headlights = new THREE.SpotLight(0xffe5ac,110,38,.4,.65,1.25);
+  headlights.position.set(0,.8,2.2);
+  headlights.target.position.set(0,.02,22);
   const visitor = sedan(models.get('passenger-car'),0x445847);
   root.add(owner,visitor);
   positionOnRoute(owner,drive,1);
@@ -121,6 +268,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   function finish() {
     if (intro !== 'driving') return;
     intro = 'parked'; audio.stop();
+    owner.remove(headlights,headlights.target);
     positionOnRoute(owner,drive,1);
     collisionBoxes.push(ownerBlock);
     document.body.classList.remove('driving');
@@ -129,13 +277,27 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   function updateDrive(dt,aspect) {
     elapsed += dt;
     const t = Math.min(elapsed/introDuration,1);
-    const travel = 1-(1-t)**1.35;
+    const travel = 1-(1-Math.min(elapsed/(introDuration-1),1))**1.35;
     positionOnRoute(owner,drive,travel);
-    eye.set(-1.5,2.55,-5.1).applyQuaternion(owner.quaternion).add(owner.position);
-    aim.set(0,1,3.5).applyQuaternion(owner.quaternion).add(owner.position);
+    // Cut on route distance so the geography reads the same at any frame rate.
+    if (travel<.29) {
+      eye.set(-2.8,3.45,-8.8).applyQuaternion(owner.quaternion).add(owner.position);
+      aim.copy(owner.position); aim.x-=4; aim.y+=.9;
+    } else if (travel<.52) {
+      eye.copy(owner.position); eye.x-=4.3; eye.y=1.2; eye.z+=7.7;
+      aim.copy(owner.position); aim.y=.9;
+    } else if (travel<.81) {
+      // Forward bonnet view, above the windscreen rather than inside the opaque cabin.
+      eye.set(0,1.51,.8).applyQuaternion(owner.quaternion).add(owner.position);
+      aim.set(.8,.83,14).applyQuaternion(owner.quaternion).add(owner.position);
+    } else {
+      // One continuous high shot shows the entrance, all three lines and the final stop.
+      eye.set(bay.x+9.5,6.6,bay.z+8.5);
+      aim.copy(owner.position); aim.y=.6;
+    }
     shot.position.copy(eye); shot.lookAt(aim);
     if (shot.aspect !== aspect) { shot.aspect=aspect; shot.updateProjectionMatrix(); }
-    const nextCue = elapsed>=10.5 ? 2 : elapsed>=4.7 ? 1 : 0;
+    const nextCue = travel>=.77 ? 2 : travel>=.35 ? 1 : 0;
     if (nextCue !== cue) { cue=nextCue; tune(cue); }
     const nextBeat = Math.floor(elapsed/.45);
     if (nextBeat !== beat) { beat=nextBeat; audio.note(channel,beat); }
@@ -198,6 +360,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     begin() {
       if (intro!=='new') return;
       intro='driving';
+      owner.add(headlights,headlights.target);
       collisionBoxes.splice(collisionBoxes.indexOf(ownerBlock),1);
       document.body.classList.add('driving'); audio.start(); tune(0); updateDrive(0,innerWidth/innerHeight);
     },
