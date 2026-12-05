@@ -253,7 +253,8 @@ function busPath(plan,from,ride){
 
 export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mobile=false,
     notice=()=>{},teleport=()=>{},onSleep=()=>{},sound=()=>{},getPlayerView=()=>null,handRig=()=>null,
-    getBusActor=()=>'solo',isBusAuthority=()=>true,sendBusAction=()=>false,onBusChange=()=>{}}){
+    getBusActor=()=>'solo',isBusAuthority=()=>true,sendBusAction=()=>false,onBusChange=()=>{},
+    onDoorRequest=null}){
   const plan=homePlan(layout),state=homeTravelState();
   const homeGroup=new THREE.Group();homeGroup.name='RED MESA bus stops and playable home';root.add(homeGroup);
   const busGroup=new THREE.Group();busGroup.name='Grab3D village minibus';homeGroup.add(busGroup);
@@ -280,7 +281,28 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   doorPivot.position.set(-DOOR_WIDTH/2,0,FRONT_Z+.028);outsideHouse.add(doorPivot);
   doorPivot.visible=false;
   const doorBlock={x:doorPosition.x,z:doorPosition.z-.01,halfX:DOOR_WIDTH*.5+.045,halfZ:.12};
-  let doorClosed=true,doorAngle=0;
+  let doorClosed=true,doorAngle=0,externalDoorProgress=null;
+  function setHouseDoor(open,progress){
+    doorClosed=!open;externalDoorProgress=clamp(progress,0,1);
+    updateHouseDoor(0);
+  }
+  function updateHouseDoor(dt){
+    if(!houseModel)return;
+    const maxAngle=Math.PI*.52,target=doorClosed?0:maxAngle;
+    if(externalDoorProgress!==null)doorAngle=maxAngle*externalDoorProgress;
+    else doorAngle+=(target-doorAngle)*(1-Math.exp(-dt*8));
+    doorPivot.rotation.y=-doorAngle;
+    const index=collisionBoxes.indexOf(doorBlock);
+    if(doorAngle>.94&&index>=0)collisionBoxes.splice(index,1);
+    else if(doorAngle<=.94&&index<0)collisionBoxes.push(doorBlock);
+  }
+  function houseDoorControl(){
+    if(!houseModel)return null;
+    return {position:doorPosition,open:!doorClosed,
+      handle:side=>doorPivot.localToWorld(new THREE.Vector3(DOOR_WIDTH-.20,1.02,.108*side)),
+      sideAt:position=>position.z>=doorPosition.z?1:-1,
+      blocksClosing:position=>Math.abs(position.x-doorPosition.x)<DOOR_WIDTH*.66&&Math.abs(position.z-doorPosition.z)<.54};
+  }
   const mat=(color)=>{
     if(!mats.has(color))mats.set(color,new THREE.MeshStandardMaterial({color,roughness:.91,flatShading:true}));
     return mats.get(color);
@@ -527,8 +549,13 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       if(from==='station'&&!opts.closed)return {label:'',action:null};
       return {label:'OTOBÜSÜ ÇAĞIR',action:'call',from};
     }
-    if(houseModel&&dist(position,doorPosition)<1.56)
-      return {label:doorClosed?'KAPIYI AÇ':'KAPIYI KAPAT',action:'door'};
+    if(houseModel){
+      const door=houseDoorControl();
+      // An open leaf swings beyond the frame's interaction circle. Use the
+      // actual moving handle too so a player can close it from that side.
+      const inReach=dist(position,doorPosition)<1.56||(!doorClosed&&dist(position,door.handle(door.sideAt(position)))<1.24);
+      if(inReach)return {label:doorClosed?'KAPIYI AÇ':'KAPIYI KAPAT',action:'door'};
+    }
     if(!isHomePosition(position))return null;
     const nearest=stations.filter(s=>dist(position,s.point)<s.reach).sort((a,b)=>dist(position,a.point)-dist(position,b.point))[0];
     if(!nearest)return null;
@@ -557,6 +584,8 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         sendBusAction(kind,state.trip);
       }
     }else if(kind==='door'){
+      if(onDoorRequest){onDoorRequest(position);return true;}
+      externalDoorProgress=null;
       if(!doorClosed&&Math.abs(position.x-doorPosition.x)<DOOR_WIDTH*.66&&Math.abs(position.z-doorPosition.z)<.54){
         notice('Kapıyı kapatmak için eşikten bir adım çekil.');return true;
       }
@@ -890,14 +919,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     needs.food=Math.max(0,needs.food-dt*.13);
     needs.water=Math.max(0,needs.water-dt*.19);
     needs.toilet=Math.min(100,needs.toilet+dt*.12);
-    if(houseModel){
-      const target=doorClosed?0:Math.PI*.52;
-      doorAngle+=(target-doorAngle)*(1-Math.exp(-dt*8));
-      doorPivot.rotation.y=-doorAngle;
-      const index=collisionBoxes.indexOf(doorBlock);
-      if(doorAngle>.94&&index>=0)collisionBoxes.splice(index,1);
-      else if(doorAngle<=.94&&index<0)collisionBoxes.push(doorBlock);
-    }
+    updateHouseDoor(dt);
     if(busy){
       if(position&&!isHomePosition(position)){busy=null;sleepCamera=null;clearActivityVisual();}
       else{
@@ -915,7 +937,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   }
   return {
     tick,tickBus,prompt,use,checkpoint,isHomePosition,updateActivityVisual,updateRemoteActivityEffects,syncRemoteCounterProps,
-    activityLocators,createRemoteActivityProp,
+    activityLocators,createRemoteActivityProp,setHouseDoor,houseDoorControl,
     readRemoteActivity:(packet,position)=>sanitizeHomeActivity(packet,position,stationPoints),
     snapshotActivity:()=>busy?{key:busy.key,seq:busy.seq,elapsed:busy.time}:null,
     requestBus,syncBus,resetBus,passengerPose,snapshotBus:()=>homeBusSnapshot(state),

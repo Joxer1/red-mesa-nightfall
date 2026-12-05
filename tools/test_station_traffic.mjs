@@ -169,3 +169,74 @@ test('only a rare long-wait driver bonks the wheel once on its last scheduled ho
   assert.equal(other.reaction.kind,'horn');
   assert.equal(ordinary.horn.kind,undefined);
 });
+
+function singleCruising(direction=1,style='sedan'){
+  const state=newHighwayState(), z=direction>0?road.far:road.near;
+  state.nextEast=state.nextWest=Infinity;
+  const car={id:11,direction,join:false,phase:'cruise',age:0,x:0,z,
+    yaw:direction>0?Math.PI/2:-Math.PI/2,speed:15,honks:0,style};
+  state.cars=[car];
+  return {state,car};
+}
+test('both lanes brake for a person directly ahead, honk, then mirror a tantrum and rant',()=>{
+  for(const direction of [-1,1]){
+    const {state,car}=singleCruising(direction);
+    const player={id:'walker',x:direction*6,z:car.z+.08};
+    const proceed=(actors=[player])=>stepHighway(state,road,.04,()=>.5,()=>false,actors);
+    for(let t=0;t<48;t++)proceed();
+    assert.equal(state.horn.kind,'road-warning');
+    assert.equal(state.shout,null);
+    assert.ok(direction*car.x>0);
+    assert.ok(direction*(player.x-car.x)>=2.90,'stops before touching the player');
+    const stopped=car.x;
+    for(let t=0;t<22;t++)proceed();
+    assert.equal(state.horn.kind,'road-rage');
+    assert.ok(state.horn.repeat);
+    assert.equal(state.shout?.id,undefined);
+    for(let t=0;t<32&&!state.shout;t++)proceed();
+    assert.ok(state.shout);
+    const mirrored=highwaySnapshot(state);
+    const reaction=mirrored.cars[0].reaction;
+    assert.equal(reaction.target.id,'walker');
+    assert.ok(queueDriverFrame(reaction).rage>.8);
+    assert.ok(queueDriverFrame(reaction).yell>.5);
+    assert.equal(mirrored.shout.id,state.horn.id+1);
+    for(let t=0;t<94;t++)proceed();
+    assert.equal(car.x,stopped);
+    const lastShout=state.shout.id;
+    for(let t=0;t<25;t++)proceed([]);
+    assert.ok(direction*(car.x-stopped)>5);
+    assert.equal(state.shout.id,lastShout,'one rant per road obstruction');
+  }
+});
+test('sidewalk and rear pedestrians do not stop a car; briefly crossing only draws a horn',()=>{
+  const {state,car}=singleCruising();
+  for(let i=0;i<20;i++)stepHighway(state,road,.05,()=>.5,()=>false,[
+    {id:'sidewalk',x:car.x+3.2,z:car.z+1.8},{id:'rear',x:car.x-1,z:car.z}]);
+  assert.equal(state.horn,null);
+  assert.equal(car.x,15);
+  const person={id:'crossing',x:car.x+3,z:car.z};
+  for(let i=0;i<18;i++)stepHighway(state,road,.05,()=>.5,()=>false,[person]);
+  assert.equal(state.horn.kind,'road-warning');
+  for(let i=0;i<38;i++)stepHighway(state,road,.05,()=>.5,()=>false,[]);
+  assert.equal(state.shout,null);
+  assert.ok(car.x>person.x+20);
+});
+test('only headlights pointed at a nearby oncoming vehicle honk and anger it; glare does not halt traffic',()=>{
+  for(const direction of [-1,1]){
+    const {state,car}=singleCruising(direction);
+    const beam={x:direction*27,z:car.z+3,yaw:direction<0?Math.PI/2:-Math.PI/2};
+    for(let i=0;i<33;i++)stepHighway(state,road,.02,()=>.5,()=>false,[],beam);
+    assert.equal(state.horn.kind,'road-warning');
+    assert.equal(car.reaction.kind,'road-rage');
+    assert.equal(car.reaction.glare,true);
+    for(let i=0;i<44;i++)stepHighway(state,road,.02,()=>.5,()=>false,[],beam);
+    assert.ok(state.shout);
+    assert.ok(direction*car.x>21,'glare does not brake a car');
+    const other=singleCruising(direction);
+    beam.yaw+=Math.PI;
+    for(let i=0;i<42;i++)stepHighway(other.state,road,.03,()=>.5,()=>false,[],beam);
+    assert.equal(other.state.horn,null);
+    assert.equal(other.state.shout,null);
+  }
+});

@@ -33,3 +33,36 @@ export function remoteStockPose(action,progress,holding){
 export function stockInventoryPhase(hands){
   return hands.inventoryAction?.handoff??hands.networkAction?.stockEnd?.packet.handoff??null;
 }
+
+// The hand reaches first, stays on the hinged handle for its entire swing,
+// then lets go. The garage is motorized and only uses a short switch press.
+export const MANUAL_DOORS=Object.freeze(['home','staff','garage']);
+export const MANUAL_DOOR_MS=Object.freeze({home:1050,staff:1050,garage:1240});
+export function manualDoorFrame(kind,now,move){
+  if(!Object.hasOwn(MANUAL_DOOR_MS,kind)||!move)return null;
+  const t=clamp((now-move.at)/MANUAL_DOOR_MS[kind],0,1);
+  const hand=kind==='garage'
+    ?contactWindow(clamp(t/.64,0,1),.33,.17):contactWindow(t,.22,.56);
+  const swing=easeContact((t-.22)/.56);
+  return {t,hand,progress:move.open?swing:1-swing};
+}
+export function readManualDoorMoves(packet,previous,now){
+  const accepted={};
+  for(const kind of MANUAL_DOORS){
+    const row=packet?.[kind],old=previous?.[kind];
+    if(!row||row.id==null)continue;
+    if(!Number.isSafeInteger(row.id)||row.id<1||typeof row.open!=='boolean'||
+       typeof row.actor!=='string'||!row.actor||row.actor.length>128||
+       ![1,-1].includes(row.side)||!Number.isFinite(row.elapsed)||row.elapsed<0||
+       row.elapsed>MANUAL_DOOR_MS[kind]+200)continue;
+    if(old?.id>row.id){accepted[kind]=old;continue;}
+    if(old?.id===row.id){
+      // Ordered snapshots can refine their start time, but must never push a
+      // running motion backward or change an already accepted actor.
+      accepted[kind]={...old,at:Math.min(old.at,now-row.elapsed)};
+      continue;
+    }
+    accepted[kind]={id:row.id,actor:row.actor,open:row.open,side:row.side,at:now-row.elapsed};
+  }
+  return accepted;
+}

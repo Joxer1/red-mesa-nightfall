@@ -1,0 +1,23 @@
+#room-chat-widget{position:fixed;z-index:12;left:max(14px,env(safe-area-inset-left));top:max(53px,calc(env(safe-area-inset-top) + 45px));max-width:calc(100vw - 28px);color:#efe0cd;pointer-events:none}
+#room-chat-widget [hidden],#room-chat-widget[hidden]{display:none!important}
+#room-chat-widget button{margin:0;min-height:33px;padding:4px 10px;border-radius:5px;border:1px solid #85654a;background:#282019;color:#f5e1c9;letter-spacing:0;font-size:12px;touch-action:manipulation;white-space:nowrap}
+#room-chat-widget button:hover{background:#453225}
+#room-chat-widget button:focus-visible,#room-chat-widget input:focus-visible{outline:2px solid #e8c18a;outline-offset:-2px}
+#room-chat-widget .rc-launch{pointer-events:auto;background:#151310ec;border-color:#9f7851;letter-spacing:.6px}
+#room-chat-widget .rc-mic[aria-pressed=true]{border-color:#8bbc82;color:#a9e69e}
+#room-chat-panel{margin-top:5px;width:min(354px,calc(100vw - 28px));max-height:calc(100dvh - 100px);pointer-events:auto;display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid #94714d;border-radius:8px;background:#151310f5;box-shadow:0 10px 32px #0009;overflow:auto;overscroll-behavior:contain}
+#room-chat-panel header{display:flex;align-items:center;justify-content:space-between;gap:6px;color:#e9be90;font-size:13px}
+#room-chat-panel .rc-voice{display:flex;gap:4px;flex-wrap:wrap}
+#room-chat-panel .rc-log{height:min(176px,36dvh);min-height:34px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;background:#0c0d0c;border:1px solid #3c3228;border-radius:5px;padding:6px;font-size:12px}
+#room-chat-panel .rc-log div{display:flex;flex-direction:column;margin-bottom:6px;gap:2px;overflow-wrap:anywhere;line-height:1.33}
+#room-chat-panel .rc-log b{color:#e8ba85}
+#room-chat-panel .rc-status{font-size:11px;color:#baad9c}
+#room-chat-panel form{display:flex;gap:5px}
+#room-chat-panel input{width:100%;min-width:0;margin:0;min-height:35px;border:1px solid #806044;border-radius:5px;background:#0c0d0c;color:#fff5e8;padding:5px 8px;font:inherit;font-size:16px;touch-action:manipulation}
+.mobile-game #room-chat-widget{top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left))}
+.mobile-game #room-chat-panel{max-height:calc(100dvh - 55px);width:min(342px,calc(100vw - 16px))}
+.mobile-game #room-chat-widget button{min-height:40px}
+@media(max-height:410px){.mobile-game #room-chat-panel .rc-log{height:24dvh}}
+.driving #room-chat-widget,.mobile-monitor-open #room-chat-widget{display:none!important}
+html:not(.mobile-game) #room-chat-widget .rc-launch::after{content:" T";font-size:10px;color:#beaa93;margin-left:4px}
+#room-chat-widget .rc-launch[data-mic=on]::after{content:" · MİK AÇIK"!important;font-size:10px;color:#a9e69e;margin-left:5px}

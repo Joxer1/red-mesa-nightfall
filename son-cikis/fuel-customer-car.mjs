@@ -243,10 +243,12 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     if(parked&&frame?.target&&Number.isFinite(frame.target.x)&&Number.isFinite(frame.target.z)){
       root.worldToLocal(viewPoint.set(frame.target.x,1.3,frame.target.z));
       const dx=viewPoint.x+.40,dz=viewPoint.z-.016;
-      lookYaw=Math.max(-1.48,Math.min(-.62,Math.atan2(dx,dz)))*frame.look;
+      const yaw=Math.atan2(dx,dz);
+      lookYaw=(frame.road?Math.max(-1.19,Math.min(.79,yaw)):Math.max(-1.48,Math.min(-.62,yaw)))*frame.look;
     }
     const bonk=parked?(frame?.bonk||0):0,stars=parked?(frame?.stars||0):0,yell=parked?(frame?.yell||0):0;
-    if(yell>.001)lookYaw=-.80*yell;
+    if(frame?.rage>0)lookYaw=(lookYaw||0)+Math.sin((frame.elapsed||0)*17)*.32*frame.rage;
+    else if(yell>.001)lookYaw=-.80*yell;
     fallback.update(parked,id,time,talking,lookYaw,bonk);
     if(!asset&&!root.visible)return;
     if(paintMaterial){
