@@ -5683,15 +5683,6 @@ function stripOriginalRemoteFootwear(avatar,bones){
   });
   return hasSkinnedFootWeights;
 }
-const remoteFootScratch={
-  worldPosition:new THREE.Vector3(),
-  localPosition:new THREE.Vector3(),
-  forward:new THREE.Vector3(),
-  groupWorldQuaternion:new THREE.Quaternion(),
-  inverseGroupQuaternion:new THREE.Quaternion(),
-  footWorldQuaternion:new THREE.Quaternion(),
-  bounds:new THREE.Box3()
-};
 function createRemoteFootwear(remote){
   if(!remote?.avatar || !remote.bones)return;
   remote.footwear=[];
