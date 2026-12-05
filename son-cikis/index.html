@@ -6725,11 +6725,12 @@ function applyLocalFirstPersonBodyMask(){
   const avatar=playerRig.model;
   if(!avatar)return;
   avatar.visible=true;
+  // Keys use the same normalized form as bodyMeshes (punctuation removed).
   const hiddenFirstPersonParts=[
     'head','neck',
-    'upperarm_l','upperarm_r',
-    'lowerarm_l','lowerarm_r',
-    'hand_l','hand_r'
+    'upperarml','upperarmr',
+    'lowerarml','lowerarmr',
+    'handl','handr'
   ];
   // Hide the actual SkinnedMesh body-part nodes, not their skeleton bones.
   // Scaling bones deforms every vertex weighted to them and caused the giant
