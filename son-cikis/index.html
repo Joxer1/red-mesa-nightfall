@@ -896,6 +896,7 @@ function updateSlidingDoor(delta) {
   }
 }
 function toggleShopDoor() {
+  markPlayerNetworkAction('interact-door',0.42);
   if(isOnlineGuest()){sendSharedAction('toggle-shop-door');return;}
   storeDoor.open=!storeDoor.open;
   storeDoor.target=storeDoor.open?1:0;
@@ -1311,6 +1312,7 @@ function setStaffGarageDoorCollision(enabled){
 }
 function toggleStaffRoomDoor(){
   if(!staffRoomDoor)return;
+  markPlayerNetworkAction('interact-door',0.42);
   if(isOnlineGuest()){sendSharedAction('toggle-staff-room-door');return;}
   staffRoomDoor.open=!staffRoomDoor.open;
   staffRoomDoor.target=staffRoomDoor.open?1:0;
@@ -1326,6 +1328,7 @@ function updateStaffRoomDoor(delta){
 }
 function toggleStaffGarageDoor(){
   if(!staffGarageDoor)return;
+  markPlayerNetworkAction('interact-door',0.42);
   if(isOnlineGuest()){sendSharedAction('toggle-staff-garage-door');return;}
   if(staffStockDeliveryPending){
     interactionToastText='Kargo teslimatı sürerken garaj kapısı otomatik kontrol ediliyor.';
@@ -3757,6 +3760,7 @@ function updateShiftHud(){
   document.getElementById('shift-task').textContent=task;
 }
 function closeShiftPanel(){
+  if(shiftState.panelMode)markPlayerNetworkAction('interact',0.26);
   shiftState.panelMode='';
   shiftPanelElement.style.display='none';
   shiftPanelActions.replaceChildren();
@@ -3764,6 +3768,7 @@ function closeShiftPanel(){
 }
 function showShiftPanel(mode,title,copy,actions,hint){
   shiftState.panelMode=mode;
+  markPlayerNetworkAction('interact',0.38);
   if(!isTouchDevice() && controls.isLocked)controls.unlock();
   shiftPanelTitle.textContent=title;
   shiftPanelCopy.textContent=copy;
@@ -5180,7 +5185,7 @@ function getLocalOnlineActivity(){
     };
   }
   return {
-    activity:posZoomActive?'pos-terminal':'standing',
+    activity:posZoomActive?'pos-terminal':(shiftState.panelMode?'interaction-panel':'standing'),
     seated:false,position:playerBody.position,
     yaw:playerBody.rotation.y,seatPosition:null,seatYaw:null
   };
@@ -5490,6 +5495,12 @@ function applyRemotePlayerPose(remote){
     setRemoteBonePose(remote,'spine',0.10,0,0,0.28);
     setRemoteBonePose(remote,'leftArm',0,-0.22,0.08,0.32);
     setRemoteBonePose(remote,'rightArm',0,0.22,-0.08,0.32);
+  }
+  const interacting=remote.activity==='interaction-panel' ||
+    action?.type==='interact-door' || action?.type==='interact';
+  if(interacting){
+    setRemoteBonePose(remote,'rightArm',0,0.46,0.08,0.48);
+    setRemoteBonePose(remote,'rightForeArm',0,0.24,0.05,0.44);
   }
   const lightDraw=action?.type==='flashlight-draw'?progress:0;
   const lightStow=action?.type==='flashlight-stow'?1-progress:0;
