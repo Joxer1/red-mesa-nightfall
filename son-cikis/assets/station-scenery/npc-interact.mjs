@@ -52,25 +52,31 @@ export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{},can
   launch.textContent='KONUŞ';launch.setAttribute('aria-label','Yakındaki karakterle konuş (B)');launch.setAttribute('aria-keyshortcuts','B');
   const panel=document.createElement('section');
   panel.id='npc-talk-panel';panel.hidden=true;panel.setAttribute('aria-label','Karakterle konuş');
-  panel.innerHTML='<header><strong>Karakterle konuş</strong><button class="npct-close" type="button">Kapat</button></header><p class="npct-note">Mikrofon yalnızca düğmeye basınca dinler. Tarayıcın sesi tanımak için kendi hizmetine gönderebilir. Oyun, sesi ve metni odadaki oyunculara göndermez.</p><button class="npct-mic" type="button" aria-pressed="false">Basılı tut ve konuş</button><div class="npct-options"><button type="button" data-intent="greet">Selam</button><button type="button" data-intent="thanks">Teşekkür et</button><button type="button" data-intent="pleasant">Kolay gelsin</button><button type="button" data-intent="rude">Acele et</button></div><form><input type="text" maxlength="120" aria-label="Karaktere ne söylemek istersin?" placeholder="Veya yaz…" autocomplete="off"><button type="submit">Söyle</button></form><p class="npct-status" role="status"></p>';
+  panel.innerHTML='<header><strong>Karakterle konuş</strong><button class="npct-close" type="button">Kapat</button></header><p class="npct-note">Düğmeye bir kez dokun, sonra konuş. Cümlen bitince mikrofon kapanır. Tarayıcın sesi tanımak için kendi hizmetine gönderebilir. Oyun, sesi ve metni odadaki oyunculara göndermez.</p><button class="npct-mic" type="button" aria-pressed="false">Mikrofonu aç</button><div class="npct-options"><button type="button" data-intent="greet">Selam</button><button type="button" data-intent="thanks">Teşekkür et</button><button type="button" data-intent="pleasant">Kolay gelsin</button><button type="button" data-intent="rude">Acele et</button></div><form><input type="text" maxlength="120" aria-label="Karaktere ne söylemek istersin?" placeholder="Veya yaz…" autocomplete="off"><button type="submit">Söyle</button></form><p class="npct-status" role="status"></p>';
   document.body.append(launch,panel);
   const label=panel.querySelector('strong'),mic=panel.querySelector('.npct-mic'),status=panel.querySelector('.npct-status'),input=panel.querySelector('input');
-  let chosen=null,recognition=null,generation=0,limit=null,clickFromPointer=0;
+  let chosen=null,recognition=null,generation=0,limit=null,stopping=false;
   const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(typeof Speech!=='function'){mic.disabled=true;mic.textContent='Ses tanıma desteklenmiyor';}
   function micStatus(active){
     mic.setAttribute('aria-pressed',String(active));
-    if(!mic.disabled)mic.textContent=active?'Dinliyor…':'Basılı tut ve konuş';
+    if(typeof Speech!=='function')return;
+    mic.disabled=stopping;
+    mic.textContent=stopping?'İşleniyor…':active?'Mikrofonu durdur':'Mikrofonu aç';
   }
   function abort(){
     generation++;clearTimeout(limit);limit=null;
-    const current=recognition;recognition=null;micStatus(false);
+    const current=recognition;recognition=null;stopping=false;micStatus(false);
     try{current?.abort();}catch{}
   }
   function stop(){
-    clearTimeout(limit);limit=null;
-    try{recognition?.stop();}catch{}
-    micStatus(false);
+    if(!recognition||stopping)return;
+    clearTimeout(limit);stopping=true;micStatus(false);
+    status.textContent='İşleniyor…';
+    limit=setTimeout(()=>{
+      abort();status.textContent='Bir söz algılanmadı. Yeniden dene veya yaz.';
+    },4000);
+    try{recognition.stop();}catch{abort();status.textContent='Ses algılanmadı. İstersen yazarak konuş.';}
   }
   function submit(intent){
     if(!npcTalkIntent(intent)){status.textContent='Anlayamadı. “Selam”, “teşekkürler”, “kolay gelsin” veya “acele et” demeyi dene.';return;}
@@ -92,6 +98,7 @@ export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{},can
       if(result?.isFinal===false)return;
       submit(classifyNpcPhrase(result?.[0]?.transcript));
     };
+    current.onspeechend=()=>{if(session===generation)stop();};
     current.onerror=event=>{
       if(session!==generation||panel.hidden)return;
       status.textContent=event.error==='not-allowed'
@@ -100,11 +107,11 @@ export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{},can
     };
     current.onend=()=>{
       if(session!==generation)return;
-      recognition=null;clearTimeout(limit);limit=null;micStatus(false);
-      if(!panel.hidden&&status.textContent==='Dinliyor…')status.textContent='Bir söz algılanmadı. Yeniden dene veya yaz.';
+      recognition=null;stopping=false;clearTimeout(limit);limit=null;micStatus(false);
+      if(!panel.hidden&&['Dinliyor…','İşleniyor…'].includes(status.textContent))status.textContent='Bir söz algılanmadı. Yeniden dene veya yaz.';
     };
     try{
-      current.start();micStatus(true);status.textContent='Dinliyor…';limit=setTimeout(stop,5200);
+      micStatus(true);status.textContent='Dinliyor…';limit=setTimeout(stop,7500);current.start();
     }catch{abort();status.textContent='Mikrofon açılamadı. İstersen yazarak konuş.';}
   }
   function open(){
@@ -119,16 +126,9 @@ export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{},can
     panel.hidden=true;chosen=null;input.blur();if(relock)onClose();
   }
   launch.onclick=open;panel.querySelector('.npct-close').onclick=()=>close();
-  mic.addEventListener('pointerdown',e=>{
-    if(e.button!==0)return;clickFromPointer=performance.now();
-    e.preventDefault();try{mic.setPointerCapture(e.pointerId);}catch{}listen();
-  });
-  mic.addEventListener('pointerup',stop);
-  mic.addEventListener('pointercancel',abort);
-  mic.addEventListener('lostpointercapture',stop);
-  mic.addEventListener('click',e=>{
-    if(e.detail===0&&performance.now()-clickFromPointer>350){if(recognition)stop();else listen();}
-  });
+  // Native click covers both tapping and keyboard activation. Releasing the
+  // pointer must not stop the utterance that is about to be spoken.
+  mic.addEventListener('click',()=>{if(recognition)stop();else listen();});
   for(const button of panel.querySelectorAll('[data-intent]'))button.onclick=()=>submit(button.dataset.intent);
   panel.querySelector('form').onsubmit=e=>{e.preventDefault();const phrase=input.value;input.value='';submit(classifyNpcPhrase(phrase));};
   panel.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'&&!e.isComposing){e.preventDefault();close();}});
