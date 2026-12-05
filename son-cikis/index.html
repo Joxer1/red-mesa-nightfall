@@ -5293,7 +5293,9 @@ function buildRemoteAvatar(remote,state){
       remote.actions.idle=remote.mixer.clipAction(gltf.animations[0]);
     remote.currentAction=remote.actions.idle||null;
     if(remote.currentAction)remote.currentAction.play();
-    remote.proceduralFallback=Object.keys(remote.actions).length===0;
+    // Remote skeletons use explicit rig poses after the mixer update. This
+    // prevents the GLTF rest T-pose from overwriting idle/interaction poses.
+    remote.proceduralFallback=true;
     remote.animationClock=0;
     const normalizeBone=name=>String(name||'').toLowerCase()
       .replace(/^mixamorig:?/,'').replace(/[^a-z0-9]/g,'');
@@ -5454,45 +5456,75 @@ function setRemoteBonePose(remote,key,x=0,y=0,z=0,weight=1){
   bone.quaternion.slerp(target,weight);
 }
 function applyRemotePlayerPose(remote){
+  if(!remote?.bones)return;
   const action=remote.action;
   const progress=remote.actionProgress||0;
-  const carrying=remote.carryingCrate;
-  const holdingProduct=remote.carryingProduct;
+  const carrying=Boolean(remote.carryingCrate);
+  const holdingProduct=Boolean(remote.carryingProduct);
   const seated=THREE.MathUtils.clamp(remote.seatBlend||0,0,1);
   const posUse=remote.activity==='pos-terminal'?1:0;
-  const active=carrying||holdingProduct||remote.flashlightOn||seated>0.001||posUse>0||
-    remote.activity==='interaction-panel'||Boolean(action && progress<1)||
-    Boolean(remote.proceduralFallback);
-  if(!remote.bones)return;
-  if(!active){
-    if(remote.hasProceduralPose){
-      for(const [key,bone] of Object.entries(remote.bones))
-        if(bone && remote.restBones[key])bone.quaternion.copy(remote.restBones[key]);
-      remote.hasProceduralPose=false;
-    }
-    return;
-  }
-  remote.hasProceduralPose=true;
-  if(remote.proceduralFallback){
-    const moving=remote.animation==='walk'||remote.animation==='run';
-    const speed=remote.animation==='run'?13:8;
-    const phase=(remote.animationClock||0)*speed;
-    const swing=moving?Math.sin(phase)*0.34:Math.sin((remote.animationClock||0)*1.8)*0.025;
-    setRemoteBonePose(remote,'leftUpLeg',swing,0,0);
-    setRemoteBonePose(remote,'rightUpLeg',-swing,0,0);
-    setRemoteBonePose(remote,'leftLeg',Math.max(0,-swing)*0.72,0,0);
-    setRemoteBonePose(remote,'rightLeg',Math.max(0,swing)*0.72,0,0);
-    setRemoteBonePose(remote,'leftArm',-swing*0.72,0,0);
-    setRemoteBonePose(remote,'rightArm',swing*0.72,0,0);
-    setRemoteBonePose(remote,'hips',0,0,moving?Math.sin(phase*2)*0.025:0);
-  }
-  const lift=action?.type==='lift-crate'?progress:1;
+  const interacting=remote.activity==='interaction-panel' ||
+    action?.type==='interact-door' || action?.type==='interact';
+  const moving=remote.animation==='walk'||remote.animation==='run';
+  const running=remote.animation==='run';
+  const phase=(remote.animationClock||0)*(running?13:8);
+  const swing=moving?Math.sin(phase)*(running?0.48:0.30):0;
   const take=action?.type==='take-product'?Math.sin(progress*Math.PI):0;
   const place=action?.type==='place-product'?Math.sin(progress*Math.PI):0;
   const scan=action?.type==='scan-product'?Math.sin(progress*Math.PI):0;
   const drop=(action?.type==='drop-crate'||action?.type==='trash-crate')?progress:0;
+  const lightDraw=action?.type==='flashlight-draw'?progress:0;
+  const lightStow=action?.type==='flashlight-stow'?1-progress:0;
+  const lightPose=remote.flashlightOn?1:Math.max(lightDraw,lightStow);
+  const lift=action?.type==='lift-crate'?progress:1;
   const leftCarry=carrying?lift:0;
-  const rightCarry=carrying?lift*0.20:0;
+  const productHold=holdingProduct && !action?1:0;
+
+  // Base pose is always applied last-frame safe: the idle GLB bind pose is a
+  // T-pose, so remote players must never be left at untouched rest quaternions.
+  // The asset's Mixamo arms extend in opposite X directions; these mirrored
+  // Z rotations lower both arms beside the torso.
+  let leftArm={x:swing*0.55,y:0,z:-1.22};
+  let rightArm={x:-swing*0.55,y:0,z:1.22};
+  let leftFore={x:0,y:-0.14,z:0};
+  let rightFore={x:0,y:0.14,z:0};
+  let leftHand={x:0,y:0,z:0};
+  let rightHand={x:0,y:0,z:0};
+
+  // Natural standing / walk / run lower-body motion.
+  setRemoteBonePose(remote,'hips',0,0,moving?Math.sin(phase*2)*0.035:Math.sin((remote.animationClock||0)*1.6)*0.012);
+  setRemoteBonePose(remote,'spine',moving?Math.sin(phase)*0.025:0,0,0);
+  setRemoteBonePose(remote,'leftUpLeg',swing,0,0);
+  setRemoteBonePose(remote,'rightUpLeg',-swing,0,0);
+  setRemoteBonePose(remote,'leftLeg',Math.max(0,-swing)*0.78,0,0);
+  setRemoteBonePose(remote,'rightLeg',Math.max(0,swing)*0.78,0,0);
+
+  // Carrying a carton brings both hands forward to support its sides.
+  if(carrying){
+    leftArm={x:0.12,y:-0.78*leftCarry,z:-0.60*leftCarry-1.22*(1-leftCarry)};
+    rightArm={x:-0.12,y:0.78*leftCarry,z:0.60*leftCarry+1.22*(1-leftCarry)};
+    leftFore={x:0,y:-0.40*leftCarry-0.14*(1-leftCarry),z:0.04};
+    rightFore={x:0,y:0.40*leftCarry+0.14*(1-leftCarry),z:-0.04};
+  }
+
+  // Single-hand product handling and shelf placement.
+  if(productHold||take||place||scan){
+    const reach=Math.max(take,place,scan,productHold*0.55);
+    rightArm={
+      x:0.05*reach,
+      y:0.18*productHold+0.78*take+0.92*place+0.68*scan,
+      z:1.22*(1-reach)+0.42*reach
+    };
+    rightFore={x:0,y:0.14*productHold+0.36*take+0.28*place+0.28*scan,z:-0.08*reach};
+  }
+
+  // Flashlight draw/hold/stow uses the left hand, not the default relaxed pose.
+  if(lightPose>0.01 && !carrying){
+    leftArm={x:0.08*lightPose,y:0.20*lightPose,z:-1.22*(1-lightPose)-0.42*lightPose};
+    leftFore={x:0,y:-0.12*lightPose,z:0.06};
+  }
+
+  // Seated at the supplier computer: hips and knees fold while both forearms reach the desk.
   if(seated>0.001){
     setRemoteBonePose(remote,'hips',0.10,0,0,seated);
     setRemoteBonePose(remote,'spine',-0.10,0,0,seated);
@@ -5504,36 +5536,39 @@ function applyRemotePlayerPose(remote){
     setRemoteBonePose(remote,'rightLeg',1.48,0,0,seated);
     setRemoteBonePose(remote,'leftFoot',-0.20,0,0,seated);
     setRemoteBonePose(remote,'rightFoot',-0.20,0,0,seated);
-    setRemoteBonePose(remote,'leftArm',0,-0.22,0.05,seated);
-    setRemoteBonePose(remote,'rightArm',0,0.22,-0.05,seated);
+    leftArm={x:0,y:-0.58,z:-0.52};
+    rightArm={x:0,y:0.58,z:0.52};
+    leftFore={x:0,y:-0.36,z:0};
+    rightFore={x:0,y:0.36,z:0};
   }
+
   if(posUse>0){
     setRemoteBonePose(remote,'spine',0.10,0,0,0.28);
-    setRemoteBonePose(remote,'leftArm',0,-0.22,0.08,0.32);
-    setRemoteBonePose(remote,'rightArm',0,0.22,-0.08,0.32);
+    leftArm={x:0,y:-0.38,z:-0.82};
+    rightArm={x:0,y:0.38,z:0.82};
+    leftFore={x:0,y:-0.22,z:0};
+    rightFore={x:0,y:0.22,z:0};
   }
-  const interacting=remote.activity==='interaction-panel' ||
-    action?.type==='interact-door' || action?.type==='interact';
+
   if(interacting){
-    setRemoteBonePose(remote,'rightArm',0,0.46,0.08,0.48);
-    setRemoteBonePose(remote,'rightForeArm',0,0.24,0.05,0.44);
+    rightArm={x:0,y:0.38,z:0.75};
+    rightFore={x:0,y:0.24,z:0.05};
   }
-  const lightDraw=action?.type==='flashlight-draw'?progress:0;
-  const lightStow=action?.type==='flashlight-stow'?1-progress:0;
-  const lightPose=remote.flashlightOn?1:Math.max(lightDraw,lightStow);
-  const leftX=lightPose&&!carrying?0.18*lightPose:0;
-  setRemoteBonePose(remote,'leftShoulder',0,-0.03*leftCarry,0);
-  setRemoteBonePose(remote,'rightShoulder',0,0.03*rightCarry,0);
-  setRemoteBonePose(remote,'leftArm',0,-1.05*leftCarry+0.38*drop+0.48*leftX,leftX-0.08*leftCarry);
-  setRemoteBonePose(remote,'leftForeArm',0,-0.25*leftCarry+0.32*drop+0.42*lightPose,-0.05*leftCarry);
-  setRemoteBonePose(remote,'leftHand',0,-0.02*leftCarry,0);
-  const productHold=holdingProduct && !action?1:0;
-  const rightReach=Math.max(take,place,scan);
-  const rightArmY=0.22*rightCarry+0.62*productHold+0.72*take+0.92*place+0.68*scan+0.40*drop;
-  const rightArmZ=0.05*rightCarry+0.16*productHold+0.12*take+0.20*place+0.16*scan+0.24*drop;
-  setRemoteBonePose(remote,'rightArm',0,rightArmY,rightArmZ);
-  setRemoteBonePose(remote,'rightForeArm',0,0.12*rightCarry+0.30*productHold+0.38*take+0.26*place+0.28*scan+0.28*drop,-0.08*rightReach);
-  setRemoteBonePose(remote,'rightHand',0,0.02*rightReach,0);
+
+  const lowerDrop=THREE.MathUtils.clamp(drop,0,1);
+  if(lowerDrop>0){
+    leftArm.z=THREE.MathUtils.lerp(leftArm.z,-0.10,lowerDrop);
+    rightArm.z=THREE.MathUtils.lerp(rightArm.z,0.10,lowerDrop);
+  }
+
+  setRemoteBonePose(remote,'leftShoulder',0,-0.025*leftCarry,0);
+  setRemoteBonePose(remote,'rightShoulder',0,0.025*leftCarry,0);
+  setRemoteBonePose(remote,'leftArm',leftArm.x,leftArm.y,leftArm.z);
+  setRemoteBonePose(remote,'rightArm',rightArm.x,rightArm.y,rightArm.z);
+  setRemoteBonePose(remote,'leftForeArm',leftFore.x,leftFore.y,leftFore.z);
+  setRemoteBonePose(remote,'rightForeArm',rightFore.x,rightFore.y,rightFore.z);
+  setRemoteBonePose(remote,'leftHand',leftHand.x,leftHand.y,leftHand.z);
+  setRemoteBonePose(remote,'rightHand',rightHand.x,rightHand.y,rightHand.z);
 }
 function setRemotePlayerAnimation(remote,name){
   if(!remote?.mixer)return;
