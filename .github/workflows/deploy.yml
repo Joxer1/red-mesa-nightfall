@@ -63,7 +63,7 @@ jobs:
           PY
           node --check /tmp/red-mesa-son-cikis.mjs
           node --check son-cikis/forecourt.js
-          node --test tools/test_remote_footwear.mjs tools/test_son_cikis_startup.mjs tools/test_son_cikis_mobile.mjs tools/test_mobile_intro_audio.mjs tools/test_remote_interactions.mjs tools/test_player_car.mjs tools/test_customer_punch.mjs tools/test_friends.mjs tools/test_punch_audio.mjs tools/test_market_thief.mjs tools/test_rig_contact.mjs tools/test_police_response.mjs tools/test_truck_cargo.mjs tools/test_police_comedy.mjs tools/test_empty_carton.mjs tools/test_checkout_scanner.mjs tools/test_shop_shelves.mjs tools/test_customer_shopping.mjs tools/test_crouch_carton.mjs tools/test_first_person_hand.mjs tools/test_shift_save.mjs tools/test_guard_dog.mjs tools/test_fuel_service.mjs tools/test_customer_panic.mjs tools/test_customer_citation.mjs tools/test_fuel_visitor_asset.mjs tools/test_store_economy.mjs tools/test_station_ledger.mjs tools/test_pump_workers.mjs tools/test_station_scenery.mjs tools/test_station_traffic.mjs tools/test_station_home.mjs tools/test_home_camera.mjs tools/test_npc_dialogue.mjs tools/test_cockpit_rebuild.mjs tools/test_quiet_prompts.mjs tools/test_traffic_lines.mjs tools/test_door_inside.mjs tools/test_home_cup.mjs tools/test_npc_preset_only.mjs
+          node --test tools/test_remote_footwear.mjs tools/test_son_cikis_startup.mjs tools/test_son_cikis_mobile.mjs tools/test_mobile_intro_audio.mjs tools/test_remote_interactions.mjs tools/test_player_car.mjs tools/test_customer_punch.mjs tools/test_friends.mjs tools/test_punch_audio.mjs tools/test_market_thief.mjs tools/test_rig_contact.mjs tools/test_police_response.mjs tools/test_truck_cargo.mjs tools/test_police_comedy.mjs tools/test_empty_carton.mjs tools/test_checkout_scanner.mjs tools/test_shop_shelves.mjs tools/test_customer_shopping.mjs tools/test_crouch_carton.mjs tools/test_first_person_hand.mjs tools/test_shift_save.mjs tools/test_guard_dog.mjs tools/test_fuel_service.mjs tools/test_customer_panic.mjs tools/test_customer_citation.mjs tools/test_fuel_visitor_asset.mjs tools/test_store_economy.mjs tools/test_station_ledger.mjs tools/test_pump_workers.mjs tools/test_station_scenery.mjs tools/test_station_traffic.mjs tools/test_station_home.mjs tools/test_home_camera.mjs tools/test_npc_dialogue.mjs tools/test_cockpit_rebuild.mjs tools/test_quiet_prompts.mjs tools/test_traffic_lines.mjs tools/test_door_inside.mjs tools/test_home_cup.mjs tools/test_npc_preset_only.mjs tools/test_checkout_scripted_dialogue.mjs tools/test_roadwalkers.mjs tools/test_flashlight_emergency.mjs tools/test_monitor_touch.mjs tools/test_traffic_skid_crash.mjs
           python3 - <<'PY'
           import re
           from pathlib import Path
@@ -133,10 +133,11 @@ jobs:
           cast=layout.get("cast",[])
           part_ids=sorted({x.get("part") for x in items if x.get("part") and x.get("part")!="human"} | {"door-panel"})
           char_ids=sorted({x.get("char") for x in cast if x.get("char")})
-          for required_character in ("cashier","yard-worker","gas-attendant-f"):
+          for required_character in ("cashier","yard-worker","gas-attendant-f","paramedic","paramedic-f"):
               if required_character not in char_ids: char_ids.append(required_character)
           base_character_clips=["idle","walk","run","wave","carry"]
           seated_character_clips=base_character_clips+["sit","sit_desk"]
+          ems_character_clips=base_character_clips+["sit_low"]
           published_base="https://joxer1.github.io/red-mesa-nightfall/son-cikis/assets/polymolly/"
           old_manifest={}
           try:
@@ -187,13 +188,14 @@ jobs:
           for index,char_id in enumerate(char_ids,1):
               old=old_manifest.get("characters",{}).get(char_id)
               file_name=f"characters/{char_id}.glb"
-              clips_to_build=seated_character_clips if char_id=="yard-worker" else base_character_clips
-              has_required_clips=set(seated_character_clips).issubset(set(old.get("animations",[]))) if old else False
+              clips_to_build=(seated_character_clips if char_id=="yard-worker" else
+                              ems_character_clips if char_id in ("paramedic","paramedic-f") else base_character_clips)
+              has_required_clips=set(clips_to_build).issubset(set(old.get("animations",[]))) if old else False
               # All Poly Molly cast models share the same Mixamo bone names.
               # Build the native seated clips once on yard-worker and retarget
               # those tracks to every other character at runtime.
               cached=(reuse_assets(old,CHARS/f"{char_id}.glb",published_base,char_id)
-                      if old and (char_id!="yard-worker" or has_required_clips) else False)
+                      if old and (char_id not in ("yard-worker","paramedic","paramedic-f") or has_required_clips) else False)
               if cached:
                   entry=dict(old);entry["file"]=file_name;entry["bytes"]=cached
                   entry["animations"]=entry.get("animations",base_character_clips)

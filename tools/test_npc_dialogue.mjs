@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {NPC_CLIP_BANK} from '../son-cikis/assets/station-scenery/voices/clip-bank.mjs';
+import {BASE_NPC_CLIP_BANK as NPC_CLIP_BANK} from '../son-cikis/assets/station-scenery/voices/clip-bank.mjs';
 import {selectNpcClip,npcDialogueVolume,npcVoiceEnabled,setNpcVoiceEnabled} from '../son-cikis/assets/station-scenery/npc-dialogue.mjs';
 import {classifyNpcPhrase} from '../son-cikis/assets/station-scenery/npc-interact.mjs';
 const source=new URL('../son-cikis/assets/station-scenery/voices/',import.meta.url);

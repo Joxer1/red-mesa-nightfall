@@ -1,0 +1,20 @@
+Son Çıkış — braking, rollover and fleeing drivers
+No new vehicle or human meshes were made for this scene.
+Vehicles use the original game vehicle assets; the existing Kenney Car Kit
+sedan variant used by fuel visitors is from Kenney's CC0 kit:
+https://kenney.nl/assets/car-kit
+https://opengameart.org/content/car-kit
+Reused loaded Poly Molly low-poly character rigs and existing baked walk/run/
+crouch/idle clips. See the game’s separate model credits and Poly Molly terms:
+https://polymolly.dev/characters
+https://polymolly.dev/license
+Research: Adobe Mixamo help confirms game use for its animation clips:
+https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html
+No separate Adobe animation download or redistribution was added.
+All crash, climb-out, punch overlay, vehicle motion and fire/smoke/dust are
+timelines/rendering of the existing assets or synthesized game VFX.
+Turkish fictional driver voices generated offline with Enpe AI TTS v1 Turbo6:
+https://huggingface.co/Enpeai/enpe-ai-tts
+Apache-2.0 model; Antalia Voice Corpus, Alania TR 250h CC BY 4.0 subset,
+Charactr Vocos MIT and normalizer-tr Apache-2.0. No player recordings.
+Skid and impact cues are synthetic game effects, not field recordings.

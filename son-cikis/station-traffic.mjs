@@ -1,5 +1,6 @@
-import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=2';
+import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=scripted1';
 // Lane geometry follows the authored road tiles and two sample lane offsets.
+import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=1";
 export function stationRoadPlan(layout) {
   const items=layout?.items||[];
   const roads=items.filter(item=>item.part==='road-tile').sort((a,b)=>a.position[0]-b.position[0]);
@@ -40,7 +41,7 @@ function turnTick(car,plan,dt,merging=false){
   if(t===1){car.phase=merging?'cruise':'waiting';car.age=0;}
 }
 export function newHighwayState(){
-  return {clock:0,nextWest:2,nextEast:4,westTrips:0,eastTrips:0,serial:0,sequence:0,queue:[],cars:[],horn:null,shout:null,voiceTurns:{blocked:0,glare:0,queue:0},lastQueueHorn:-Infinity};
+  return {clock:0,nextWest:2,nextEast:4,westTrips:0,eastTrips:0,serial:0,sequence:0,queue:[],cars:[],horn:null,shout:null,skid:null,rageHit:null,voiceTurns:{blocked:0,glare:0,queue:0},lastQueueHorn:-Infinity};
 }
 function horn(state,car,repeat,kind){
   state.horn={id:++state.sequence,x:car.x,z:car.z,repeat,...(kind?{kind}:null)};
@@ -274,17 +275,77 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
       if(!roadHold&&!isBlocked(car,car.x-2.05,car.z))turnTick(car,plan,dt,car.phase==='merging');
       continue;
     }
-    const speed=car.speed;
-    const travel=speed*dt, buffer=car.style==='truck'?3.32:2.91;
-    const person=frontBlockingPlayer(car,actors,buffer+travel+.10);
-    const stopped=person&&person.gap<=buffer+.25;
+    if(car.phase==='crash'){
+      car.age+=dt;
+      const frame=trafficCrashFrame(car.crash,car.age);
+      if(frame){car.x=frame.x;car.z=frame.z;car.yaw=frame.yaw;}
+      continue;
+    }
+    if(car.phase==='road-punch'){
+      const prior=car.age;
+      car.age+=dt;
+      const r=car.punch;
+      if(prior<TRAFFIC_PUNCH.hit&&car.age>=TRAFFIC_PUNCH.hit){
+        const target=actors.find(a=>a.id===r.target);
+        if(target&&Math.hypot(target.x-r.toX,target.z-r.toZ)<2.25)
+          state.rageHit={id:++state.sequence,target:r.target,until:state.clock+TRAFFIC_PUNCH.daze};
+      }
+      if(car.age>=TRAFFIC_PUNCH.done){
+        car.bypass={x:car.x,z:car.z,dir:car.direction,sign:r.sign};
+        car.phase='bypass';car.age=0;car.punch=null;car.reaction=null;
+        car.blockTime=0;car.roadBlocked=false;car.join=false;car.opponentCooldown=state.clock+7;
+      }
+      continue;
+    }
+    if(car.phase==='bypass'){
+      const age=car.age+dt, p=trafficBypassFrame(car.bypass,age);
+      const playerInLine=actors.some(a=>Number.isFinite(a?.x)&&Number.isFinite(a?.z)&&
+        Math.abs(a.x-p.x)<2.7&&Math.abs(a.z-p.z)<1.45&&Math.abs(a.z-p.z)<=Math.abs(a.z-car.z));
+      if(!playerInLine&&!isBlocked(car,p.x,p.z)&&!queryLaneAhead(state,car,p.x)){
+        car.age=age;car.x=p.x;car.z=p.z;car.yaw=p.yaw;
+      }
+      if(car.age>=4.35){car.phase='cruise';car.age=0;car.bypass=null;car.roadSpeed=5.5;}
+      continue;
+    }
+    const buffer=trafficFrontBuffer(car);
+    const person=frontBlockingPlayer(car,actors,trafficSensingRange(car,dt));
+    const motion=trafficBrakeMotion(car,person,dt);
+    const speed=car.roadSpeed??car.speed;
+    if(person){
+      car.brakeCleared=0;
+      if(!car.brakeEncounter){
+        car.brakeEncounter=true;
+        if(speed>=TRAFFIC_BRAKE.fast){
+          state.skid={id:++state.sequence,x:car.x,z:car.z};
+          const draw=random();
+          car.punchCandidate=draw>=TRAFFIC_BRAKE.coin&&draw<TRAFFIC_BRAKE.coin+(1-TRAFFIC_BRAKE.coin)*TRAFFIC_PUNCH.chance;
+          if(draw<TRAFFIC_BRAKE.coin){
+            car.crash=trafficCrashTrajectory(car,person,plan);
+            car.phase='crash';car.age=0;car.reaction=null;car.join=false;
+            car.roadSpeed=0;car.skid=0;continue;
+          }
+        }
+      }
+    }else if(car.brakeEncounter){
+      car.brakeCleared=(car.brakeCleared||0)+dt;
+      if(car.brakeCleared>=TRAFFIC_BRAKE.clear){car.brakeEncounter=false;car.punchCandidate=false;}
+    }
+    car.skid=motion.skid;
+    car.brakeAge=car.skid>.05?(car.brakeAge||0)+dt:0;
+    const stopped=person&&(person.gap<=buffer+.32||motion.speed<.84);
+    if(stopped&&person.gap<6.7&&speed<.45&&car.punchCandidate&&state.clock>=(car.opponentCooldown||0)){
+      car.phase='road-punch';car.age=0;car.punch=trafficPunchTrajectory(car,person,plan);car.punchCandidate=false;
+      car.reaction=null;car.skid=0;car.roadSpeed=0;continue;
+    }
     const wasRoadReaction=isRoadReaction(car);
     if(!stopped)tickHeadlightGlare(car,highBeam,dt,state.clock);
     const roadHold=roadBlockTick(state,car,dt,stopped?person:null);
-    if(roadHold)continue;
-    const safeTravel=person?Math.max(0,Math.min(travel,person.gap-buffer)):travel;
+    const safeTravel=roadHold&&(!person||speed<.19)?0:motion.travel;
     const proposed=car.x+car.direction*safeTravel;
-    if(queryLaneAhead(state,car,proposed)||isBlocked(car,proposed+car.direction*2.3,car.z))continue;
+    if(queryLaneAhead(state,car,proposed)||isBlocked(car,proposed+car.direction*2.3,car.z)){
+      car.roadSpeed=0;continue;
+    }
+    car.roadSpeed=safeTravel<.0001?0:motion.speed;
     if(wasRoadReaction&&car.raged)car.join=false;
     if(car.join&&car.direction===-1){
       const place=state.queue.length, goal=queueGoal(plan,place), pull=plan.pullStart+QUEUE_GAP*place;
@@ -301,7 +362,7 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
     }
     car.x=proposed;
   }
-  state.cars=state.cars.filter(car=>car.x>plan.west&&car.x<plan.east);
+  state.cars=state.cars.filter(car=>car.phase==='crash'?car.age<TRAFFIC_CRASH.gone:car.x>plan.west&&car.x<plan.east);
   return state;
 }
 export function waitingHighwayDriver(state,plan){
@@ -313,10 +374,14 @@ export function claimHighwayDriver(state,plan){
   if(driver){state.cars=state.cars.filter(car=>car!==driver);state.queue.shift();}
   return driver;
 }
+function currentTrafficRageHit(state){
+  const e=state.rageHit;
+  return e?.until>state.clock?{id:e.id,target:e.target,remaining:Math.round((e.until-state.clock)*1000)}:null;
+}
 export function highwaySnapshot(state){
-  return {cars:state.cars.map(({id,phase,age,x,z,yaw,style,appearance,advance,reaction})=>({id,phase,age,x,z,yaw,style,appearance,advance,
+  return {cars:state.cars.map(({id,phase,age,x,z,yaw,style,appearance,advance,reaction,skid,brakeAge,crash,punch})=>({id,phase,age,x,z,yaw,style,appearance,advance,skid,brakeAge,crash:crash?{...crash}:null,punch:punch?{...punch}:null,
       reaction:reaction?{...reaction,target:reaction.target?{...reaction.target}:null}:null})),
-    queueCount:state.queue.length,horn:state.horn,shout:state.shout};
+    queueCount:state.queue.length,horn:state.horn,shout:state.shout,skid:state.skid,rageHit:currentTrafficRageHit(state)};
 }
 
 export function buildRoadExtension(THREE,root,model,plan){
@@ -435,10 +500,15 @@ function createRageCaption(T,text){
 // Deterministic lane roles + shared host positions. Customer cars keep their
 // seated rig; ordinary models stay light and only display a driver on reaction.
 export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
-    makeVisitor,getAudioContext=()=>null,getListener=()=>null,isBlocked=()=>false}) {
+    makeVisitor,makeCrashDriver,setCrashDriverAnimation,getAudioContext=()=>null,getListener=()=>null,isBlocked=()=>false}) {
   const state=newHighwayState(), pool=new Map(), slots=new Map();
   let data=highwaySnapshot(state),remote=false,remoteInitialized=false,lastHorn=0,lastShout=0,audioWarmed=false;
   const rageCaptions=new Map(),activeVoices=new Set();
+  const incident=createTrafficIncidentView({THREE,root,plan,getAudioContext,getListener,npcVoiceEnabled,
+    makeCrashDriver,setCrashDriverAnimation,captionMaterial:text=>{
+      if(!rageCaptions.has(text))rageCaptions.set(text,createRageCaption(THREE,text));
+      return rageCaptions.get(text);
+    }});
   const waitingVisitors=[];
   const lampGeo=new THREE.BoxGeometry(.27,.105,.036);
   const lampFront=new THREE.MeshBasicMaterial({color:0xffe6ad});
@@ -487,6 +557,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
   }
   function recycle(style,entry){
     entry.object.visible=false;uncollide(entry);entry.lastPhase=null;entry.lastGesture=false;
+    entry.object.rotation.set(0,0,0);entry.object.position.y=0;incident.hide(entry);
     const available=pool.get(style)||[];available.push(entry);pool.set(style,available);
   }
   function playNewHorn(honk){
@@ -548,6 +619,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     }
   }
   function visual(dt=0){
+    incident.beforePose();
     if(!npcVoiceEnabled()&&activeVoices.size){
       for(const player of activeVoices){try{player.stop();}catch{}}
       activeVoices.clear();
@@ -566,7 +638,16 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       const t=remote&&!newSlot&&(!waiting||target.advance)?Math.min(1,Math.max(.10,dt*13)):1;
       object.position.x+=(target.x-object.position.x)*t;
       object.position.z+=(target.z-object.position.z)*t;
-      object.rotation.y=angleBlend(object.rotation.y,target.yaw,t);
+      const slide=Math.min(1,Math.max(0,Number(target.skid)||0)),slideAge=Number(target.brakeAge)||0;
+      const pose=incident.update(entry,target,dt,remote);
+      if(pose){
+        object.position.set(pose.x,pose.lift,pose.z);
+        object.rotation.set(0,pose.yaw,pose.roll,'YXZ');
+      }else{
+        object.position.y=0;
+        object.rotation.set(slide*.025,angleBlend(object.rotation.y,target.yaw+Math.sin(slideAge*16)*slide*.093,t),
+          Math.sin(slideAge*16+1)*slide*.031,'YXZ');
+      }
       object.visible=true;
       const roadGesture=target.reaction?.kind==='road-warning'||target.reaction?.kind==='road-rage';
       const frame=queueDriverFrame(target.reaction);
@@ -582,7 +663,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       const hw=target.style==='truck'?2.69:2.23,hd=target.style==='truck'?1.05:.96;
       const c=Math.abs(Math.cos(object.rotation.y)),s=Math.abs(Math.sin(object.rotation.y));
       collider.halfX=c*hd+s*hw;collider.halfZ=c*hw+s*hd;
-      if(waiting||Math.abs(target.x-plan.approach)<78){
+      if(!['crash','bypass','road-punch'].includes(target.phase)&&(waiting||Math.abs(target.x-plan.approach)<78)){
         if(!collisionBoxes.includes(collider))collisionBoxes.push(collider);
       }else uncollide(entry);
       if(waiting&&target.style==='visitor')waitingVisitors.push({object,collider,target,vis});
@@ -597,19 +678,21 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       if(!audioWarmed&&npcVoiceEnabled()){warmTrafficAudio();audioWarmed=true;}
       if(remote){lastHorn=state.sequence;lastShout=state.sequence;remote=false;}
       stepHighway(state,plan,dt,Math.random,isBlocked,actors,highBeam);
-      data=highwaySnapshot(state);playNewHorn(data.horn);playNewShout(data.shout);visual();
+      data=highwaySnapshot(state);playNewHorn(data.horn);playNewShout(data.shout);incident.acknowledgeSkid(data.skid,false);visual();
     },
     sync(packet){
       if(!Array.isArray(packet?.cars))return;
       if(!audioWarmed&&npcVoiceEnabled()){warmTrafficAudio();audioWarmed=true;}
-      remote=true;data=packet;
+      remote=true;data=packet;incident.acknowledgeSkid(packet.skid,true);
       if(remoteInitialized){playNewHorn(packet.horn);playNewShout(packet.shout);}
       else {if(packet.horn)lastHorn=packet.horn.id;if(packet.shout)lastShout=packet.shout.id;}
       remoteInitialized=true;
       visual();
     },
     interpolate(dt){if(remote)visual(dt);},
+    latePose(){incident.latePose();},
     snapshot(){return data;},
+    rageHit(){return remote?data.rageHit??null:currentTrafficRageHit(state);},
     waiting(){return waitingHighwayDriver(state,plan);},
     claim(){
       const claimed=claimHighwayDriver(state,plan);

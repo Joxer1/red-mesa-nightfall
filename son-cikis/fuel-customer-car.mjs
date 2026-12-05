@@ -380,6 +380,17 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
       fallbackSegment(armLower,armElbow,handTarget);
     }
   }
+  function emergencyPropPose(from,weight,out){
+    if(!out||!driver?.arms?.[0]||weight<=.001)return null;
+    const face=root.worldToLocal(flashlightFace(facePoint));
+    root.worldToLocal(viewPoint.copy(from));
+    faceDirection.copy(viewPoint).sub(face).normalize();
+    handTarget.copy(face).addScaledVector(faceDirection,.42);
+    handTarget.y-=.11;
+    leftGesture.visible=false;
+    const wristAt=articulate(driver.arms[0],handTarget,weight);
+    return wristAt?root.localToWorld(out.copy(wristAt)):null;
+  }
   // Loading this small optional sedan does not delay the map or any sale.
   const ready=Promise.resolve().then(loadModel).then(gltf=>{
     if(!gltf?.scene)return false;
@@ -410,6 +421,6 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     if(gesture==='nod')head.rotateX(.18*weight*Math.sin(progress*Math.PI*4));
     else if(gesture==='shake')head.rotateY(.32*weight*Math.sin(progress*Math.PI*5));
   }
-  return {root,ready,update,flashlightFace,flashlightAtWindow,flashlightPose,socialPose,
+  return {root,ready,update,flashlightFace,flashlightAtWindow,flashlightPose,emergencyPropPose,socialPose,
     get driverGlass(){return pane||fallback.driverGlass;}};
 }

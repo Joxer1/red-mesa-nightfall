@@ -1,0 +1,303 @@
+/* Host-only traffic controls and deterministic mirrored game scenes. */
+export const TRAFFIC_BRAKE=Object.freeze({normal:9.2,emergency:27,recover:24,coin:1/30,fast:10.8,clear:.75});
+export const TRAFFIC_CRASH=Object.freeze({roll:1.48,fire:.92,exit:1.92,run:2.58,shout:2.29,driverGone:6.45,gone:8.65});
+const T=TRAFFIC_CRASH;
+const clamp=(value,min=0,max=1)=>Math.min(max,Math.max(min,value));
+const ease=t=>{t=clamp(t);return t*t*(3-2*t);};
+const interpolate=(a,b,t)=>a+(b-a)*t;
+export const trafficFrontBuffer=car=>car.style==='truck'?3.35:2.93;
+export function trafficSensingRange(car,dt){
+  const speed=car.roadSpeed??car.speed;
+  return trafficFrontBuffer(car)+Math.max(1.75,speed**2/(2*TRAFFIC_BRAKE.normal)+speed*Math.min(dt,.3)+1.65);
+}
+export function trafficBrakeMotion(car,person,dt){
+  const speed=clamp(car.roadSpeed??car.speed,0,car.speed);
+  const buffer=trafficFrontBuffer(car);
+  if(!person){
+    const next=Math.min(car.speed,speed+TRAFFIC_BRAKE.recover*dt);
+    return {speed:next,travel:(speed+next)*.5*dt,braking:false,skid:0};
+  }
+  const gap=Math.max(0,person.gap-buffer);
+  if(gap<.06)return {speed:0,travel:0,braking:speed>.05,skid:0};
+  const need=speed**2/(2*gap);
+  // A distant blocker is anticipated; a late cut-in may exceed our ordinary
+  // braking room, in which case the swept move is capped before contact.
+  const decel=clamp(Math.max(TRAFFIC_BRAKE.normal,need+.16),TRAFFIC_BRAKE.normal,TRAFFIC_BRAKE.emergency);
+  const next=Math.max(0,speed-decel*dt);
+  const safe=Math.min(gap,Math.max(0,speed*Math.min(dt,speed/decel)-.5*decel*Math.min(dt,speed/decel)**2));
+  return {speed:safe>=gap-.0001?0:next,travel:safe,braking:speed>.05,
+    skid:clamp((speed-2.2)/9)*clamp(decel/TRAFFIC_BRAKE.normal,.8,1)};
+}
+export function trafficCrashTrajectory(car,person,road){
+  const sign=car.z>=road.z?1:-1, edge=road.z+sign*(road.width*.5);
+  const brakeRoom=Math.max(0,person.gap-trafficFrontBuffer(car)-.2);
+  return {x:car.x,z:car.z,dir:car.direction===-1?-1:1,sign,
+    advance:Math.min(10.4,brakeRoom),swerve:Math.min(7.6,Math.abs(edge-car.z)+4.35)};
+}
+export function readTrafficCrash(raw){
+  if(!raw||![raw.x,raw.z,raw.advance,raw.swerve].every(Number.isFinite)||
+    Math.abs(raw.x)>50000||Math.abs(raw.z)>50000||raw.advance<0||raw.advance>10.5||
+    raw.swerve<2||raw.swerve>7.65||![1,-1].includes(raw.dir)||![1,-1].includes(raw.sign))return null;
+  const {x,z,advance,swerve,dir,sign}=raw;return {x,z,advance,swerve,dir,sign};
+}
+export function trafficCrashFrame(raw,age){
+  const p=readTrafficCrash(raw);
+  if(!p||!Number.isFinite(age)||age<0||age>=T.gone)return null;
+  const rollT=clamp(age/T.roll), rollEase=ease(rollT);
+  const slip=1-(1-rollT)**2;
+  const curb=ease(rollT);
+  const x=p.x+p.dir*p.advance*slip, z=p.z+p.sign*p.swerve*curb;
+  const yaw=p.dir*Math.PI/2-p.dir*p.sign*Math.sin(rollT*Math.PI)*.62;
+  const roll=p.sign*3*Math.PI*rollEase, lift=Math.sin(Math.PI*rollT)*.79+(1-Math.cos(roll))*.22;
+  const exit=ease((age-T.exit)/(T.run-T.exit)), run=clamp((age-T.run)/(T.driverGone-T.run));
+  const driver={
+    visible:age>=T.exit&&age<T.driverGone,
+    x:p.x+p.dir*p.advance+(age<T.run?-.24*exit:-.24-p.dir*2.65*run),
+    z:p.z+p.sign*(p.swerve+.52+1.2*exit+13.8*run),
+    yaw:age<T.run?Math.atan2(-.24,1.2*p.sign):Math.atan2(-p.dir*2.65,p.sign*13.8),
+    pose:age<T.run?'crawl':'run', lean:Math.max(0,1-exit)*.48
+  };
+  return {x,z,yaw,roll,lift,driver,fire:ease((age-T.fire)/.78)*(1-.25*ease((age-7.5)/1.15)),
+    door:ease((age-(T.exit-.14))/.29)*(1-.24*ease((age-T.run)/.45)),
+    fade:1-ease((age-8.15)/.50)};
+}
+
+export const TRAFFIC_PUNCH=Object.freeze({chance:1/8,exit:.42,hit:1.82,daze:5,back:6.82,done:8.67});
+const R=TRAFFIC_PUNCH;
+export function trafficPunchTrajectory(car,person,road){
+  return {x:car.x,z:car.z,dir:car.direction===-1?-1:1,sign:car.z>=road.z?1:-1,
+    toX:person.x, toZ:person.z, target:person.id};
+}
+export function trafficPunchFrame(p,age){
+  if(!p||![p.x,p.z,p.toX,p.toZ].every(Number.isFinite)||![1,-1].includes(p.dir)||
+    ![1,-1].includes(p.sign)||typeof p.target!=='string'||p.target.length>128||
+    Math.hypot(p.toX-p.x,p.toZ-p.z)>8||!Number.isFinite(age)||age<0||age>=R.done)return null;
+  const phase=age<R.hit?'approach':age<R.back?'punch':'return';
+  const atX=p.x+p.dir*1.35,atZ=p.z+p.sign*1.55;
+  const dx=p.toX-atX,dz=p.toZ-atZ,length=Math.hypot(dx,dz)||1;
+  const endX=p.toX-dx/length*.85,endZ=p.toZ-dz/length*.85;
+  const step=phase==='approach'?ease((age-R.exit)/(R.hit-R.exit)):
+    phase==='punch'?1:1-ease((age-R.back)/(R.done-R.back-.30));
+  const toward=phase!=='return'?1:-1;
+  const cycle=(Math.max(0,age-R.hit)*1.68)%1;
+  const pulse=phase==='punch'?Math.sin(Math.PI*cycle)**3:0;
+  return {x:interpolate(atX,endX,step),z:interpolate(atZ,endZ,step),pulse,
+    yaw:Math.atan2(dx*toward,dz*toward),pose:phase==='punch'?'punch':'walk',
+    door:ease((age-.09)/.28)*(1-ease((age-.62)/.5))+ease((age-(R.done-.70))/.26)*(1-ease((age-(R.done-.25))/.20)),
+    visible:age>=R.exit&&age<R.done-.19};
+}
+
+export function trafficBypassFrame(p,age){
+  const near=age<1.05, mid=age<3.25;
+  const x=p.x+p.dir*14*ease((age-1.05)/2.20);
+  const z=p.z+p.sign*3.85*(near?ease(age/1.05):mid?1:1-ease((age-3.25)/1.1));
+  const yaw=p.dir*Math.PI/2-p.dir*p.sign*(near?.55*Math.sin(clamp(age/1.05)*Math.PI):
+    mid?0:-.55*Math.sin(clamp((age-3.25)/1.1)*Math.PI));
+  return {x,z,yaw};
+}
+
+const CRASH_CAPTIONS=Object.freeze({
+  escape:'Eyvah, araba yanıyor! Yardım edin, uzak durun!',
+  rage:'Yolun ortasında ne işin var? Çekil önümden!'
+});
+const assetPath=new URL('./assets/station-scenery/traffic-crash/',import.meta.url);
+const audioAssets=new Map(),audioBuffers=new WeakMap();
+function loadAudio(key){
+  if(!audioAssets.has(key)&&typeof fetch==='function')
+    audioAssets.set(key,fetch(new URL(key+'.ogg',assetPath)).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null));
+  return audioAssets.get(key);
+}
+const CRASH_KEYS=['skid','impact','escape-m','escape-f','rage-m','rage-f'];
+function preloadAudio(){for(const key of CRASH_KEYS)loadAudio(key);}
+function playCue(audio,listener,x,z,key,active,muted){
+  if(audio?.state!=='running'||muted())return;
+  const d=listener?Math.hypot(x-listener.x,z-listener.z):0;
+  if(d>34)return;
+  const bytes=loadAudio(key);if(!bytes)return;
+  const queued=audio.currentTime;
+  let cache=audioBuffers.get(audio);
+  if(!cache){cache=new Map();audioBuffers.set(audio,cache);}
+  if(!cache.has(key))cache.set(key,bytes.then(raw=>raw?audio.decodeAudioData(raw.slice(0)):null).catch(()=>null));
+  void cache.get(key).then(buffer=>{
+    if(!buffer||audio.state!=='running'||muted()||audio.currentTime-queued>1)return;
+    const cue=audio.createBufferSource(),level=audio.createGain();
+    cue.buffer=buffer;level.gain.value=(key==='skid'?.38:.6)/(1+(d/12)**2);
+    cue.connect(level);level.connect(audio.destination);active.add(cue);
+    cue.onended=()=>{active.delete(cue);cue.disconnect();level.disconnect();};cue.start();
+  });
+}
+
+function makeEffectMap(THREE,colors){
+  if(typeof document==='undefined')return null;
+  const c=document.createElement('canvas');c.width=c.height=64;
+  const g=c.getContext('2d');if(!g)return null;
+  const grad=g.createRadialGradient(32,32,1,32,32,31);
+  for(const [at,color] of colors)grad.addColorStop(at,color);
+  g.fillStyle=grad;g.fillRect(0,0,64,64);
+  const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;return map;
+}
+function boneMap(actor){
+  const bones={};
+  actor.traverse(b=>{if(b.isBone)bones[b.name.toLowerCase().replace(/^mixamorig:?/,'').replace(/[^a-z0-9]/g,'')]=b;});
+  return bones;
+}
+const ARM_KEYS=['leftarm','leftforearm','rightarm','rightforearm','spine','spine1'];
+function undoOverlay(entry){
+  for(const [bone,q] of [...(entry?.overlay||[])].reverse())bone.quaternion.copy(q);
+  if(entry)entry.overlay=[];
+}
+export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getListener,npcVoiceEnabled,
+  makeCrashDriver=()=>null,setCrashDriverAnimation=()=>{},captionMaterial=()=>null}){
+  const activeSpeech=new Set(),effectsAudio=new Set(),entries=new Set();
+  let lastSkid=0,remoteInit=false,primed=false,maps=null;
+  const ensureMaps=()=>maps??={
+    fire:makeEffectMap(THREE,[[0,'rgba(255,250,122,.99)'],[.33,'rgba(255,136,35,.86)'],[.63,'rgba(200,31,4,.42)'],[1,'rgba(100,10,0,0)']]),
+    smoke:makeEffectMap(THREE,[[0,'rgba(37,30,27,.66)'],[.46,'rgba(41,35,32,.38)'],[1,'rgba(45,37,32,0)']]),
+    dust:makeEffectMap(THREE,[[0,'rgba(142,111,86,.69)'],[.54,'rgba(158,132,103,.27)'],[1,'rgba(170,146,125,0)']])
+  };
+  function makeEffects(entry,group,n,map,additive=false){
+    if(!map)return [];
+    const sprites=[];
+    for(let i=0;i<n;i++){
+      const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map,color:0xffffff,transparent:true,
+        opacity:0,depthWrite:false,toneMapped:false,blending:additive?THREE.AdditiveBlending:THREE.NormalBlending}));
+      group.add(sprite);sprites.push(sprite);
+    }
+    return sprites;
+  }
+  const cast=['gas-attendant-f','cashier','yard-worker','office-worker'];
+  const castFor=appearance=>{
+    const index=Math.max(0,(Number(appearance)||1)-1)%cast.length;
+    return {characterId:cast[index],voice:index===0||index===3?'f':'m'};
+  };
+  function acknowledgeSkid(event,remote){
+    if(!primed){primed=true;preloadAudio();}
+    if(!npcVoiceEnabled()&&activeSpeech.size){for(const a of activeSpeech){try{a.stop();}catch{}}activeSpeech.clear();}
+    if(remote&&!remoteInit){remoteInit=true;lastSkid=Number.isSafeInteger(event?.id)?event.id:0;return;}
+    if(!event||!Number.isSafeInteger(event.id)||event.id<=lastSkid||![event.x,event.z].every(Number.isFinite))return;
+    lastSkid=event.id;playCue(getAudioContext(),getListener(),event.x,event.z,'skid',effectsAudio,()=>false);
+  }
+  function resetVisual(entry){
+    const v=entry.incident;
+    if(!v)return;
+    undoOverlay(v);
+    if(v.actor){v.actor.visible=false;v.actorPose=null;}
+    v.group.visible=false;v.dustGroup.visible=false;
+    if(v.caption)v.caption.visible=false;
+    for(const [door,y] of v.doors||[])door.rotation.y=y;
+    v.epoch=null;v.lastAge=-1;v.lastSample=null;v.pendingPose=null;
+    entries.delete(v);
+  }
+  function fadeSprites(sprites,position,age,power,kind,seed){
+    for(let i=0;i<sprites.length;i++){
+      const s=sprites[i],p=((age*(kind==='fire'?1.45:kind==='smoke'?.34:.85)+i*.191)%1+1)%1;
+      const smoke=kind==='smoke',dust=kind==='dust';
+      const jitter=Math.sin(seed*13+i*17+age*(dust?3.1:5))*(dust?.46:.83);
+      const size=(dust?.53:smoke?.98:.38)+p*(dust?1.45:smoke?2.45:1.2);
+      s.position.set(position.x+jitter+p*(smoke?1.25:.45),position.y+(.26+p*(dust?1:smoke?4.0:1.68)),
+        position.z+Math.cos(i*12.7+age*4)*(.35+p*.28));
+      s.scale.set(size,size,dust?.6:1);
+      s.material.opacity=power*Math.sin(Math.PI*p)*(smoke?.73:dust?.54:.9);
+    }
+  }
+  function update(entry,target,visualDt,remote){
+    const phase=target.phase;
+    const isCrash=phase==='crash',isPunch=phase==='road-punch',skid=Number(target.skid)||0;
+    const showing=skid>.08||isCrash||isPunch;
+    if(!showing){resetVisual(entry);return null;}
+    let v=entry.incident;
+    if(!v){
+      const group=new THREE.Group(),dustGroup=new THREE.Group();
+      group.visible=false;dustGroup.visible=false;root.add(group,dustGroup);
+      const {fire,smoke,dust}=ensureMaps();
+      const doors=[];
+      entry.object.traverse(o=>{if(o.name&&/door.*(?:front.*left|driver|left.*front)|^(?:door|door[-_]left)$/i.test(o.name))doors.push([o,o.rotation.y]);});
+      v=entry.incident={group,dustGroup,doors,flames:makeEffects(entry,group,3,fire,true),
+        smoke:makeEffects(entry,group,4,smoke),dust:makeEffects(entry,dustGroup,3,dust),
+        actor:null,caption:null,epoch:null,lastAge:-1,lastSample:null};
+    }
+    entries.add(v);
+    const oldKey=v.epoch, key=target.id+':'+phase;
+    if(key!==oldKey){
+      if(v.actor)v.actor.visible=false;
+      v.actorPose=null;
+      v.lastAge=-1;v.epoch=key;v.lastSample=null;
+    }
+    const base=Math.max(0,Number(target.age)||0);
+    const now=typeof performance!=='undefined'?performance.now()/1000:0;
+    if(v.lastSample?.base!==base)v.lastSample={base,at:now};
+    const age=base+(remote?Math.min(.19,Math.max(0,now-v.lastSample.at)):0);
+    const crash=isCrash?trafficCrashFrame(target.crash,age):null;
+    const punch=isPunch?trafficPunchFrame(target.punch,age):null;
+    v.pendingPose=null;
+    v.group.visible=Boolean(crash?.fire>.02);
+    v.dustGroup.visible=Boolean(skid>.08||isCrash&&age<T.roll);
+    const floor=Number(plan.y)||0, appearance=target.appearance||target.id;
+    if(crash){
+      fadeSprites(v.flames,{x:crash.x,y:floor+.72,z:crash.z},age,crash.fire,'fire',target.id);
+      fadeSprites(v.smoke,{x:crash.x,y:floor+.72,z:crash.z},age,crash.fire,'smoke',target.id);
+    }
+    if(v.dustGroup.visible)fadeSprites(v.dust,{x:crash?.x??target.x,y:floor,z:crash?.z??target.z},crash?age:target.brakeAge||0,crash?(1-clamp(age/T.roll))*.72:skid,'dust',target.id);
+    const driver=crash?.driver??punch;
+    if(driver?.visible&&(!v.actor||v.appearance!==appearance)){
+      const next=makeCrashDriver(castFor(appearance),target.style);
+      if(next){
+        if(v.actor){v.actor.visible=false;root.remove(v.actor);}
+        v.actor=next;v.appearance=appearance;v.bones=boneMap(next);
+        root.add(next);
+      }
+    }
+    if(v.actor){
+      v.actor.visible=Boolean(driver?.visible);
+      if(driver?.visible){
+        const floorY=Number(v.actor.userData?.characterGroundOffsetY)||0;
+        v.actor.position.set(driver.x,floor+floorY-(crash&&age<TRAFFIC_CRASH.run ? .14*Math.max(0,1-(age-TRAFFIC_CRASH.exit)/.66):0),driver.z);
+        v.actor.rotation.set(crash?(driver.lean||0):0,driver.yaw,0);
+        if(v.actorPose!==driver.pose){
+          setCrashDriverAnimation(v.actor,driver.pose==='punch'?'idle':driver.pose==='crawl'?'walk':driver.pose);
+          v.actorPose=driver.pose;
+        }
+        if(punch?.pose==='punch')v.pendingPose={age,pulse:punch.pulse};
+      }
+    }
+    if(v.caption)v.caption.visible=false;
+    const speech=crash?'escape':punch?'rage':null;
+    const shoutAt=crash?T.shout:.65;
+    if(speech&&age>=shoutAt&&age<shoutAt+2.15&&driver?.visible){
+      const material=captionMaterial(CRASH_CAPTIONS[speech]);
+      if(material){
+        if(!v.caption){v.caption=new THREE.Sprite(material);v.caption.position.set(0,2.05,0);v.caption.scale.set(3.8,.64,1);v.actor?.add(v.caption);}
+        if(v.actor&&v.caption.parent!==v.actor)v.actor.add(v.caption);
+        v.caption.material=material;v.caption.visible=true;
+      }
+    }
+    for(const [door,y] of v.doors)door.rotation.y=y+.94*(crash?.door??punch?.door??0);
+    const audio=getAudioContext(),listener=getListener();
+    if(crash&&v.lastAge<.70&&age>=.70&&age-.70<.75)
+      playCue(audio,listener,crash.x,crash.z,'impact',effectsAudio,()=>false);
+    if(speech&&driver&&v.lastAge<shoutAt&&age>=shoutAt&&age-shoutAt<.65)
+      playCue(audio,listener,driver.x,driver.z,speech+'-'+castFor(appearance).voice,activeSpeech,()=>!npcVoiceEnabled());
+    v.lastAge=Math.max(age,v.lastAge);
+    return crash;
+  }
+  return {
+    update,acknowledgeSkid,hide:resetVisual,
+    beforePose(){for(const v of entries)undoOverlay(v);},
+    latePose(){
+      for(const e of entries){
+        if(!e.pendingPose||!e.actor?.visible)continue;
+        const {age,pulse}=e.pendingPose, sign=Math.floor((age-R.hit)*1.68)%2===0;
+        const apply=(key,axis,a)=>{
+          const b=e.bones[key];if(!b||!a)return;
+          (e.overlay??=[]).push([b,b.quaternion.clone()]);b['rotate'+axis](a);
+        };
+        apply('spine','Y',(sign?1:-1)*(.14+.33*pulse));
+        for(const [side,active] of [['left',sign],['right',!sign]]){
+          apply(side+'arm','Z',(side==='left'?1:-1)*(.20+.70*(active?pulse:.18)));
+          apply(side+'arm','X',(active?-.56*pulse:-.14));
+          apply(side+'forearm','Y',(side==='left'?-1:1)*(.85-.58*(active?pulse:0)));
+        }
+      }
+    }
+  };
+}
