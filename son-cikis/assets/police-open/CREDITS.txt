@@ -16,3 +16,8 @@ https://kenney.nl/assets/car-kit
 License: CC0 1.0 Universal
 https://creativecommons.org/publicdomain/zero/1.0/
 Car changes: adapted palette, door pivots, and lightbar for the animated scene. The cone is unmodified and scaled at runtime.
+
+yapma-feneri-indir.ogg
+  Original in-game Turkish warning synthesis, rendered with eSpeak NG 1.52.0.
+  https://github.com/espeak-ng/espeak-ng
+  No voice actor or recorded speech was used.

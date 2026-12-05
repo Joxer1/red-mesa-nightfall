@@ -599,7 +599,7 @@ import {createPoliceDispatch,createPoliceResponseVisual,policeTransition,POLICE_
 import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=staged2';
 import {ARREST_BONES,ARREST_MOTIONS} from './assets/police-open/staged-arrest-data.mjs';
-import {createFirstPersonHand} from './first-person-hand.mjs?v=1';
+import {createFirstPersonHand,FLASHLIGHT_GRIP} from './first-person-hand.mjs?v=torch-grip2';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH,normalizeShelfLayout,shelfLayoutAction} from './shop-shelves.mjs?v=1';
 import {GUARD_DOG_COST,GUARD_DOG_REACH,createGuardDogState,buyGuardDog,commandGuardDog,releaseGuardDogFollower,stepGuardDog,snapshotGuardDog,createGuardDogVisual} from './guard-dog.mjs?v=1';
@@ -1203,7 +1203,7 @@ const playerRig={
 const firstPersonHands={
   root:new THREE.Group(),leftAnchor:new THREE.Group(),rightAnchor:new THREE.Group(),
   sleeveMaterial:null,skinMaterial:null,scannerRoot:null,scannerBeam:null,scanPulseUntil:0,
-  leftArm:null,rightArm:null,flashlightRoot:null,flashlightProgress:0,
+  leftArm:null,rightArm:null,flashlightRoot:null,leftTorchAssembly:null,flashlightProgress:0,
   crateCarryProgress:0,crateCarryTarget:0,crateLiftStart:null,inventoryAction:null,queuedE:0,
   networkAction:null,networkActionSeq:0,pendingShelfPlacement:null
 };
@@ -1231,6 +1231,13 @@ function initializeFirstPersonHands(){
   const leftHand=createFirstPersonHand(THREE,skin,'left','grip');
   firstPersonHands.leftAnchor.add(leftHand);
   firstPersonHands.leftHoldHand=leftHand;
+  const torchHand=new THREE.Group();
+  torchHand.name='Left hand closed around flashlight handle';
+  torchHand.rotation.y=-Math.PI/2;
+  torchHand.add(createFirstPersonHand(THREE,skin,'left','flashlight'));
+  torchHand.visible=false;
+  firstPersonHands.leftAnchor.add(torchHand);
+  firstPersonHands.leftTorchAssembly=torchHand;
   const open=createFirstPersonHand(THREE,skin,'right','open');
   const gripHand=createFirstPersonHand(THREE,skin,'right','grip');
   const fist=createFirstPersonHand(THREE,skin,'right','fist');
@@ -1262,7 +1269,7 @@ function initializeFirstPersonHands(){
   });
   const torchBody=new THREE.Mesh(new THREE.CylinderGeometry(0.041,0.048,0.31,10),torchMetal);
   torchBody.rotation.x=-Math.PI/2;torchBody.position.z=-0.065;torchBody.castShadow=true;torch.add(torchBody);
-  const torchGrip=new THREE.Mesh(new THREE.CylinderGeometry(0.049,0.049,0.12,10),torchRubber);
+  const torchGrip=new THREE.Mesh(new THREE.CylinderGeometry(FLASHLIGHT_GRIP.radius,FLASHLIGHT_GRIP.radius,0.15,12),torchRubber);
   torchGrip.rotation.x=-Math.PI/2;torchGrip.position.z=0.055;torch.add(torchGrip);
   const torchHead=new THREE.Mesh(new THREE.CylinderGeometry(0.064,0.050,0.09,12),torchChrome);
   torchHead.rotation.x=-Math.PI/2;torchHead.position.z=-0.245;torchHead.castShadow=true;torch.add(torchHead);
@@ -1272,11 +1279,11 @@ function initializeFirstPersonHands(){
   torchLens.rotation.x=-Math.PI/2;torchLens.position.z=-0.309;torch.add(torchLens);
   const torchSwitch=new THREE.Mesh(new THREE.BoxGeometry(0.045,0.018,0.055),
     new THREE.MeshStandardMaterial({color:0xc3a15c,roughness:0.52,metalness:0.35}));
-  torchSwitch.position.set(0,0.052,0.04);torch.add(torchSwitch);
-  torch.position.set(0,-0.025,-0.055);
-  torch.rotation.set(0.02,-0.08,0.08);
+  torchSwitch.position.set(0,0.052,0.058);torch.add(torchSwitch);
+  torch.position.fromArray(FLASHLIGHT_GRIP.center);
+  torch.rotation.y=Math.PI/2;
   torch.visible=false;
-  firstPersonHands.leftAnchor.add(torch);
+  torchHand.add(torch);
   firstPersonHands.flashlightRoot=torch;
 }
 initializeFirstPersonHands();
@@ -8440,8 +8447,14 @@ function updateLeftHandPose(delta,crateT,cartonWrist=null){
   const grip=t*t*(3-2*t);
   const wrist=hands.leftAnchor;
   wrist.position.lerpVectors(handPocket,handHoldingLight,grip).lerp(cartonWrist||handHoldingCarton,crateT);
-  wrist.rotation.set(0,0,-0.04*crateT);
-  if(hands.leftHoldHand)hands.leftHoldHand.rotation.set(.12+.34*crateT,.28*crateT,-.05*crateT);
+  const holdingTorch=t>.035&&!occupied;
+  const turn=holdingTorch?1-grip:0;
+  wrist.rotation.set(.14*turn,.16*turn,-.11*turn-.04*crateT);
+  if(hands.leftHoldHand){
+    hands.leftHoldHand.visible=!holdingTorch;
+    hands.leftHoldHand.rotation.set(.12+.34*crateT,.28*crateT,-.05*crateT);
+  }
+  if(hands.leftTorchAssembly)hands.leftTorchAssembly.visible=holdingTorch;
 
   elbowPosition.lerpVectors(loweredElbow,raisedElbow,grip).lerp(cartonElbow,crateT);
   sleeveDirection.subVectors(wrist.position,elbowPosition);
@@ -8449,7 +8462,7 @@ function updateLeftHandPose(delta,crateT,cartonWrist=null){
   sleeve.position.lerpVectors(elbowPosition,wrist.position,0.5);
   sleeve.scale.y=sleeveDirection.length()/sleeve.geometry.parameters.height;
   sleeve.quaternion.setFromUnitVectors(sleeveAxis,sleeveDirection.normalize());
-  hands.flashlightRoot.visible=t>0 && !occupied;
+  hands.flashlightRoot.visible=holdingTorch;
   flashlight.intensity=occupied?0:45*grip;
 }
 

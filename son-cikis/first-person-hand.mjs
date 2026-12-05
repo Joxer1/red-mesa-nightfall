@@ -2,10 +2,21 @@ const cross=([ax,ay,az],[bx,by,bz])=>[ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx];
 const sub=(a,b)=>a.map((x,i)=>x-b[i]);
 const unit=v=>{const d=Math.hypot(...v)||1;return v.map(x=>x/d);};
 const up=[0,1,0],right=[1,0,0];
+// In hand coordinates the lamp crosses the four fingers, not along them.
+// The wrist mount rotates the whole grip so the lamp still aims forward.
+export const FLASHLIGHT_GRIP=Object.freeze({center:Object.freeze([0,-.075,-.110]),radius:.049});
+export function flashlightFingerCurl(x,z,thick,index){
+  const [,cy,cz]=FLASHLIGHT_GRIP.center;
+  const r=FLASHLIGHT_GRIP.radius+thick+.003;
+  return [[x,.005,z+.014],[x,-.004,z-.007],...[.13,.61,1.24,1.89,2.52,2.99].map((a,i)=>{
+    const angle=a-index*i*.019;
+    return [x,cy+r*Math.cos(angle),cz-r*Math.sin(angle)];
+  })];
+}
 // A low-poly, anatomically tapered hand, with wrist bevel, metacarpal ridge,
 // unequal finger lengths, bent phalanges, and an opposed/mirrored thumb.
 export function firstPersonHandData(side='right',pose='open'){
-  const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip';
+  const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight';
   const position=[], color=[], index=[];
   function point(v,light){
     const id=position.length/3;position.push(...v);color.push(light,light*.993,light*.982);return id;
@@ -49,9 +60,15 @@ export function firstPersonHandData(side='right',pose='open'){
     [.045,-.076,.095,.019,.0125], [.013,-.084,.113,.0185,.012],
     [-.019,-.081,.103,.017,.0115], [-.048,-.071,.080,.0145,.0105]
   ];
-  for(const [x0,z,length,radius,thick] of fingers){
+  for(const [i,[x0,z,length,radius,thick]] of fingers.entries()){
     const x=x0*source,spread=x*.17;
-    if(closed){
+    if(torch){
+      const widths=[.94,1,.99,.95,.88,.75,.60,.28];
+      const shades=[.95,.975,.99,1,.98,.965,.94,.93];
+      shell(flashlightFingerCurl(x,z,thick,i).map((point,j)=>[
+        ...point,radius*widths[j],thick*widths[j],shades[j]
+      ]),7);
+    }else if(closed){
       shell([
         [x,.017,z+.014,radius*.91,thick*.95,.93],
         [x,.022,-.098,radius,thick*1.25,.985],
@@ -80,7 +97,11 @@ export function firstPersonHandData(side='right',pose='open'){
       ],7);
     }
   }
-  const thumb=closed?[
+  const thumb=torch?[
+    [.050,-.006,.010,.023,.019,.94],[.078,-.015,-.019,.021,.019,1],
+    [.090,-.025,-.048,.019,.016,.985],[.082,-.031,-.071,.016,.013,.98],
+    [.069,-.027,-.094,.013,.010,.95],[.054,-.025,-.114,.006,.006,.95]
+  ]:closed?[
     [.054,-.005,.002,.024,.017,.96],[.071,-.022,-.018,.023,.019,1],
     [.063,-.036,-.049,.021,.016,.97],[.037,-.046,-.072,.017,.013,.96],
     [.020,-.044,-.079,.008,.008,.95]
