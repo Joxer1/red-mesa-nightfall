@@ -2256,15 +2256,23 @@ function applyStaffCourierPose(){
 function loadTruckCargo(truck,kinds){
   // The pickup GLB's actual cargo-bed walking surface is Y=0.845.
   // Three compact rear-to-front rows keep the cartons above the body shell.
+  // The pickup bed is 1.89 m wide internally. Use a 3 x 3 footprint
+  // before stacking a second layer; each carton is placed from its bottom
+  // face so it contacts the bed or the carton directly below it.
   const rows=[-2.48,-1.95,-1.42];
+  const columns=[-0.58,0,0.58];
+  const bedFloorY=0.845;
+  const cartonHeight=0.34;
   const cargo=[];
   kinds.forEach((kind,index)=>{
     const parcel=createCourierParcel(index,kind);
-    const row=index%3;
-    const layer=Math.floor(index/3);
+    const slot=index%9;
+    const column=slot%3;
+    const row=Math.floor(slot/3);
+    const layer=Math.floor(index/9);
     parcel.position.set(
-      0.58,
-      0.855+layer*0.35,
+      columns[column],
+      bedFloorY+0.004+layer*(cartonHeight+0.006),
       rows[row]
     );
     parcel.rotation.y=((index%3)-1)*0.018;
@@ -2274,7 +2282,8 @@ function loadTruckCargo(truck,kinds){
   truck.updateMatrixWorld(true);
   window.__RED_MESA_DELIVERY__={
     orderedCount:kinds.length,truckBedCount:cargo.length,
-    bedFloorY:0.845,tailgate:'closed',courierCarry:'two-hand rig'
+    bedFloorY,bedLayout:'3x3 contact-stacked',tailgate:'closed',
+    courierCarry:'two-palm rig'
   };
   return cargo;
 }
@@ -3345,23 +3354,25 @@ function updateFirstPersonInventoryAnimation(delta){
 
   const restLeft=new THREE.Vector3(-0.34,-0.37,-0.78);
   const restRight=new THREE.Vector3(0.34,-0.37,-0.78);
-  const holdLeft=new THREE.Vector3(-0.29,-0.48,-0.96);
-  const holdRight=new THREE.Vector3(0.29,-0.48,-0.96);
+  // The carton is supported by the left hand only. Keep the right hand
+  // free to reach into its open top and remove products.
+  const holdLeft=new THREE.Vector3(-0.48,-0.49,-0.99);
+  const holdRight=restRight.clone();
   const leftTarget=restLeft.clone().lerp(holdLeft,crateT);
-  const rightHold=restRight.clone().lerp(holdRight,crateT);
+  const rightHold=restRight.clone();
   const rightTarget=rightHold.clone();
-  let leftRotation=THREE.MathUtils.lerp(0.02,0.14,crateT);
-  let rightRotation=THREE.MathUtils.lerp(0.02,-0.14,crateT);
+  let leftRotation=THREE.MathUtils.lerp(0.02,0.22,crateT);
+  let rightRotation=0.02;
 
   const action=hands.inventoryAction;
   if(action){
     action.elapsed=Math.min(action.duration,action.elapsed+delta);
     const t=THREE.MathUtils.clamp(action.elapsed/action.duration,0,1);
     if(action.type==='pickup'){
-      const dip=new THREE.Vector3(0.08,-0.60,-1.22);
+      const dip=new THREE.Vector3(-0.43,-0.27,-1.23);
       const reach=t<0.48?smooth(t/0.48):1-smooth((t-0.48)/0.52);
       rightTarget.lerpVectors(rightHold,dip,reach);
-      rightRotation=THREE.MathUtils.lerp(-0.14,0.42,reach);
+      rightRotation=THREE.MathUtils.lerp(0.02,0.52,reach);
       if(t>=1){
         shiftState.carryingBox=true;
         hands.inventoryAction=null;
@@ -3408,22 +3419,22 @@ function updateFirstPersonInventoryAnimation(delta){
         ?(action.elapsed/action.duration<0.62?smooth(action.elapsed/action.duration/0.62):1-smooth((action.elapsed/action.duration-0.62)/0.38))
         :0;
     const armTarget=new THREE.Vector3(
-      THREE.MathUtils.lerp(0.48,0.34,crateT)-0.14*reachT,
-      THREE.MathUtils.lerp(-0.63,-0.52,crateT)+0.20*reachT,
-      THREE.MathUtils.lerp(-0.66,-0.82,crateT)-0.28*reachT
+      0.48-0.14*reachT,
+      -0.63+0.36*reachT,
+      -0.66-0.48*reachT
     );
     hands.rightArm.position.lerp(armTarget,follow);
-    hands.rightArm.rotation.z+=(
-      THREE.MathUtils.lerp(0.58,0.34,crateT)+0.18*reachT-hands.rightArm.rotation.z
-    )*follow;
+    hands.rightArm.rotation.z+=(0.58+0.28*reachT-hands.rightArm.rotation.z)*follow;
   }
 
   if(crate){
-    const openPosition=new THREE.Vector3(-0.43,-0.56,-1.02);
-    const twoHandPosition=new THREE.Vector3(0,-0.52,-1.06);
-    crate.position.lerpVectors(openPosition,twoHandPosition,crateT);
+    // The carton sits beside the left palm, leaving its opening exposed
+    // to the right hand. Keep the carton parented to the camera rig.
+    const openPosition=new THREE.Vector3(-0.52,-0.55,-1.05);
+    const leftHandPosition=new THREE.Vector3(-0.53,-0.53,-1.08);
+    crate.position.lerpVectors(openPosition,leftHandPosition,crateT);
     const openRotation=new THREE.Euler(-0.12,0.10,0);
-    const holdRotation=new THREE.Euler(-0.08,0.02,0);
+    const holdRotation=new THREE.Euler(-0.10,0.08,0);
     crate.rotation.set(
       THREE.MathUtils.lerp(openRotation.x,holdRotation.x,crateT),
       THREE.MathUtils.lerp(openRotation.y,holdRotation.y,crateT),
