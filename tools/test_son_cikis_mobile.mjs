@@ -78,7 +78,7 @@ test('touch movement falls back correctly when coalesced events are absent or em
 
 test('camera drag threshold separates a single game-world tap from a swipe',()=>{
   const a=page.indexOf('function mobilePointerSample(');
-  const b=page.indexOf('function applyTouchLook(',a);
+  const b=page.indexOf('function createMobileLookTracker(',a);
   const {update,tap}=runInNewContext(page.slice(a,b)+';({update:updateMobileLookGesture,tap:isMobileLookTap})');
   const gesture={startX:100,startY:100,lastX:100,lastY:100,startedAt:0,dragging:false};
   assert.equal(update(gesture,{clientX:102,clientY:101}),null);
@@ -90,7 +90,7 @@ test('camera drag threshold separates a single game-world tap from a swipe',()=>
   assert.equal(tap(gesture,{type:'pointerup',clientX:100,clientY:100},250),false);
   assert.match(page,/handleCheckoutWorldPointerDown\(event,true\)/);
   assert.match(page,/if\(event.pointerId!==joystickPointerId\)return/);
-  assert.match(page,/if\(event.pointerId!==lookPointerId\)return/);
+  assert.match(page,/return event.pointerId===owner\?delta:null/);
 });
 
 test('mobile refresh rate starts at 60, falls back under load, and recovers slowly',()=>{
@@ -123,4 +123,43 @@ test('tasks are tucked away by default on phone, open on PC, and remember each c
   assert.equal(initial('collapsed',false),true);
   assert.match(page,/event.code==='KeyH'&&!event.repeat\)\{event.preventDefault\(\);toggleShiftHud\(\)/);
   assert.match(page,/shiftHudToggle.setAttribute\('aria-expanded',String\(!collapsed\)\)/);
+});
+
+test('look owner hands off to a second held finger without a jump or stray tap',()=>{
+  const a=page.indexOf('function mobilePointerSample(');
+  const b=page.indexOf('function shouldSuppressGameBrowserUI(',a);
+  const makeTracker=runInNewContext(page.slice(a,b)+';createMobileLookTracker');
+  const tracker=makeTracker();
+  const ev=(pointerId,clientX,clientY,type='pointermove')=>({pointerId,clientX,clientY,type});
+  assert.equal(tracker.add(ev(4,130,100,'pointerdown'),10),true);
+  assert.equal(tracker.add(ev(7,430,100,'pointerdown'),20),true);
+  assert.equal(tracker.owner,4);
+  assert.equal(tracker.move(ev(7,520,170)),null);
+  assert.deepEqual({...tracker.move(ev(4,145,90))},{dx:15,dy:-10});
+  assert.equal(tracker.end(ev(4,145,90,'pointerup'),50),false);
+  assert.equal(tracker.owner,7);
+  assert.deepEqual({...tracker.move(ev(7,525,164))},{dx:5,dy:-6});
+  assert.equal(tracker.end(ev(7,525,164,'pointerup'),60),false);
+  assert.equal(tracker.count,0);
+  assert.equal(tracker.add(ev(8,100,100,'pointerdown'),100),true);
+  assert.equal(tracker.end(ev(8,101,100,'pointerup'),200),true);
+  tracker.add(ev(9,100,100,'pointerdown'),210);
+  tracker.clear();
+  assert.equal(tracker.owner,null);
+});
+
+test('browser menus are suppressed on game surfaces while text and menus stay usable',()=>{
+  const guard=scriptFunction('shouldSuppressGameBrowserUI','function suppressGameBrowserUI');
+  const surface={closest:s=>s.includes('.game-render-surface')?{}:null};
+  const input={closest:s=>s.includes('input')?{}:null};
+  const menu={closest:s=>s.includes('#start')?{}:null};
+  assert.equal(guard(surface,true),true);
+  assert.equal(guard(surface,false),false);
+  assert.equal(guard({parentElement:surface},true),true);
+  assert.equal(guard(input,true),false);
+  assert.equal(guard(menu,true),false);
+  assert.equal(guard({isContentEditable:true,closest:()=>({})},true),false);
+  assert.match(page,/\['contextmenu','selectstart','dragstart'\]/);
+  assert.match(page,/-webkit-touch-callout:none/);
+  assert.match(page,/element\?\.closest\('#shift-panel'\)\)return/);
 });
