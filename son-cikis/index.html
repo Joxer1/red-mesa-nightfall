@@ -5890,17 +5890,52 @@ function applyRemoteFlashlightPose(remote,weight){
   const eased=raw*raw*(3-2*raw);
   const grip=action?.type==='flashlight-draw'?eased:
     action?.type==='flashlight-stow'?1-eased:(remote.flashlightOn?1:0);
+
+  const yaw=THREE.MathUtils.clamp(
+    remote.currentHeadYaw??remote.targetHeadYaw??0,-MAX_HEAD_YAW,MAX_HEAD_YAW
+  );
+  const pitch=THREE.MathUtils.clamp(
+    remote.currentHeadPitch??remote.targetPitch??0,-MAX_HEAD_PITCH,MAX_HEAD_PITCH
+  );
+  // The arm follows only part of the head movement. The wrist/torch can aim
+  // accurately, while shoulder and elbow stay inside comfortable human limits.
+  const armYaw=THREE.MathUtils.clamp(yaw*0.38,-0.42,0.42);
+  const armPitch=THREE.MathUtils.clamp(pitch*0.34,-0.34,0.34);
+  const sideSign=remote.bones.leftArm.position.x<0?-1:1;
+
   remote.avatar.updateMatrixWorld(true);
+  // Slight clavicle lift/rotation makes the shoulder visibly join the motion
+  // instead of leaving the flashlight floating at the wrist.
+  if(remote.bones.leftShoulder){
+    const shoulderAim=new THREE.Vector3(
+      sideSign*0.94,
+      -0.10+Math.sin(armPitch)*0.20,
+      0.12+Math.sin(armYaw)*0.22
+    ).normalize();
+    aimRemoteBoneToward(
+      remote,'leftShoulder','leftArm',shoulderAim,weight*0.22
+    );
+    remote.avatar.updateMatrixWorld(true);
+  }
+
   const shoulderWorld=remote.bones.leftArm.getWorldPosition(new THREE.Vector3());
   const shoulderModel=remote.avatar.worldToLocal(shoulderWorld.clone());
-  const sideSign=Math.sign(shoulderModel.x)||-1;
-  // Keep the hand in front of and outside the chest. The torch beam itself
-  // follows camera yaw/pitch, so the shoulder does not fold inward when looking
-  // down or sideways.
-  const pocketTarget=shoulderModel.clone().add(new THREE.Vector3(sideSign*0.28,-0.34,0.08));
-  const heldTarget=shoulderModel.clone().add(new THREE.Vector3(sideSign*0.30,-0.16,0.30));
+  const side=Math.sign(shoulderModel.x)||sideSign;
+  // The held hand travels a small, bounded arc with the look direction.
+  // It remains outside the ribs; the elbow pole in aimRemoteArmAtPoint keeps
+  // the bend on the outside of the torso.
+  const pocketTarget=shoulderModel.clone().add(
+    new THREE.Vector3(side*0.28,-0.34,0.08)
+  );
+  const heldTarget=shoulderModel.clone().add(new THREE.Vector3(
+    side*0.30+Math.sin(armYaw)*0.12,
+    -0.16+Math.sin(armPitch)*0.16,
+    0.34+Math.cos(armYaw)*0.045+Math.sin(armPitch)*0.045
+  ));
   const handTarget=pocketTarget.lerp(heldTarget,grip);
-  aimRemoteArmAtPoint(remote,'leftArm','leftForeArm','leftHand',handTarget,weight,sideSign);
+  aimRemoteArmAtPoint(
+    remote,'leftArm','leftForeArm','leftHand',handTarget,weight,side
+  );
 }
 
 function applyRemotePlayerPose(remote){
