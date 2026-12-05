@@ -1238,8 +1238,9 @@ function createPanelDoor(models,door,worldDoor){
   return {root,leaf,baseRotation};
 }
 function createStaffStockFloorZone(addBox,width,depth){
-  const zoneWidth=Math.min(3.50,width*0.44);
-  const zoneDepth=Math.min(2.65,depth*0.42);
+  // A real square loading bay sized to hold three rows of cartons without
+  // touching the painted yellow perimeter.
+  const zoneSide=Math.min(3.45,width*0.58,depth*0.58);
   const centerX=width*0.20;
   const centerZ=depth*0.68;
   const line=0.075;
@@ -1247,11 +1248,11 @@ function createStaffStockFloorZone(addBox,width,depth){
     color:0xe0b82e,emissive:0x4a3509,emissiveIntensity:0.45,
     roughness:0.92,flatShading:true
   });
-  // Painted yellow floor perimeter: cartons are placed directly inside this bay.
-  addBox('Yellow delivery bay front marking',zoneWidth,0.018,line,centerX,0.012,centerZ-zoneDepth*0.5,yellow);
-  addBox('Yellow delivery bay rear marking',zoneWidth,0.018,line,centerX,0.012,centerZ+zoneDepth*0.5,yellow);
-  addBox('Yellow delivery bay left marking',line,0.018,zoneDepth,centerX-zoneWidth*0.5,0.012,centerZ,yellow);
-  addBox('Yellow delivery bay right marking',line,0.018,zoneDepth,centerX+zoneWidth*0.5,0.012,centerZ,yellow);
+  // Painted square floor perimeter: cartons are placed directly inside this bay.
+  addBox('Yellow delivery bay front marking',zoneSide,0.018,line,centerX,0.012,centerZ-zoneSide*0.5,yellow);
+  addBox('Yellow delivery bay rear marking',zoneSide,0.018,line,centerX,0.012,centerZ+zoneSide*0.5,yellow);
+  addBox('Yellow delivery bay left marking',line,0.018,zoneSide,centerX-zoneSide*0.5,0.012,centerZ,yellow);
+  addBox('Yellow delivery bay right marking',line,0.018,zoneSide,centerX+zoneSide*0.5,0.012,centerZ,yellow);
   staffStockCratePosition=rotateLocalPoint(
     staffRoomPosition,staffRoomRotation,new THREE.Vector3(centerX,0.018,centerZ)
   );
