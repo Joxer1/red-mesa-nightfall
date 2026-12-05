@@ -320,6 +320,8 @@ jobs:
           mkdir -p web/son-cikis/assets/sfx/kenney-rpg-audio
           SFX_BASE="https://raw.githubusercontent.com/rowink/CC0-Sounds-Web/main/public/sounds"
           mkdir -p web/son-cikis/assets/sfx/cc0
+          cp son-cikis/assets/sfx/mobile-intro-radio.mp3 web/son-cikis/assets/sfx/
+          test -s web/son-cikis/assets/sfx/mobile-intro-radio.mp3
           # Kenney RPG audio (CC0)
           for sound in \
             footstep00 footstep01 footstep02 footstep03 footstep04 footstep05 footstep06 footstep07 footstep08 footstep09 \
