@@ -20,7 +20,13 @@
 #room-code-display{font-size:18px;letter-spacing:4px;color:#e8c28d;font-weight:bold}
 @media(max-width:520px){#panel{padding:22px 18px}#online-actions{grid-template-columns:1fr}#net-hud{font-size:10px}}
 
-#touch-look-area{display:none;position:fixed;z-index:3;right:0;top:0;width:58vw;height:100dvh;touch-action:none;pointer-events:auto}
+#touch-look-area{display:none;position:fixed;z-index:3;right:0;top:0;width:58vw;height:100dvh;touch-action:none;overscroll-behavior:contain;pointer-events:auto}
+#mobile-orientation-guard{display:none;position:fixed;inset:0;z-index:30;place-items:center;padding:24px;background:#080a0cf4;color:#eadcc5;text-align:center;touch-action:manipulation}
+#mobile-orientation-guard .orientation-card{width:min(360px,90vw);padding:24px 20px;border:1px solid #987247;background:#101313;box-shadow:0 14px 40px #000b}
+#mobile-orientation-guard .orientation-icon{font-size:54px;line-height:1.2;margin-bottom:12px}
+#mobile-orientation-guard strong{display:block;color:#e5b77a;letter-spacing:2px;font-size:15px;margin-bottom:10px}
+#mobile-orientation-guard p{font-size:12px;line-height:1.6;color:#c8b89e}
+#mobile-orientation-guard button{margin-top:10px;width:100%;padding:12px 10px}
 #mobile-controls{display:none;position:fixed;z-index:6;inset:0;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none}
 #mobile-controls.active{display:block}
 #mobile-joystick{position:absolute;left:22px;bottom:max(24px,env(safe-area-inset-bottom));width:142px;height:142px;border:2px solid #c6a16d88;border-radius:50%;background:#090b0b88;box-shadow:inset 0 0 22px #0009;pointer-events:auto;touch-action:none}
@@ -72,6 +78,14 @@
 <div id="shift-panel"><h2 id="shift-panel-title">MÜŞTERİ</h2><div id="shift-panel-copy"></div><div id="shift-panel-actions"></div><div id="shift-panel-hint">Seçim yapmak için düğmelere tıkla veya klavyeyi kullan.</div></div>
 
 <div id="touch-look-area" aria-label="Kamerayı döndürmek için sürükle"></div>
+<div id="mobile-orientation-guard" role="status" aria-live="polite">
+  <div class="orientation-card">
+    <div class="orientation-icon">↻</div>
+    <strong>TELEFONU YATAY ÇEVİR</strong>
+    <p>RED MESA NIGHT SHIFT yatay ekranda oynanır. Telefonunu yan çevir veya aşağıdaki düğmeyle tam ekran/yatay modu dene.</p>
+    <button id="mobile-orientation-try" type="button">YATAY MODU DENE</button>
+  </div>
+</div>
 <div id="mobile-controls">
   <div id="mobile-hint">SOL: YÜRÜ · SAĞ: BAK</div>
   <div id="mobile-joystick" aria-label="Hareket joystick'i"><div id="joystick-thumb"></div></div>
@@ -162,9 +176,15 @@ function rotateCameraYaw(deltaYaw){
 camera.position.set(0,0,0);
 camera.rotation.set(0,0,0);
 
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+const MOBILE_GPU_MODE = navigator.maxTouchPoints>0 ||
+  (window.matchMedia && window.matchMedia('(pointer:coarse)').matches);
+const mobileBasePixelRatio=Math.min(window.devicePixelRatio||1,1.0);
+let mobileCurrentPixelRatio=mobileBasePixelRatio;
+const renderer = new THREE.WebGLRenderer({
+  antialias:false,powerPreference:'high-performance',alpha:false,stencil:false,depth:true
+});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(MOBILE_GPU_MODE?mobileCurrentPixelRatio:Math.min(devicePixelRatio,1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -783,12 +803,13 @@ function addModelColliders(item,manifestEntry,transform) {
   }
 }
 function addConvenienceStoreSideWallColliders(root,position,rotation){
-  if(!root || root.userData.sideWallCollidersRegistered)return;
+  if(!root || root.userData.completeWallCollidersRegistered)return;
   root.updateWorldMatrix(true,true);
   const inverse=root.matrixWorld.clone().invert();
-  const c=Math.cos(rotation),ss=Math.sin(rotation);
   let added=0;
-  for(const wallName of ['wall_left','wall_right']){
+  // Include all four wall surfaces. The shared collider path preserves the
+  // actual front entrance and rear service/garage openings.
+  for(const wallName of ['wall_left','wall_right','front','wall_back']){
     const wall=root.getObjectByName(wallName);
     if(!wall?.geometry)continue;
     if(!wall.geometry.boundingBox)wall.geometry.computeBoundingBox();
@@ -798,19 +819,22 @@ function addConvenienceStoreSideWallColliders(root,position,rotation){
       inverse.clone().multiply(wall.matrixWorld)
     );
     const size=localBounds.getSize(new THREE.Vector3());
-    if(size.y<1.4 || Math.min(size.x,size.z)<0.06)continue;
+    if(size.y<1.4)continue;
+    // Some imported walls are zero-thickness planes; give them physical depth.
+    if(size.x<0.08)size.x=0.28;
+    if(size.z<0.08)size.z=0.28;
+    if(Math.min(size.x,size.z)<0.06)continue;
     const localCenter=localBounds.getCenter(new THREE.Vector3());
-    const worldCenter=rotateLocalPoint(position,rotation,localCenter);
-    const collider={
-      x:worldCenter.x,z:worldCenter.z,
-      halfX:(Math.abs(c)*size.x+Math.abs(ss)*size.z)*0.5,
-      halfZ:(Math.abs(ss)*size.x+Math.abs(c)*size.z)*0.5
-    };
-    collisionBoxes.push(collider);
+    registerColliderAt(position,rotation,{
+      name:wallName,
+      center:{x:localCenter.x,y:localCenter.y,z:localCenter.z},
+      size:{x:size.x,y:size.y,z:size.z},
+      __part:'convenience-store'
+    });
     added++;
   }
-  root.userData.sideWallCollidersRegistered=true;
-  root.userData.sideWallColliderCount=added;
+  root.userData.completeWallCollidersRegistered=true;
+  root.userData.completeWallColliderCount=added;
 }
 function addCharacterInstance(gltf,item,clipName,characterId) {
   const instance=cloneCharacter(gltf);
@@ -1777,13 +1801,14 @@ function getStaffMonitorFrontView(maxDistance=4.8){
   const facing=new THREE.Vector3(0,0,-1).applyQuaternion(cameraQuaternion).normalize();
   return normal.dot(toScreen)<-0.72 && facing.dot(toScreen)>0.72;
 }
-function enterStaffMonitorZoom(){
+function enterStaffMonitorZoom(lockGranted=false){
   if(staffMonitorZoomActive || !staffRoomMonitor?.screen || !gameActive)return;
   if(!getStaffMonitorFrontView(4.8)){
     interactionToastText='TEDARİK EKRANININ TAM KARŞISINA GEÇ.';
     interactionToastUntil=performance.now()+2200;
     return;
   }
+  if(!lockGranted && online.peer && !requestMonitorLock('depot'))return;
   const screen=staffRoomMonitor.screen;
   screen.updateWorldMatrix(true,false);
   const lookTarget=staffRoomMonitor.seatedLookTarget.clone();
@@ -1831,6 +1856,7 @@ function exitStaffMonitorZoom(relock=true){
   staffMonitorSeatTransition=null;
   setCameraWorldPose(saved.position,saved.quaternion);
   camera.fov=saved.fov;camera.updateProjectionMatrix();
+  releaseMonitorLock('depot');
   if(relock && gameActive && !isTouchDevice())controls.lock();
 }
 
@@ -3070,7 +3096,10 @@ function getPlayerNetworkActionState(){
       type:inventory.type==='pickup'?'take-product':'place-product',
       token:inventory.networkToken||0,
       progress:THREE.MathUtils.clamp(inventory.elapsed/inventory.duration,0,1),
-      duration:inventory.duration
+      duration:inventory.duration,
+      targetWorld:inventory.targetWorld?{
+        x:inventory.targetWorld.x,y:inventory.targetWorld.y,z:inventory.targetWorld.z
+      }:null
     };
   }
   const action=firstPersonHands.networkAction;
@@ -3758,8 +3787,38 @@ const mobileControlsElement = document.getElementById('mobile-controls');
 const touchLookArea = document.getElementById('touch-look-area');
 const joystickElement = document.getElementById('mobile-joystick');
 const joystickThumb = document.getElementById('joystick-thumb');
+const mobileOrientationGuard=document.getElementById('mobile-orientation-guard');
 const mobileMove = new THREE.Vector2();
 let gameActive = false;
+let joystickRect=null;
+function updateMobileOrientationGuard(){
+  if(!isTouchDevice() || !gameActive){
+    mobileOrientationGuard.style.display='none';
+    mobileControlsElement.style.visibility='visible';
+    touchLookArea.style.pointerEvents='auto';
+    return;
+  }
+  const portrait=window.innerHeight>window.innerWidth;
+  mobileOrientationGuard.style.display=portrait?'grid':'none';
+  mobileControlsElement.style.visibility=portrait?'hidden':'visible';
+  touchLookArea.style.pointerEvents=portrait?'none':'auto';
+}
+async function requestMobileLandscape(){
+  if(!isTouchDevice())return;
+  // Android Chrome can lock orientation after fullscreen; iOS uses the
+  // rotate-device overlay fallback when the browser rejects orientation APIs.
+  try{
+    if(!document.fullscreenElement && document.documentElement.requestFullscreen)
+      await document.documentElement.requestFullscreen({navigationUI:'hide'});
+  }catch(error){console.info('Tam ekran isteği desteklenmiyor:',error?.name||error);}
+  try{
+    if(screen.orientation?.lock)await screen.orientation.lock('landscape');
+  }catch(error){console.info('Yatay yön kilidi desteklenmiyor; manuel dönüş kullanılacak:',error?.name||error);}
+  updateMobileOrientationGuard();
+}
+document.getElementById('mobile-orientation-try').addEventListener('click',()=>{
+  void requestMobileLandscape();
+});
 
 function formatCash(value){return '₺'+Number(value||0).toLocaleString('tr-TR');}
 const shiftHudElement=document.getElementById('shift-hud');
@@ -3835,6 +3894,20 @@ function finishRestockShelf(shelf){
   if(shiftState.stage==='ready' && !shiftState.customer)shiftState.nextCustomerAt=performance.now()+1400;
   return true;
 }
+function getShelfProductWorldTarget(shelf,slot){
+  if(!shelf?.instance)return null;
+  const surfaces=findShelfDisplaySurfaces(shelf);
+  if(!surfaces.length)return shelf.instance.getWorldPosition(new THREE.Vector3());
+  const level=Math.min(Math.floor(slot/3),surfaces.length-1);
+  const column=slot%3;
+  const surface=surfaces[level];
+  const width=surface.maxX-surface.minX;
+  const margin=Math.min(0.10,width*0.10);
+  const usableWidth=width-margin*2;
+  const targetX=surface.minX+margin+usableWidth*(column+0.5)/3;
+  const targetZ=(surface.minZ+surface.maxZ)*0.5;
+  return shelf.instance.localToWorld(new THREE.Vector3(targetX,surface.y+0.13,targetZ));
+}
 function restockShelf(shelf){
   if(!shiftState.carryingBox || !playerRig.carriedProduct){
     interactionToastText='Önce koliden bir ürün al.';interactionToastUntil=performance.now()+1800;return;
@@ -3847,9 +3920,12 @@ function restockShelf(shelf){
   if(firstPersonHands.inventoryAction)return;
   // The right hand extends toward the shelf; the product leaves the hand only
   // after the reaching motion has reached the shelf.
+  const slot=shelf.generatedProducts?.length||0;
+  const targetWorld=getShelfProductWorldTarget(shelf,slot);
   firstPersonHands.inventoryAction={
-    type:'place',shelf,elapsed:0,duration:0.26,committed:false,
-    networkToken:markPlayerNetworkAction('place-product',0.26)
+    type:'place',shelf,elapsed:0,duration:0.34,committed:false,
+    targetWorld:targetWorld?.clone()||null,
+    networkToken:markPlayerNetworkAction('place-product',0.34)
   };
 }
 function updateFirstPersonInventoryAnimation(delta){
@@ -4382,8 +4458,9 @@ function touchPhysicalCheckoutScreen(hit){
   }else if(button.action==='pay')confirmCashPayment();
   return true;
 }
-function enterPhysicalPosZoom(){
+function enterPhysicalPosZoom(lockGranted=false){
   if(posZoomActive || !checkoutTerminal3D?.screen || !gameActive)return;
+  if(!lockGranted && online.peer && !requestMonitorLock('cashier'))return;
   const screen=checkoutTerminal3D.screen;
   screen.updateWorldMatrix(true,false);
   const screenCenter=screen.getWorldPosition(new THREE.Vector3());
@@ -4436,6 +4513,7 @@ function exitPhysicalPosZoom(relock=true){
   camera.fov=saved.fov;
   camera.updateProjectionMatrix();
   updateCheckoutTerminal(true);
+  releaseMonitorLock('cashier');
   if(relock && !isTouchDevice())controls.lock();
 }
 function handleCheckoutWorldPointerDown(event){
@@ -4706,6 +4784,7 @@ function resetMobileInput() {
   mobileSprint = false;
   joystickPointerId = null;
   lookPointerId = null;
+  joystickRect=null;
   joystickThumb.style.transform = 'translate(-50%,-50%)';
   document.getElementById('mobile-sprint').classList.remove('pressed');
 }
@@ -4716,14 +4795,17 @@ function showMobileControls(show) {
   if (!show) resetMobileInput();
 }
 function startGame() {
+  if(isTouchDevice())void requestMobileLandscape();
   ensureGameAudio();
   if(!mapReady){note.textContent='Low-poly modeller yükleniyor, birazdan tekrar başlat';return;}
   if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   gameActive = true;
   startScreen.style.display = 'none';
   shiftHudElement.style.display='block';updateShiftHud();
-  if (isTouchDevice()) showMobileControls(true);
-  else controls.lock();
+  if (isTouchDevice()) {
+    showMobileControls(true);
+    updateMobileOrientationGuard();
+  }else controls.lock();
 }
 function finishGenerator() {
   if (generatorFound) return;
@@ -4815,7 +4897,7 @@ function applyTouchLook(dx,dy) {
   );
 }
 function updateJoystick(event) {
-  const rect=joystickElement.getBoundingClientRect();
+  const rect=joystickRect||joystickElement.getBoundingClientRect();
   const cx=rect.left+rect.width/2, cy=rect.top+rect.height/2, radius=48;
   let dx=event.clientX-cx, dy=event.clientY-cy;
   const length=Math.hypot(dx,dy);
@@ -4826,6 +4908,7 @@ function updateJoystick(event) {
 joystickElement.addEventListener('pointerdown',event=>{
   if(!gameActive || joystickPointerId!==null)return;
   event.preventDefault();joystickPointerId=event.pointerId;
+  joystickRect=joystickElement.getBoundingClientRect();
   joystickElement.setPointerCapture(event.pointerId);updateJoystick(event);
 });
 joystickElement.addEventListener('pointermove',event=>{
@@ -4852,10 +4935,15 @@ touchLookArea.addEventListener('pointerdown',event=>{
 touchLookArea.addEventListener('pointermove',event=>{
   if(event.pointerId!==lookPointerId)return;
   event.preventDefault();
-  const dx=event.clientX-lookLastX,dy=event.clientY-lookLastY;
-  lookLastX=event.clientX;lookLastY=event.clientY;
+  const samples=event.getCoalescedEvents?.()||[event];
+  let dx=0,dy=0;
+  for(const sample of samples){
+    dx+=sample.clientX-lookLastX;
+    dy+=sample.clientY-lookLastY;
+    lookLastX=sample.clientX;lookLastY=sample.clientY;
+  }
   applyTouchLook(dx,dy);
-});
+},{passive:false});
 function releaseLook(event){if(event.pointerId===lookPointerId)lookPointerId=null;}
 touchLookArea.addEventListener('pointerup',releaseLook);
 touchLookArea.addEventListener('pointercancel',releaseLook);
@@ -4886,8 +4974,11 @@ document.getElementById('mobile-menu').addEventListener('pointerdown',event=>{
 // PeerJS uses a shared signaling service to establish WebRTC data channels.
 // After the handshake, game state is sent directly between players.
 const online = {
-  peer: null, hostConnection: null, connections: new Map(), remotePlayers: new Map(),
-  roomCode: '', isHost: false, ready: false, playerName: '', lastSend: 0
+  peer:null,hostConnection:null,connections:new Map(),remotePlayers:new Map(),
+  roomCode:'',isHost:false,ready:false,playerName:'',lastSend:0,
+  monitorLocks:{cashier:null,depot:null},
+  monitorLockQueues:{cashier:[],depot:[]},
+  pendingMonitorRequests:new Set()
 };
 const MAX_PLAYERS = 4;
 let localNetworkLocomotion='idle';
@@ -4924,6 +5015,119 @@ function sendSharedAction(action,payload={}){
   if(!isOnlineGuest() || !online.hostConnection)return false;
   sendConnection(online.hostConnection,{type:'shared-action',action,payload});
   return true;
+}
+const MONITOR_LOCK_KINDS=new Set(['cashier','depot']);
+function monitorLockLabel(kind){return kind==='depot'?'DEPO MONİTÖRÜ':'KASA MONİTÖRÜ';}
+function showMonitorLockBusy(kind,ownerId,queued=false,position=0){
+  const ownerName=ownerId===online.peer?.id
+    ?(online.playerName||'Oda sahibi')
+    :(online.remotePlayers.get(ownerId)?.name||'Diğer oyuncu');
+  interactionToastText=queued
+    ?monitorLockLabel(kind)+' '+ownerName+' TARAFINDAN KULLANILIYOR. SIRADASIN'+(position>0?' · '+position+'. SIRA':'')+'.'
+    :monitorLockLabel(kind)+' ŞU ANDA '+ownerName+' TARAFINDAN KULLANILIYOR.';
+  interactionToastUntil=performance.now()+2600;
+}
+function broadcastMonitorLocks(){
+  if(online.isHost && online.peer)
+    sendToAllGuests({type:'monitor-locks',locks:{...online.monitorLocks}});
+}
+function applyMonitorLockSnapshot(locks={}){
+  online.monitorLocks={
+    cashier:typeof locks.cashier==='string'&&locks.cashier?locks.cashier:null,
+    depot:typeof locks.depot==='string'&&locks.depot?locks.depot:null
+  };
+  for(const kind of [...online.pendingMonitorRequests]){
+    if(online.monitorLocks[kind]!==online.peer?.id)continue;
+    online.pendingMonitorRequests.delete(kind);
+    if(kind==='cashier')enterPhysicalPosZoom(true);
+    else if(kind==='depot')enterStaffMonitorZoom(true);
+  }
+}
+function requestMonitorLock(kind){
+  if(!MONITOR_LOCK_KINDS.has(kind))return false;
+  if(!online.peer)return true;
+  if(!online.ready){
+    interactionToastText='ÇOK OYUNCULU BAĞLANTI HAZIR DEĞİL.';
+    interactionToastUntil=performance.now()+1800;
+    return false;
+  }
+  const selfId=online.peer.id;
+  if(online.monitorLocks[kind]===selfId)return true;
+  if(online.isHost && !online.monitorLocks[kind]){
+    online.monitorLocks[kind]=selfId;
+    broadcastMonitorLocks();
+    return true;
+  }
+  if(online.pendingMonitorRequests.has(kind))return false;
+  online.pendingMonitorRequests.add(kind);
+  if(online.isHost){
+    const queue=online.monitorLockQueues[kind];
+    if(!queue.includes(selfId))queue.push(selfId);
+    showMonitorLockBusy(kind,online.monitorLocks[kind],true,queue.length);
+  }else{
+    sendConnection(online.hostConnection,{type:'monitor-lock-request',kind});
+    if(online.monitorLocks[kind])showMonitorLockBusy(kind,online.monitorLocks[kind],true);
+  }
+  return false;
+}
+function hostGrantNextMonitorLock(kind){
+  if(!online.isHost || online.monitorLocks[kind])return;
+  const queue=online.monitorLockQueues[kind];
+  while(queue.length){
+    const nextId=queue.shift();
+    if(nextId===online.peer?.id){
+      online.monitorLocks[kind]=nextId;
+      applyMonitorLockSnapshot(online.monitorLocks);
+      broadcastMonitorLocks();
+      return;
+    }
+    const connection=online.connections.get(nextId);
+    if(!connection || connection.open===false)continue;
+    online.monitorLocks[kind]=nextId;
+    broadcastMonitorLocks();
+    return;
+  }
+  broadcastMonitorLocks();
+}
+function releaseMonitorLock(kind){
+  if(!MONITOR_LOCK_KINDS.has(kind) || !online.peer || !online.ready)return;
+  const selfId=online.peer.id;
+  if(online.monitorLocks[kind]!==selfId)return;
+  online.monitorLocks[kind]=null;
+  if(online.isHost){
+    broadcastMonitorLocks();
+    hostGrantNextMonitorLock(kind);
+  }else sendConnection(online.hostConnection,{type:'monitor-lock-release',kind});
+}
+function releaseMonitorLocksForPeer(peerId){
+  let changed=false;
+  for(const kind of MONITOR_LOCK_KINDS){
+    const queue=online.monitorLockQueues[kind];
+    const before=queue.length;
+    online.monitorLockQueues[kind]=queue.filter(id=>id!==peerId);
+    if(queue.length!==before)changed=true;
+    if(online.monitorLocks[kind]===peerId){
+      online.monitorLocks[kind]=null;
+      changed=true;
+      hostGrantNextMonitorLock(kind);
+    }
+  }
+  if(changed)broadcastMonitorLocks();
+}
+function hostHandleMonitorLockRequest(peerId,kind){
+  if(!MONITOR_LOCK_KINDS.has(kind))return;
+  const owner=online.monitorLocks[kind];
+  if(owner===peerId)return;
+  if(owner){
+    const queue=online.monitorLockQueues[kind];
+    if(!queue.includes(peerId))queue.push(peerId);
+    sendConnection(online.connections.get(peerId),{
+      type:'monitor-lock-waiting',kind,owner,position:queue.indexOf(peerId)+1
+    });
+    return;
+  }
+  online.monitorLocks[kind]=peerId;
+  broadcastMonitorLocks();
 }
 function serializeSharedOrder(order){
   if(!order)return null;
@@ -5571,26 +5775,83 @@ function aimRemoteBoneToward(remote,key,childKey,targetModelDirection,weight=1){
   bone.quaternion.slerp(targetLocal,THREE.MathUtils.clamp(weight,0,1));
   remote.avatar.updateMatrixWorld(true);
 }
+function aimRemoteBoneSegmentAtWorldPoint(remote,boneKey,childKey,targetWorld,weight=1){
+  const bone=remote.bones?.[boneKey],child=remote.bones?.[childKey];
+  if(!bone||!child||weight<=0.001)return;
+  remote.avatar.updateMatrixWorld(true);
+  const start=bone.getWorldPosition(new THREE.Vector3());
+  const end=child.getWorldPosition(new THREE.Vector3());
+  const current=end.sub(start);
+  const desired=targetWorld.clone().sub(start);
+  if(current.lengthSq()<1e-7 || desired.lengthSq()<1e-7)return;
+  current.normalize();desired.normalize();
+  const delta=new THREE.Quaternion().setFromUnitVectors(current,desired);
+  const worldTarget=delta.multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
+  const parentInverse=bone.parent
+    ?bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert()
+    :new THREE.Quaternion();
+  bone.quaternion.slerp(parentInverse.multiply(worldTarget),THREE.MathUtils.clamp(weight,0,1));
+  remote.avatar.updateMatrixWorld(true);
+}
+function aimRemoteArmAtPoint(remote,upperKey,foreKey,handKey,targetModelPoint,weight=1,bendSign=1){
+  const upper=remote.bones?.[upperKey],fore=remote.bones?.[foreKey],hand=remote.bones?.[handKey];
+  if(!upper||!fore||!hand||weight<=0.001)return;
+  remote.avatar.updateMatrixWorld(true);
+  const targetWorld=targetModelPoint.clone().applyMatrix4(remote.avatar.matrixWorld);
+  const shoulder=upper.getWorldPosition(new THREE.Vector3());
+  const elbow=fore.getWorldPosition(new THREE.Vector3());
+  const wrist=hand.getWorldPosition(new THREE.Vector3());
+  const upperLength=Math.max(0.08,shoulder.distanceTo(elbow));
+  const foreLength=Math.max(0.08,elbow.distanceTo(wrist));
+  const direction=targetWorld.clone().sub(shoulder);
+  if(direction.lengthSq()<1e-7)return;
+  const distance=THREE.MathUtils.clamp(
+    direction.length(),Math.abs(upperLength-foreLength)+0.015,upperLength+foreLength-0.015
+  );
+  direction.normalize();
+  let bend=elbow.clone().sub(shoulder);
+  bend.addScaledVector(direction,-bend.dot(direction));
+  const avatarWorld=remote.avatar.getWorldQuaternion(new THREE.Quaternion());
+  const preferred=new THREE.Vector3(bendSign,0,0).applyQuaternion(avatarWorld);
+  preferred.addScaledVector(direction,-preferred.dot(direction));
+  if(bend.lengthSq()<1e-6)bend.copy(preferred);
+  if(bend.lengthSq()<1e-6)bend.set(0,1,0).cross(direction);
+  bend.normalize();
+  if(preferred.lengthSq()>1e-6 && bend.dot(preferred)<0)bend.negate();
+  const along=(upperLength*upperLength+distance*distance-foreLength*foreLength)/(2*distance);
+  const height=Math.sqrt(Math.max(0,upperLength*upperLength-along*along));
+  const elbowTarget=shoulder.clone().addScaledVector(direction,along).addScaledVector(bend,height);
+  aimRemoteBoneSegmentAtWorldPoint(remote,upperKey,foreKey,elbowTarget,weight);
+  aimRemoteBoneSegmentAtWorldPoint(remote,foreKey,handKey,targetWorld,weight);
+}
+function getRemoteFlashlightAimDirections(remote){
+  const yaw=THREE.MathUtils.clamp(remote.currentHeadYaw??remote.targetHeadYaw??0,-MAX_HEAD_YAW,MAX_HEAD_YAW);
+  const pitch=THREE.MathUtils.clamp(remote.currentHeadPitch??remote.targetPitch??0,-MAX_HEAD_PITCH,MAX_HEAD_PITCH);
+  const cp=Math.cos(pitch);
+  const groupDirection=new THREE.Vector3(-Math.sin(yaw)*cp,Math.sin(pitch),-Math.cos(yaw)*cp).normalize();
+  const modelDirection=new THREE.Vector3(Math.sin(yaw)*cp,Math.sin(pitch),Math.cos(yaw)*cp).normalize();
+  return {groupDirection,modelDirection};
+}
 function applyRemoteFlashlightPose(remote,weight){
-  if(weight<=0.001)return;
+  if(weight<=0.001 || !remote.bones?.leftArm)return;
   const action=remote.action;
   const raw=THREE.MathUtils.clamp(remote.actionProgress||0,0,1);
   const eased=raw*raw*(3-2*raw);
-  // During draw, move from the jacket pocket to a raised, forward-facing grip.
-  // During stow, reverse the same path so the torch visibly returns to the hip.
   const grip=action?.type==='flashlight-draw'?eased:
     action?.type==='flashlight-stow'?1-eased:(remote.flashlightOn?1:0);
-  const pocketUpper=new THREE.Vector3(-0.10,-0.78,0.58);
-  const raisedUpper=new THREE.Vector3(0.08,0.64,0.76);
-  const pocketForearm=new THREE.Vector3(-0.05,-0.80,0.58);
-  const raisedForearm=new THREE.Vector3(0.05,0.93,0.36);
-  const upperDirection=pocketUpper.clone().lerp(raisedUpper,grip);
-  const forearmDirection=pocketForearm.clone().lerp(raisedForearm,grip);
-  // Aim the bones from their live joint-to-joint vectors. This works with the
-  // real Mixamo hierarchy instead of guessing Euler angles per character.
-  aimRemoteBoneToward(remote,'leftArm','leftForeArm',upperDirection,weight);
-  aimRemoteBoneToward(remote,'leftForeArm','leftHand',forearmDirection,weight);
+  const {modelDirection}=getRemoteFlashlightAimDirections(remote);
+  remote.avatar.updateMatrixWorld(true);
+  const shoulderWorld=remote.bones.leftArm.getWorldPosition(new THREE.Vector3());
+  const shoulderModel=remote.avatar.worldToLocal(shoulderWorld.clone());
+  const pocketTarget=shoulderModel.clone().add(new THREE.Vector3(-0.25,-0.38,0.08));
+  const raisedTarget=shoulderModel.clone().addScaledVector(modelDirection,0.52)
+    .add(new THREE.Vector3(-0.035,0.025,0));
+  const handTarget=pocketTarget.lerp(raisedTarget,grip);
+  // Aim the complete arm chain at the view vector: down points to the floor,
+  // up raises the torch, and left/right yaw sweeps the beam naturally.
+  aimRemoteArmAtPoint(remote,'leftArm','leftForeArm','leftHand',handTarget,weight,-1);
 }
+
 function applyRemotePlayerPose(remote){
   if(!remote?.bones || !remote.avatar)return;
   const action=remote.action;
@@ -5660,18 +5921,14 @@ function applyRemotePlayerPose(remote){
     overlay('rightArm',0,0.20*reach,0.06*reach,reach);
     overlay('rightForeArm',0,0.14*reach,-0.03*reach,reach);
   }
-  if(place>0.001){
-    // Match the first-person reach toward the shelf: right arm moves forward
-    // and slightly down, elbow bends toward the shelf. Avoid arbitrary local
-    // Euler offsets that sent this rig's upper arm backward.
+  if(place>0.001 && action?.targetWorld){
     const t=THREE.MathUtils.clamp(progress,0,1);
     const reach=t<0.62
       ?(()=>{const v=t/0.62;return v*v*(3-2*v);})()
       :(1-(()=>{const v=(t-0.62)/0.38;return v*v*(3-2*v);})());
-    const upperDirection=new THREE.Vector3(0.04,THREE.MathUtils.lerp(0.08,-0.30,reach),0.95).normalize();
-    const forearmDirection=new THREE.Vector3(0.02,THREE.MathUtils.lerp(-0.02,-0.72,reach),0.70).normalize();
-    aimRemoteBoneToward(remote,'rightArm','rightForeArm',upperDirection,reach);
-    aimRemoteBoneToward(remote,'rightForeArm','rightHand',forearmDirection,reach);
+    remote.avatar.updateMatrixWorld(true);
+    const targetModel=remote.avatar.worldToLocal(action.targetWorld.clone());
+    aimRemoteArmAtPoint(remote,'rightArm','rightForeArm','rightHand',targetModel,reach,1);
   }
   if(flashlightWeight>0.001 && !carrying)
     applyRemoteFlashlightPose(remote,flashlightWeight);
@@ -5751,6 +6008,7 @@ function createRemotePlayer(state) {
     target:new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0),
     targetYaw:Number(state.yaw)||0,targetHeadYaw:Number(state.headYaw)||0,
     targetPitch:Number(state.pitch)||0,
+    currentHeadYaw:Number(state.headYaw)||0,currentHeadPitch:Number(state.pitch)||0,
     headLookOffset:new THREE.Quaternion(),neckLookOffset:new THREE.Quaternion(),
     flashlightOn:Boolean(state.flashlight),remoteLamp,lastSeen:performance.now()
   };
@@ -5795,13 +6053,19 @@ function updateRemotePlayer(state) {
     remote.actionToken=Number(state.action.token)||0;
     remote.action={
       type:String(state.action.type||''),
-      duration,startedAt:performance.now()-progress*duration*1000
+      duration,startedAt:performance.now()-progress*duration*1000,
+      targetWorld:state.action.targetWorld&&Number.isFinite(Number(state.action.targetWorld.x))
+        ?new THREE.Vector3(Number(state.action.targetWorld.x),Number(state.action.targetWorld.y),Number(state.action.targetWorld.z))
+        :null
     };
   }else if(state.action && remote.action){
     const duration=Math.max(0.08,Number(state.action.duration)||remote.action.duration);
     const progress=THREE.MathUtils.clamp(Number(state.action.progress)||0,0,1);
     remote.action.duration=duration;
     remote.action.startedAt=performance.now()-progress*duration*1000;
+    remote.action.targetWorld=state.action.targetWorld&&Number.isFinite(Number(state.action.targetWorld.x))
+      ?new THREE.Vector3(Number(state.action.targetWorld.x),Number(state.action.targetWorld.y),Number(state.action.targetWorld.z))
+      :remote.action.targetWorld||null;
   }
   remote.actionPacket=state.action||null;
   remote.lastSeen=performance.now();
@@ -5927,7 +6191,7 @@ function hostHandleMessage(connection,message) {
     updateRemotePlayer(player);
     sendConnection(connection,{
       type:'welcome',host:localPlayerState(),players:snapshotAllPlayers(),
-      world:snapshotSharedWorldState()
+      world:snapshotSharedWorldState(),monitorLocks:{...online.monitorLocks}
     });
     sendToAllGuests({type:'player-joined',player},connection.peer);
     updateRemoteCount();
@@ -5936,6 +6200,14 @@ function hostHandleMessage(connection,message) {
     sendToAllGuests({
       type:'state',player:message.player,world:snapshotSharedWorldState()
     });
+  } else if(message.type==='monitor-lock-request'){
+    hostHandleMonitorLockRequest(connection.peer,String(message.kind||''));
+  } else if(message.type==='monitor-lock-release'){
+    const kind=String(message.kind||'');
+    if(MONITOR_LOCK_KINDS.has(kind) && online.monitorLocks[kind]===connection.peer){
+      online.monitorLocks[kind]=null;
+      hostGrantNextMonitorLock(kind);
+    }
   } else if(message.type==='shared-action'){
     applySharedAction(message.action,message.payload||{});
     sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
@@ -5945,6 +6217,7 @@ function hostHandleMessage(connection,message) {
     prompt.style.display='block';
     sendToAllGuests(message);
   } else if(message.type==='leave') {
+    releaseMonitorLocksForPeer(connection.peer);
     removeRemotePlayer(connection.peer);
     sendToAllGuests({type:'player-left',id:connection.peer},connection.peer);
   }
@@ -5954,6 +6227,7 @@ function attachHostConnection(connection) {
   connection.on('data',message=>hostHandleMessage(connection,message));
   connection.on('close',()=>{
     online.connections.delete(connection.peer);
+    releaseMonitorLocksForPeer(connection.peer);
     removeRemotePlayer(connection.peer);
     sendToAllGuests({type:'player-left',id:connection.peer});
     updateRemoteCount();
@@ -5966,9 +6240,14 @@ function handleGuestMessage(message) {
     if(message.host) updateRemotePlayer(message.host);
     for(const player of (message.players||[])) updateRemotePlayer(player);
     online.ready=true;
+    applyMonitorLockSnapshot(message.monitorLocks||{});
     if(message.world)applySharedWorldState(message.world);
     setOnlineStatus('Odaya bağlandın. Arkadaşların katılabilir!');
     updateRemoteCount();
+  } else if(message.type==='monitor-locks'){
+    applyMonitorLockSnapshot(message.locks||{});
+  } else if(message.type==='monitor-lock-waiting'){
+    showMonitorLockBusy(String(message.kind||''),message.owner||'',true,Number(message.position)||0);
   } else if(message.type==='state' || message.type==='player-joined') {
     updateRemotePlayer(message.player);
     if(message.world)applySharedWorldState(message.world);
@@ -6053,6 +6332,9 @@ function leaveOnline(unlock=true) {
   online.connections.clear();
   if(online.peer){try{online.peer.destroy();}catch{}}
   online.peer=null;online.hostConnection=null;online.roomCode='';online.isHost=false;online.ready=false;
+  online.monitorLocks={cashier:null,depot:null};
+  online.monitorLockQueues={cashier:[],depot:[]};
+  online.pendingMonitorRequests.clear();
   for(const id of [...online.remotePlayers.keys()]) removeRemotePlayer(id);
   netHud.style.display='none';roomCodeDisplay.textContent='------';
   playButton.textContent='TEK OYUNCULU OYNA';
@@ -6104,7 +6386,10 @@ function updateRemoteHeldPropTransforms(remote){
     remote.flashlightVisual.position.add(new THREE.Vector3(0,-0.005,-0.035));
     // The root follows the avatar forward axis; the flashlight's cylinder
     // points forward instead of inheriting a twisted wrist-bone orientation.
-    remote.flashlightVisual.rotation.set(0.14,0,0);
+    const {groupDirection}=getRemoteFlashlightAimDirections(remote);
+    remote.flashlightVisual.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0,0,-1),groupDirection
+    );
   }
 }
 function smoothRemotePlayers(delta) {
@@ -6120,6 +6405,13 @@ function smoothRemotePlayers(delta) {
     remote.group.rotation.y+=yawDelta*blend;
     const desiredSeatBlend=remote.seated?1:0;
     remote.seatBlend+=(desiredSeatBlend-remote.seatBlend)*(1-Math.exp(-delta*5.5));
+    const lookBlend=1-Math.exp(-delta*13);
+    remote.currentHeadYaw=THREE.MathUtils.lerp(
+      remote.currentHeadYaw??remote.targetHeadYaw,remote.targetHeadYaw,lookBlend
+    );
+    remote.currentHeadPitch=THREE.MathUtils.lerp(
+      remote.currentHeadPitch??remote.targetPitch,remote.targetPitch,lookBlend
+    );
     const dropping=remote.action && ['drop-crate','trash-crate'].includes(remote.action.type) && remote.actionProgress<0.88;
     const carrying=remote.carryingCrate || remote.carryingProduct || dropping;
     const moving=remote.animation==='walk'||remote.animation==='run';
@@ -6181,9 +6473,8 @@ function smoothRemotePlayers(delta) {
     if(remote.head){
       // Smoothly apply replicated horizontal and vertical head look on top of
       // the current GLTF animation pose.
-      const lookBlend=1-Math.exp(-delta*13);
-      const pitch=-THREE.MathUtils.clamp(remote.targetPitch,-MAX_HEAD_PITCH,MAX_HEAD_PITCH);
-      const yaw=THREE.MathUtils.clamp(remote.targetHeadYaw,-MAX_HEAD_YAW,MAX_HEAD_YAW);
+      const pitch=-THREE.MathUtils.clamp(remote.currentHeadPitch,-MAX_HEAD_PITCH,MAX_HEAD_PITCH);
+      const yaw=THREE.MathUtils.clamp(remote.currentHeadYaw,-MAX_HEAD_YAW,MAX_HEAD_YAW);
       if(remote.neck){
         const neckOffset=remote.neckLookOffset||new THREE.Quaternion();
         const neckTarget=new THREE.Quaternion().setFromEuler(
@@ -6275,9 +6566,30 @@ document.addEventListener('keyup', event => {
 });
 window.addEventListener('blur', () => {
   for (const key in keys) keys[key] = false;
+  if(isTouchDevice())resetMobileInput();
+});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden && isTouchDevice())resetMobileInput();
 });
 
 const clock=new THREE.Clock();
+let mobileQualityElapsed=0,mobileQualityFrames=0,mobileQualityFrameTime=0;
+function updateMobileRenderQuality(delta){
+  if(!MOBILE_GPU_MODE)return;
+  mobileQualityElapsed+=delta;mobileQualityFrames++;mobileQualityFrameTime+=delta;
+  if(mobileQualityElapsed<1.8)return;
+  const average=mobileQualityFrameTime/Math.max(1,mobileQualityFrames);
+  let next=mobileCurrentPixelRatio;
+  if(average>0.030)next=Math.max(0.62,mobileCurrentPixelRatio-0.12);
+  else if(average>0.024)next=Math.max(0.62,mobileCurrentPixelRatio-0.07);
+  else if(average<0.018)next=Math.min(mobileBasePixelRatio,mobileCurrentPixelRatio+0.04);
+  if(Math.abs(next-mobileCurrentPixelRatio)>0.015){
+    mobileCurrentPixelRatio=next;
+    renderer.setPixelRatio(mobileCurrentPixelRatio);
+    renderer.setSize(innerWidth,innerHeight,false);
+  }
+  mobileQualityElapsed=0;mobileQualityFrames=0;mobileQualityFrameTime=0;
+}
 // Shared state used by the first-person head-bob and recorded footstep cadence.
 let footstepDistance=0;
 let viewBobTime=0;
@@ -6351,7 +6663,9 @@ function updatePlayerRig(delta,moving,sprinting) {
 }
 function animate() {
   requestAnimationFrame(animate);
+  if(document.hidden){clock.getDelta();return;}
   const delta=Math.min(clock.getDelta(),0.05);
+  updateMobileRenderQuality(delta);
   let frameMoving=false;
   let frameSprinting=false;
 
@@ -6443,9 +6757,19 @@ function animate() {
 }
 animate();
 
-window.addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
+function resizeGameViewport(){
+  const width=Math.max(1,Math.round(window.visualViewport?.width||innerWidth));
+  const height=Math.max(1,Math.round(window.visualViewport?.height||innerHeight));
+  camera.aspect=width/height;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
+  renderer.setSize(width,height,false);
+  updateMobileOrientationGuard();
+}
+window.addEventListener('resize',resizeGameViewport,{passive:true});
+window.addEventListener('orientationchange',()=>{
+  resetMobileInput();
+  setTimeout(resizeGameViewport,120);
+  setTimeout(resizeGameViewport,420);
+},{passive:true});
+window.visualViewport?.addEventListener('resize',resizeGameViewport,{passive:true});
 </script></body></html>
