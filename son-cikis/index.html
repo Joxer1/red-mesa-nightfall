@@ -614,7 +614,7 @@ import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {addStationScenery,planDesertRidges} from './station-scenery.mjs?v=ridge-clearance1';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
-import {createStationHome} from './station-home.mjs?v=seated-shuttle2';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame} from './station-home.mjs?v=shared-home-motion1';
 import {createBusHeadLook,stationViewMode,relocateLegacyHomeSave} from './home-camera.mjs';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -9523,6 +9523,7 @@ function localPlayerState() {
     carryingProduct:Boolean(shiftState.carryingBox||playerRig.carriedProduct?.visible)||thiefCarryLocal(),
     carriedProductKind:playerRig.carriedProductKind||(thiefCarryLocal()?stolenItem.kind:null),
     crouching:crouchBlend>0.45,
+    homeActivity:stationHome?.snapshotActivity()||null,
     action:getPlayerNetworkActionState()
   };
 }
@@ -9537,6 +9538,7 @@ function snapshotAllPlayers() {
       carryingCrate:remote.carryingCrate,carryingProduct:remote.carryingProduct,
       carriedCrateId:remote.carriedCrateId,shiftCrate:remote.shiftCrate,
       carriedProductKind:remote.carriedProductKind,action:remote.actionPacket||null,
+      homeActivity:remoteHomePacket(remote),
       animation:remote.animation,activity:remote.activity,seated:remote.seated,
       crouching:remote.targetCrouching,
       seatPosition:remote.seatPosition,seatYaw:remote.seatYaw
@@ -9563,7 +9565,17 @@ function playerColor(id) {
   const palette=[0x783b36,0x526b68,0x766044,0x4c526f];
   return palette[Math.abs(hash)%palette.length];
 }
+function remoteHomePacket(remote,now=performance.now()){
+  const active=remote.homeActivity,frame=remoteHomeActivityFrame(active,now);
+  return frame?{key:frame.key,seq:active.seq,elapsed:frame.elapsed}:null;
+}
+function clearRemoteHomeProp(remote){
+  remote.homeProp?.removeFromParent();
+  remote.homeProp=null;
+  remote.homePropKey=null;
+}
 function disposeRemoteAvatar(remote){
+  clearRemoteHomeProp(remote);
   for(const {shoe:boot} of remote.footwear||[]){
     boot.parent?.remove(boot);
     boot.traverse(node=>{
@@ -10640,6 +10652,10 @@ function updateRemotePlayer(state) {
     ?remote.seatPosition
     :new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0);
   remote.target.copy(posePosition);
+  const homeNow=performance.now();
+  const allowed=!remote.seated&&!state.carryingCrate&&!state.carryingProduct;
+  const activity=allowed?stationHome?.readRemoteActivity(state.homeActivity,posePosition):null;
+  remote.homeActivity=receiveHomeActivity(remote.homeActivity,activity,homeNow);
   remote.targetYaw=remote.seated?remote.seatYaw:(Number(state.yaw)||0);
   remote.targetHeadYaw=remote.seated?0:
     THREE.MathUtils.clamp(Number(state.headYaw)||0,-MAX_HEAD_YAW,MAX_HEAD_YAW);
@@ -10870,7 +10886,8 @@ function hostHandleMessage(connection,message) {
       groundCartonGrants.delete(connection.peer);
     // Relay the guest pose only; world snapshots come from the host's tick
     // (or immediately after an authoritative world action).
-    sendToAllGuests({type:'state',player:message.player},connection.peer);
+    const remote=online.remotePlayers.get(connection.peer);
+    sendToAllGuests({type:'state',player:{...message.player,homeActivity:remote?remoteHomePacket(remote):null}},connection.peer);
   } else if(message.type==='red-car-use'){
     const remote=online.remotePlayers.get(connection.peer);
     if(remote)handleRedCarUse(connection.peer,remote.target,
@@ -11599,12 +11616,12 @@ function updateRemoteHeldPropTransforms(remote){
     );
   }
 }
-function plantBusPassenger(remote,seat){
+function plantBusPassenger(remote,seat,weight=1){
   const bones=remote.bones,hips=bones?.hips;
   if(!hips)return;
   const move=seat.cushion.clone().add(new THREE.Vector3(0,.105,0))
     .sub(hips.getWorldPosition(new THREE.Vector3()));
-  remote.group.position.add(move);
+  remote.group.position.addScaledVector(move,weight);
   remote.group.updateWorldMatrix(true,true);
 
   const ahead=new THREE.Vector3(-Math.sin(seat.yaw),0,-Math.cos(seat.yaw));
@@ -11627,15 +11644,94 @@ function plantBusPassenger(remote,seat){
     if(pole.lengthSq()<1e-5)continue;
     const bent=hip.clone().addScaledVector(ray,triangle.along)
       .addScaledVector(pole.normalize(),triangle.bend);
-    swingJointToWorld(thigh,shin,bent,1);
-    swingJointToWorld(shin,boot,hip.clone().addScaledVector(ray,triangle.distance),1);
+    swingJointToWorld(thigh,shin,bent,weight);
+    swingJointToWorld(shin,boot,hip.clone().addScaledVector(ray,triangle.distance),weight);
     boot.quaternion.copy(boot.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(bootRotation));
     boot.updateWorldMatrix(true,true);
   }
 }
+function resetRemoteHomeRoot(remote){
+  if(!remote.homeRootReturn)return;
+  remote.group.position.copy(remote.homeRootReturn.position);
+  remote.group.rotation.y=remote.homeRootReturn.yaw;
+  if(remote.avatar)remote.avatar.rotation.x=0;
+  remote.homeRootReturn=null;
+}
+function applyRemoteHomePose(remote,frame){
+  if(!frame||!remote.avatar||!remote.bones){
+    if(remote.homeProp)clearRemoteHomeProp(remote);
+    return;
+  }
+  const {group,avatar,bones}=remote,key=frame.key;
+  const locator=stationHome?.activityLocators(key);
+  if(!locator)return;
+  const {front,cushion,head:bedHead,prop:fixture}=locator;
+  remote.homeRootReturn={position:group.position.clone(),yaw:group.rotation.y};
+  const face=(yaw,weight)=>{
+    const angle=THREE.MathUtils.euclideanModulo(yaw-group.rotation.y+Math.PI,Math.PI*2)-Math.PI;
+    group.rotation.y+=angle*weight;group.updateWorldMatrix(true,true);
+  };
+  if(key==='sleep'){
+    const lying=frame.lying||0;
+    face(0,lying);
+    // Tilt the whole rig, then place its measured head on the pillow.
+    avatar.rotation.x=-Math.PI*.5*lying;
+    avatar.updateWorldMatrix(true,true);
+    if(remote.head){
+      const headPosition=remote.head.getWorldPosition(new THREE.Vector3());
+      group.position.addScaledVector(bedHead.clone().sub(headPosition),lying);
+      group.position.y+=Math.sin(frame.elapsed*3.1)*.012*lying*lying;
+      group.updateWorldMatrix(true,true);
+    }
+    if(remote.homeProp)clearRemoteHomeProp(remote);
+    remote.lastRemotePose='home-sleep';
+    return;
+  }
+  group.position.lerp(front,frame.focus);
+  face(key==='toilet'?Math.PI:0,frame.focus);
+  if(key==='toilet'){
+    if(frame.seat>.001)plantBusPassenger(remote,{cushion,floor:front,yaw:Math.PI},frame.seat);
+    else if(frame.flush>.04&&frame.flush<.99){
+      const handle=cushion.clone().add(new THREE.Vector3(-.11,.25,-.27));
+      setRemoteContactArm(remote,'right',handle,Math.sin(frame.flush*Math.PI)*.75);
+    }
+    if(remote.homeProp)clearRemoteHomeProp(remote);
+    remote.lastRemotePose='home-toilet';return;
+  }
+  const wash=key==='wash',eat=key==='eat';
+  const weight=wash?frame.scooping:frame.reach;
+  const mouth=remote.head?.getWorldPosition(new THREE.Vector3())||group.position.clone().add(new THREE.Vector3(0,1.5,0));
+  mouth.add(new THREE.Vector3(0,-.085,-.14));
+  if(weight>.005){
+    const right=fixture.clone().add(new THREE.Vector3(.055,.005,.055))
+      .lerp(mouth.clone().add(new THREE.Vector3(.07,-.068,.012)),frame.mouth);
+    setRemoteContactArm(remote,'right',right,weight);
+    if(wash){
+      const left=fixture.clone().add(new THREE.Vector3(-.073,.025,.05))
+        .lerp(mouth.clone().add(new THREE.Vector3(-.07,-.078,.025)),frame.mouth);
+      setRemoteContactArm(remote,'left',left,weight);
+    }
+  }
+  if(!wash&&frame.grip>.56&&frame.t<(eat?.80:.85)&&bones.rightHand){
+    if(remote.homePropKey!==key){
+      clearRemoteHomeProp(remote);
+      remote.homeProp=stationHome.createRemoteActivityProp(key);
+      if(remote.homeProp){remote.homePropKey=key;group.add(remote.homeProp);}
+    }
+    if(remote.homeProp){
+      const grip=bones.rightHand.getWorldPosition(new THREE.Vector3());
+      remote.homeProp.position.copy(group.worldToLocal(grip.add(new THREE.Vector3(-.05,.057,-.036))));
+      remote.homeProp.scale.setScalar(eat?(frame.t>.72?.42:frame.t>.44?.72:1):1);
+      remote.homeProp.rotation.set(eat?.23*frame.mouth:-.96*frame.mouth,0,0);
+    }
+  }else if(remote.homeProp)clearRemoteHomeProp(remote);
+  remote.lastRemotePose='home-'+key;
+}
 function smoothRemotePlayers(delta) {
-  const blend=1-Math.exp(-delta*14);
+  const blend=1-Math.exp(-delta*14),now=performance.now();
+  let sharedHomeFixture=null,guestMealTaken=false,guestCupTaken=false;
   for(const remote of online.remotePlayers.values()){
+    resetRemoteHomeRoot(remote);
     remote.group.visible=(forecourt?.redCar.seatOf(remote.id)??-1)<0;
     if(!remote.group.visible)continue;
     // Undo procedural pose and look overlays without overwriting tracks
@@ -11645,8 +11741,14 @@ function smoothRemotePlayers(delta) {
     // Every rider is rendered from the shared chassis and their allocated
     // seat, not from a delayed stream of points following the bus.
     const busSeat=stationHome?.passengerPose(remote.id);
-    const seatedVisual=remote.seated||Boolean(busSeat);
-    remote.nameSprite.visible=!busSeat;
+    const homeFrame=!busSeat&&!remote.seated?remoteHomeActivityFrame(remote.homeActivity,now):null;
+    if((homeFrame?.key==='toilet'||homeFrame?.key==='wash')&&
+        (!sharedHomeFixture||homeFrame.key==='toilet'))sharedHomeFixture=homeFrame;
+    if(homeFrame?.key==='eat'&&homeFrame.t>.19)guestMealTaken=true;
+    if(homeFrame?.key==='drink'&&homeFrame.t>.19&&homeFrame.t<.84)guestCupTaken=true;
+    const usingToilet=homeFrame?.key==='toilet'&&homeFrame.seat>.35;
+    const seatedVisual=remote.seated||Boolean(busSeat)||usingToilet;
+    remote.nameSprite.visible=!busSeat&&!(homeFrame?.key==='sleep'&&homeFrame.lying>.75);
     if(busSeat){
       remote.group.position.copy(busSeat.floor);
       remote.group.rotation.y=busSeat.yaw;
@@ -11679,14 +11781,14 @@ function smoothRemotePlayers(delta) {
     // A stationary carrier must not play the full-body Carry clip if it
     // contains a walk cycle. Keep the lower body on Idle and only blend the
     // Carry upper-body tracks; use Carry-Walk only while actually moving.
-    const desiredAnimation=carrying?(moving?'carry-walk':'carry-idle'):
+    const desiredAnimation=homeFrame?'idle':carrying?(moving?'carry-walk':'carry-idle'):
       (remote.animation||'idle');
 
     if(seatedVisual){
       // Use the character asset's native Sit Desk animation (Sit is the
       // fallback). These clips bend the hips/knees and place the arms naturally;
       // a stopped mixer plus bind-pose offsets was the source of the T-pose.
-      const seatedAnimation=busSeat&&remote.actions.sit?'sit':
+      const seatedAnimation=(busSeat||usingToilet)&&remote.actions.sit?'sit':
         remote.actions['sit-desk']?'sit-desk':(remote.actions.sit?'sit':null);
       if(seatedAnimation){
         if(remote.activeAnimationName!==seatedAnimation){
@@ -11723,13 +11825,17 @@ function smoothRemotePlayers(delta) {
     remote.animationClock=(remote.animationClock||0)+delta;
     captureRemoteMixerPose(remote);
     syncRemoteHeldItems(remote);
-    applyRemotePlayerPose(remote);
-    updateRemoteFootwearGrounding(remote);
-    applyRemoteStockContact(remote,delta);
-    updateRemoteHeldPropTransforms(remote);
-    if(busSeat)plantBusPassenger(remote,busSeat);
+    if(homeFrame)applyRemoteHomePose(remote,homeFrame);
+    else{
+      if(remote.homeProp)clearRemoteHomeProp(remote);
+      applyRemotePlayerPose(remote);
+      updateRemoteFootwearGrounding(remote);
+      applyRemoteStockContact(remote,delta);
+      updateRemoteHeldPropTransforms(remote);
+      if(busSeat)plantBusPassenger(remote,busSeat);
+    }
     // Apply look pitch after the animation mixer so the selected rig keeps it.
-    if(remote.head){
+    if(remote.head&&!homeFrame){
       // Smoothly apply replicated horizontal and vertical head look on top of
       // the current GLTF animation pose.
       const pitch=-THREE.MathUtils.clamp(remote.currentHeadPitch,-MAX_HEAD_PITCH,MAX_HEAD_PITCH);
@@ -11764,6 +11870,8 @@ function smoothRemotePlayers(delta) {
     }
     remote.remoteLamp.intensity=remote.flashlightOn?2.2:0;
   }
+  stationHome?.updateRemoteActivityEffects(sharedHomeFixture);
+  stationHome?.syncRemoteCounterProps(guestMealTaken,guestCupTaken);
 }
 // ---------------- END ONLINE MULTIPLAYER ----------------
 
