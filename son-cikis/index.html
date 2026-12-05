@@ -3128,13 +3128,11 @@ function findShelfDisplaySurfaces(shelf){
   shelf.displaySurfaces=unique;
   return unique;
 }
-function placeCarriedBoxOnShelf(shelf){
-  const product=playerRig.carriedProduct;
-  const kind=playerRig.carriedProductKind;
-  if(!product || !shelf)return false;
+function placeProductOnShelfSlot(shelf,product,kind,slot){
+  if(!shelf || !product)return false;
   if(!shelf.generatedProducts)shelf.generatedProducts=[];
-  const slot=shelf.generatedProducts.length;
-  if(slot>=PRODUCTS_PER_SHELF)return false;
+  if(slot<0 || slot>=PRODUCTS_PER_SHELF)return false;
+  if(shelf.generatedProducts.some(existing=>existing.userData?.sharedShelfSlot===slot))return true;
   const surfaces=findShelfDisplaySurfaces(shelf);
   if(!surfaces.length)return false;
   const level=Math.min(Math.floor(slot/3),surfaces.length-1);
@@ -3149,6 +3147,8 @@ function placeCarriedBoxOnShelf(shelf){
   const targetZ=(surface.minZ+surface.maxZ)*0.5;
   product.parent?.remove(product);
   product.userData.displayYaw=(slot%3-1)*0.10;
+  product.userData.sharedShelfSlot=slot;
+  product.userData.sharedShelfKind=kind;
   fitProductOnSurface(
     product,targetX,surface.y,targetZ,
     Math.min(usableWidth/3*0.76,0.36),
@@ -3158,11 +3158,41 @@ function placeCarriedBoxOnShelf(shelf){
   shelf.instance.add(product);
   product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
   shelf.generatedProducts.push(product);
+  return true;
+}
+function placeCarriedBoxOnShelf(shelf){
+  const product=playerRig.carriedProduct;
+  const kind=playerRig.carriedProductKind;
+  if(!product || !shelf)return false;
+  const slot=shelf.generatedProducts?.length||0;
+  if(!placeProductOnShelfSlot(shelf,product,kind,slot))return false;
   playerRig.carriedProduct=null;
   playerRig.carriedProductKind=null;
   shiftState.carryingBox=false;
   playGameSound('place');
   return true;
+}
+function addSharedShelfProduct(shelfId,kind,slot){
+  const shelf=shelfInteractionPoints.find(entry=>entry.id===shelfId);
+  const source=activeModels?.get(kind);
+  if(!shelf || !source || slot<0 || slot>=PRODUCTS_PER_SHELF)return false;
+  if(shelf.generatedProducts?.some(product=>product.userData?.sharedShelfSlot===slot))return true;
+  const product=source.scene.clone(true);
+  product.scale.setScalar(kind==='product-bottle'?0.72:kind==='product-box'?0.82:0.76);
+  product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+  return placeProductOnShelfSlot(shelf,product,kind,slot);
+}
+function syncSharedShelfProducts(sharedShelves){
+  if(!Array.isArray(sharedShelves))return;
+  for(const sharedShelf of sharedShelves){
+    const shelf=shelfInteractionPoints.find(entry=>entry.id===sharedShelf.id);
+    if(!shelf)continue;
+    if(!shelf.generatedProducts)shelf.generatedProducts=[];
+    for(const item of (sharedShelf.products||[])){
+      if(shelf.generatedProducts.some(product=>product.userData?.sharedShelfSlot===item.slot))continue;
+      addSharedShelfProduct(sharedShelf.id,item.kind,item.slot);
+    }
+  }
 }
 
 function createNightDesertHorizon(center){
@@ -3575,10 +3605,15 @@ function showShiftPanel(mode,title,copy,actions,hint){
   for(const key in keys)keys[key]=false;
 }
 function finishRestockShelf(shelf){
+  const placedKind=playerRig.carriedProductKind;
+  const placedSlot=shelf?.generatedProducts?.length||0;
   if(!shiftState.carryingBox || !playerRig.carriedProduct || !placeCarriedBoxOnShelf(shelf)){
     interactionToastText='Ürün rafa yerleştirilemedi. Tekrar dene.';
     interactionToastUntil=performance.now()+1600;return false;
   }
+  if(isOnlineGuest())sendSharedAction('shelf-place',{
+    shelfId:shelf.id,kind:placedKind,slot:placedSlot
+  });
   shiftState.stock=Math.min(30,shiftState.stock+1);
   const completed=syncShelfCompletion();
   updateStaffStockMonitor(true);
@@ -4707,6 +4742,13 @@ function snapshotSharedWorldState(){
       position:crate.root?.position?{x:crate.root.position.x,y:crate.root.position.y,z:crate.root.position.z}:null
     })),
     supplierCart:{...staffSupplyCart},
+    shelves:shelfInteractionPoints.map(shelf=>({
+      id:shelf.id,
+      products:(shelf.generatedProducts||[]).map((product,index)=>({
+        slot:Number.isInteger(product.userData?.sharedShelfSlot)?product.userData.sharedShelfSlot:index,
+        kind:product.userData?.sharedShelfKind||'product-box'
+      }))
+    })),
     storeDoor:{open:storeDoor.open,target:storeDoor.target,progress:storeDoor.progress},
     staffRoomDoor:staffRoomDoor?{open:staffRoomDoor.open,target:staffRoomDoor.target,progress:staffRoomDoor.progress}:null,
     staffGarageDoor:staffGarageDoor?{open:staffGarageDoor.open,target:staffGarageDoor.target,progress:staffGarageDoor.progress}:null,
@@ -4778,6 +4820,7 @@ function applySharedWorldState(world){
   shiftState.served=Number(world.served)||0;
   shiftState.stage=world.stage||shiftState.stage;
   shiftState.changeGiven=Number(world.changeGiven)||0;
+  syncSharedShelfProducts(world.shelves);
   staffSupplyCart.bottle=THREE.MathUtils.clamp(Number(world.supplierCart?.bottle)||0,0,3);
   staffSupplyCart.bag=THREE.MathUtils.clamp(Number(world.supplierCart?.bag)||0,0,3);
   staffSupplyCart.box=THREE.MathUtils.clamp(Number(world.supplierCart?.box)||0,0,3);
@@ -5288,6 +5331,17 @@ function applySharedAction(action,payload={}){
     }
     case 'take-stock-crate':{
       consumeSharedStockCrate(String(payload.id||''));
+      break;
+    }
+    case 'shelf-place':{
+      const placed=addSharedShelfProduct(String(payload.shelfId||''),String(payload.kind||'product-box'),Math.floor(Number(payload.slot)));
+      if(placed){
+        shiftState.stock=Math.min(30,shiftState.stock+1);
+        const completed=syncShelfCompletion();
+        if(completed>=3 && shiftState.stock>=4)shiftState.stage='ready';
+        else if(shiftState.stage!=='checkout')shiftState.stage='restock';
+        updateShiftHud();
+      }
       break;
     }
     case 'supplier-order':{
