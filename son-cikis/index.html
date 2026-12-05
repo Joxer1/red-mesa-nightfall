@@ -1354,7 +1354,7 @@ function createStaffStockFloorZone(addBox,width,depth){
   const centerX=0;
   const centerZ=depth*0.68;
   const line=0.075;
-  const markingY=0.039;
+  const markingY=0.029;
   const yellow=new THREE.MeshStandardMaterial({
     color:0xe0b82e,emissive:0x4a3509,emissiveIntensity:0.45,
     roughness:0.92,flatShading:true
@@ -1364,7 +1364,7 @@ function createStaffStockFloorZone(addBox,width,depth){
   addBox('Yellow delivery bay left marking',line,0.018,zoneSide,centerX-zoneSide*0.5,markingY,centerZ,yellow);
   addBox('Yellow delivery bay right marking',line,0.018,zoneSide,centerX+zoneSide*0.5,markingY,centerZ,yellow);
   staffStockCratePosition=rotateLocalPoint(
-    staffRoomPosition,staffRoomRotation,new THREE.Vector3(centerX,0.034,centerZ)
+    staffRoomPosition,staffRoomRotation,new THREE.Vector3(centerX,0.024,centerZ)
   );
 }
 function createStaffRoom(models){
@@ -1526,10 +1526,11 @@ function createStaffRoom(models){
   // Exterior loading apron and a marked parking pocket for the delivery pickup.
   const apronMat=new THREE.MeshStandardMaterial({color:0x555b59,roughness:0.98,flatShading:true});
   const parkingLineMat=new THREE.MeshStandardMaterial({color:0xdab83b,roughness:0.92,emissive:0x302408,flatShading:true});
-  add('Delivery truck parking apron',12.2,0.07,16.0,0,-0.015,depth+6.3,apronMat);
-  add('Delivery parking left line',0.09,0.025,14.8,-5.55,0.033,depth+6.3,parkingLineMat);
-  add('Delivery parking right line',0.09,0.025,14.8,5.55,0.033,depth+6.3,parkingLineMat);
-  add('Delivery parking stop line',11.5,0.025,0.10,0,0.033,depth-1.05,parkingLineMat);
+  // Asphalt starts at the concrete bay's outside edge; the two slabs no longer overlap.
+  add('Delivery truck parking apron',12.2,0.07,16.0,0,-0.015,depth+8.0,apronMat);
+  add('Delivery parking left line',0.09,0.025,14.8,-5.55,0.033,depth+8.0,parkingLineMat);
+  add('Delivery parking right line',0.09,0.025,14.8,5.55,0.033,depth+8.0,parkingLineMat);
+  add('Delivery parking stop line',11.5,0.025,0.10,0,0.033,depth+2.95,parkingLineMat);
   const parkingLabelCanvas=document.createElement('canvas');
   parkingLabelCanvas.width=512;parkingLabelCanvas.height=128;
   const parkingLabelCtx=parkingLabelCanvas.getContext('2d');
