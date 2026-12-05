@@ -329,7 +329,7 @@ import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner} from './c
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=visible-fuel-queue1';
+import {createForecourt} from './forecourt.js?v=queue-reactions1';
 import {RED_CAR_SEATS,RED_CAR_TANK,createRedCarLook,redCarOffset,redCarSeatPosition,redCarExitPosition} from './player-car.mjs?v=2';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT,
@@ -346,7 +346,7 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {addStationScenery} from './station-scenery.mjs';
-import {createStationHome} from './station-home.mjs?v=walkin2';
+import {createStationHome} from './station-home.mjs?v=shared-shuttle1';
 import {createBusHeadLook,stationViewMode,relocateLegacyHomeSave} from './home-camera.mjs';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -516,7 +516,7 @@ function onMouseMove(event) {
   const movementX = Number.isFinite(event.movementX) ? event.movementX : 0;
   const movementY = Number.isFinite(event.movementY) ? event.movementY : 0;
 
-  if(stationHome?.sleeping)return;
+  if(stationHome?.action)return;
   if(stationHome?.riding){busHeadLook.move(movementX,movementY,MOUSE_SENSITIVITY);return;}
   if(redCarSeat()>=0){
     redCarLook.move(THREE.MathUtils.clamp(movementX,-140,140),THREE.MathUtils.clamp(movementY,-140,140),MOUSE_SENSITIVITY);
@@ -578,27 +578,28 @@ const sleepEyelids=document.getElementById('sleep-eyelids');
 const homeViewRotation=new THREE.Euler(0,0,0,'YXZ');
 const homeViewQuaternion=new THREE.Quaternion();
 function updateHomeView(mode,delta){
-  firstPersonHands.root.visible=mode==='walk';
+  firstPersonHands.root.visible=mode==='walk'||mode==='home-action';
   if(lastHomeView!==mode){
-    const activeBus=mode==='bus',sleeping=mode==='sleep';
+    const activeBus=mode==='bus',sleeping=mode==='sleep',homeAction=mode==='home-action';
     document.documentElement.classList.toggle('station-bus-riding',activeBus);
     document.documentElement.classList.toggle('station-bed-sleeping',sleeping);
     if(activeBus)busHeadLook.reset();
-    if(sleeping)sleepWalkView={yaw:getViewYaw(),pitch:pitchPivot.rotation.x};
-    if(activeBus||sleeping){
+    if(sleeping||homeAction)sleepWalkView={yaw:getViewYaw(),pitch:pitchPivot.rotation.x};
+    if(activeBus||sleeping||homeAction){
       if(flashlightOn)toggleFlashlightOffForCar();
       firstPersonHands.flashlightProgress=0;flashlight.intensity=0;viewBobStrength=0;
     }
-    else if(lastHomeView==='sleep'&&sleepWalkView){
+    else if(['sleep','home-action'].includes(lastHomeView)&&sleepWalkView){
       playerBody.rotation.y=sleepWalkView.yaw;lookYawPivot.rotation.set(0,0,0);
       pitchPivot.rotation.set(sleepWalkView.pitch,0,0);sleepWalkView=null;
     }
     camera.near=activeBus?.062:.1;
-    if(mode==='bus'||mode==='sleep'||mode==='walk')camera.fov=mode==='bus'?69:72;
+    if(['bus','sleep','walk','home-action'].includes(mode))camera.fov=mode==='bus'?69:72;
     camera.updateProjectionMatrix();
     lastHomeView=mode;
   }
-  const pose=mode==='bus'?stationHome?.rideCamera:mode==='sleep'?stationHome?.sleepCamera:null;
+  const pose=mode==='bus'?stationHome?.rideCamera:mode==='sleep'?stationHome?.sleepCamera:
+    mode==='home-action'?stationHome?.actionCamera:null;
   const blink=mode==='sleep'?THREE.MathUtils.clamp(pose?.blink||0,0,1):0;
   sleepEyelids.style.visibility=blink>.012?'visible':'hidden';
   if(blink>.012)sleepEyelids.style.setProperty('--eye-close',blink.toFixed(3));
@@ -1711,7 +1712,7 @@ function currentInteractionPrompt() {
   return '';
 }
 function interactWithWorld() {
-  if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch||stationHome?.riding||stationHome?.sleeping)return;
+  if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch||stationHome?.riding||stationHome?.action)return;
   if(homeInteractionAvailable()){
     if(stationHome?.use(playerBody.position,businessContext()))return;
     if(businessSign&&distanceTo(businessSign.position)<1.90){
@@ -4118,10 +4119,18 @@ function updateStaffDelivery(delta){
     }
   }
 }
+function groundStockCrateId(crate){
+  return crate?.id||crate?.root?.userData?.stockCrateId||'';
+}
+function describeGroundCarton(crate){
+  const p=crate.root.getWorldPosition(new THREE.Vector3());
+  return {id:groundStockCrateId(crate),kind:crate.kind,items:crate.items.map(item=>item.kind),
+    position:{x:p.x,y:p.y,z:p.z},yaw:crate.root.rotation.y};
+}
 function consumeSharedStockCrate(crateId){
   if(!crateId)return false;
   const index=stockSupplyCrates.findIndex(entry=>
-    entry.id===crateId || entry.root?.userData?.stockCrateId===crateId
+    groundStockCrateId(entry)===crateId
   );
   if(index<0)return false;
   const crate=stockSupplyCrates[index];
@@ -4129,6 +4138,7 @@ function consumeSharedStockCrate(crateId){
   if(collider){
     const colliderIndex=collisionBoxes.indexOf(collider);
     if(colliderIndex>=0)collisionBoxes.splice(colliderIndex,1);
+    crate.root.userData.stockCollider=null;
   }
   crate.root.parent?.remove(crate.root);
   stockSupplyCrates.splice(index,1);
@@ -4225,12 +4235,23 @@ function syncSharedStockCrates(sharedCrates){
   // Preserve the host's exact stock order so each array index still matches
   // shiftState.stockCartonKinds when a player picks a particular carton.
   const ordered=[];
-  for(const data of sharedCrates){
+  const localHeld=groundStockCrateId(playerRig.carriedCrateData);
+  const remoteHeld=new Set([...online.remotePlayers.values()]
+    .flatMap(remote=>[remote.carryingCrate?remote.carriedCrateId:null,remote.visualTrashCartonId]).filter(Boolean));
+  for(const data of incoming.values()){
+    // A delayed world snapshot must never recreate a carton already in a hand.
+    if(data.id===localHeld||remoteHeld.has(data.id)){
+      const stale=stockSupplyCrates.find(entry=>groundStockCrateId(entry)===data.id);
+      if(stale)consumeSharedStockCrate(data.id);
+      continue;
+    }
     const entry=createSharedStockCrateFromData(data);
     if(entry)ordered.push(entry);
   }
   stockSupplyCrates.splice(0,stockSupplyCrates.length,...ordered);
   stockSupplyMeshes=stockSupplyCrates.map(entry=>entry.root);
+  shiftState.stockCartonKinds=ordered.map(entry=>entry.kind);
+  shiftState.boxCount=ordered.length;
 }
 function nearestStockCrate(maxDistance=2.7){
   let nearest=null,best=maxDistance;
@@ -4294,6 +4315,7 @@ function getPlayerNetworkActionState(){
     duration:action.duration,targetWorld:action.targetWorld?.toArray?{
       x:action.targetWorld.x,y:action.targetWorld.y,z:action.targetWorld.z
     }:null,
+    ...(action.trashToss?{trashToss:action.trashToss}:{}),
     contactLocked:action.contactLocked===true
   };
 }
@@ -4304,7 +4326,9 @@ function finishStockNetworkAction(action){
 }
 const truckCargoId=parcel=>parcel?.userData?.truckCargoId||'';
 let pendingTruckCargo=null,truckCargoRequestSeq=0;
-const truckCargoGrants=new Map();
+let pendingGroundCarton=null,groundCartonRequestSeq=0;
+const truckCargoGrants=new Map(),groundCartonGrants=new Map();
+const validCartonId=id=>typeof id==='string'&&/^[a-zA-Z0-9_.:-]{1,100}$/.test(id);
 function markTruckCargoNotice(message){
   interactionToastText=message;interactionToastUntil=performance.now()+1850;
 }
@@ -4336,7 +4360,7 @@ function carryTruckCargo(data){
   camera.worldToLocal(start);
   start.clampLength(.6,2.5);
   start.z=Math.min(-.32,start.z);
-  beginStockCrateCarry(entry,start);
+  beginStockCrateCarry(entry,start,new THREE.Vector3(data.position.x,data.position.y,data.position.z));
   markTruckCargoNotice('Kamyondan koli aldın. Rafın yanında E / KULLAN ile içinden ürün al.');
   return true;
 }
@@ -4365,6 +4389,7 @@ function claimTruckCargo(id,position){
 function useTruckCargo(){
   if(pendingTruckCargo&&performance.now()>pendingTruckCargo.until)pendingTruckCargo=null;
   if(pendingTruckCargo)return true;
+  if(pendingGroundCarton&&performance.now()<=pendingGroundCarton.until)return true;
   if(!gameActive||posZoomActive||staffMonitorZoomActive||localPunch||redCarSeat()>=0||
      shiftState.carryingCrate||shiftState.carryingBox||thiefCarryLocal())return false;
   const parcel=nearestTruckCargo(playerBody.position);
@@ -4387,7 +4412,7 @@ function handleTruckCargoGrant(peerId,payload){
   if(!remote||!Number.isSafeInteger(token)||token<=0||token<=(remote.lastTruckCargoToken||0))return;
   remote.lastTruckCargoToken=token;
   const locked=remote.seated||remote.activity!=='standing'||remote.carryingCrate||remote.carryingProduct||
-    (forecourt?.redCar?.seatOf(peerId)??-1)>=0;
+    groundCartonGrants.has(peerId)||(forecourt?.redCar?.seatOf(peerId)??-1)>=0;
   const olderGrant=truckCargoGrants.get(peerId);
   const data=typeof payload.id==='string'&&!locked?(olderGrant||claimTruckCargo(payload.id,remote.target)):null;
   if(data)truckCargoGrants.set(peerId,data);
@@ -4415,22 +4440,79 @@ function updateTruckUnloadingDebug(){
     window.__RED_MESA_DELIVERY__.assisted=staffDeliveryState.assisted;
   }
 }
-function pickUpStockCrate(){
-  if(shiftState.carryingCrate || shiftState.carryingBox || shiftState.boxCount<=0)return;
-  const nearby=nearestStockCrate();
-  if(!nearby)return;
-  const crate=nearby.crate;
-  if(isOnlineGuest())sendSharedAction('take-stock-crate',{id:crate.id||crate.root.userData.stockCrateId});
-  const crateCollider=crate.root.userData.stockCollider;
-  if(crateCollider){const colliderIndex=collisionBoxes.indexOf(crateCollider);if(colliderIndex>=0)collisionBoxes.splice(colliderIndex,1);crate.root.userData.stockCollider=null;}
-  const index=stockSupplyCrates.indexOf(crate);
-  if(index>=0)stockSupplyCrates.splice(index,1);
-  if(index>=0)shiftState.stockCartonKinds.splice(index,1);
-  stockSupplyMeshes=stockSupplyCrates.map(entry=>entry.root);
-  shiftState.boxCount=Math.max(0,shiftState.boxCount-1);
-  beginStockCrateCarry(crate);
+function handleGroundCartonRequest(peerId,payload){
+  const remote=online.remotePlayers.get(peerId),token=payload.token,id=payload.id;
+  if(!remote||!validCartonId(id)||!Number.isSafeInteger(token)||token<=0||token<=(remote.lastGroundCartonToken||0))return;
+  remote.lastGroundCartonToken=token;
+  const candidate=stockSupplyCrates.find(entry=>groundStockCrateId(entry)===id&&entry.root.parent);
+  const unavailable=remote.seated||remote.activity!=='standing'||remote.carryingCrate||remote.carryingProduct||
+    truckCargoGrants.has(peerId)||groundCartonGrants.has(peerId)||(forecourt?.redCar.seatOf(peerId)??-1)>=0;
+  let data=null;
+  if(candidate&&!unavailable){
+    const proposed=describeGroundCarton(candidate);
+    if(Math.hypot(proposed.position.x-remote.target.x,proposed.position.z-remote.target.z)<2.95&&consumeSharedStockCrate(id)){
+      data=proposed;
+      groundCartonGrants.set(peerId,{token,data});
+    }
+  }
+  sendConnection(online.connections.get(peerId),{type:'stock-crate-result',token,data});
 }
-function beginStockCrateCarry(crate,source=null){
+function restoreGroundCartonGrant(peerId,token){
+  const grant=groundCartonGrants.get(peerId);
+  if(!grant||(token!==undefined&&token!==grant.token))return;
+  groundCartonGrants.delete(peerId);
+  const {data}=grant;
+  const local=worldMapRoot.worldToLocal(new THREE.Vector3(data.position.x,data.position.y,data.position.z));
+  if(addGroundStockEntry({...data,position:{x:local.x,y:local.y,z:local.z}})){
+    updateStaffStockMonitor(true);updateShiftHud();
+  }
+}
+function settleGroundCartonGrant(message){
+  const pending=pendingGroundCarton;
+  if(!pending||pending.token!==message.token){
+    if(message.data)sendSharedAction('cancel-take-stock-crate',{token:message.token});
+    return;
+  }
+  pendingGroundCarton=null;
+  const data=message.data;
+  if(!data||data.id!==pending.id||performance.now()>pending.until||!gameActive||
+      shiftState.carryingCrate||shiftState.carryingBox||
+      getLocalOnlineActivity().activity!=='standing'||redCarSeat()>=0){
+    if(data)sendSharedAction('cancel-take-stock-crate',{token:message.token});
+    markTruckCargoNotice('Koli alınamadı. Yeniden dene.');
+    return;
+  }
+  const crate=stockSupplyCrates.find(entry=>groundStockCrateId(entry)===data.id)||buildStockCrateEntry(data);
+  consumeSharedStockCrate(data.id);
+  const origin=new THREE.Vector3(data.position.x,data.position.y,data.position.z);
+  beginStockCrateCarry(crate,null,origin);
+  sendOnlineState(performance.now(),true);
+}
+function expireGroundCartonRequest(){
+  if(!pendingGroundCarton||performance.now()<=pendingGroundCarton.until)return;
+  const {token}=pendingGroundCarton;
+  pendingGroundCarton=null;
+  sendSharedAction('cancel-take-stock-crate',{token});
+}
+function pickUpStockCrate(){
+  if(shiftState.carryingCrate||shiftState.carryingBox||shiftState.boxCount<=0)return;
+  if(pendingGroundCarton&&performance.now()<=pendingGroundCarton.until)return;
+  expireGroundCartonRequest();
+  const crate=nearestStockCrate()?.crate;
+  if(!crate)return;
+  const id=groundStockCrateId(crate);
+  if(isOnlineGuest()){
+    const now=performance.now(),token=++groundCartonRequestSeq;
+    sendOnlineState(now,true);
+    if(sendSharedAction('take-stock-crate',{id,token}))
+      pendingGroundCarton={id,token,until:now+5000};
+    return;
+  }
+  if(online.peer&&!online.isHost)return;
+  const origin=crate.root.getWorldPosition(new THREE.Vector3());
+  if(consumeSharedStockCrate(id))beginStockCrateCarry(crate,null,origin);
+}
+function beginStockCrateCarry(crate,source=null,origin=null){
   cartonDiscardIntent=null;
   crate.root.parent?.remove(crate.root);
   camera.add(crate.root);
@@ -4445,6 +4527,7 @@ function beginStockCrateCarry(crate,source=null){
   playerRig.carriedCrateData=crate;
   shiftState.carryingCrate=true;
   markPlayerNetworkAction('lift-crate',0.48);
+  if(origin)firstPersonHands.networkAction.targetWorld=origin.clone();
   if(flashlightOn){
     flashlightOn=false;
     const torchButton=document.getElementById('mobile-flashlight');
@@ -4597,12 +4680,20 @@ function throwEmptyCrateIntoTrash(){
   const targetWorld=bin.point.clone();
   targetWorld.y+=0.62;
   const targetLocal=worldMapRoot.worldToLocal(targetWorld);
-  markPlayerNetworkAction('trash-crate',0.48);
-  trashTosses.push({root,start:root.position.clone(),end:targetLocal,elapsed:0,duration:0.48,yaw:getViewYaw()});
+  const duration=.48,yaw=getViewYaw();
+  markPlayerNetworkAction('trash-crate',duration);
+  firstPersonHands.networkAction.trashToss={
+    id:groundStockCrateId(data),kind:data.kind||'product-box',binId:bin.id,yaw,
+    start:{x:startWorld.x,y:startWorld.y,z:startWorld.z}
+  };
+  trashTosses.push({root,start:root.position.clone(),end:targetLocal,elapsed:0,duration,yaw});
   playerRig.carriedCrate=null;
   playerRig.carriedCrateData=null;
   shiftState.carryingCrate=false;
   firstPersonHands.crateCarryTarget=0;
+  // Capture this release immediately, even if the player starts another
+  // action before their next ordinary pose packet.
+  sendOnlineState(performance.now(),true);
   playGameSound('trash');
   updateShiftHud();
   interactionToastText=amount?'Koli '+amount+' ürünle birlikte çöpe atıldı.':'Boş koli çöp kutusuna atıldı.';
@@ -4617,10 +4708,36 @@ function updateTrashTosses(delta){
     toss.root.position.y+=Math.sin(Math.PI*t)*0.42;
     toss.root.rotation.y=toss.yaw+t*Math.PI*1.3;
     if(t>=1){
-      toss.root.parent?.remove(toss.root);
+      if(toss.remote)disposeRemoteHeldItem(toss.root);
+      else toss.root.parent?.remove(toss.root);
       trashTosses.splice(i,1);
     }
   }
+}
+function acceptRemoteTrashToss(remote,packet,progress){
+  const value=packet.trashToss,start=value?.start;
+  if(remote.finishedTrashToken===packet.token||!validCartonId(value?.id)||
+     !start||![start.x,start.y,start.z,value.yaw].every(Number.isFinite))return null;
+  const bin=trashPoints.find(entry=>(entry.id||'trash-bin')===value.binId);
+  const point=bin?.position||bin;
+  if(!point||Math.hypot(start.x-point.x,start.z-point.z)>4.35||Math.abs(start.y-point.y)>2.8)return null;
+  if(remote.carryCrateVisual?.userData.cartonId&&remote.carryCrateVisual.userData.cartonId!==value.id)return null;
+  const root=remote.carryCrateVisual||createOpenStockCarton(isStoreProduct(value.kind)?value.kind:'product-box');
+  remote.finishedTrashToken=packet.token;
+  remote.visualTrashCartonId=value.id;
+  remote.carryCrateVisual=null;
+  root.name='Remote discarded carton';
+  worldMapRoot.add(root);
+  const origin=worldMapRoot.worldToLocal(new THREE.Vector3(start.x,start.y,start.z));
+  const target=new THREE.Vector3(point.x,point.y+.62,point.z);
+  const destination=worldMapRoot.worldToLocal(target.clone());
+  root.scale.setScalar(.43);
+  root.rotation.set(0,value.yaw,0);
+  const duration=.48,elapsed=Math.min(duration-.12,duration*progress);
+  root.position.lerpVectors(origin,destination,elapsed/duration);
+  root.position.y+=Math.sin(Math.PI*elapsed/duration)*.42;
+  trashTosses.push({root,start:origin,end:destination,elapsed,duration,yaw:value.yaw,remote:true});
+  return target;
 }
 function findShelfDisplaySurfaces(shelf){
   if(shelf.displaySurfaces)return shelf.displaySurfaces;
@@ -5122,7 +5239,15 @@ async function loadPolyMollyScene() {
     stationHome=createStationHome({THREE,root:worldMapRoot,loader:polyLoader,layout,collisionBoxes,mobile:MOBILE_GPU_MODE,
       notice:text=>citationNotice(text,performance.now(),3100),teleport:teleportHomeTrip,onSleep:()=>sleepAtHome(playerBody.position),
       sound:key=>playGameSound(key==='slideEnd'?'slideStop':key),
-      getPlayerView:()=>({yaw:getViewYaw(),pitch:pitchPivot.rotation.x})});
+      getBusActor:()=>online.peer?.id||'solo',
+      isBusAuthority:()=>!online.peer||online.isHost,
+      sendBusAction:(action,trip)=>{
+        sendOnlineState(performance.now(),true);
+        return sendSharedAction('station-home-bus',{action,trip});
+      },
+      onBusChange:()=>broadcastSharedHomeBus(true),
+      getPlayerView:()=>({yaw:getViewYaw(),pitch:pitchPivot.rotation.x}),
+      handRig:()=>({camera,hands:firstPersonHands})});
     void addStationScenery({THREE,root:worldMapRoot,loader:polyLoader,layout,mobile:MOBILE_GPU_MODE});
     warm.position.set(mapCentre.x,5,mapCentre.z);
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
@@ -5423,6 +5548,7 @@ function remoteCartonHeight(crouch,lower){
   return Math.max(.19,1.02-.36*crouch-.70*lower);
 }
 function updateFirstPersonInventoryAnimation(delta){
+  expireGroundCartonRequest();
   const hands=firstPersonHands;
   if(hands.pendingShelfPlacement && performance.now()>hands.pendingShelfPlacement.expiresAt)
     settleGuestShelfPlacement(hands.pendingShelfPlacement.token,false);
@@ -6234,7 +6360,7 @@ function punchEnvelope(progress){
   return {windup,strike};
 }
 function canUsePunch(){
-  return gameActive&&!forecourt?.driving&&!stationHome?.riding&&!stationHome?.sleeping&&redCarSeat()<0&&!staffMonitorZoomActive&&!posZoomActive&&
+  return gameActive&&!forecourt?.driving&&!stationHome?.riding&&!stationHome?.action&&redCarSeat()<0&&!staffMonitorZoomActive&&!posZoomActive&&
     !shiftState.panelMode&&!shiftState.carryingCrate&&!shiftState.carryingBox&&
     !firstPersonHands.inventoryAction&&!firstPersonHands.pendingShelfPlacement&&!thiefCarryLocal()&&!forecourt?.holdsNozzle(pumpActor());
 }
@@ -7938,7 +8064,7 @@ function tryInteract() {
   interactWithWorld();
 }
 function toggleFlashlight() {
-  if(redCarSeat()>=0||localPunch||stationHome?.riding||stationHome?.sleeping)return;
+  if(redCarSeat()>=0||localPunch||stationHome?.riding||stationHome?.action)return;
   if(shiftState.carryingCrate || shiftState.carryingBox){
     interactionToastText='KOLİ TAŞIRKEN EL FENERİ KULLANILAMAZ.';
     interactionToastUntil=performance.now()+1600;
@@ -8084,7 +8210,7 @@ function applyTouchLook(dx,dy) {
   const stepLimit=Math.max(32,Math.min(innerWidth,innerHeight)*.36);
   const yawStep=THREE.MathUtils.clamp(dx,-stepLimit,stepLimit);
   const pitchStep=THREE.MathUtils.clamp(dy,-stepLimit,stepLimit);
-  if(stationHome?.sleeping)return;
+  if(stationHome?.action)return;
   if(stationHome?.riding){busHeadLook.move(yawStep,pitchStep,TOUCH_LOOK_SENSITIVITY);return;}
   if(redCarSeat()>=0){
     redCarLook.move(yawStep,pitchStep,TOUCH_LOOK_SENSITIVITY);
@@ -8414,7 +8540,7 @@ function snapshotSharedWorldState(){
   const courierPosition=courier.courier?.position;
   const parcelPosition=courier.parcel?.position;
   return {
-    fuel:forecourt?.snapshot(),redCar:forecourt?.redCar.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
+    fuel:forecourt?.snapshot(),redCar:forecourt?.redCar.snapshot(),homeBus:stationHome?.snapshotBus(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
     stage:shiftState.stage,boxCount:shiftState.boxCount,
     stockCartonKinds:[...(shiftState.stockCartonKinds||[])],
     stockCrates:stockSupplyCrates.map(crate=>{
@@ -8529,6 +8655,7 @@ function applySharedWorldState(world){
   if(!world || online.isHost)return;
   forecourt?.sync(world.fuel);
   forecourt?.redCar.sync(world.redCar);
+  stationHome?.syncBus(world.homeBus);
   shiftState.cash=Number(world.cash)||0;
   shiftState.stock=Number(world.stock)||0;
   shiftState.served=Number(world.served)||0;
@@ -8777,7 +8904,7 @@ function localPlayerState() {
     activity:activity.activity,seated:activity.seated,
     seatPosition:activity.seatPosition,seatYaw:activity.seatYaw,
     carryingCrate:Boolean(shiftState.carryingCrate),carriedCrateId:playerRig.carriedCrateData?.id||null,
-    shiftCrate:isOnlineGuest()&&playerRig.carriedCrateData?{id:playerRig.carriedCrateData.id,
+    shiftCrate:playerRig.carriedCrateData?{id:playerRig.carriedCrateData.id,
       kind:playerRig.carriedCrateData.kind,items:playerRig.carriedCrateData.items.map(item=>item.kind)}:null,
     // A guest still owns the product until the host confirms shelf placement.
     carryingProduct:Boolean(shiftState.carryingBox||playerRig.carriedProduct?.visible)||thiefCarryLocal(),
@@ -8795,6 +8922,7 @@ function snapshotAllPlayers() {
       pitch:remote.targetPitch,flashlight:remote.flashlightOn,
       characterId:remote.characterId,outfitColor:remote.outfitColor,sprinting:remote.sprinting,
       carryingCrate:remote.carryingCrate,carryingProduct:remote.carryingProduct,
+      carriedCrateId:remote.carriedCrateId,shiftCrate:remote.shiftCrate,
       carriedProductKind:remote.carriedProductKind,action:remote.actionPacket||null,
       animation:remote.animation,activity:remote.activity,seated:remote.seated,
       crouching:remote.targetCrouching,
@@ -9168,11 +9296,20 @@ function disposeRemoteHeldItem(node,disposeResources=true){
 }
 function syncRemoteHeldItems(remote){
   if(!remote?.group)return;
-  const dropping=remote.action && (remote.action.type==='drop-crate'||remote.action.type==='trash-crate') &&
-    remote.actionProgress<0.78;
-  const showCrate=Boolean(remote.carryingCrate||dropping);
+  const dropping=remote.action?.type==='drop-crate'&&remote.actionProgress<.78;
+  const alreadyTossed=remote.visualTrashCartonId&&remote.visualTrashCartonId===remote.carriedCrateId;
+  const showCrate=Boolean((remote.carryingCrate&&!alreadyTossed)||dropping);
+  const kind=remote.shiftCrate?.kind||'product-box';
+  const visualId=remote.carriedCrateId||remote.carryCrateVisual?.userData.cartonId||null;
+  if(remote.carryCrateVisual&&(!showCrate||remote.carryCrateVisual.userData.cartonId!==visualId||
+      (remote.carryingCrate&&remote.carryCrateVisual.userData.cartonKind!==kind))){
+    disposeRemoteHeldItem(remote.carryCrateVisual);
+    remote.carryCrateVisual=null;
+  }
   if(showCrate && !remote.carryCrateVisual){
-    const visual=createOpenStockCarton();
+    const visual=createOpenStockCarton(kind);
+    visual.userData.cartonId=visualId;
+    visual.userData.cartonKind=kind;
     visual.name='Remote player carried stock carton';
     visual.scale.setScalar(0.48);
     visual.position.set(0,1.02,-0.36);
@@ -9180,25 +9317,24 @@ function syncRemoteHeldItems(remote){
     visual.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
     remote.group.add(visual);
     remote.carryCrateVisual=visual;
-  }else if(!showCrate && remote.carryCrateVisual){
-    disposeRemoteHeldItem(remote.carryCrateVisual);
-    remote.carryCrateVisual=null;
   }
   if(remote.carryCrateVisual){
-    const dropProgress=remote.action &&
-      (remote.action.type==='drop-crate'||remote.action.type==='trash-crate')
-      ?THREE.MathUtils.clamp(remote.actionProgress,0,1):0;
+    const dropProgress=dropping?THREE.MathUtils.clamp(remote.actionProgress,0,1):0;
     // Lifting the carton is a separate motion from the right-hand gesture.
     // A quick next press must not raise the carton instantly.
     const lift=remote.stockCartonLift;
     const liftProgress=lift?THREE.MathUtils.clamp((performance.now()-lift.startedAt)/(lift.duration*1000),0,1):1;
     remote.stockLiftProgress=liftProgress;
     if(liftProgress>=1)remote.stockCartonLift=null;
-    const dropEase=Math.max(1-easeContact(liftProgress),easeContact(dropProgress));
+    const dropEase=Math.max(lift?.origin?0:1-easeContact(liftProgress),easeContact(dropProgress));
     const brace=remote.seated?0:remoteStockCrouch(remote);
     remote.carryCrateVisual.position.set(
       0,remoteCartonHeight(brace,dropEase),-.36-.13*brace-.18*dropEase
     );
+    if(lift?.origin&&liftProgress<1&&dropProgress===0){
+      const start=remote.group.worldToLocal(lift.origin.clone());
+      remote.carryCrateVisual.position.lerp(start,1-easeContact(liftProgress));
+    }
     remote.carryCrateVisual.rotation.x=-.06-.035*brace+.10*dropEase;
   }
   const stock=remoteStockPose(remote.action,remote.actionProgress,remote.carryingProduct);
@@ -9681,6 +9817,16 @@ function applyRemoteStockContact(remote,delta){
   if(remote.seated||!remote.bones)return;
   const carton=remote.carryCrateVisual,action=remote.action,progress=remote.actionProgress;
   const pose=remoteStockPose(action,progress,remote.carryingProduct);
+  if(!carton&&action?.type==='trash-crate'&&action.targetWorld){
+    // Keep the release / follow-through on the same side as the moving box.
+    const chest=remote.group.localToWorld(new THREE.Vector3(0,1.22-.24*remoteStockCrouch(remote),0));
+    const aim=action.targetWorld.clone().sub(chest);
+    if(aim.lengthSq()>1e-6){
+      aim.setLength(.64);
+      aim.y+=.17;
+      setRemoteContactArm(remote,'right',chest.add(aim),contactWindow(progress,.25,.13));
+    }
+  }
   if(!carton&&!pose.place){
     remote.stockHandBlend=0;
     return;
@@ -9816,8 +9962,11 @@ function acceptRemoteAction(remote,packet,now=performance.now()){
       sampleProgress:progress,lastSampleAt:now,
       targetWorld:validTarget?new THREE.Vector3(target.x,target.y,target.z):null
     };
+    if(remote.action.type==='trash-crate'){
+      remote.action.targetWorld=acceptRemoteTrashToss(remote,packet,progress);
+    }
     if(remote.action.type==='lift-crate')remote.stockCartonLift={
-      startedAt:remote.action.startedAt,duration:remote.action.duration
+      startedAt:remote.action.startedAt,duration:remote.action.duration,origin:remote.action.targetWorld?.clone()||null
     };
   }else if(remote.action){
     // Sender frame pacing and network jitter can produce a stale sample.
@@ -9886,8 +10035,8 @@ function updateRemotePlayer(state) {
   remote.sprinting=Boolean(state.sprinting);
   remote.carryingCrate=Boolean(state.carryingCrate);
   const crate=state.shiftCrate;
-  remote.shiftCrate=online.isHost&&remote.carryingCrate&&crate&&typeof crate.id==='string'&&
-    /^[a-zA-Z0-9_.:-]{1,100}$/.test(crate.id)&&isStoreProduct(crate.kind)&&
+  remote.carriedCrateId=remote.carryingCrate&&validCartonId(state.carriedCrateId)?state.carriedCrateId:null;
+  remote.shiftCrate=remote.carryingCrate&&crate&&validCartonId(crate.id)&&crate.id===remote.carriedCrateId&&isStoreProduct(crate.kind)&&
     Array.isArray(crate.items)&&crate.items.length<=6&&crate.items.every(isStoreProduct)?
     {id:crate.id,kind:crate.kind,items:crate.items.slice()}:null;
   remote.carryingProduct=Boolean(state.carryingProduct);
@@ -9895,13 +10044,15 @@ function updateRemotePlayer(state) {
   acceptRemoteAction(remote,state.action);
   remote.actionPacket=state.action||null;
   remote.lastSeen=performance.now();
+  if(!online.isHost&&remote.carriedCrateId)consumeSharedStockCrate(remote.carriedCrateId);
   syncRemoteHeldItems(remote);
 }
 function removeRemotePlayer(id) {
   const remote=online.remotePlayers.get(id);
   if(!remote)return;
   scene.remove(remote.group);
-  if(online.isHost){forecourt?.releaseCustomerPump(id);releaseThiefCarrier(id,remote.target);recoverUndeliveredTruckGrant(id,remote.target);releaseGuardDogFollower(guardDog,id);}
+  if(online.isHost&&stationHome?.releaseBusSeat(id))broadcastSharedHomeBus(true);
+  if(online.isHost){forecourt?.releaseCustomerPump(id);releaseThiefCarrier(id,remote.target);recoverUndeliveredTruckGrant(id,remote.target);restoreGroundCartonGrant(id);releaseGuardDogFollower(guardDog,id);}
   if(online.isHost&&forecourt&&forecourt.redCar.seatOf(id)>=0){
     forecourt.redCar.remove(id);
     sendToAllGuests({type:'red-car-state',car:forecourt.redCar.snapshot()},id);
@@ -9958,7 +10109,11 @@ function applySharedAction(action,payload={},peerId){
       break;
     }
     case 'take-stock-crate':{
-      consumeSharedStockCrate(String(payload.id||''));
+      handleGroundCartonRequest(peerId,payload);
+      break;
+    }
+    case 'cancel-take-stock-crate':{
+      if(Number.isSafeInteger(payload.token))restoreGroundCartonGrant(peerId,payload.token);
       break;
     }
     case 'drop-stock-crate':{
@@ -9975,6 +10130,16 @@ function applySharedAction(action,payload={},peerId){
       const remote=online.remotePlayers.get(peerId);
       if(remote&&!remote.seated&&remote.activity==='standing'&&!remote.carryingCrate&&!remote.carryingProduct)
         openCloseBusiness(remote.target);
+      break;
+    }
+    case 'station-home-bus':{
+      const remote=online.remotePlayers.get(peerId);
+      const connection=online.connections.get(peerId);
+      if(!remote||remote.seated||remote.activity!=='standing'||remote.carryingCrate||remote.carryingProduct||
+         groundCartonGrants.has(peerId)||truckCargoGrants.has(peerId)||
+         (forecourt?.redCar.seatOf(peerId)??-1)>=0||forecourt?.holdsNozzle(peerId))break;
+      const result=stationHome?.requestBus(payload.action,remote.target,peerId,businessContext(),payload.trip);
+      if(result==='waiting')sendConnection(connection,{type:'station-home-bus-notice'});
       break;
     }
     case 'station-home-sleep':{
@@ -10087,6 +10252,9 @@ function hostHandleMessage(connection,message) {
     const grant=truckCargoGrants.get(connection.peer);
     if(grant&&message.player.carryingCrate&&message.player.carriedCrateId===grant.id)
       truckCargoGrants.delete(connection.peer);
+    const groundGrant=groundCartonGrants.get(connection.peer);
+    if(groundGrant&&message.player.carryingCrate&&message.player.carriedCrateId===groundGrant.data.id)
+      groundCartonGrants.delete(connection.peer);
     // Relay the guest pose only; world snapshots come from the host's tick
     // (or immediately after an authoritative world action).
     sendToAllGuests({type:'state',player:message.player},connection.peer);
@@ -10144,11 +10312,17 @@ function handleGuestMessage(message) {
     if(message.world)applySharedWorldState(message.world);
     setOnlineStatus('Odaya bağlandın. Arkadaşların katılabilir!');
     updateRemoteCount();
+  } else if(message.type==='station-home-bus-state'){
+    stationHome?.syncBus(message.bus);
+  } else if(message.type==='station-home-bus-notice'){
+    citationNotice('Otobüs geliyor.',performance.now(),3100);
   } else if(message.type==='fuel-service-result'){
     showFuelResult(message.status);
     if(message.status==='ok'&&message.answer)openFuelCustomerDialogue(message.answer.id,message.answer.litres,message.answer.pump);
   } else if(message.type==='truck-cargo-result'){
     settleTruckCargoGrant(message);
+  } else if(message.type==='stock-crate-result'){
+    settleGroundCartonGrant(message);
   } else if(message.type==='red-car-result'){
     forecourt?.redCar.sync(message.car);
     redCarRequestUntil=0;
@@ -10208,6 +10382,7 @@ function connectAsGuest(peer,code) {
   connection.on('close',()=>{
     if(online.peer){
       clearRedCarRoom();
+      stationHome?.resetBus();
       setOnlineStatus('Oda sahibiyle bağlantı kesildi.');
       for(const id of [...online.remotePlayers.keys()]) removeRemotePlayer(id);
       online.ready=false;
@@ -10225,6 +10400,7 @@ function openSavedRoom(){
 function createOnlineRoom({fromSave=false}={}) {
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
   if(online.peer)leaveOnline(false);else {releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
+  stationHome?.resetBus();
   online.playerName=getPlayerName(); online.roomCode=makeRoomCode(); online.isHost=true; online.ready=false;
   roomCodeDisplay.textContent=fromSave?'------':online.roomCode; netHud.style.display='block';
   if(fromSave){
@@ -10273,6 +10449,7 @@ function joinOnlineRoom() {
   const code=document.getElementById('join-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(!/^[A-Z0-9]{6}$/.test(code)){setOnlineStatus('Lütfen 6 karakterli oda kodu gir.');return;}
   if(online.peer)leaveOnline(false);else {releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
+  stationHome?.resetBus();
   online.playerName=getPlayerName(); online.roomCode=code; online.isHost=false; online.ready=false;
   roomCodeDisplay.textContent=code; netHud.style.display='block';
   setOnlineStatus('Bağlantı kuruluyor...');
@@ -10287,9 +10464,11 @@ function joinOnlineRoom() {
   peer.on('close',()=>setOnlineStatus('Bağlantı kapandı.'));
 }
 function leaveOnline(unlock=true) {
+  stationHome?.resetBus();
   clearTimeout(savedRoomTimer);savedRoomConnecting=false;
   forecourt?.releaseCustomerPump(pumpActor());
   pendingTruckCargo=null;
+  pendingGroundCarton=null;
   resetCustomerCitations();
   if(online.peer&&!online.isHost){syncGuardDog(null);storeCashierStatus='none';stationLedger=makeStationLedger();pumpWorkers={};stationLightHour=null;businessClosed=false;updateBusinessSign();}
   else if(guardDog.leader)releaseGuardDogFollower(guardDog,guardDog.leader);
@@ -10762,6 +10941,14 @@ function updateRedCarCamera(delta){
   const orientation=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(position,target,camera.up));
   setLockedSeatCameraPose(position,orientation);
 }
+let lastHomeBusBroadcast=0;
+function broadcastSharedHomeBus(force=false){
+  if(!online.ready||!online.isHost||!stationHome)return;
+  const now=performance.now();
+  if(!force&&(stationHome.stage==='idle'||now-lastHomeBusBroadcast<90))return;
+  lastHomeBusBroadcast=now;
+  sendToAllGuests({type:'station-home-bus-state',bus:stationHome.snapshotBus()});
+}
 function sendOnlineState(now,force=false) {
   if(!online.peer || !online.ready || !gameActive)return;
   const actionToken=firstPersonHands.networkActionSeq;
@@ -10813,10 +11000,19 @@ function smoothRemotePlayers(delta) {
     // the mixer may leave unchanged this frame.
     restoreRemoteMixerPose(remote);
     resetContactRoot(remote);
-    remote.group.position.lerp(remote.target,blend);
-    const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
+    // Every rider is rendered from the shared chassis and their allocated
+    // seat, not from a delayed stream of points following the bus.
+    const busSeat=stationHome?.passengerPose(remote.id);
+    const seatedVisual=remote.seated||Boolean(busSeat);
+    remote.nameSprite.visible=!busSeat;
+    if(busSeat){
+      remote.group.position.copy(busSeat.position);
+      remote.group.position.y-=1.13;
+    }else remote.group.position.lerp(remote.target,blend);
+    const yaw=busSeat?.yaw??remote.targetYaw;
+    const yawDelta=Math.atan2(Math.sin(yaw-remote.group.rotation.y),Math.cos(yaw-remote.group.rotation.y));
     remote.group.rotation.y+=yawDelta*blend;
-    const desiredSeatBlend=remote.seated?1:0;
+    const desiredSeatBlend=seatedVisual?1:0;
     remote.seatBlend+=(desiredSeatBlend-remote.seatBlend)*(1-Math.exp(-delta*5.5));
     const desiredCrouch=remote.targetCrouching?1:0;
     remote.crouchBlend+=(desiredCrouch-remote.crouchBlend)*(1-Math.exp(-delta*9));
@@ -10843,12 +11039,12 @@ function smoothRemotePlayers(delta) {
     const desiredAnimation=carrying?(moving?'carry-walk':'carry-idle'):
       (remote.animation||'idle');
 
-    if(remote.seated){
+    if(seatedVisual){
       // Use the character asset's native Sit Desk animation (Sit is the
       // fallback). These clips bend the hips/knees and place the arms naturally;
       // a stopped mixer plus bind-pose offsets was the source of the T-pose.
-      const seatedAnimation=remote.actions['sit-desk']?'sit-desk':
-        (remote.actions.sit?'sit':null);
+      const seatedAnimation=busSeat&&remote.actions.sit?'sit':
+        remote.actions['sit-desk']?'sit-desk':(remote.actions.sit?'sit':null);
       if(seatedAnimation){
         if(remote.activeAnimationName!==seatedAnimation){
           setRemotePlayerAnimation(remote,seatedAnimation);
@@ -11018,6 +11214,7 @@ function captureShiftInventory(base){
     }
   }
   for(const item of truckCargoGrants.values())stash(item,null);
+  for(const grant of groundCartonGrants.values())stash(grant.data,null);
   if(staffStockDeliveryPending){
     const parcels=cargo.phase==='idle'?staffStockPendingKinds:
       [...cargo.truckCargoItems,...cargo.dropProps,...(cargo.parcel?[cargo.parcel]:[])].map(item=>item.userData.kind);
@@ -11555,10 +11752,13 @@ function animate(timestamp=performance.now()) {
   }
   const now=performance.now();
   if(forecourt?.parked)updateRedCarSession(delta,now);
+  stationHome?.tickBus(now);
+  if(online.isHost&&!gameActive)broadcastSharedHomeBus();
   if(gameActive&&mobileLandscape)stationHome?.tick(delta,playerBody.position);
-  const viewMode=stationViewMode({sleeping:gameActive&&stationHome?.sleeping,bus:gameActive&&stationHome?.riding,redCar:redCarSeat()>=0});
+  const viewMode=gameActive&&stationHome?.actionCamera?'home-action':
+    stationViewMode({sleeping:gameActive&&stationHome?.sleeping,bus:gameActive&&stationHome?.riding,redCar:redCarSeat()>=0});
   const riding=viewMode==='bus'||viewMode==='red-car';
-  const homeSleeping=viewMode==='sleep';
+  const homeSleeping=viewMode==='sleep'||viewMode==='home-action';
   let frameMoving=false;
   let frameSprinting=false;
 
@@ -11619,7 +11819,15 @@ function animate(timestamp=performance.now()) {
   updateWalkingAgents(delta);
   if(gameActive){
     if(!online.peer || online.isHost){
-      forecourt?.tick(delta);
+      const driverWitnesses=[];
+      if(!riding&&!homeSleeping)driverWitnesses.push({id:online.peer?.id||'local',
+        x:playerBody.position.x,z:playerBody.position.z});
+      for(const visitor of online.remotePlayers.values()){
+        if(visitor.seated||visitor.activity!=='standing'||(forecourt?.redCar.seatOf(visitor.id)??-1)>=0||
+           stationHome?.passengerPose(visitor.id))continue;
+        driverWitnesses.push({id:visitor.id,x:visitor.target.x,z:visitor.target.z});
+      }
+      forecourt?.tick(delta,driverWitnesses);
       if(mobileLandscape)tickStationGame(Math.min(Math.max(0,frameTime),.25));
     }
     updateStationLighting(delta);
@@ -11668,6 +11876,7 @@ function animate(timestamp=performance.now()) {
   }
   updatePunch(now);
   updateFirstPersonInventoryAnimation(delta);
+  if(gameActive)stationHome?.updateActivityVisual();
   updateCustomerStunVisual(shiftState.customer,now);
   thiefVisual(now);
   renderMarketGuardDog(delta);

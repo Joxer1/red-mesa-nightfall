@@ -1,8 +1,10 @@
 export const HOME_ASSETS=Object.freeze({
   bus:'./assets/station-home/replacement-bus.glb',
   house:'./assets/station-home/kenney-house.glb',
+  shelter:'./assets/station-home/large-shelter.glb',
 });
-export const HOME_DURATIONS=Object.freeze({approach:4.8,board:24,ride:21});
+export const HOME_DURATIONS=Object.freeze({approach:4.8,board:24,departure:10,ride:21});
+export const HOME_BUS_CAPACITY=4;
 const SLEEP_ACTION={duration:6.9,label:'YATAĞA UZAN',hint:'UYKU'};
 export const HOME_SLEEP={lying:1.62,black:2.60,morning:3.38,reopen:3.83,open:4.56,stand:5.18,duration:6.90};
 export function sleepFrame(time){
@@ -15,10 +17,10 @@ export function sleepFrame(time){
 }
 const HOME_ACTIONS=Object.freeze({
   sleep:SLEEP_ACTION,
-  eat:{duration:1.6,label:'YEMEK YE',hint:'YEMEK YİYORSUN'},
-  drink:{duration:1.2,label:'SU İÇ',hint:'SU İÇİYORSUN'},
-  toilet:{duration:2.6,label:'TUVALETİ KULLAN',hint:'TUVALET KULLANILIYOR'},
-  wash:{duration:2,label:'ELLERİNİ YIKA',hint:'ELLERİNİ YIKIYORSUN'},
+  eat:{duration:3.25,label:'YEMEK YE',hint:'YEMEK YİYORSUN'},
+  drink:{duration:2.32,label:'BARDAKTAN SU İÇ',hint:'SU İÇİYORSUN'},
+  toilet:{duration:4.12,label:'TUVALETİ KULLAN',hint:'TUVALET KULLANILIYOR'},
+  wash:{duration:4.1,label:'ELLERİNİ YIKA, AĞZINI ÇALKALA',hint:'LAVABOYU KULLANIYORSUN'},
 });
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
@@ -37,8 +39,11 @@ export function homePlan(layout){
   return {roadZ,stationStop,homeStop,stationArrival,homeArrival,exterior,inside};
 }
 export function homeTravelState(){
-  return {phase:'idle',from:null,elapsed:0};
+  return {trip:0,phase:'idle',from:null,elapsed:0,seats:Array(HOME_BUS_CAPACITY).fill(null),arrivedFrom:null};
 }
+const HOME_PHASE_ORDER={idle:4,approach:0,ready:1,boarding:2,riding:3};
+const busDuration=phase=>phase==='boarding'?HOME_DURATIONS.departure:
+  phase==='approach'?HOME_DURATIONS.approach:phase==='ready'?HOME_DURATIONS.board:HOME_DURATIONS.ride;
 export function startHomeBus(state,from,{night=false,closed=false,modelReady=false}={}){
   if(!modelReady)return 'loading';
   if(state.phase!=='idle')return 'busy';
@@ -46,24 +51,69 @@ export function startHomeBus(state,from,{night=false,closed=false,modelReady=fal
     if(!night)return 'day';
     if(!closed)return 'open';
   }else if(from!=='home')return 'invalid';
-  Object.assign(state,{phase:'approach',from,elapsed:0});
+  Object.assign(state,homeTravelState(),{trip:state.trip+1,phase:'approach',from});
   return 'waiting';
 }
-export function boardHomeBus(state,near){
-  if(state.phase!=='ready'||!near)return false;
-  state.phase='riding';state.elapsed=0;return true;
+export function boardHomeBus(state,near,actor='solo'){
+  if(!near||!actor||!['ready','boarding'].includes(state.phase)||state.seats.includes(actor))return false;
+  const slot=state.seats.indexOf(null);
+  if(slot<0)return false;
+  state.seats[slot]=actor;
+  if(state.phase==='ready'){state.phase='boarding';state.elapsed=0;}
+  return true;
+}
+export function releaseHomeBusSeat(state,actor){
+  const slot=state.seats.indexOf(actor);
+  if(slot>=0&&actor)state.seats[slot]=null;
+  return slot>=0&&Boolean(actor);
 }
 export function stepHomeBus(state,seconds){
   if(state.phase==='idle'||!Number.isFinite(seconds)||seconds<=0)return null;
   state.elapsed+=seconds;
-  const duration=state.phase==='approach'?HOME_DURATIONS.approach:state.phase==='ready'?HOME_DURATIONS.board:HOME_DURATIONS.ride;
-  if(state.elapsed<duration)return null;
+  if(state.elapsed<busDuration(state.phase))return null;
   const from=state.from;
   if(state.phase==='approach'){
     state.phase='ready';state.elapsed=0;return {event:'ready',from};
   }
-  const event=state.phase==='riding'?'arrived':'missed';
-  Object.assign(state,homeTravelState());return {event,from};
+  if(state.phase==='boarding'){
+    state.phase='riding';state.elapsed=0;return {event:'departed',from};
+  }
+  const arrived=state.phase==='riding',trip=state.trip;
+  Object.assign(state,homeTravelState(),{trip,arrivedFrom:arrived?from:null});
+  return {event:arrived?'arrived':'missed',from};
+}
+export function homeBusSnapshot(state){
+  return {...state,seats:[...state.seats]};
+}
+export function syncHomeBusSnapshot(state,raw){
+  if(!raw||!Number.isSafeInteger(raw.trip)||raw.trip<state.trip||
+     !Object.hasOwn(HOME_PHASE_ORDER,raw.phase)||
+     (raw.phase!=='idle'&&!['station','home'].includes(raw.from)))return false;
+  const same=raw.trip===state.trip;
+  if(same&&HOME_PHASE_ORDER[raw.phase]<HOME_PHASE_ORDER[state.phase])return false;
+  // A room reuses the same trip ID through all phases. Never rewind a
+  // moving bus if a slower snapshot lands after a newer one.
+  if(same&&raw.phase===state.phase&&raw.elapsed<state.elapsed)return false;
+  const seats=Array(HOME_BUS_CAPACITY).fill(null),used=new Set();
+  if(raw.phase==='boarding'||raw.phase==='riding'){
+    for(let i=0;i<seats.length;i++){
+      const id=raw.seats?.[i];
+      if(typeof id!=='string'||!id||id.length>128||used.has(id))continue;
+      seats[i]=id;used.add(id);
+    }
+  }
+  Object.assign(state,{
+    trip:raw.trip,phase:raw.phase,from:raw.phase==='idle'?null:raw.from,
+    elapsed:raw.phase==='idle'?0:clamp(Number.isFinite(raw.elapsed)?raw.elapsed:0,0,busDuration(raw.phase)),
+    seats,arrivedFrom:raw.phase==='idle'&&['station','home'].includes(raw.arrivedFrom)?raw.arrivedFrom:null
+  });
+  return true;
+}
+export function homeBusStopAt(plan,position){
+  for(const [id,stop] of [['station',plan.stationStop],['home',plan.homeStop]]){
+    if(Math.abs(position.x-stop.x)<=4.75&&Math.abs(position.z-stop.z)<=3.95)return id;
+  }
+  return null;
 }
 export function normalizeHomeNeeds(raw){
   const level=(value,fallback)=>Number.isFinite(value)?clamp(value,0,100):fallback;
@@ -77,6 +127,24 @@ export function applyHomeAction(needs,action){
   if(action==='toilet'){needs.toilet=0;needs.clean=Math.min(needs.clean,25);}
   if(action==='wash')needs.clean=100;
   return needs;
+}
+// The same normalized timeline drives the camera, hands and world effects.
+export function homeActivityFrame(key,elapsed){
+  const total=HOME_ACTIONS[key]?.duration||1;
+  const t=clamp((Number.isFinite(elapsed)?elapsed:0)/total,0,1);
+  const tween=(a,b)=>ease(clamp((t-a)/(b-a),0,1));
+  const range=(a,b,c,d)=>tween(a,b)*(1-tween(c,d));
+  return {
+    t,focus:range(0,.20,.84,1),
+    grip:key==='eat'?range(.12,.23,.81,.94):key==='drink'?range(.12,.23,.76,.92):0,
+    mouth:key==='eat'?Math.max(range(.24,.38,.44,.52),range(.55,.66,.73,.81)):
+      key==='drink'?range(.24,.41,.65,.78):key==='wash'?range(.35,.49,.65,.77):0,
+    scooping:key==='wash'?range(.12,.25,.78,.93):0,
+    stream:key==='wash'&&t>.15&&t<.87,
+    spit:key==='wash'?clamp((t-.67)/.16,0,1):0,
+    waste:key==='toilet'?clamp((t-.34)/.19,0,1):0,
+    flush:key==='toilet'?clamp((t-.61)/.26,0,1):0,
+  };
 }
 const ROOM_X=.73,ROOM_Z=.60;
 const DOOR_WIDTH=1.30,DOOR_HEIGHT=2.25,FRONT_Z=2.752;
@@ -141,15 +209,16 @@ function cutKenneyEntrance(THREE,house,source){
 function busPath(plan,from,ride){
   const {roadZ,stationStop,homeStop,stationArrival,homeArrival}=plan;
   if(from==='station')return ride?
-    [spot(stationStop.x,roadZ-4.8),spot(stationStop.x-9,roadZ-2),spot(homeArrival.x+18,roadZ-2),spot(homeArrival.x+5,roadZ-3.2),spot(homeArrival.x,roadZ-4.8)]:
-    [spot(stationStop.x+34,roadZ-2),spot(stationStop.x+10,roadZ-2),spot(stationStop.x+4.5,roadZ-4.3),spot(stationStop.x,roadZ-4.8)];
+    [spot(stationStop.x,roadZ-4.8),spot(stationStop.x-3,roadZ-4.8),spot(stationStop.x-9,roadZ-2),spot(homeArrival.x+18,roadZ-2),spot(homeArrival.x+5,roadZ-3.2),spot(homeArrival.x,roadZ-4.8)]:
+    [spot(stationStop.x+34,roadZ-2),spot(stationStop.x+10,roadZ-2),spot(stationStop.x+5.5,roadZ-3.9),spot(stationStop.x+2,roadZ-4.8),spot(stationStop.x,roadZ-4.8)];
   return ride?
-    [spot(homeStop.x,roadZ+4.8),spot(homeStop.x+9,roadZ+2),spot(stationArrival.x-19,roadZ+2),spot(stationArrival.x-6,roadZ+3.2),spot(stationArrival.x,roadZ+4.8)]:
-    [spot(homeStop.x-13,roadZ+2),spot(homeStop.x-10,roadZ+2),spot(homeStop.x-5,roadZ+4.3),spot(homeStop.x,roadZ+4.8)];
+    [spot(homeStop.x,roadZ+4.8),spot(homeStop.x+3,roadZ+4.8),spot(homeStop.x+9,roadZ+2),spot(stationArrival.x-19,roadZ+2),spot(stationArrival.x-6,roadZ+3.2),spot(stationArrival.x,roadZ+4.8)]:
+    [spot(homeStop.x-13,roadZ+2),spot(homeStop.x-10,roadZ+2),spot(homeStop.x-6,roadZ+3.7),spot(homeStop.x-2,roadZ+4.8),spot(homeStop.x,roadZ+4.8)];
 }
 
 export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mobile=false,
-    notice=()=>{},teleport=()=>{},onSleep=()=>{},sound=()=>{},getPlayerView=()=>null}){
+    notice=()=>{},teleport=()=>{},onSleep=()=>{},sound=()=>{},getPlayerView=()=>null,handRig=()=>null,
+    getBusActor=()=>'solo',isBusAuthority=()=>true,sendBusAction=()=>false,onBusChange=()=>{}}){
   const plan=homePlan(layout),state=homeTravelState();
   const homeGroup=new THREE.Group();homeGroup.name='RED MESA bus stops and playable home';root.add(homeGroup);
   const busGroup=new THREE.Group();busGroup.name='Grab3D village minibus';homeGroup.add(busGroup);
@@ -166,8 +235,12 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   const idleCheckpoint=(from)=>from==='home'?plan.homeStop:plan.stationStop;
   let busModel=false,busFailed=false,houseModel=false,busy=null,needs=normalizeHomeNeeds();
   const houseEntry=spot(plan.exterior.x,plan.exterior.z+FRONT_Z+.58);
-  let busPhase='',curve=null,seatY=1.79,seatX=-.62,seatZ=.10,rideCamera=null,sleepCamera=null;
+  let busPhase='',busTrip=-1,curve=null,busScale=1,rideCamera=null,sleepCamera=null;
+  let visualBusElapsed=0,lastBusFrame=null;
   const dir=new THREE.Vector3(),point=new THREE.Vector3(),seat=new THREE.Vector3();
+  const seatOffsets=[[-.62,1.79,.10],[.62,1.79,.10],[-.62,1.79,-.93],[.62,1.79,-.93]];
+  const localSlot=()=>state.seats.indexOf(getBusActor());
+  const dockKey=()=>`${state.trip}:${state.phase}`;
   const doorPosition=spot(plan.exterior.x,plan.exterior.z+FRONT_Z);
   const doorPivot=new THREE.Group();doorPivot.name='Hinged village house door';
   doorPivot.position.set(-DOOR_WIDTH/2,0,FRONT_Z+.028);outsideHouse.add(doorPivot);
@@ -184,10 +257,6 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const mesh=new THREE.Mesh(boxGeos.get(key),mat(c));
     mesh.position.set(x,y,z);mesh.receiveShadow=true;parent.add(mesh);return mesh;
   }
-  function cylinder(parent,x,y,z,r,h,c,segments=10){
-    const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,segments),mat(c));
-    mesh.position.set(x,y,z);parent.add(mesh);return mesh;
-  }
   function label(parent,text,x,y,z,width=1.6,height=.39,yaw=0){
     if(typeof document==='undefined')return null;
     let texture=signTextures.get(text);
@@ -203,35 +272,29 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const mesh=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide}));
     mesh.rotation.y=yaw;mesh.position.set(x,y,z);parent.add(mesh);return mesh;
   }
-  function shelter(at,north,text){
-    const group=new THREE.Group();group.position.set(at.x,0,at.z);group.rotation.y=north?0:Math.PI;homeGroup.add(group);
-    box(group,0,.002,0,8.05,.08,3.35,0x9c8871);
-    box(group,0,2.72,-.16,7.65,.18,3.02,0x334344);
-    box(group,0,2.58,1.34,7.57,.22,.11,0x596861);
-    box(group,0,1.26,-1.42,7.26,.85,.083,0x587068);
-    const glass=new THREE.MeshStandardMaterial({color:0x76999b,transparent:true,opacity:.38,roughness:.26,depthWrite:false});
-    for(const x of [-2.48,0,2.48]){
-      const pane=new THREE.Mesh(new THREE.BoxGeometry(2.37,.79,.045),glass);
-      pane.position.set(x,2.06,-1.42);group.add(pane);
+  // Original low-poly shelter model by Innerscene (CC0); the asset has
+  // no signage. Only its placement/scale are authored here.
+  loader?.load(HOME_ASSETS.shelter,gltf=>{
+    const glow=new THREE.MeshBasicMaterial({color:0xffdcab});
+    const diffuser=new THREE.BoxGeometry(2.6,.045,.105);
+    for(const [at,yaw] of [[plan.stationStop,0],[plan.homeStop,Math.PI]]){
+      const group=new THREE.Group();
+      group.name='Innerscene open-front bus shelter';
+      group.position.set(at.x,0,at.z);group.rotation.y=yaw;
+      const model=gltf.scene.clone(true);
+      model.scale.set(2.4,1.13,1.70);
+      model.traverse(o=>{if(o.isMesh){o.receiveShadow=true;if(!mobile)o.castShadow=true;}});
+      const strip=new THREE.Mesh(diffuser,glow);
+      strip.position.set(0,2.73,.54);
+      const light=new THREE.PointLight(0xffdeb5,mobile?8:11,6.4,2);
+      light.position.set(0,2.61,.44);
+      group.add(model,strip,light);homeGroup.add(group);
+      const back=at.z+(yaw===0?-1.24:1.24);
+      collisionBoxes.push({x:at.x,z:back,halfX:3.95,halfZ:.16});
+      const bench=at.z+(yaw===0?-.90:.90);
+      collisionBoxes.push({x:at.x,z:bench,halfX:3.2,halfZ:.30});
     }
-    for(const x of [-3.63,-1.21,1.21,3.63])box(group,x,1.30,-1.42,.13,2.6,.13,0x3e4c47);
-    for(const x of [-3.63,3.63])box(group,x,1.30,1.03,.14,2.60,.14,0x3e4c47);
-    for(const x of [-2.06,2.06]){
-      box(group,x,.48,-.89,2.68,.105,.53,0x995a3f);
-      box(group,x,.78,-1.10,2.68,.33,.077,0x815845);
-      for(const off of [-1.03,1.03])box(group,x+off,.24,-.93,.12,.46,.13,0x414844);
-    }
-    box(group,4.18,1.14,.47,.12,2.34,.12,0x425b50);
-    label(group,text,4.18,2.16,.55,1.46,.58);
-    label(group,'01 · GECE OTOBÜSÜ',0,2.57,1.405,4.5,.40);
-    label(group,north?'SIRADAKİ: KÖY':'SIRADAKİ: RED MESA',0,1.43,-1.347,2.55,.34);
-    const bulb=new THREE.Mesh(new THREE.BoxGeometry(1.45,.044,.16),new THREE.MeshBasicMaterial({color:0xffd584}));
-    bulb.position.set(0,2.606,.63);group.add(bulb);
-    const y=at.z+(north?-1.42:1.42);
-    collisionBoxes.push({x:at.x,z:y,halfX:3.65,halfZ:.10});
-  }
-  shelter(plan.stationStop,true,'İSTASYON');
-  shelter(plan.homeStop,false,'EV DURAĞI');
+  },undefined,()=>{});
   function crosswalk(x){
     for(let i=-3;i<=3;i++){
       box(homeGroup,x+i*.31,.019,plan.roadZ,.15,.008,7.35,0xd4cbb1);
@@ -251,7 +314,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   for(const z of [-.064,.064])box(doorPivot,DOOR_WIDTH-.20,1.02,z,.144,.059,.083,0xd5a76b);
   label(doorPivot,'EV',DOOR_WIDTH*.50,1.66,.054,.56,.29);
 
-  const roomWalls=0xd4c6a3,trim=0x527769,oak=0x815a45,tile=0xabbcaa,ceramic=0xe8e4d4,metal=0x52676a;
+  const roomWalls=0xd4c6a3,trim=0x527769,tile=0xabbcaa;
   function solid(px,py,pz,w,h,d,c){
     const mesh=box(interior,px,py,pz,w,h,d,c);
     collisionBoxes.push({x:plan.inside.x+px*ROOM_X,z:plan.inside.z+pz*ROOM_Z,halfX:w/2*ROOM_X,halfZ:d/2*ROOM_Z});
@@ -271,39 +334,82 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   solid(2.61,1.30,-2.32,.12,2.60,4.38,trim);
   solid(4.98,1.30,1.15,1.91,2.60,.11,trim);
   label(interior,'ÇIKIŞ',0,2.42,4.357,1.38,.30,Math.PI);
-  // Bedroom and bedside lamp.
-  solid(-3.93,.24,-1.8,2.17,.37,3.03,oak);
-  box(interior,-3.93,.50,-1.8,2.04,.19,2.93,ceramic);
-  box(interior,-3.93,.61,-1.34,2.05,.093,1.96,0x6a8570);
-  box(interior,-3.93,.649,-2.78,1.66,.11,.44,0xf5efe1);
-  box(interior,-3.93,.74,-3.34,2.17,.92,.14,oak);
-  solid(-5.27,.41,-2.74,.54,.80,.59,oak);
-  cylinder(interior,-5.26,.94,-2.74,.126,.23,0xc69f59);
-  cylinder(interior,-5.26,1.13,-2.74,.215,.21,0xe7c180);
-  label(interior,'YATAK',-3.93,1.45,-3.27,1.09,.33);
-  // Small kitchen with meal and glass. Separate footprints keep actions distinct.
-  solid(-1.12,.47,-3.99,2.28,.88,.72,oak);
-  box(interior,-1.12,.934,-3.99,2.33,.088,.81,0xc8c3ac);
-  cylinder(interior,-1.73,.988,-3.71,.234,.023,ceramic,12);
-  cylinder(interior,-1.72,1.034,-3.71,.153,.078,0xb67644,10);
-  cylinder(interior,-.39,1.054,-3.69,.096,.15,0x79a6aa);
-  cylinder(interior,-.39,1.126,-3.69,.079,.016,0x99d4d4);
-  label(interior,'YEMEK',-1.73,1.51,-4.33,1.04,.32);
-  label(interior,'SU',-.39,1.51,-4.33,.71,.32);
-  // Toilet and handwashing sink in the separate tiled bathroom.
-  solid(4.83,.25,-3.66,.51,.49,.66,ceramic);
-  box(interior,4.83,.67,-4.03,.58,.56,.29,ceramic);
-  cylinder(interior,4.83,.46,-3.53,.31,.13,ceramic,12);
-  cylinder(interior,4.83,.535,-3.53,.208,.013,0x91a5a1,12);
-  solid(3.13,.43,-2.14,.72,.85,.64,0x6a887d);
-  box(interior,3.13,.90,-2.14,.84,.14,.75,ceramic);
-  cylinder(interior,3.13,.979,-2.08,.224,.021,0x99aaa4);
-  cylinder(interior,3.13,1.067,-2.45,.045,.20,metal);
-  box(interior,3.13,1.15,-2.32,.085,.08,.32,metal);
-  const stream=cylinder(interior,3.13,1.054,-2.17,.025,.14,0x8cd2d0,6);
-  stream.visible=false;
-  label(interior,'LAVABO',3.16,1.48,-2.49,1.08,.31);
-  label(interior,'WC',4.83,1.48,-4.36,.7,.31);
+  // Existing architectural surfaces stay; licensed models furnish the rooms.
+  // Slots use the same local coordinates as the walkable floor plan.
+  const layoutAssets={
+    bed:{file:'bed.glb',at:[-3.92,0,-2.15],size:[1.53,.72,2.00],solid:true},
+    nightstand:{file:'nightstand.glb',at:[-5.22,0,-3.32],size:[.40,.58,.40],solid:true},
+    lamp:{file:'lamp.glb',at:[-5.22,.58,-3.32],size:[.26,.38,.25]},
+    kitchen:{file:'kitchen-counter.glb',at:[-.85,0,-3.83],size:[1.76,1.00,.69],solid:true},
+    stove:{file:'stove.glb',at:[1.00,0,-3.83],size:[.92,1.00,.69],solid:true},
+    rug:{file:'rug.glb',at:[.3,.029,1.73],size:[2.30,.02,.80]},
+    plant:{file:'plant.glb',at:[-1.94,1.00,-3.96],size:[.15,.22,.15]},
+    plate:{file:'plate.glb',at:[-1.40,1.00,-3.67],size:[.32,.04,.32]},
+    meal:{file:'meal.glb',at:[-1.40,1.038,-3.67],size:[.20,.11,.19]},
+    cup:{file:'cup.glb',at:[.22,1.00,-3.67],size:[.11,.21,.11]},
+    toilet:{file:'toilet.glb',at:[4.86,0,-3.66],size:[.45,.88,.73],solid:true},
+    wash:{file:'bath-sink.glb',at:[3.28,0,-2.33],size:[.73,1.17,.55],solid:true},
+  };
+  const furnishings=new Map();
+  let toiletLid=null;
+  const stationMeshRoot=new THREE.Group();
+  stationMeshRoot.name='Ready-made house furniture';homeGroup.add(stationMeshRoot);
+  const gridToWorld=(x,y,z)=>new THREE.Vector3(plan.inside.x+x*ROOM_X,y,plan.inside.z+z*ROOM_Z);
+  for(const [id,spec] of Object.entries(layoutAssets)){
+    loader?.load('./assets/station-home/interior/'+spec.file,gltf=>{
+      const object=gltf.scene;
+      object.updateMatrixWorld(true);
+      const bounds=new THREE.Box3().setFromObject(object);
+      const dimensions=bounds.getSize(new THREE.Vector3());
+      if(bounds.isEmpty()||Math.min(dimensions.x,dimensions.y,dimensions.z)<.001)return;
+      const centre=bounds.getCenter(new THREE.Vector3());
+      const pivot=new THREE.Group();pivot.name='House furniture: '+id;
+      const [w,h,d]=spec.size;
+      pivot.scale.set(w/dimensions.x,h/dimensions.y,d/dimensions.z);
+      pivot.position.copy(gridToWorld(...spec.at));
+      // Align the bottom centre, leaving the model and its own materials intact.
+      pivot.position.sub(new THREE.Vector3(centre.x,bounds.min.y,centre.z).multiply(pivot.scale));
+      pivot.add(object);stationMeshRoot.add(pivot);
+      object.traverse(node=>{if(node.isMesh){node.receiveShadow=true;if(!mobile)node.castShadow=true;}});
+      furnishings.set(id,pivot);
+      if(id==='toilet'){
+        const lid=object.getObjectByName('cover');
+        if(lid)toiletLid={node:lid,rest:lid.quaternion.clone(),open:new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),1.93)};
+      }
+      if(spec.solid){
+        const point=gridToWorld(...spec.at);
+        collisionBoxes.push({x:point.x,z:point.z,halfX:w*.5,halfZ:d*.5});
+      }
+    },undefined,error=>console.warn('Ev modeli yüklenemedi:',spec.file,error));
+  }
+  const fxRoot=new THREE.Group();
+  fxRoot.name='Animated house interaction effects';homeGroup.add(fxRoot);
+  // Authored tap/bowl locator points measured in the Kenney meshes.
+  const faucet=gridToWorld(3.28,1.109,-2.318),basin=gridToWorld(3.28,.937,-2.23);
+  const bowl=gridToWorld(4.86,.437,-3.507);
+  const streamGeom=new THREE.CylinderGeometry(.012,.024,1,6);
+  const waterMat=new THREE.MeshStandardMaterial({color:0x78d0e9,transparent:true,opacity:.74,roughness:.18});
+  const stream=new THREE.Mesh(streamGeom,waterMat);
+  stream.name='Flowing faucet';fxRoot.add(stream);
+  const droplets=Array.from({length:7},(_,i)=>{
+    const drop=new THREE.Mesh(new THREE.IcosahedronGeometry(.024+i%3*.005,0),waterMat);
+    fxRoot.add(drop);return drop;
+  });
+  const waste=new THREE.Group();
+  waste.name='Cartoon toilet waste';fxRoot.add(waste);
+  let wasteReady=false;
+  loader?.load('./assets/station-home/interior/waste.glb',gltf=>{
+    const object=gltf.scene,bounds=new THREE.Box3().setFromObject(object);
+    const d=bounds.getSize(new THREE.Vector3()),p=bounds.getCenter(new THREE.Vector3());
+    if(Math.min(d.x,d.y,d.z)<.001)return;
+    const holder=new THREE.Group();
+    holder.scale.set(.13/d.x,.12/d.y,.13/d.z);
+    holder.position.set(-p.x*holder.scale.x,-bounds.min.y*holder.scale.y,-p.z*holder.scale.z);
+    holder.add(object);waste.add(holder);wasteReady=true;
+  },undefined,error=>console.warn('Tuvalet modeli efekti yüklenemedi:',error));
+  const flowRing=new THREE.Mesh(new THREE.TorusGeometry(.12,.013,4,12),waterMat);
+  flowRing.rotation.x=-Math.PI/2;fxRoot.add(flowRing);
+  fxRoot.visible=false;
   // A few emissive strips keep interiors readable on mobile without shadows.
   const panel=new THREE.MeshStandardMaterial({color:0xf5e7ba,emissive:0xe7ba80,emissiveIntensity:.7,roughness:.95});
   for(const [x,z] of [[-3,-1.8],[.6,-.6],[4,-2.3]]){
@@ -314,16 +420,15 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       light.position.set(x,2.46,z);interior.add(light);
     }
   }
-  box(interior,.3,.034,1.73,3.25,.015,1.25,0x7f6351);
   const worldSpot=(x,z)=>spot(plan.inside.x+x*ROOM_X,plan.inside.z+z*ROOM_Z);
   const entryInside=worldSpot(0,3.05),exitInside=worldSpot(0,3.64);
-  const pillow=worldSpot(-3.93,-2.70);
+  const pillow=worldSpot(-3.92,-3.23);
   const stations=[
-    {key:'sleep',point:worldSpot(-2.62,-1.99),reach:1.02},
-    {key:'eat',point:worldSpot(-1.73,-3.44),reach:1.05},
-    {key:'drink',point:worldSpot(-.39,-3.44),reach:1.05},
-    {key:'toilet',point:worldSpot(4.74,-3.02),reach:1.08},
-    {key:'wash',point:worldSpot(3.58,-2.11),reach:1.07},
+    {key:'sleep',point:worldSpot(-2.53,-1.90),reach:.82},
+    {key:'eat',point:worldSpot(-1.40,-2.96),reach:.70},
+    {key:'drink',point:worldSpot(.22,-2.96),reach:.70},
+    {key:'toilet',point:worldSpot(4.86,-2.65),reach:.77},
+    {key:'wash',point:worldSpot(3.28,-1.33),reach:.73},
   ];
   function fit(source,target,len,axis){
     source.updateMatrixWorld(true);
@@ -344,7 +449,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     busModel=true;
     // Measured through authored driver/passenger geometry. Keep this point in
     // the minibus local frame; every turn transforms it with its chassis.
-    seatX=-.62*sizes.k;seatY=1.79*sizes.k;seatZ=.10*sizes.k;
+    busScale=sizes.k;
   },undefined,()=>{busFailed=true;});
   loader?.load(HOME_ASSETS.house,gltf=>{
     const sizes=fit(gltf.scene,outsideHouse,10.4,'x');
@@ -357,16 +462,19 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     return !!position&&Math.abs(position.x-plan.inside.x)<HOME_ZONE&&Math.abs(position.z-plan.inside.z)<2.95;
   }
   function waypoint(position,opts){
-    if(state.phase==='riding')return {label:'OTOBÜS YOLDA',action:null};
+    if(localSlot()>=0)return null;
     if(busy)return {label:HOME_ACTIONS[busy.key].hint+'…',action:null};
-    const from=dist(position,plan.stationStop)<2.8?'station':dist(position,plan.homeStop)<2.8?'home':null;
+    const from=homeBusStopAt(plan,position);
     if(from){
-      if(state.from===from&&state.phase==='ready')return {label:'OTOBÜSE BİN',action:'board'};
-      if(state.from===from&&state.phase==='approach')return {label:'OTOBÜS YAKLAŞIYOR…',action:null};
-      if(!busModel)return {label:busFailed?'OTOBÜS ŞU ANDA HİZMET DIŞI':'OTOBÜS YÜKLENİYOR…',action:null};
-      if(from==='station'&&!opts.night)return {label:'EVE GİDEN OTOBÜS GECE ÇALIŞIR',action:null};
-      if(from==='station'&&!opts.closed)return {label:'ÖNCE DÜKKÂNI KAPAT',action:null};
-      return {label:from==='home'?'İSTASYON OTOBÜSÜNÜ BEKLE':'EVE GİDEN OTOBÜSÜ BEKLE',action:'call',from};
+      if(state.from===from&&['ready','boarding'].includes(state.phase)){
+        if(state.seats.includes(null))return {label:'OTOBÜSE BİN',action:'board',from};
+        return {label:'OTOBÜS DOLU',action:null};
+      }
+      if(state.phase!=='idle')return {label:'',action:null};
+      if(!busModel)return {label:busFailed?'OTOBÜS HİZMET DIŞI':'',action:null};
+      if(from==='station'&&!opts.night)return {label:'',action:null};
+      if(from==='station'&&!opts.closed)return {label:'',action:null};
+      return {label:'OTOBÜSÜ ÇAĞIR',action:'call',from};
     }
     if(houseModel&&dist(position,doorPosition)<1.56)
       return {label:doorClosed?'KAPIYI AÇ':'KAPIYI KAPAT',action:'door'};
@@ -374,6 +482,11 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const nearest=stations.filter(s=>dist(position,s.point)<s.reach).sort((a,b)=>dist(position,a.point)-dist(position,b.point))[0];
     if(!nearest)return null;
     const key=nearest.key;
+    const ready=key==='sleep'?furnishings.has('bed'):
+      key==='eat'?furnishings.has('kitchen')&&furnishings.has('meal'):
+      key==='drink'?furnishings.has('kitchen')&&furnishings.has('cup'):
+      key==='toilet'?furnishings.has('toilet')&&wasteReady:furnishings.has(key);
+    if(!ready)return {label:'EV EŞYALARI YÜKLENİYOR',action:null};
     if(key==='sleep'&&!opts.night)return {label:'UYUMAK İÇİN GECEYİ BEKLE',action:null};
     return {label:HOME_ACTIONS[key].label,action:key};
   }
@@ -386,11 +499,12 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     if(!action)return false;
     if(!action.action)return true;
     const kind=action.action;
-    if(kind==='call'){
-      const status=startHomeBus(state,action.from,{night:opts.night,closed:opts.closed,modelReady:busModel});
-      if(status==='waiting'){sound('button');notice('Durakta bekliyorsun. Otobüs yolda.');}
-    }else if(kind==='board'){
-      if(boardHomeBus(state,true)){sound('accept');notice('Otobüse bindin.');}
+    if(kind==='call'||kind==='board'){
+      if(isBusAuthority()){
+        requestBus(kind,position,getBusActor(),opts);
+      }else{
+        sendBusAction(kind,state.trip);
+      }
     }else if(kind==='door'){
       if(!doorClosed&&Math.abs(position.x-doorPosition.x)<DOOR_WIDTH*.66&&Math.abs(position.z-doorPosition.z)<.54){
         notice('Kapıyı kapatmak için eşikten bir adım çekil.');return true;
@@ -399,21 +513,20 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       sound(doorClosed?'doorClose':'doorOpen');
       if(!doorClosed)notice('Kapı açılıyor. Yürüyerek içeri girebilirsin.');
     }else{
-      busy={key:kind,time:0};
+      const view=getPlayerView()||{};
+      busy={key:kind,time:0,start:new THREE.Vector3(position.x,(position.y||0)+1.66,position.z),
+        yaw:Number.isFinite(view.yaw)?view.yaw:Math.PI/2,
+        pitch:Number.isFinite(view.pitch)?view.pitch:-.13};
       if(kind==='sleep'){
-        const view=getPlayerView()||{};
-        busy.start=new THREE.Vector3(position.x,(position.y||0)+1.66,position.z);
-        busy.yaw=Number.isFinite(view.yaw)?view.yaw:Math.PI/2;
-        busy.pitch=Number.isFinite(view.pitch)?view.pitch:-.13;
         busy.changed=false;busy.wake=false;updateSleepCamera();
-      }
+      }else updateActivityCamera();
       sound(kind==='wash'?'slideStart':kind==='sleep'?'accept':'button');
     }
     return true;
   }
   function updateSleepCamera(){
     const f=sleepFrame(busy.time),lying=f.lying;
-    const worldEye=busy.start.clone().lerp(new THREE.Vector3(pillow.x,.93,pillow.z),lying);
+    const worldEye=busy.start.clone().lerp(new THREE.Vector3(pillow.x,.86,pillow.z),lying);
     sleepCamera={position:worldEye,yaw:busy.yaw+ANGLE_DELTA(busy.yaw,Math.PI*.76)*lying,
       pitch:busy.pitch+(1.39-busy.pitch)*lying,roll:-.24*lying,blink:f.blink};
     if(f.morning&&!busy.changed){
@@ -421,43 +534,274 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       if(busy.wake)applyHomeAction(needs,'sleep');
     }
   }
+  let actionCamera=null,heldHouseProp=null,hiddenHouseProp=null;
+  const bodyUp=new THREE.Vector3(0,1,0);
+  function targetForAction(key){
+    if(key==='wash')return basin;
+    if(key==='toilet')return bowl;
+    const {at:[x,y,z],size:[,h]}=layoutAssets[key==='eat'?'meal':'cup'];
+    return gridToWorld(x,y+h*.55,z);
+  }
+  function updateActivityCamera(){
+    const {key,time,start,yaw,pitch}=busy;
+    const f=homeActivityFrame(key,time);
+    const target=targetForAction(key);
+    const front=target.z+.57;
+    const end=new THREE.Vector3(target.x,key==='toilet'?1.32:key==='wash'?1.60:1.62,front);
+    const eye=start.clone().lerp(end,f.focus);
+    const look=target.clone().sub(end);
+    const aimYaw=Math.atan2(-look.x,-look.z);
+    const aimPitch=Math.atan2(look.y,Math.hypot(look.x,look.z))+(key==='wash'?.12:0);
+    actionCamera={position:eye,yaw:yaw+ANGLE_DELTA(yaw,aimYaw)*f.focus,
+      pitch:pitch+(aimPitch-pitch)*f.focus,roll:key==='drink'?.045*f.mouth:0,blink:0};
+    if(key==='toilet'&&f.flush>0&&!busy.flushSound){
+      busy.flushSound=true;sound('slideStart');
+    }
+    const sip=key==='eat'&&f.t>.53?2:1;
+    if((key==='eat'||key==='drink'||key==='wash')&&f.mouth>.86&&busy.mouthSound!==sip){
+      busy.mouthSound=sip;sound(key==='eat'?'pickup':'slideStop');
+    }
+  }
+  function clearActivityVisual(){
+    actionCamera=null;fxRoot.visible=false;
+    if(toiletLid)toiletLid.node.quaternion.copy(toiletLid.rest);
+    if(hiddenHouseProp)hiddenHouseProp.visible=true;
+    hiddenHouseProp=null;
+    heldHouseProp?.removeFromParent();heldHouseProp=null;
+  }
+  function wristArm(anchor,arm,target,elbow){
+    anchor.position.copy(target);
+    const along=target.clone().sub(elbow);
+    arm.position.copy(elbow).lerp(target,.5);
+    arm.scale.y=along.length()/arm.geometry.parameters.height;
+    arm.quaternion.setFromUnitVectors(bodyUp,along.normalize());
+  }
+  function updateActivityVisual(){
+    const key=busy?.key;
+    if(!key||key==='sleep'){if(heldHouseProp||fxRoot.visible)clearActivityVisual();return;}
+    const f=homeActivityFrame(key,busy.time);
+    const rig=handRig(),camera=rig?.camera,hands=rig?.hands;
+    if(!camera||!hands)return;
+    camera.updateWorldMatrix(true,false);
+    const target=targetForAction(key);
+    const rightRest=new THREE.Vector3(.37,-.65,-.49),leftRest=new THREE.Vector3(-.36,-.66,-.49);
+    const rightElbow=new THREE.Vector3(.51,-.80,-.41),leftElbow=new THREE.Vector3(-.51,-.80,-.41);
+    const right=rightRest.clone(),left=leftRest.clone();
+    const mouth=new THREE.Vector3(.015,-.19,-.29);
+    const reach=camera.worldToLocal(target.clone());
+    let palmGrip=0;
+    if(key==='eat'||key==='drink'){
+      const object=furnishings.get(key==='eat'?'meal':'cup');
+      const grasp=reach.clone().add(new THREE.Vector3(.059,-.067,.029));
+      const fetch=rangeLift(f.t,.055,.19,.85,.98);
+      right.lerp(grasp,fetch);
+      right.lerp(mouth.clone().add(new THREE.Vector3(.086,-.058,-.022)),f.mouth);
+      palmGrip=f.grip;
+      if(object&&f.grip>.62&&!heldHouseProp){
+        heldHouseProp=object.clone(true);
+        heldHouseProp.name=key==='eat'?'Food lifted in the right hand':'Cup lifted in the right hand';
+        camera.add(heldHouseProp);hiddenHouseProp=object;object.visible=false;heldHouseProp.visible=true;
+      }
+      if(heldHouseProp){
+        const bounds=busy.propBounds??=new THREE.Box3().setFromObject(object);
+        const biteScale=key==='eat'?(f.t>.72?.42:f.t>.44?.72:1):1;
+        const scale=object.scale.clone().multiplyScalar(biteScale);
+        heldHouseProp.scale.copy(scale);
+        heldHouseProp.rotation.set(key==='drink'?-.90*f.mouth:.29*f.mouth,key==='eat'?-.28:0,.12);
+        const rawCentre=bounds.getCenter(new THREE.Vector3()).sub(object.position).divide(object.scale);
+        heldHouseProp.position.copy(right).add(new THREE.Vector3(-.054,.061,-.043))
+          .sub(rawCentre.multiply(scale).applyEuler(heldHouseProp.rotation));
+        if(key==='eat'&&f.t>.80)heldHouseProp.visible=false;
+        if(key==='drink'&&f.t>.84){
+          heldHouseProp.visible=false;
+          object.visible=true;
+        }
+      }
+    }else if(key==='wash'){
+      const cupped=reach.clone().add(new THREE.Vector3(0,.08,.07));
+      right.lerp(cupped.clone().add(new THREE.Vector3(.086,0,.01)),f.scooping);
+      left.lerp(cupped.clone().add(new THREE.Vector3(-.088,0,.01)),f.scooping);
+      right.lerp(mouth.clone().add(new THREE.Vector3(.085,-.103,-.07)),f.mouth);
+      left.lerp(mouth.clone().add(new THREE.Vector3(-.086,-.103,-.07)),f.mouth);
+      palmGrip=f.scooping;
+    }
+    wristArm(hands.rightAnchor,hands.rightArm,right,rightElbow);
+    wristArm(hands.leftAnchor,hands.leftArm,left,leftElbow);
+    hands.rightAnchor.rotation.set(0,0,key==='wash'?-.55*f.scooping:-.22*f.mouth);
+    hands.leftAnchor.rotation.set(key==='wash'?-1.05*f.scooping:0,0,key==='wash'?.53*f.scooping:0);
+    if(hands.rightGripHand&&hands.rightOpenHand){
+      hands.rightGripHand.visible=palmGrip>.32;
+      hands.rightOpenHand.visible=palmGrip<=.32;
+      hands.rightGripHand.rotation.set(key==='wash'?-1.18*palmGrip:.08,0,.04);
+    }
+    if(hands.leftHoldHand&&key==='wash')hands.leftHoldHand.rotation.set(-.42*f.scooping,.13,-.10);
+    fxRoot.visible=key==='wash'||key==='toilet';
+    stream.visible=key==='wash'&&f.stream;
+    const heldWater=key==='wash'&&f.t>.29&&f.t<.62;
+    if(stream.visible){
+      const streamEnd=heldWater&&f.mouth<.25
+        ?camera.localToWorld(right.clone().lerp(left,.5).add(new THREE.Vector3(0,.025,-.018))):basin;
+      const axis=streamEnd.clone().sub(faucet);
+      stream.quaternion.setFromUnitVectors(bodyUp,axis.clone().normalize());
+      stream.scale.y=axis.length();
+      stream.position.copy(faucet).lerp(streamEnd,.5);
+    }
+    for(const [i,drop] of droplets.entries()){
+      const spitting=key==='wash'&&f.spit>0&&f.spit<1;
+      drop.visible=heldWater||spitting;
+      if(heldWater){
+        const p=right.clone().lerp(left,.5);
+        p.add(new THREE.Vector3(Math.sin(i*2.4)*.048,.024+(i%3)*.012,Math.cos(i*2.4)*.041));
+        drop.position.copy(camera.localToWorld(p));
+      }else if(spitting){
+        const q=clamp(f.spit*1.48-i*.065,0,1);
+        drop.visible=q>0&&q<1;
+        drop.position.copy(camera.localToWorld(mouth.clone())).lerp(basin,q);
+        drop.position.y+=Math.sin(q*Math.PI)*.17;
+        drop.position.x+=Math.sin(i*2.1)*.058*q;
+      }
+    }
+    if(toiletLid&&key==='toilet'){
+      const opening=rangeLift(f.t,.10,.26,.88,.99);
+      toiletLid.node.quaternion.copy(toiletLid.rest)
+        .multiply(new THREE.Quaternion().slerp(toiletLid.open,opening));
+    }
+    waste.visible=key==='toilet'&&f.waste>0&&f.flush<1;
+    if(waste.visible){
+      waste.position.copy(bowl);
+      waste.position.y+=.26*(1-f.waste)**2-.25*f.flush*f.flush;
+      waste.rotation.y=f.waste*2.1+f.flush*10;
+      waste.scale.setScalar(1-.82*f.flush);
+    }
+    flowRing.visible=key==='toilet'&&f.flush>0&&f.flush<1;
+    if(flowRing.visible){
+      flowRing.position.copy(bowl);flowRing.position.y-=.02;
+      flowRing.rotation.z=f.flush*13;flowRing.scale.setScalar(1+.46*Math.sin(f.flush*Math.PI));
+    }
+  }
+  function rangeLift(t,inStart,inEnd,outStart,outEnd){
+    return ease(clamp((t-inStart)/(inEnd-inStart),0,1))*(1-ease(clamp((t-outStart)/(outEnd-outStart),0,1)));
+  }
   function finishAction(key,previous){
     if(key==='sleep'){
       sleepCamera=null;
       notice(previous.wake?'Uyandın. Enerjin doldu.':'Şu anda uyuyamazsın.');
     }else{
+      clearActivityVisual();
       applyHomeAction(needs,key);
       const info={eat:'Yemek yedin. Açlığın geçti.',drink:'Su içtin. Susuzluğun geçti.',
-        toilet:'Tuvaleti kullandın. Şimdi ellerini yıka.',wash:'Ellerini yıkadın.'};
+        toilet:'Sifonu çektin. Şimdi ellerini yıka.',wash:'Ellerini yıkadın ve ağzını çalkaladın.'};
       notice(info[key]);sound(key==='toilet'?'slideEnd':'accept');
     }
   }
+  function passengerPose(actor){
+    const slot=state.seats.indexOf(actor);
+    if(slot<0||!busGroup.visible)return null;
+    const [x,y,z]=seatOffsets[slot];
+    busGroup.localToWorld(seat.set(x*busScale,y*busScale,z*busScale));
+    return {position:seat.clone(),yaw:busGroup.rotation.y+Math.PI,pitch:-.027,roll:0};
+  }
   function ridePose(t){
     curve.getPointAt(clamp(t,0,1),point);
-    curve.getTangentAt(clamp(t,.005,.995),dir);
-    const yaw=Math.atan2(dir.x,dir.z);
+    curve.getTangentAt(clamp(t,.002,.998),dir);
     busGroup.position.copy(point);
-    busGroup.rotation.y=yaw;
-    if(state.phase==='riding'){
-      busGroup.updateMatrixWorld(true);
-      busGroup.localToWorld(seat.set(seatX,seatY,seatZ));
-      const face=Math.atan2(-dir.x,-dir.z);
-      rideCamera={position:seat.clone(),yaw:face,pitch:-.027,roll:0};
-      teleport({x:seat.x,y:seat.y-1.13,z:seat.z,yaw:face},{riding:true});
-    }
+    busGroup.rotation.y=Math.atan2(dir.x,dir.z);
   }
   function changePhase(){
-    busPhase=state.phase;
+    busPhase=state.phase;busTrip=state.trip;
     if(state.phase==='idle'){busGroup.visible=false;curve=null;rideCamera=null;return;}
+    busGroup.visible=busModel;
     if(state.phase==='approach'||state.phase==='riding'){
       curve=new THREE.CatmullRomCurve3(busPath(plan,state.from,state.phase==='riding').map(p=>new THREE.Vector3(p.x,0,p.z)),
         false,'centripetal');
-      busGroup.visible=true;ridePose(0);
     }else{
+      curve=null;
       busGroup.rotation.y=state.from==='station'?-Math.PI/2:Math.PI/2;
       busGroup.position.set(state.from==='station'?plan.stationStop.x:plan.homeStop.x,0,
         plan.roadZ+(state.from==='station'?-4.8:4.8));
     }
+  }
+  function updateBusVisual(){
+    if(busPhase!==state.phase||busTrip!==state.trip)changePhase();
+    if(state.phase!=='idle')busGroup.visible=busModel;
+    if(curve&&state.phase==='approach'){
+      const progress=clamp(visualBusElapsed/HOME_DURATIONS.approach,0,1);
+      ridePose(1-(1-progress)**1.50);
+    }else if(curve&&state.phase==='riding'){
+      const progress=clamp(visualBusElapsed/HOME_DURATIONS.ride,0,1);
+      ridePose(.18*progress+.82*ease(progress));
+    }
+    rideCamera=passengerPose(getBusActor());
+    if(rideCamera){
+      const {position,yaw}=rideCamera;
+      teleport({x:position.x,y:position.y-1.13,z:position.z,yaw},{riding:true});
+    }
+  }
+  function disembark(previous){
+    const slot=previous.seats.indexOf(getBusActor());
+    if(slot<0||!previous.from)return;
+    const landing=previous.from==='station'?plan.homeArrival:plan.stationArrival;
+    const sign=previous.from==='station'?-1:1;
+    teleport({...landing,x:landing.x+(slot%2)*1.12,z:landing.z+Math.floor(slot/2)*sign*.91,yaw:0},{riding:false});
+    rideCamera=null;
+  }
+  function requestBus(action,position,actor,opts={},trip=state.trip){
+    const now=performance.now();
+    if(state.phase!=='idle')tickBus(now);
+    const from=homeBusStopAt(plan,position);
+    if(!from||!actor)return 'unavailable';
+    if(action==='call'){
+      const status=startHomeBus(state,from,{...opts,modelReady:busModel});
+      if(status==='waiting'){
+        lastBusFrame=now;
+        visualBusElapsed=0;updateBusVisual();
+        if(actor===getBusActor()){sound('button');notice('Otobüs geliyor.');}
+        onBusChange();
+      }
+      return status;
+    }
+    if(action!=='board'||state.from!==from||trip!==state.trip||!busModel)return 'unavailable';
+    const first=state.phase==='ready';
+    if(!boardHomeBus(state,true,actor))return state.seats.includes(actor)?'boarded':'unavailable';
+    if(first)lastBusFrame=now;
+    visualBusElapsed=state.elapsed;updateBusVisual();
+    if(actor===getBusActor())sound('accept');
+    onBusChange();
+    return 'boarded';
+  }
+  function syncBus(raw){
+    const before=homeBusSnapshot(state),beforeSlot=localSlot(),beforeKey=dockKey();
+    if(!syncHomeBusSnapshot(state,raw))return;
+    if(state.phase==='idle'&&before.trip===state.trip&&state.arrivedFrom&&beforeSlot>=0)disembark(before);
+    if(beforeKey!==dockKey())visualBusElapsed=state.elapsed;
+    if(beforeSlot<0&&localSlot()>=0)sound('accept');
+    updateBusVisual();
+  }
+  function resetBus(){
+    if(localSlot()>=0){
+      const back=idleCheckpoint(state.from);
+      teleport({...back,yaw:0},{riding:false});
+    }
+    Object.assign(state,homeTravelState());
+    visualBusElapsed=0;lastBusFrame=null;changePhase();
+  }
+  function tickBus(now){
+    const dt=lastBusFrame==null?0:Math.max(0,(now-lastBusFrame)/1000);
+    lastBusFrame=now;
+    if(isBusAuthority()){
+      if(state.phase!=='idle'){
+        const before=state.phase==='riding'&&state.elapsed+dt>=HOME_DURATIONS.ride?homeBusSnapshot(state):null;
+        const event=stepHomeBus(state,dt);
+        if(event?.event==='arrived'&&before)disembark(before);
+        if(event)onBusChange();
+      }
+      visualBusElapsed=state.elapsed;
+    }else if(state.phase!=='idle'){
+      // Render slightly ahead of the most recent authoritative packet,
+      // never predicting a phase transition or seat assignment.
+      visualBusElapsed=Math.min(state.elapsed+.16,Math.max(visualBusElapsed+dt,state.elapsed));
+    }
+    if(state.phase!=='idle'||busPhase!=='idle')updateBusVisual();
   }
   function tick(seconds,position){
     const dt=clamp(Number.isFinite(seconds)?seconds:0,0,.25);
@@ -474,47 +818,34 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       else if(doorAngle<=.94&&index<0)collisionBoxes.push(doorBlock);
     }
     if(busy){
-      if(position&&!isHomePosition(position)){busy=null;stream.visible=false;sleepCamera=null;}
+      if(position&&!isHomePosition(position)){busy=null;sleepCamera=null;clearActivityVisual();}
       else{
-        busy.time+=dt;stream.visible=busy.key==='wash';
-        if(busy.key==='sleep')updateSleepCamera();
+        busy.time+=dt;
+        if(busy.key==='sleep')updateSleepCamera();else updateActivityCamera();
         if(busy.time>=HOME_ACTIONS[busy.key].duration){
-          const previous=busy;busy=null;stream.visible=false;finishAction(previous.key,previous);
+          const previous=busy;busy=null;finishAction(previous.key,previous);
         }
       }
     }
-    if(busPhase!==state.phase)changePhase();
-    if(curve&&state.phase==='approach'){
-      const progress=state.elapsed/HOME_DURATIONS.approach;
-      ridePose(1-(1-progress)**1.50);
-    }else if(curve&&state.phase==='riding'){
-      const progress=state.elapsed/HOME_DURATIONS.ride;
-      ridePose(.18*progress+.82*ease(progress));
-    }
-    const event=stepHomeBus(state,dt);
-    if(event?.event==='ready'){
-      changePhase();notice('Otobüs durakta. Binmek için E / KULLAN.');
-    }else if(event?.event==='arrived'){
-      const landing=event.from==='station'?plan.homeArrival:plan.stationArrival;
-      teleport({...landing,yaw:0},{riding:false});
-      changePhase();
-      notice(event.from==='station'?'Eve geldin. Patikadan eve doğru yürü.':'İstasyona geldin. Yaya geçidinden geç.');
-    }else if(event?.event==='missed'){
-      changePhase();notice('Otobüs ayrıldı. Bir sonrakini bekleyebilirsin.');
-    }
   }
   function checkpoint(position){
-    const save=state.phase==='riding'?idleCheckpoint(state.from):position;
+    const save=localSlot()>=0?idleCheckpoint(state.from):position;
     return {x:save.x,y:save.y??0,z:save.z};
   }
   return {
-    tick,prompt,use,checkpoint,isHomePosition,
+    tick,tickBus,prompt,use,checkpoint,isHomePosition,updateActivityVisual,
+    requestBus,syncBus,resetBus,passengerPose,snapshotBus:()=>homeBusSnapshot(state),
+    releaseBusSeat:actor=>releaseHomeBusSeat(state,actor),
+    get busReady(){return busModel;},
+    get boarding(){return state.phase==='boarding';},
     get stage(){return state.phase;},
     isBedPosition(position){return dist(position,stations[0].point)<=1.42&&isHomePosition(position);},
-    get riding(){return state.phase==='riding';},
+    get riding(){return localSlot()>=0;},
     get sleeping(){return busy?.key==='sleep';},
     get rideCamera(){return rideCamera;},
     get sleepCamera(){return sleepCamera;},
+    get actionCamera(){return actionCamera;},
+    get furnitureReady(){return [...furnishings.keys()];},
     get houseDoorOpen(){return !doorClosed;},
     get needs(){return {...needs};},
     setNeeds(raw){needs=normalizeHomeNeeds(raw);},

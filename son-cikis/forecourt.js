@@ -1,11 +1,11 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=fifo2';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=driver-reaction1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=2';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump} from './fuel-service.mjs?v=fuel-driver-choice1';
-import {createFuelCustomerCar,fuelWindowInteraction} from './fuel-customer-car.mjs?v=queue-paint1';
+import {createFuelCustomerCar,fuelWindowInteraction} from './fuel-customer-car.mjs?v=driver-reaction1';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
@@ -683,8 +683,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     if(sale.phase==='leaving')positionOnRoute(visitor,stop.outbound,sale.time/7);
     else positionOnRoute(visitor,stop.inbound,sale.phase==='arriving'?sale.time/8:1);
   }
-  function tick(dt){
-    traffic.tick(dt);
+  function tick(dt,actors){
+    traffic.tick(dt,actors);
     const originPhase=sale.phase, waiting=originPhase==='idle'?traffic.waiting():null;
     // Let the arriving car use an open pump immediately. When there is an
     // active sale, the trailing customer stays safely clear of the lanes.

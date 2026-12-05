@@ -1,0 +1,27 @@
+Son Çıkış house interior models
+==============================
+
+Furniture Kit 2.0 — Kenney, CC0 1.0
+https://kenney.nl/assets/furniture-kit
+Download copy: https://github.com/WaviestSun/atelier-packs/releases/download/packs-2/kenney_furniture-kit.zip
+Original ZIP SHA-256: e67652d0932cee41683f74711c03d3e192a2af9979ef8e6b237711f5482d46b0
+Native GLBs, renamed:
+  bed (bedSingle), toilet (toilet), bath-sink (bathroomSinkSquare),
+  kitchen-counter (kitchenCabinetDrawer), kitchen-sink (kitchenSink),
+  stove (kitchenStove), nightstand (cabinetBedDrawerTable), lamp (lampRoundTable),
+  mirror (bathroomMirror), plant (plantSmall1), rug (rugRectangle).
+
+Food Kit 2.0 — Kenney, CC0 1.0
+https://kenney.nl/assets/food-kit
+Creator-uploaded download: https://opengameart.org/content/food-kit
+Original ZIP SHA-256: cdad90853682499b94c9fda2f87678b24bfd8f3264e0ed323f6b6a27fd7c6f6f
+Native GLBs: meal (sandwich), cup (glass), plate (plate).
+Renamed; the original palette PNG was embedded for self-contained loading.
+
+Poop — Winterbolt Games, CC0 1.0
+https://opengameart.org/content/poop
+Original .blend SHA-256: 953fffe735d6696dd9c85e05f7a6febff74d456a312613086e366331e18a31ef
+waste.glb is the original mesh converted to glTF, uniformly rescaled and recentered,
+with matte brown material and flat shading.
+
+License text: https://creativecommons.org/publicdomain/zero/1.0/

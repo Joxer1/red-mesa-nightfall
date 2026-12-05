@@ -44,6 +44,57 @@ export function newHighwayState(){
 function horn(state,car,repeat){
   state.horn={id:++state.sequence,x:car.x,z:car.z,repeat};
 }
+// Timing is in host simulation seconds and the whole reaction is mirrored.
+const comicDuration=2.45,hornDuration=.98,comicContact=1.72,plainContact=.27;
+
+export function waitingDriverTarget(car,actors){
+  let best=null;
+  const c=Math.cos(car.yaw),s=Math.sin(car.yaw);
+  for(const actor of Array.isArray(actors)?actors:[]){
+    if(typeof actor?.id!=='string'||!Number.isFinite(actor.x)||!Number.isFinite(actor.z))continue;
+    const dx=actor.x-car.x,dz=actor.z-car.z,x=c*dx-s*dz,z=s*dx+c*dz;
+    const distance=(x+.82)**2+(z-.2)**2;
+    if(x>-.68||Math.abs(z-.20)>2.2||distance>3.5**2)continue;
+    if(!best||distance<best.distance||(distance===best.distance&&actor.id<best.id))
+      best={id:actor.id,x:actor.x,z:actor.z,distance};
+  }
+  return best&&{id:best.id,x:best.x,z:best.z};
+}
+function startDriverReaction(car,target,repeat){
+  const comic=Boolean(target);
+  if(comic)car.comicShown=true;
+  car.reaction={kind:comic?'comic':'horn',elapsed:0,target,repeat};
+}
+export function queueDriverFrame(reaction){
+  const empty={look:0,flip:0,hornArm:0,hornPress:0,target:null};
+  if(!reaction||!['comic','horn'].includes(reaction.kind)||!Number.isFinite(reaction.elapsed))return empty;
+  const {elapsed:t,kind,target,repeat}=reaction,isComic=kind==='comic';
+  const ramp=(a,b)=>smooth(clamp((t-a)/(b-a),0,1));
+  const contact=isComic?comicContact:plainContact;
+  const press=(x)=>ramp(x-.080,x)*(1-ramp(x+.085,x+.22));
+  const pulse=Math.max(press(contact),repeat?press(contact+.39):0);
+  return {
+    target:isComic?target:null,
+    look:isComic?ramp(0,.32)*(1-ramp(2.03,comicDuration)):0,
+    flip:isComic?ramp(.29,.67)*(1-ramp(1.20,1.56)):0,
+    hornArm:ramp(contact-.25,contact-.12)*(1-ramp(contact+(repeat?.50:.16),contact+(repeat?.67:.36))),
+    hornPress:pulse,
+  };
+}
+function tickDriverReaction(state,car,dt,actors,moving){
+  if(moving){car.reaction=null;return;}
+  const reaction=car.reaction;
+  if(!reaction)return;
+  const before=reaction.elapsed;
+  const comic=reaction.kind==='comic',contact=comic?comicContact:plainContact;
+  reaction.elapsed+=dt;
+  if(reaction.target){
+    const current=waitingDriverTarget(car,actors?.filter?.(a=>a.id===reaction.target.id));
+    if(current)reaction.target=current;
+  }
+  if(before<contact&&reaction.elapsed>=contact)horn(state,car,reaction.repeat);
+  if(reaction.elapsed>=(comic?comicDuration:hornDuration))car.reaction=null;
+}
 function spawnLane(state,plan,direction,random){
   const counter=direction>0?'eastTrips':'westTrips';
   const timer=direction>0?'nextEast':'nextWest';
@@ -67,7 +118,7 @@ function queryLaneAhead(state,car,x){
   return state.cars.find(other=>other!==car&&Math.abs(other.z-car.z)<1.9&&
     car.direction*(other.x-car.x)>0&&car.direction*(other.x-x)<7.3);
 }
-export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>false) {
+export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>false,actors=[]) {
   const dt=clamp(Number.isFinite(delta)?delta:0,0,1);
   if(!dt)return state;
   state.clock+=dt;
@@ -89,8 +140,14 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
       if(car.advance)car.x=next;
       else car.wait+=dt;
       car.age+=dt;
-      if(!car.advance&&car.honks<3&&car.wait>=(car.honks===0?11:car.honks===1?26:43)&&state.clock-state.lastQueueHorn>=4.7){
-        car.honks++;state.lastQueueHorn=state.clock;horn(state,car,car.honks===2);
+      tickDriverReaction(state,car,dt,actors,car.advance);
+      // Only some impatient motorists insult the player. Anyone in the
+      // room can be chosen, but everyone sees the same chosen motorist.
+      const target=!car.comicShown&&car.id%3!==0&&car.wait>=8?waitingDriverTarget(car,actors):null;
+      const scheduled=car.wait>=(car.honks===0?11:car.honks===1?26:43);
+      if(!car.advance&&!car.reaction&&car.honks<3&&(scheduled||target)&&state.clock-state.lastQueueHorn>=4.7){
+        car.honks++;state.lastQueueHorn=state.clock;
+        startDriverReaction(car,target,car.honks===2);
       }
       if(q===0&&car.wait>=92&&Math.abs(car.x-goal)<.08&&!state.cars.some(other=>other!==car&&
         Math.abs(other.z-plan.near)<2.0&&other.x>plan.mergeEnd-9&&other.x<car.x+24)){
@@ -133,7 +190,8 @@ export function claimHighwayDriver(state,plan){
   return driver;
 }
 export function highwaySnapshot(state){
-  return {cars:state.cars.map(({id,phase,age,x,z,yaw,style,appearance,advance})=>({id,phase,age,x,z,yaw,style,appearance,advance})),
+  return {cars:state.cars.map(({id,phase,age,x,z,yaw,style,appearance,advance,reaction})=>({id,phase,age,x,z,yaw,style,appearance,advance,
+      reaction:reaction?{...reaction,target:reaction.target?{...reaction.target}:null}:null})),
     queueCount:state.queue.length,horn:state.horn};
 }
 
@@ -269,7 +327,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       object.visible=true;
       if(vis&&(waiting||entry.lastPhase!==target.phase)){
         const appearance=target.appearance||target.id;
-        vis.update(waiting,appearance,waiting?target.age+1:0,false,(appearance-1)%4);
+        vis.update(waiting,appearance,waiting?target.age+1:0,false,(appearance-1)%4,queueDriverFrame(target.reaction));
       }
       entry.lastPhase=target.phase;
       collider.x=object.position.x;collider.z=object.position.z;
@@ -287,9 +345,9 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     }
   }
   return {
-    tick(dt){
+    tick(dt,actors){
       if(remote){lastHorn=state.sequence;remote=false;}
-      stepHighway(state,plan,dt,Math.random,isBlocked);
+      stepHighway(state,plan,dt,Math.random,isBlocked,actors);
       data=highwaySnapshot(state);playNewHorn(data.horn);visual();
     },
     sync(packet){
