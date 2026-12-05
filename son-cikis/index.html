@@ -5569,42 +5569,62 @@ const remoteFootScratch={
 function stripOriginalRemoteFootwear(avatar,bones){
   if(!avatar || !bones)return;
   avatar.updateMatrixWorld(true);
-  const namedFootwear=/(?:shoe|shoes|footwear|boot|sneaker|loafer|sandal)/i;
+  const namedFootwear=/(?:shoe|shoes|footwear|boot|sneaker|loafer|sandal|footmesh|toemesh)/i;
+  const footRoots=[bones.leftFoot,bones.rightFoot].filter(Boolean);
+  const footPoints=footRoots.map(bone=>bone.getWorldPosition(new THREE.Vector3()));
   const footBones=new Set();
   const visitBone=bone=>{
     if(!bone || footBones.has(bone))return;
     footBones.add(bone);
     for(const child of bone.children||[])if(child.isBone)visitBone(child);
   };
-  visitBone(bones.leftFoot);
-  visitBone(bones.rightFoot);
-  const shoeBoneIndices=new Set();
-  let hasSkinnedFootWeights=false;
+  for(const bone of footRoots)visitBone(bone);
+  // Some exported shoes inherit much of their weight from the lower-leg
+  // bone at the ankle seam rather than from the foot bone itself.
+  const weightedFootBones=new Set(footBones);
+  for(const bone of [bones.leftLeg,bones.rightLeg])if(bone)weightedFootBones.add(bone);
+
+  const smallPartBox=new THREE.Box3();
+  const partSize=new THREE.Vector3();
+  const worldCenter=new THREE.Vector3();
+  const a=new THREE.Vector3(),b=new THREE.Vector3(),d=new THREE.Vector3();
   avatar.traverse(node=>{
-    if(!(node.isMesh||node.isSkinnedMesh))return;
+    if(!(node.isMesh||node.isSkinnedMesh) || !node.geometry)return;
     const materialNames=(Array.isArray(node.material)?node.material:[node.material])
       .map(material=>material?.name||'').join(' ');
-    // Some Poly Molly exports keep footwear as separate, named meshes.
     if(namedFootwear.test((node.name||'')+' '+materialNames)){
       node.visible=false;
       return;
     }
-    if(!node.isSkinnedMesh || !node.skeleton || !node.geometry)return;
+
+    // A few GLB exports use small rigid meshes for shoes with generic names.
+    // Hide only compact detached parts right around an ankle, never a torso or trouser mesh.
+    if(!node.isSkinnedMesh){
+      const geometry=node.geometry;
+      if(!geometry.boundingBox)geometry.computeBoundingBox();
+      if(!geometry.boundingBox)return;
+      smallPartBox.copy(geometry.boundingBox).applyMatrix4(node.matrixWorld);
+      smallPartBox.getSize(partSize);
+      const compact=partSize.x<0.36 && partSize.y<0.34 && partSize.z<0.46;
+      const nearAnkle=footPoints.some(footPoint=>
+        smallPartBox.distanceToPoint(footPoint)<0.19 &&
+        smallPartBox.min.y<footPoint.y+0.10
+      );
+      if(compact && nearAnkle)node.visible=false;
+      return;
+    }
+
     const geometry=node.geometry;
     const skinIndex=geometry.getAttribute('skinIndex');
     const skinWeight=geometry.getAttribute('skinWeight');
     const position=geometry.getAttribute('position');
-    if(!skinIndex || !skinWeight || !position)return;
+    if(!skinIndex || !skinWeight || !position || !node.skeleton)return;
     const indexByBone=new Set();
     node.skeleton.bones.forEach((bone,index)=>{
-      if(footBones.has(bone))indexByBone.add(index);
+      if(weightedFootBones.has(bone))indexByBone.add(index);
     });
     if(!indexByBone.size)return;
-    hasSkinnedFootWeights=true;
-    const leftWorld=bones.leftFoot?.getWorldPosition(new THREE.Vector3())||null;
-    const rightWorld=bones.rightFoot?.getWorldPosition(new THREE.Vector3())||null;
-    const leftLocal=leftWorld?node.worldToLocal(leftWorld.clone()):null;
-    const rightLocal=rightWorld?node.worldToLocal(rightWorld.clone()):null;
+
     const rawIndices=geometry.index?geometry.index.array:null;
     const vertexAt=offset=>rawIndices?rawIndices[offset]:offset;
     const triangleCount=Math.floor((rawIndices?rawIndices.length:position.count)/3);
@@ -5613,8 +5633,6 @@ function stripOriginalRemoteFootwear(avatar,bones){
       return group?.materialIndex||0;
     };
     const keptByMaterial=new Map();
-    const a=new THREE.Vector3(),b=new THREE.Vector3(),d=new THREE.Vector3();
-    const center=new THREE.Vector3();
     let removedTriangles=0;
     for(let triangle=0;triangle<triangleCount;triangle++){
       const offset=triangle*3;
@@ -5625,21 +5643,30 @@ function stripOriginalRemoteFootwear(avatar,bones){
         const weights=[skinWeight.getX(vertex),skinWeight.getY(vertex),skinWeight.getZ(vertex),skinWeight.getW(vertex)];
         for(let slot=0;slot<4;slot++)if(indexByBone.has(indices[slot]))footWeight+=weights[slot]/3;
       }
-      node.getVertexPosition(ids[0],a);
-      node.getVertexPosition(ids[1],b);
-      node.getVertexPosition(ids[2],d);
-      center.copy(a).add(b).add(d).multiplyScalar(1/3);
-      let footDistance=Infinity;
-      if(leftLocal)footDistance=Math.min(footDistance,center.distanceTo(leftLocal));
-      if(rightLocal)footDistance=Math.min(footDistance,center.distanceTo(rightLocal));
-      // Remove only the shoe/foot cluster: the ankle and trouser geometry
-      // farther up the leg stays intact.
-      const isOriginalShoe=footWeight>=0.38 && footDistance<=0.245;
+      // Get deformed vertex positions, then compare in world space to the
+      // actual animated ankle. This also catches geometry blended to the shin.
+      node.getVertexPosition(ids[0],a);a.applyMatrix4(node.matrixWorld);
+      node.getVertexPosition(ids[1],b);b.applyMatrix4(node.matrixWorld);
+      node.getVertexPosition(ids[2],d);d.applyMatrix4(node.matrixWorld);
+      worldCenter.copy(a).add(b).add(d).multiplyScalar(1/3);
+      let nearestDistance=Infinity,nearestFoot=null;
+      for(const footPoint of footPoints){
+        const distance=footPoint.distanceTo(worldCenter);
+        if(distance<nearestDistance){nearestDistance=distance;nearestFoot=footPoint;}
+      }
+      const verticalOffset=nearestFoot?worldCenter.y-nearestFoot.y:Infinity;
+      // Wider weight/position envelope than the first pass: remove the original
+      // hard toe/heel pieces that were still poking through the replacement shoes.
+      const isOriginalShoe=footWeight>=0.12 &&
+        nearestDistance<=0.34 &&
+        verticalOffset>=-0.26 &&
+        verticalOffset<=0.12;
       if(isOriginalShoe){removedTriangles++;continue;}
       const materialIndex=materialForTriangle(offset);
       if(!keptByMaterial.has(materialIndex))keptByMaterial.set(materialIndex,[]);
       keptByMaterial.get(materialIndex).push(...ids);
     }
+
     const keptVertices=Array.from(keptByMaterial.values()).reduce((sum,items)=>sum+items.length,0);
     if(!removedTriangles || !keptVertices)return;
     const filtered=new THREE.BufferGeometry();
@@ -5681,7 +5708,6 @@ function stripOriginalRemoteFootwear(avatar,bones){
     // geometry and leave the cached source GLB untouched.
     node.geometry=filtered;
   });
-  return hasSkinnedFootWeights;
 }
 function createRemoteFootwear(remote){
   if(!remote?.avatar || !remote.bones)return;
