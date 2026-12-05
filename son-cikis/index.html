@@ -1105,7 +1105,9 @@ const CHARACTER_LABELS={
 };
 function applyOutfitTint(model,color){
   if(!model)return;
-  const clothing=/^(hips|spine|chest|upperChest|upperArm|lowerArm|upperLeg|lowerLeg|foot|toe)/i;
+  // Feet/toes are footwear or skin on these character assets; never dye
+  // them with the selected uniform color, otherwise shoes disappear into pants.
+  const clothing=/^(hips|spine|chest|upperChest|upperArm|lowerArm|upperLeg|lowerLeg)/i;
   model.traverse(node=>{
     if(!node.isSkinnedMesh || !clothing.test(node.name||''))return;
     const tintMaterial=material=>{const copy=material.clone();if(copy.color)copy.color.set(color);return copy;};
@@ -5536,6 +5538,17 @@ function playerColor(id) {
   return palette[Math.abs(hash)%palette.length];
 }
 function disposeRemoteAvatar(remote){
+  for(const boot of remote.footwear||[]){
+    boot.parent?.remove(boot);
+    boot.traverse(node=>{
+      if(node.isMesh){
+        node.geometry?.dispose();
+        const materials=Array.isArray(node.material)?node.material:[node.material];
+        materials.forEach(material=>material?.dispose());
+      }
+    });
+  }
+  remote.footwear=[];
   if(remote.mixer){
     remote.mixer.stopAllAction();
     if(remote.avatar)remote.mixer.uncacheRoot(remote.avatar);
@@ -5558,6 +5571,67 @@ function disposeRemoteAvatar(remote){
     });
     remote.group.remove(remote.fallbackVisual);
     remote.fallbackVisual=null;
+  }
+}
+function createRemoteFootwear(remote){
+  if(!remote?.avatar || !remote.bones)return;
+  remote.footwear=[];
+  remote.avatar.updateMatrixWorld(true);
+  const bounds=new THREE.Box3().setFromObject(remote.avatar);
+  const avatarHeight=Math.max(1.0,bounds.getSize(new THREE.Vector3()).y);
+  const unit=THREE.MathUtils.clamp(avatarHeight/1.72,0.78,1.18);
+  const shoeWidth=0.145*unit;
+  const shoeLength=0.255*unit;
+  const shoeHeight=0.095*unit;
+  const soleMaterial=new THREE.MeshStandardMaterial({
+    color:0x171513,roughness:0.96,metalness:0,flatShading:true
+  });
+  const weltMaterial=new THREE.MeshStandardMaterial({
+    color:0x66513a,roughness:0.92,metalness:0,flatShading:true
+  });
+  const upperMaterial=new THREE.MeshStandardMaterial({
+    color:0x38291f,roughness:0.94,metalness:0,flatShading:true
+  });
+  const toeMaterial=new THREE.MeshStandardMaterial({
+    color:0x493629,roughness:0.9,metalness:0,flatShading:true
+  });
+  for(const key of ['leftFoot','rightFoot']){
+    const foot=remote.bones[key];
+    if(!foot)continue;
+    const boot=new THREE.Group();
+    boot.name='RED MESA low-poly work boot '+key;
+    // Mixamo feet point along their local +Z axis. The boot is centered just
+    // below the ankle and extends forward over the existing small foot mesh.
+    boot.position.set(0,-shoeHeight*0.30,shoeLength*0.12);
+    const sole=new THREE.Mesh(
+      new THREE.BoxGeometry(shoeWidth*1.08,shoeHeight*0.20,shoeLength*1.04),
+      soleMaterial
+    );
+    sole.position.set(0,-shoeHeight*0.28,shoeLength*0.42);
+    const welt=new THREE.Mesh(
+      new THREE.BoxGeometry(shoeWidth*1.10,shoeHeight*0.09,shoeLength*1.00),
+      weltMaterial
+    );
+    welt.position.set(0,-shoeHeight*0.13,shoeLength*0.42);
+    const upper=new THREE.Mesh(
+      new THREE.SphereGeometry(1,10,6),
+      upperMaterial
+    );
+    upper.scale.set(shoeWidth*0.51,shoeHeight*0.43,shoeLength*0.57);
+    upper.position.set(0,-shoeHeight*0.015,shoeLength*0.43);
+    const toe=new THREE.Mesh(
+      new THREE.SphereGeometry(1,10,6),
+      toeMaterial
+    );
+    toe.scale.set(shoeWidth*0.47,shoeHeight*0.35,shoeLength*0.29);
+    toe.position.set(0,-shoeHeight*0.045,shoeLength*0.73);
+    for(const part of [sole,welt,upper,toe]){
+      part.castShadow=true;
+      part.receiveShadow=true;
+      boot.add(part);
+    }
+    foot.add(boot);
+    remote.footwear.push(boot);
   }
 }
 function buildRemoteAvatar(remote,state){
@@ -5650,6 +5724,7 @@ function buildRemoteAvatar(remote,state){
       rightForeArm:findBone(['rightforearm','lowerarmr','rightlowerarm','forearmr','armlowerr','lowerarmright']),
       rightHand:findBone(['righthand','handr','handright','wristr'])
     };
+    createRemoteFootwear(remote);
     remote.restBones={};
     remote.restBonePositions={};
     for(const [key,bone] of Object.entries(remote.bones)){
