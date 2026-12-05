@@ -5324,28 +5324,36 @@ function buildRemoteAvatar(remote,state){
     avatar.traverse(node=>{if(node.isBone)boneMap.set(normalizeBone(node.name),node);});
     const findBone=aliases=>aliases.map(name=>boneMap.get(name)).find(Boolean)||null;
     remote.bones={
-      hips:findBone(['hips','pelvis']),
-      spine:findBone(['spine','spine0']),
-      spine1:findBone(['spine1','spine01','chest']),
-      spine2:findBone(['spine2','spine02','upperchest']),
-      leftUpLeg:findBone(['leftupleg','uplegl','leftthigh','thighl']),
-      rightUpLeg:findBone(['rightupleg','uplegr','rightthigh','thighr']),
-      leftLeg:findBone(['leftleg','lowerlegl','leftshin','shinl']),
-      rightLeg:findBone(['rightleg','lowerlegr','rightshin','shinr']),
-      leftFoot:findBone(['leftfoot','footl','footleft']),
-      rightFoot:findBone(['rightfoot','footr','footright']),
-      leftShoulder:findBone(['leftshoulder','shoulderl','leftclavicle','claviclel']),
-      leftArm:findBone(['leftarm','upperarml','leftupperarm','armupperl']),
-      leftForeArm:findBone(['leftforearm','lowerarml','leftlowerarm','forearml']),
+      hips:findBone(['hips','pelvis','bip001pelvis','root']),
+      spine:findBone(['spine','spine0','spinebase']),
+      spine1:findBone(['spine1','spine01','chest','spinemid']),
+      spine2:findBone(['spine2','spine02','upperchest','spineupper']),
+      leftUpLeg:findBone(['leftupleg','uplegl','leftthigh','thighl','thighleft','upperlegl','leftupperleg','legupperl']),
+      rightUpLeg:findBone(['rightupleg','uplegr','rightthigh','thighr','thighright','upperlegr','rightupperleg','legupperr']),
+      leftLeg:findBone(['leftleg','lowerlegl','leftshin','shinl','calfl','calfleft','leglowerl']),
+      rightLeg:findBone(['rightleg','lowerlegr','rightshin','shinr','calfr','calfright','leglowerr']),
+      leftFoot:findBone(['leftfoot','footl','footleft','anklel']),
+      rightFoot:findBone(['rightfoot','footr','footright','ankler']),
+      leftShoulder:findBone(['leftshoulder','shoulderl','shoulderleft','leftclavicle','claviclel']),
+      leftArm:findBone(['leftarm','upperarml','leftupperarm','armupperl','upperarmleft']),
+      leftForeArm:findBone(['leftforearm','lowerarml','leftlowerarm','forearml','armlowerl','lowerarmleft']),
       leftHand:findBone(['lefthand','handl','handleft','wristl']),
-      rightShoulder:findBone(['rightshoulder','shoulderr','rightclavicle','clavicler']),
-      rightArm:findBone(['rightarm','upperarmr','rightupperarm','armupperr']),
-      rightForeArm:findBone(['rightforearm','lowerarmr','rightlowerarm','forearmr']),
+      rightShoulder:findBone(['rightshoulder','shoulderr','shoulderright','rightclavicle','clavicler']),
+      rightArm:findBone(['rightarm','upperarmr','rightupperarm','armupperr','upperarmright']),
+      rightForeArm:findBone(['rightforearm','lowerarmr','rightlowerarm','forearmr','armlowerr','lowerarmright']),
       rightHand:findBone(['righthand','handr','handright','wristr'])
     };
     remote.restBones={};
-    for(const [key,bone] of Object.entries(remote.bones))
-      if(bone)remote.restBones[key]=bone.quaternion.clone();
+    remote.restBonePositions={};
+    for(const [key,bone] of Object.entries(remote.bones)){
+      if(!bone)continue;
+      remote.restBones[key]=bone.quaternion.clone();
+      remote.restBonePositions[key]=bone.position.clone();
+    }
+    const missingSeatedBones=['hips','leftUpLeg','rightUpLeg','leftLeg','rightLeg']
+      .filter(key=>!remote.bones[key]);
+    if(missingSeatedBones.length)
+      console.warn('Uzak karakter oturma iskeletinde eksik kemikler:',characterId,missingSeatedBones);
     remote.characterId=characterId;
     remote.outfitColor=outfitColor;
     syncRemoteHeldItems(remote);
@@ -5505,18 +5513,22 @@ function applyRemotePlayerPose(remote){
     bone.quaternion.multiply(offset).normalize();
   };
   if(seated>0.001){
-    overlay('hips',0.05,0,0,seated);
-    overlay('spine',-0.08,0,0,seated);
-    overlay('leftUpLeg',-0.72,0,0,seated);
-    overlay('rightUpLeg',-0.72,0,0,seated);
-    overlay('leftLeg',0.94,0,0,seated);
-    overlay('rightLeg',0.94,0,0,seated);
-    overlay('leftFoot',-0.14,0,0,seated);
-    overlay('rightFoot',-0.14,0,0,seated);
-    overlay('leftArm',0,-0.10,0.08,seated);
-    overlay('rightArm',0,0.10,-0.08,seated);
-    overlay('leftForeArm',0,-0.18,0,seated);
-    overlay('rightForeArm',0,0.18,0,seated);
+    // Stronger seated posture: rotate the thighs forward at the hips and fold
+    // the lower legs down at the knees. Keep the spine mostly upright, with a
+    // slight lean toward the supplier monitor.
+    overlay('hips',0.08,0,0,seated);
+    overlay('spine',-0.06,0,0,seated);
+    overlay('spine1',-0.035,0,0,seated);
+    overlay('leftUpLeg',-1.12,0,0,seated);
+    overlay('rightUpLeg',-1.12,0,0,seated);
+    overlay('leftLeg',1.48,0,0,seated);
+    overlay('rightLeg',1.48,0,0,seated);
+    overlay('leftFoot',-0.28,0,0,seated);
+    overlay('rightFoot',-0.28,0,0,seated);
+    overlay('leftArm',0,-0.16,0.10,seated);
+    overlay('rightArm',0,0.16,-0.10,seated);
+    overlay('leftForeArm',0,-0.28,0,seated);
+    overlay('rightForeArm',0,0.28,0,seated);
   }
   if(activity==='pos-terminal'){
     overlay('spine',0.08,0,0,0.45);
@@ -5606,7 +5618,7 @@ function createRemotePlayer(state) {
     actions:{},currentAction:null,currentActions:[],compositeActions:{},fallbackVisual:null,characterId:null,outfitColor:null,sprinting:false,
     animation:'idle',activity:'standing',seated:false,seatBlend:0,seatPosition:null,seatYaw:null,
     proceduralFallback:false,animationClock:0,walkClip:null,carryClip:null,
-    bones:null,restBones:null,hasProceduralPose:false,carryCrateVisual:null,heldProduct:null,
+    bones:null,restBones:null,restBonePositions:null,hasProceduralPose:false,carryCrateVisual:null,heldProduct:null,
     flashlightVisual:null,scannerVisual:null,carryingCrate:false,carryingProduct:false,carriedProductKind:null,
     action:null,actionToken:0,actionPacket:null,actionProgress:0,
     target:new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0),
@@ -5990,11 +6002,29 @@ function smoothRemotePlayers(delta) {
       }
       for(const [key,bone] of Object.entries(remote.bones||{})){
         const rest=remote.restBones?.[key];
-        if(bone && rest)bone.quaternion.copy(rest);
+        const restPosition=remote.restBonePositions?.[key];
+        if(rest)bone.quaternion.copy(rest);
+        if(restPosition)bone.position.copy(restPosition);
       }
+      // Lower the pelvis slightly so the hips sit on the chair cushion rather
+      // than leaving the avatar's legs hanging from a standing-height pose.
+      const hips=remote.bones?.hips;
+      const hipsRest=remote.restBonePositions?.hips;
+      if(hips && hipsRest)hips.position.y=hipsRest.y-0.08;
       // Preserve the avatar model's fixed forward-axis correction.
       if(remote.avatar)remote.avatar.rotation.y=Math.PI;
     }else{
+      if(remote.activeAnimationName==='seated-static'){
+        // Restore the skeleton's bind-pose transforms before resuming its
+        // normal locomotion animation after standing up.
+        for(const [key,bone] of Object.entries(remote.bones||{})){
+          const rest=remote.restBones?.[key];
+          const restPosition=remote.restBonePositions?.[key];
+          if(rest)bone.quaternion.copy(rest);
+          if(restPosition)bone.position.copy(restPosition);
+        }
+        remote.activeAnimationName=null;
+      }
       if(remote.activeAnimationName!==desiredAnimation){
         setRemotePlayerAnimation(remote,desiredAnimation);
         remote.activeAnimationName=desiredAnimation;
