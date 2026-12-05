@@ -1,5 +1,11 @@
 export const SHIFT_SAVE_KEY='red-mesa.shift-save.v1';
 export const SHIFT_SAVE_VERSION=1;
+// Legacy v1 saves do not declare a mode. They remain readable and can be
+// opened explicitly as a room, without restoring a dead connection.
+export function shiftResumeMode(save,choice='saved'){
+  if(choice==='host'||choice==='solo')return choice;
+  return save?.mode==='host'?'host':'solo';
+}
 const MAX_SAVE_CHARS=120000;
 const PRODUCT_KINDS=new Set(['product-box','product-bag','product-bottle']);
 function object(value){return value!==null&&typeof value==='object'&&!Array.isArray(value);}
@@ -54,8 +60,10 @@ export function cleanShiftSave(raw){
       return {id:id(crate.id),kind:product(crate.kind),position:coords(crate.position),
         yaw:number(crate.yaw,-1e6,1e6),items:array(crate.items,6,product)};
     }),crate=>crate.id);
+    if(raw.mode!==undefined&&raw.mode!=='host'&&raw.mode!=='solo')return null;
     return {
       version:SHIFT_SAVE_VERSION,savedAt:number(raw.savedAt,0,9e15,true),
+      ...(raw.mode===undefined?{}:{mode:raw.mode}),
       player:{position:coords(p.position),yaw:number(p.yaw,-1e6,1e6),pitch:number(p.pitch,-Math.PI,Math.PI),
         character:id(p.character),color:p.color.toLowerCase()},
       world:{

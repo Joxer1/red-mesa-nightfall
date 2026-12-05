@@ -269,7 +269,7 @@
   <button id="open-friends" type="button" aria-haspopup="dialog">ARKADAŞLAR</button>
   <div id="room-status">Arkadaşlarınla oynamak için oda oluştur veya bir oda koduna katıl.</div>
   <details id="shift-save-menu"><summary>VARDİYA KAYDI</summary>
-    <div class="save-actions"><button id="shift-save-resume" type="button" disabled>KAYITTAN DEVAM</button><button id="shift-save-host" type="button" disabled>KAYITLA ODA OLUŞTUR</button><button id="shift-save-now" type="button" disabled>KAYDET</button></div>
+    <div class="save-actions"><button id="shift-save-resume" type="button" disabled>KAYITTAN DEVAM</button><button id="shift-save-host" type="button" disabled>ARKADAŞLARLA DEVAM</button><button id="shift-save-now" type="button" disabled>KAYDET</button></div>
     <p id="shift-save-status" role="status">Kayıtlar bu tarayıcıda saklanır.</p>
   </details>
   <a href="./assets/police-open/CREDITS.txt" target="_blank" rel="noopener" style="font-size:10px;color:#bca98b">Polis sahnesi model kredileri</a>
@@ -331,7 +331,7 @@ import {createFirstPersonHand} from './first-person-hand.mjs?v=1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH,normalizeShelfLayout,shelfLayoutAction} from './shop-shelves.mjs?v=1';
 import {GUARD_DOG_COST,GUARD_DOG_REACH,createGuardDogState,buyGuardDog,commandGuardDog,releaseGuardDogFollower,stepGuardDog,snapshotGuardDog,createGuardDogVisual} from './guard-dog.mjs?v=1';
-import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker} from './shift-save.mjs?v=guard-dog1';
+import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker,shiftResumeMode} from './shift-save.mjs?v=saved-room1';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 
@@ -9320,28 +9320,58 @@ function connectAsGuest(peer,code) {
   });
   connection.on('error',error=>setOnlineStatus('Bağlantı hatası: '+(error.type||error.message||'bilinmeyen hata')));
 }
-function createOnlineRoom() {
+function openSavedRoom(){
+  if(typeof window.Peer!=='function'){
+    shiftSaveMessage='Oda bağlantısı henüz yüklenmedi. Kayıt korunuyor; sayfayı yenileyip tekrar dene.';
+    updateShiftSaveMenu();return;
+  }
+  createOnlineRoom({fromSave:true});
+}
+function createOnlineRoom({fromSave=false}={}) {
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
   if(online.peer)leaveOnline(false);else {releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
   online.playerName=getPlayerName(); online.roomCode=makeRoomCode(); online.isHost=true; online.ready=false;
-  roomCodeDisplay.textContent=online.roomCode; netHud.style.display='block';
-  setOnlineStatus('Oda oluşturuluyor...');
+  roomCodeDisplay.textContent=fromSave?'------':online.roomCode; netHud.style.display='block';
+  if(fromSave){
+    savedRoomConnecting=true;setNetHudCollapsed(false,false);
+    shiftSaveMessage='Kayıt açık. Yeni oda hazırlanıyor…';updateShiftSaveMenu();
+  }
+  setOnlineStatus(fromSave?'Kayıt açıldı. Yeni oda hazırlanıyor…':'Oda oluşturuluyor...');
   startGame('host');
   const peer=new window.Peer('rm-'+online.roomCode.toLowerCase(),{debug:1});
   online.peer=peer;
+  const showRestoreFailure=()=>{
+    if(!fromSave||online.peer!==peer||!savedRoomConnecting)return;
+    clearTimeout(savedRoomTimer);savedRoomConnecting=false;online.ready=false;
+    shiftSaveMessage='Oda açılamadı. Vardiya ve kayıt korunuyor. Arkadaşlarla devam düğmesiyle yeniden dene.';
+    updateShiftSaveMenu();setOnlineStatus(shiftSaveMessage);
+  };
+  if(fromSave)savedRoomTimer=setTimeout(showRestoreFailure,15000);
   peer.on('open',()=>{
+    if(online.peer!==peer)return;
     online.ready=true;
-    setOnlineStatus('Oda hazır. Kodu arkadaşlarına gönder.');
+    roomCodeDisplay.textContent=online.roomCode;
     updateRemoteCount();
+    if(fromSave){
+      clearTimeout(savedRoomTimer);savedRoomConnecting=false;
+      shiftSaveMessage='Kayıttan oda açıldı. Yeni kod: '+online.roomCode;
+      updateShiftSaveMenu();
+    }
+    setOnlineStatus(fromSave?'Kayıttan oda hazır. Yeni kodu arkadaşlarına gönder.':'Oda hazır. Kodu arkadaşlarına gönder.');
   });
   peer.on('connection',connection=>attachHostConnection(connection));
   peer.on('error',error=>{
+    if(online.peer!==peer)return;
     console.error('PeerJS oda hatası:',error);
+    if(fromSave&&savedRoomConnecting){showRestoreFailure();return;}
     if(error.type==='unavailable-id') setOnlineStatus('Oda kodu çakıştı. Tekrar ODA OLUŞTUR düğmesine bas.');
     else setOnlineStatus('Oda bağlantı hatası: '+(error.type||error.message||'bilinmeyen hata'));
   });
   peer.on('disconnected',()=>setOnlineStatus('Sinyal sunucusuyla bağlantı koptu. Mevcut oyuncular kalabilir.'));
-  peer.on('close',()=>setOnlineStatus('Oda kapandı.'));
+  peer.on('close',()=>{
+    if(online.peer!==peer)return;
+    if(fromSave&&savedRoomConnecting)showRestoreFailure();else setOnlineStatus('Oda kapandı.');
+  });
 }
 function joinOnlineRoom() {
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
@@ -9362,6 +9392,7 @@ function joinOnlineRoom() {
   peer.on('close',()=>setOnlineStatus('Bağlantı kapandı.'));
 }
 function leaveOnline(unlock=true) {
+  clearTimeout(savedRoomTimer);savedRoomConnecting=false;
   forecourt?.releaseCustomerPump(pumpActor());
   pendingTruckCargo=null;
   if(online.peer&&!online.isHost)syncGuardDog(null);
@@ -9625,7 +9656,7 @@ if(storedFriendProfile?.keys)void bootFriends();
 document.getElementById('create-room').addEventListener('click',createOnlineRoom);
 document.getElementById('join-room').addEventListener('click',joinOnlineRoom);
 document.getElementById('copy-room-code').addEventListener('click',async()=>{
-  if(!online.roomCode)return;
+  if(!online.roomCode||!online.ready)return;
   try{await navigator.clipboard.writeText(online.roomCode);netHudLine.textContent='Oda kodu kopyalandı · '+online.roomCode;}
   catch{netHudLine.textContent='Oda kodun: '+online.roomCode;}
 });
@@ -9994,7 +10025,8 @@ const shiftSaveStorage={
   setItem:(key,value)=>window.localStorage.setItem(key,value)
 };
 let currentShiftSlot=readShiftSave(shiftSaveStorage);
-let shiftSaveRole=null,shiftSaveExpected=null,shiftSaveAllowed=false;
+let shiftSaveRole=null,shiftSaveExpected=null,shiftSaveAllowed=false,shiftLoadedFromSave=false;
+let savedRoomConnecting=false,savedRoomTimer=null;
 let shiftSaveFingerprint='',shiftNextSaveAt=0,shiftSaveMessage='',shiftSharedInventoryAt=-Infinity;
 let deferredShiftCharacter=null;
 const SHIFT_SAVE_MESSAGES={
@@ -10045,9 +10077,13 @@ function shiftSaveTimestamp(data){
 function updateShiftSaveMenu(){
   const blocker=shiftSaveRole?gameShiftSaveBlocker():'start';
   const canRestore=mapReady&&!shiftSaveRole&&currentShiftSlot.status==='ok';
-  shiftSaveResumeButton.disabled=!canRestore;
-  shiftSaveHostButton.disabled=!canRestore;
-  shiftSaveNowButton.disabled=!shiftSaveRole||shiftSaveRole==='guest'||Boolean(online.peer&&!online.isHost);
+  const canOpenLoadedRoom=mapReady&&shiftLoadedFromSave&&shiftSaveRole!=='guest'&&!online.ready&&!savedRoomConnecting;
+  shiftSaveResumeButton.disabled=!canRestore||savedRoomConnecting;
+  shiftSaveHostButton.disabled=(!canRestore&&!canOpenLoadedRoom)||savedRoomConnecting;
+  const hostRecord=canRestore&&currentShiftSlot.data?.mode==='host';
+  shiftSaveResumeButton.textContent=hostRecord?'KAYITTAN ODAYA DEVAM':'KAYITTAN DEVAM';
+  shiftSaveHostButton.textContent=hostRecord?'TEK BAŞINA DEVAM':'ARKADAŞLARLA DEVAM';
+  shiftSaveNowButton.disabled=savedRoomConnecting||!shiftSaveRole||shiftSaveRole==='guest'||Boolean(online.peer&&!online.isHost);
   let message=shiftSaveMessage;
   if(!message){
     const saved=currentShiftSlot.status==='ok'?'Son kayıt: '+shiftSaveTimestamp(currentShiftSlot.data)+'. ':
@@ -10056,7 +10092,9 @@ function updateShiftSaveMenu(){
     message=saved+(shiftSaveRole==='guest'?SHIFT_SAVE_MESSAGES.guest:
       shiftSaveRole?(blocker?SHIFT_SAVE_MESSAGES[blocker]:
         shiftSaveAllowed?'Güvenli aralarda otomatik kaydolur.':'Önceki kaydın korunuyor. Bu vardiyayı kaydetmek için Kaydet’e bas.'):
-        currentShiftSlot.status==='ok'?'Bu tarayıcıdan devam et veya kaydı yeni bir odada aç.':'Kayıtlar yalnız bu tarayıcıda saklanır.');
+        currentShiftSlot.status==='ok'?(currentShiftSlot.data?.mode==='host'?
+          'Bu vardiya çevrimiçi kaydedildi. Devam edince yeni oda kodu verilir.':
+          'Arkadaşlarınla oynamak için Arkadaşlarla devam düğmesini kullan. Yeni oda kodu verilir.'):'Kayıtlar yalnız bu tarayıcıda saklanır.');
   }
   shiftSaveStatus.textContent=message;
 }
@@ -10064,7 +10102,7 @@ function captureGameShiftSave(){
   const base=snapshotSharedWorldState(),car=base.redCar;
   const {x,y,z}=playerBody.position;
   return {
-    version:SHIFT_SAVE_VERSION,savedAt:Date.now(),
+    version:SHIFT_SAVE_VERSION,savedAt:Date.now(),mode:shiftSaveRole==='host'?'host':'solo',
     player:{position:{x,y,z},yaw:getViewYaw(),pitch:pitchPivot.rotation.x,
       character:deferredShiftCharacter||selectedCharacterId,color:selectedOutfitColor},
     world:{
@@ -10106,13 +10144,18 @@ function saveGameShift(manual=false){
   if(manual||shiftSaveMenu.open)updateShiftSaveMenu();
   return true;
 }
-function resumeGameShift(asHost=false){
-  if(!mapReady||shiftSaveRole)return;
+function resumeGameShift(choice='saved'){
+  if(!mapReady||savedRoomConnecting)return;
+  if(shiftSaveRole){
+    if(choice==='host'&&shiftLoadedFromSave&&shiftSaveRole!=='guest'&&!online.ready)openSavedRoom();
+    return;
+  }
+  const slot=readShiftSave(shiftSaveStorage),data=slot.data;
+  const asHost=shiftResumeMode(data,choice)==='host';
   if(asHost&&typeof window.Peer!=='function'){
     shiftSaveMessage='Çok oyunculu bağlantı yüklenmedi; kaydı tek oyunculu açabilirsin.';
     updateShiftSaveMenu();return;
   }
-  const slot=readShiftSave(shiftSaveStorage),data=slot.data;
   if(!data){
     currentShiftSlot=slot;shiftSaveMessage='Kayıt okunamadı. Yeni vardiya açabilirsin.';
     updateShiftSaveMenu();return;
@@ -10159,12 +10202,12 @@ function resumeGameShift(asHost=false){
   makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   updateStaffStockMonitor(true);
   currentShiftSlot=slot;shiftSaveExpected=slot.raw;shiftSaveAllowed=true;
-  shiftSaveRole=asHost?'host':'solo';
+  shiftSaveRole=asHost?'host':'solo';shiftLoadedFromSave=true;
   shiftSaveFingerprint=JSON.stringify({...captureGameShiftSave(),savedAt:0});
   shiftNextSaveAt=performance.now()+14000;
   shiftSaveMessage='';
-  if(asHost)createOnlineRoom();else startGame('solo');
-  interactionToastText='Kayıt yüklendi. Vardiyana devam et.';
+  if(asHost)openSavedRoom();else startGame('solo');
+  interactionToastText=asHost?'Kayıt yüklendi. Yeni oda hazırlanıyor.':'Kayıt yüklendi. Arkadaşlarla devam etmek için vardiya menüsünü aç.';
   interactionToastUntil=performance.now()+2500;
 }
 function tickGameShiftSave(now){
@@ -10174,7 +10217,7 @@ function tickGameShiftSave(now){
     document.getElementById('character-choice').value=selectedCharacterId;
     makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   }
-  if(!gameActive||!shiftSaveAllowed||now<shiftNextSaveAt)return;
+  if(!gameActive||savedRoomConnecting||!shiftSaveAllowed||now<shiftNextSaveAt)return;
   // Check once per second when busy so a short gap between customers counts.
   shiftNextSaveAt=now+1000;
   if(saveGameShift())shiftNextSaveAt=now+12000;
@@ -10183,8 +10226,9 @@ shiftSaveMenu.addEventListener('toggle',()=>{
   if(shiftSaveMenu.open){currentShiftSlot=readShiftSave(shiftSaveStorage);shiftSaveMessage='';updateShiftSaveMenu();}
 });
 shiftSaveNowButton.addEventListener('click',()=>saveGameShift(true));
-shiftSaveResumeButton.addEventListener('click',()=>resumeGameShift(false));
-shiftSaveHostButton.addEventListener('click',()=>resumeGameShift(true));
+shiftSaveResumeButton.addEventListener('click',()=>resumeGameShift());
+shiftSaveHostButton.addEventListener('click',()=>resumeGameShift(
+  !shiftSaveRole&&currentShiftSlot.data?.mode==='host'?'solo':'host'));
 window.addEventListener('storage',event=>{
   if(event.key===SHIFT_SAVE_KEY){
     currentShiftSlot=readShiftSave(shiftSaveStorage);

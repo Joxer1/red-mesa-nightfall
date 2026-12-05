@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,cleanShiftSave,readShiftSave,writeShiftSave,shiftSaveBlocker} from '../son-cikis/shift-save.mjs';
+import {shiftResumeMode,SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,cleanShiftSave,readShiftSave,writeShiftSave,shiftSaveBlocker} from '../son-cikis/shift-save.mjs';
 const state=()=>({
   version:SHIFT_SAVE_VERSION,savedAt:1700000000000,
   player:{position:{x:1,y:0,z:2},yaw:.5,pitch:-.2,character:'office-worker',color:'#012AbC'},
@@ -74,4 +74,17 @@ test('a bought guard dog survives reload and legacy saves without a dog stay rea
   assert.equal(readShiftSave(s).data.world.guardDog,true);
   saved.world.guardDog='true';
   assert.equal(cleanShiftSave(saved),null);
+});
+
+test('old saves still open, while new host saves remember the room mode without an obsolete code',()=>{
+  const legacy=state();
+  assert.equal(shiftResumeMode(cleanShiftSave(legacy)),'solo');
+  assert.equal(shiftResumeMode(cleanShiftSave(legacy),'host'),'host');
+  const room=state();room.mode='host';room.roomCode='ABC123';
+  const s=storage();assert.equal(writeShiftSave(s,room,null).status,'ok');
+  const reopened=readShiftSave(s).data;
+  assert.equal(shiftResumeMode(reopened),'host');
+  assert.equal(shiftResumeMode(reopened,'solo'),'solo');
+  assert.equal(Object.hasOwn(reopened,'roomCode'),false);
+  room.mode='guest';assert.equal(cleanShiftSave(room),null);
 });
