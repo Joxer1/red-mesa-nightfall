@@ -5299,7 +5299,10 @@ function buildRemoteAvatar(remote,state){
     avatar.userData.sourceClips={walk:remote.walkClip,carry:remote.carryClip};
     const sharedRigClips=activeCharacters?.get('yard-worker')?.animations||[];
     for(const name of ['idle','walk','run','wave','sit','sit-desk']){
-      const clip=clipByName(selectedClips,name);
+      // Sit Desk is built once on the shared yard-worker Mixamo rig and
+      // retargeted to every cast member, whose bone names are identical.
+      const sharedSitClip=name.startsWith('sit')?clipByName(sharedRigClips,name):null;
+      const clip=clipByName(selectedClips,name)||sharedSitClip;
       if(clip)remote.actions[name]=remote.mixer.clipAction(clip);
     }
     remote.sitAction=remote.actions['sit-desk']||remote.actions.sit||null;
@@ -5549,7 +5552,7 @@ function applyRemotePlayerPose(remote){
   if(!remote?.bones || !remote.avatar)return;
   const action=remote.action;
   const progress=remote.actionProgress||0;
-  const seated=THREE.MathUtils.clamp(remote.seatBlend||0,0,1);
+  const seated=remote.seated?THREE.MathUtils.clamp(remote.seatBlend||0,0,1):0;
   const activity=remote.activity||'standing';
   const carrying=Boolean(remote.carryingCrate);
   const holdingProduct=Boolean(remote.carryingProduct);
