@@ -490,6 +490,13 @@ let staffStockCratePosition=null;
 let staffStockDeliveryPending=false;
 let staffStockDeliveryAt=0;
 let staffStockPendingKinds=[];
+let staffDepotRoot=null;
+let staffGarageDoor=null;
+const staffDeliveryState={
+  phase:'idle',truck:null,truckCollider:null,courier:null,courierGltf:null,
+  parcel:null,path:[],pathIndex:0,total:0,delivered:0,dropProps:[],
+  timer:0,parkZ:0,exitZ:0,courierStart:null
+};
 let staffRoomWidth=0,staffRoomDepth=0,staffRoomHeight=0,staffRoomDoorRoomX=0;
 let staffMonitorZoomActive=false;
 let staffMonitorZoomReturn=null;
@@ -840,6 +847,8 @@ function hasActiveCheckoutOrder(){
 function currentInteractionPrompt() {
   if(performance.now()<interactionToastUntil)return interactionToastText;
   if(shiftState.panelMode)return '';
+  if(staffGarageDoor && distanceTo(staffGarageDoor.position)<3.8)
+    return staffGarageDoor.open?'[ E ] GARAJ KAPISINI KAPAT':'[ E ] DIŞ TESLİMAT GARAJINI AÇ';
   if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5)
     return staffRoomDoor.open?'[ E ] PERSONEL ODASI KAPISINI KAPAT':'[ E ] PERSONEL / KARGO ODASINI AÇ';
   if(staffMonitorZoomActive)return '[ ESC ] TEDARİK SİTESİNDEN ÇIK';
@@ -872,6 +881,7 @@ function currentInteractionPrompt() {
 function interactWithWorld() {
   if(!gameActive || shiftState.panelMode)return;
   if(staffMonitorZoomActive)return;
+  if(staffGarageDoor && distanceTo(staffGarageDoor.position)<3.8){toggleStaffGarageDoor();return;}
   if(staffRoomDoor && distanceTo(staffRoomDoor.position)<2.5){toggleStaffRoomDoor();return;}
   if(staffRoomMonitor && distanceTo(staffRoomMonitor.root.position)<3.4){enterStaffMonitorZoom();return;}
   if(shiftState.customer && shiftState.customer.state==='waiting' &&
@@ -1165,6 +1175,24 @@ function setStaffRoomDoorCollision(enabled){
     staffRoomDoor.collider=null;
   }
 }
+function setStaffGarageDoorCollision(enabled){
+  if(!staffGarageDoor)return;
+  if(enabled){
+    if(staffGarageDoor.collider)return;
+    const yaw=staffRoomRotation,c=Math.cos(yaw),s=Math.sin(yaw);
+    const halfX=staffGarageDoor.width*0.5,halfZ=0.14;
+    staffGarageDoor.collider={
+      x:staffGarageDoor.position.x,z:staffGarageDoor.position.z,
+      halfX:Math.abs(c)*halfX+Math.abs(s)*halfZ,
+      halfZ:Math.abs(s)*halfX+Math.abs(c)*halfZ
+    };
+    collisionBoxes.push(staffGarageDoor.collider);
+  }else if(staffGarageDoor.collider){
+    const i=collisionBoxes.indexOf(staffGarageDoor.collider);
+    if(i>=0)collisionBoxes.splice(i,1);
+    staffGarageDoor.collider=null;
+  }
+}
 function toggleStaffRoomDoor(){
   if(!staffRoomDoor)return;
   staffRoomDoor.open=!staffRoomDoor.open;
@@ -1178,6 +1206,32 @@ function updateStaffRoomDoor(delta){
   staffRoomDoor.progress+=(staffRoomDoor.target-staffRoomDoor.progress)*blend;
   if(Math.abs(staffRoomDoor.progress-staffRoomDoor.target)<0.002)staffRoomDoor.progress=staffRoomDoor.target;
   staffRoomDoor.leaf.rotation.y=staffRoomDoor.baseRotation+staffRoomDoor.progress*(staffRoomDoor.openAngle||1.658063);
+}
+function toggleStaffGarageDoor(){
+  if(!staffGarageDoor)return;
+  if(staffStockDeliveryPending){
+    interactionToastText='Kargo teslimatı sürerken garaj kapısı otomatik kontrol ediliyor.';
+    interactionToastUntil=performance.now()+1800;
+    return;
+  }
+  staffGarageDoor.open=!staffGarageDoor.open;
+  staffGarageDoor.target=staffGarageDoor.open?1:0;
+  if(staffGarageDoor.open)setStaffGarageDoorCollision(false);
+  playGameSound(staffGarageDoor.open?'slideStart':'doorClose');
+}
+function updateStaffGarageDoor(delta){
+  if(!staffGarageDoor)return;
+  const blend=1-Math.exp(-delta*4.8);
+  staffGarageDoor.progress+=(staffGarageDoor.target-staffGarageDoor.progress)*blend;
+  if(Math.abs(staffGarageDoor.progress-staffGarageDoor.target)<0.002)
+    staffGarageDoor.progress=staffGarageDoor.target;
+  for(const slat of staffGarageDoor.slats){
+    slat.mesh.position.y=THREE.MathUtils.lerp(slat.closedY,slat.openY,staffGarageDoor.progress);
+  }
+  if(staffGarageDoor.progress>0.12 && staffGarageDoor.collider)
+    setStaffGarageDoorCollision(false);
+  else if(staffGarageDoor.progress<0.12 && !staffGarageDoor.collider)
+    setStaffGarageDoorCollision(true);
 }
 function findPanelDoorLeaf(root){
   let leaf=null;
@@ -1219,23 +1273,22 @@ function createPanelDoor(models,door,worldDoor){
   };
 }
 function createStaffStockFloorZone(addBox,width,depth){
-  // A real square loading bay sized to hold three rows of cartons without
-  // touching the painted yellow perimeter.
-  const zoneSide=Math.min(3.45,width*0.58,depth*0.58);
-  const centerX=width*0.20;
+  // The bay is centered on the new garage opening, away from the workstation.
+  const zoneSide=Math.min(3.25,width*0.44,depth*0.44);
+  const centerX=0;
   const centerZ=depth*0.68;
   const line=0.075;
+  const markingY=0.039;
   const yellow=new THREE.MeshStandardMaterial({
     color:0xe0b82e,emissive:0x4a3509,emissiveIntensity:0.45,
     roughness:0.92,flatShading:true
   });
-  // Painted square floor perimeter: cartons are placed directly inside this bay.
-  addBox('Yellow delivery bay front marking',zoneSide,0.018,line,centerX,0.012,centerZ-zoneSide*0.5,yellow);
-  addBox('Yellow delivery bay rear marking',zoneSide,0.018,line,centerX,0.012,centerZ+zoneSide*0.5,yellow);
-  addBox('Yellow delivery bay left marking',line,0.018,zoneSide,centerX-zoneSide*0.5,0.012,centerZ,yellow);
-  addBox('Yellow delivery bay right marking',line,0.018,zoneSide,centerX+zoneSide*0.5,0.012,centerZ,yellow);
+  addBox('Yellow delivery bay front marking',zoneSide,0.018,line,centerX,markingY,centerZ-zoneSide*0.5,yellow);
+  addBox('Yellow delivery bay rear marking',zoneSide,0.018,line,centerX,markingY,centerZ+zoneSide*0.5,yellow);
+  addBox('Yellow delivery bay left marking',line,0.018,zoneSide,centerX-zoneSide*0.5,markingY,centerZ,yellow);
+  addBox('Yellow delivery bay right marking',line,0.018,zoneSide,centerX+zoneSide*0.5,markingY,centerZ,yellow);
   staffStockCratePosition=rotateLocalPoint(
-    staffRoomPosition,staffRoomRotation,new THREE.Vector3(centerX,0.018,centerZ)
+    staffRoomPosition,staffRoomRotation,new THREE.Vector3(centerX,0.034,centerZ)
   );
 }
 function createStaffRoom(models){
@@ -1264,10 +1317,11 @@ function createStaffRoom(models){
   worldDoor.y=staffRoomFloorY;
 
   const room=new THREE.Group();
-  room.name='RED MESA simple integrated rear stockroom';
+  room.name='RED MESA integrated rear stockroom and loading bay';
   room.position.copy(staffRoomPosition);
   room.rotation.y=staffRoomRotation;
   worldMapRoot.add(room);
+  staffDepotRoot=room;
 
   const exterior=new THREE.MeshStandardMaterial({
     color:0xefe4c8,roughness:0.94,metalness:0,side:THREE.DoubleSide,flatShading:true
@@ -1294,6 +1348,12 @@ function createStaffRoom(models){
   const wallMinX=door.wallMinX-roomCenterX;
   const wallMaxX=door.wallMaxX-roomCenterX;
   const wallThickness=0.28;
+  const garageWidth=Math.min(3.65,width-2.4);
+  const garageHeight=Math.min(3.10,height-0.55);
+  const garageHalf=garageWidth*0.5;
+  const rearZ=depth-wallThickness*0.5;
+  const rearLeftWidth=Math.max(0,garageHalf-wallMinX);
+  const rearRightWidth=Math.max(0,wallMaxX-garageHalf);
   const doorHalf=door.width*0.5+0.07;
   const openingX=staffRoomDoorRoomX;
   const openingLeft=openingX-doorHalf;
@@ -1301,8 +1361,8 @@ function createStaffRoom(models){
   const leftWidth=Math.max(0,openingLeft-wallMinX);
   const rightWidth=Math.max(0,wallMaxX-openingRight);
 
-  // Continuous floor begins exactly at the store's rear wall plane.
-  add('Depot concrete floor',width,0.16,depth,0,-0.08,depth*0.5,floorMat);
+  // Raise the concrete top slightly above the outdoor grass mesh to prevent z-fighting.
+  add('Depot concrete floor',width,0.14,depth,0,-0.045,depth*0.5,floorMat);
 
   // The original shop rear wall is replaced by two short wall sections and one header.
   // The single opening lines up with the built-in socket_back_door.
@@ -1313,27 +1373,37 @@ function createStaffRoom(models){
   add('Depot entrance wall header',door.width+0.14,height-door.height,wallThickness,
     openingX,(height+door.height)*0.5,0,exterior);
 
-  // Both side walls follow the real market side-wall positions; the back wall closes the room.
+  // Side walls match the shop. The outer rear wall has a vehicle-sized opening.
   add('Depot left side wall',door.roomLeftThickness,height,depth,
     door.roomLeftX,height*0.5,depth*0.5,exterior);
   add('Depot right side wall',door.roomRightThickness,height,depth,
     door.roomRightX,height*0.5,depth*0.5,exterior);
-  add('Depot back wall',width,height,wallThickness,
-    0,height*0.5,depth-wallThickness*0.5,exterior);
+  add('Depot back wall left of garage',rearLeftWidth,height,wallThickness,
+    (wallMinX-garageHalf)*0.5,height*0.5,rearZ,exterior);
+  add('Depot back wall right of garage',rearRightWidth,height,wallThickness,
+    (wallMaxX+garageHalf)*0.5,height*0.5,rearZ,exterior);
+  add('Depot garage opening header',garageWidth,height-garageHeight,wallThickness,
+    0,garageHeight+(height-garageHeight)*0.5,rearZ,exterior);
 
-  // Simple matching inner wall faces and dark lower trim.
+  // Interior finish also stops at the garage opening; no hidden wall blocks the passage.
   add('Depot left interior finish',0.035,height-0.12,depth-0.45,
     door.roomLeftX+door.roomLeftThickness*0.5-0.035,height*0.5,depth*0.5,interior);
   add('Depot right interior finish',0.035,height-0.12,depth-0.45,
     door.roomRightX-door.roomRightThickness*0.5+0.035,height*0.5,depth*0.5,interior);
-  add('Depot back interior finish',width-0.55,height-0.12,0.035,
-    0,height*0.5,depth-0.45,interior);
+  add('Depot back interior finish left',Math.max(0.2,rearLeftWidth-0.30),height-0.12,0.035,
+    (wallMinX-garageHalf)*0.5,height*0.5,depth-0.45,interior);
+  add('Depot back interior finish right',Math.max(0.2,rearRightWidth-0.30),height-0.12,0.035,
+    (wallMaxX+garageHalf)*0.5,height*0.5,depth-0.45,interior);
+  add('Depot back interior finish header',garageWidth,height-garageHeight-0.12,0.035,
+    0,garageHeight+(height-garageHeight-0.12)*0.5,depth-0.45,interior);
   add('Depot side base left',door.roomLeftThickness,0.20,depth,
     door.roomLeftX,0.10,depth*0.5,dark);
   add('Depot side base right',door.roomRightThickness,0.20,depth,
     door.roomRightX,0.10,depth*0.5,dark);
-  add('Depot back base',width,0.20,wallThickness,
-    0,0.10,depth-wallThickness*0.5,dark);
+  add('Depot back base left',rearLeftWidth,0.20,wallThickness,
+    (wallMinX-garageHalf)*0.5,0.10,rearZ,dark);
+  add('Depot back base right',rearRightWidth,0.20,wallThickness,
+    (wallMaxX+garageHalf)*0.5,0.10,rearZ,dark);
 
   // The roof matches the actual shop roof's width and upper height; red fascia ties both together.
   const roofTop=door.roofTop;
@@ -1382,7 +1452,68 @@ function createStaffRoom(models){
   }
   setStaffRoomDoorCollision(true);
 
-  // Open floor only: yellow square delivery marking, no shelving and no oversized pallet.
+  // Exterior loading apron and a marked parking pocket for the delivery pickup.
+  const apronMat=new THREE.MeshStandardMaterial({color:0x555b59,roughness:0.98,flatShading:true});
+  const parkingLineMat=new THREE.MeshStandardMaterial({color:0xdab83b,roughness:0.92,emissive:0x302408,flatShading:true});
+  add('Delivery truck parking apron',5.35,0.07,10.1,0,-0.015,depth+5.8,apronMat);
+  add('Delivery parking left line',0.09,0.025,9.4,-2.52,0.033,depth+5.8,parkingLineMat);
+  add('Delivery parking right line',0.09,0.025,9.4,2.52,0.033,depth+5.8,parkingLineMat);
+  add('Delivery parking stop line',5.0,0.025,0.10,0,0.033,depth+1.22,parkingLineMat);
+  const parkingLabelCanvas=document.createElement('canvas');
+  parkingLabelCanvas.width=512;parkingLabelCanvas.height=128;
+  const parkingLabelCtx=parkingLabelCanvas.getContext('2d');
+  if(parkingLabelCtx){
+    parkingLabelCtx.fillStyle='#353a36';parkingLabelCtx.fillRect(0,0,512,128);
+    parkingLabelCtx.strokeStyle='#e3c35a';parkingLabelCtx.lineWidth=8;parkingLabelCtx.strokeRect(8,8,496,112);
+    parkingLabelCtx.fillStyle='#f4e5b1';parkingLabelCtx.font='bold 64px monospace';
+    parkingLabelCtx.textAlign='center';parkingLabelCtx.textBaseline='middle';
+    parkingLabelCtx.fillText('KARGO',256,65);
+    const parkingTexture=new THREE.CanvasTexture(parkingLabelCanvas);
+    parkingTexture.colorSpace=THREE.SRGBColorSpace;
+    const parkingLabel=new THREE.Mesh(
+      new THREE.PlaneGeometry(2.45,0.62),
+      new THREE.MeshBasicMaterial({map:parkingTexture,transparent:true,side:THREE.DoubleSide,toneMapped:false})
+    );
+    parkingLabel.name='Delivery parking KARGO ground marking';
+    parkingLabel.rotation.x=-Math.PI/2;
+    parkingLabel.position.set(0,0.037,depth+9.45);
+    room.add(parkingLabel);
+  }
+
+  // A single sectional shutter opens the rear wall for deliveries.
+  const garageFrame=new THREE.MeshStandardMaterial({color:0x394542,roughness:0.84,metalness:0.35,flatShading:true});
+  const garageSlatMaterial=new THREE.MeshStandardMaterial({color:0x69736f,roughness:0.72,metalness:0.28,flatShading:true});
+  const garageFrameZ=rearZ-0.075;
+  add('Garage shutter left guide',0.13,garageHeight+0.12,0.18,-garageHalf-0.08,(garageHeight+0.12)*0.5,garageFrameZ,garageFrame);
+  add('Garage shutter right guide',0.13,garageHeight+0.12,0.18,garageHalf+0.08,(garageHeight+0.12)*0.5,garageFrameZ,garageFrame);
+  add('Garage shutter head casing',garageWidth+0.32,0.22,0.24,0,garageHeight+0.16,garageFrameZ,garageFrame);
+  const garageRoot=new THREE.Group();
+  garageRoot.name='RED MESA animated sectional garage shutter';
+  garageRoot.position.set(0,0,garageFrameZ);
+  room.add(garageRoot);
+  const garageSlats=[];
+  const slatCount=18;
+  const slatHeight=(garageHeight/slatCount)*0.86;
+  for(let i=0;i<slatCount;i++){
+    const closedY=(i+0.5)*garageHeight/slatCount;
+    const openY=garageHeight+0.17+i*0.034;
+    const mesh=new THREE.Mesh(
+      new THREE.BoxGeometry(garageWidth-0.28,slatHeight,0.065),
+      garageSlatMaterial
+    );
+    mesh.name='Garage shutter horizontal panel '+(i+1);
+    mesh.position.set(0,closedY,0.015);
+    mesh.castShadow=true;mesh.receiveShadow=true;garageRoot.add(mesh);
+    garageSlats.push({mesh,closedY,openY});
+  }
+  staffGarageDoor={
+    root:garageRoot,slats:garageSlats,
+    position:rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,garageHeight*0.5,depth-wallThickness*0.5)),
+    width:garageWidth,height:garageHeight,open:false,progress:0,target:0,collider:null
+  };
+  setStaffGarageDoorCollision(true);
+
+  // Open floor only: yellow square delivery marking, no shelves or loose starter stock.
   createStaffStockFloorZone(add,width,depth);
 
   // Only hide the old rear wall after the replacement walls and door have been added.
@@ -1393,8 +1524,10 @@ function createStaffRoom(models){
     new THREE.Vector3(door.roomLeftThickness,height,depth));
   addRoomCollider(new THREE.Vector3(door.roomRightX,height*0.5,depth*0.5),
     new THREE.Vector3(door.roomRightThickness,height,depth));
-  addRoomCollider(new THREE.Vector3(0,height*0.5,depth-wallThickness*0.5),
-    new THREE.Vector3(width,height,wallThickness));
+  addRoomCollider(new THREE.Vector3((wallMinX-garageHalf)*0.5,height*0.5,rearZ),
+    new THREE.Vector3(rearLeftWidth,height,wallThickness));
+  addRoomCollider(new THREE.Vector3((wallMaxX+garageHalf)*0.5,height*0.5,rearZ),
+    new THREE.Vector3(rearRightWidth,height,wallThickness));
 
   staffRoomWidth=width;
   staffRoomDepth=depth;
@@ -1468,10 +1601,10 @@ function createStaffStockMonitor(){
     new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide,toneMapped:false})
   );
   screen.position.set(0,1.43,-0.056);root.add(screen);
-  // Put the desk beside the rear door, not on the opposite end of the warehouse.
-  const monitorX=THREE.MathUtils.clamp(staffRoomDoorRoomX+2.35,-staffRoomWidth*0.5+1.1,staffRoomWidth*0.5-1.1);
+  // Move the supplier desk to the opposite side wall, clear of both the door and the loading bay.
+  const monitorX=THREE.MathUtils.clamp(-staffRoomDoorRoomX-0.75,-staffRoomWidth*0.5+1.25,staffRoomWidth*0.5-1.25);
   const worldPosition=rotateLocalPoint(
-    staffRoomPosition,staffRoomRotation,new THREE.Vector3(monitorX,0,1.65)
+    staffRoomPosition,staffRoomRotation,new THREE.Vector3(monitorX,0,2.45)
   );
   root.position.copy(worldPosition);
   // Screen plane's +Z normal faces the store entrance through the integrated door.
@@ -1596,8 +1729,8 @@ function showStaffSupplyNotice(message){
   updateStaffStockMonitor(true);
 }
 function requestStaffStockDelivery(){
-  if(staffStockDeliveryPending){
-    showStaffSupplyNotice('Bekleyen teslimat zaten hazırlanıyor.');return;
+  if(staffStockDeliveryPending || staffDeliveryState.phase!=='idle'){
+    showStaffSupplyNotice('Önce mevcut kargo aracının teslimatı bitirmesini bekle.');return;
   }
   if(shiftState.boxCount>0 || shiftState.carryingCrate || shiftState.carryingBox){
     showStaffSupplyNotice('Önce elindeki mevcut kolileri bitir.');
@@ -1614,13 +1747,15 @@ function requestStaffStockDelivery(){
   }
   shiftState.cash-=totals.total;
   staffStockDeliveryPending=true;
-  staffStockDeliveryAt=performance.now()+7200;
+  staffStockDeliveryAt=performance.now()+3200;
   shiftState.nextShipmentAt=staffStockDeliveryAt;
-  staffStockPendingKinds=staffStockPendingKinds.slice();
+  staffDeliveryState.total=staffStockPendingKinds.length;
+  staffDeliveryState.delivered=0;
+  staffDeliveryState.dropProps=[];
   for(const key of Object.keys(staffSupplyCart))staffSupplyCart[key]=0;
   playGameSound('order');
   updateShiftHud();
-  showStaffSupplyNotice('Sipariş onaylandı. '+totals.cartons+' koli hazırlanıyor.');
+  showStaffSupplyNotice('Sipariş onaylandı. Kargo aracı depoya doğru yola çıktı.');
 }
 function touchStaffStockMonitor(hit){
   const monitor=staffRoomMonitor;if(!monitor || !hit?.uv)return false;
@@ -1721,6 +1856,274 @@ function createStockSupply(models){
     stockSupplyMeshes.push(crateRoot);
   }
 }
+
+function staffDepotPoint(localX,localY,localZ){
+  return rotateLocalPoint(
+    staffRoomPosition,staffRoomRotation,
+    new THREE.Vector3(localX,localY,localZ)
+  );
+}
+function createCourierParcel(){
+  const group=new THREE.Group();
+  group.name='Courier carried cardboard parcel';
+  const cardboard=new THREE.MeshStandardMaterial({color:0xa87342,roughness:1,flatShading:true});
+  const tape=new THREE.MeshStandardMaterial({color:0xd5ba83,roughness:0.95,flatShading:true});
+  const box=new THREE.Mesh(new THREE.BoxGeometry(0.52,0.43,0.48),cardboard);
+  box.position.y=0.215;box.castShadow=true;box.receiveShadow=true;group.add(box);
+  const tapeTop=new THREE.Mesh(new THREE.BoxGeometry(0.075,0.438,0.49),tape);
+  tapeTop.position.y=0.215;group.add(tapeTop);
+  const tapeSide=new THREE.Mesh(new THREE.BoxGeometry(0.525,0.438,0.075),tape);
+  tapeSide.position.y=0.215;group.add(tapeSide);
+  return group;
+}
+function setStaffCourierAnimation(name){
+  const controller=staffDeliveryState.courier?.userData?.animationController;
+  if(!controller)return;
+  const clip=chooseClip(controller.animations,name);
+  if(!clip)return;
+  let action=controller.actions.get(clip.name);
+  if(!action){
+    action=controller.mixer.clipAction(clip);
+    controller.actions.set(clip.name,action);
+  }
+  if(controller.current===action)return;
+  action.reset();action.fadeIn(0.16);action.play();
+  if(controller.current)controller.current.fadeOut(0.16);
+  controller.current=action;
+}
+function updateStaffDeliveryTruckCollider(){
+  const truck=staffDeliveryState.truck;
+  if(!truck || !staffDeliveryState.truckCollider)return;
+  const center=truck.getWorldPosition(new THREE.Vector3());
+  const yaw=staffRoomRotation+truck.rotation.y;
+  const size=window.__polyManifest?.parts?.['pickup-truck']?.size_m||{x:2.24,z:5.804};
+  const c=Math.cos(yaw),s=Math.sin(yaw);
+  staffDeliveryState.truckCollider.x=center.x;
+  staffDeliveryState.truckCollider.z=center.z;
+  staffDeliveryState.truckCollider.halfX=(Math.abs(c)*size.x+Math.abs(s)*size.z)*0.5;
+  staffDeliveryState.truckCollider.halfZ=(Math.abs(s)*size.x+Math.abs(c)*size.z)*0.5;
+}
+function clearStaffCourier(){
+  const courier=staffDeliveryState.courier;
+  if(!courier)return;
+  const controller=courier.userData?.animationController;
+  if(controller){
+    controller.mixer.stopAllAction();
+    const index=animatedMixers.indexOf(controller);
+    if(index>=0)animatedMixers.splice(index,1);
+    controller.mixer.uncacheRoot(courier);
+  }
+  worldMapRoot.remove(courier);
+  staffDeliveryState.courier=null;
+  staffDeliveryState.courierGltf=null;
+  staffDeliveryState.parcel=null;
+}
+function finalizeStaffStockProducts(){
+  for(const parcel of staffDeliveryState.dropProps){
+    parcel.parent?.remove(parcel);
+    parcel.traverse(node=>{
+      if(node.isMesh){
+        node.geometry?.dispose();
+        const materials=Array.isArray(node.material)?node.material:[node.material];
+        materials.forEach(material=>material?.dispose());
+      }
+    });
+  }
+  staffDeliveryState.dropProps=[];
+  shiftState.stockCartonKinds=staffStockPendingKinds.slice();
+  shiftState.boxCount=shiftState.stockCartonKinds.length;
+  staffStockPendingKinds=[];
+  staffStockDeliveryPending=false;
+  staffStockDeliveryAt=0;
+  createStockSupply(activeModels);
+  updateStaffStockMonitor(true);
+  updateShiftHud();
+  playGameSound('delivery');
+  showStaffSupplyNotice('TESLİMAT TAMAMLANDI · KOLİLER SARI ALANA BIRAKILDI');
+  interactionToastText='Kargo teslim edildi. '+shiftState.boxCount+' koli sarı teslimat alanında.';
+  interactionToastUntil=performance.now()+3200;
+}
+function beginStaffCourierTrip(){
+  const start=staffDepotPoint(0.72,0.025,staffRoomDepth+2.22);
+  staffDeliveryState.courierStart=start.clone();
+  if(!staffDeliveryState.courier){
+    const gltf=activeCharacters?.get('trucker');
+    if(!gltf){
+      finalizeStaffStockProducts();
+      staffDeliveryState.phase='truck_departing';
+      staffDeliveryState.timer=0;
+      staffGarageDoor.open=false;staffGarageDoor.target=0;
+      setStaffGarageDoorCollision(true);
+      return;
+    }
+    staffDeliveryState.courierGltf=gltf;
+    const courier=addCharacterInstance(gltf,{
+      position:[start.x,start.y,start.z],rotY:0
+    },'idle','trucker');
+    courier.name='RED MESA delivery courier';
+    if(courier.userData.collider){
+      const index=collisionBoxes.indexOf(courier.userData.collider);
+      if(index>=0)collisionBoxes.splice(index,1);
+      courier.userData.collider=null;
+    }
+    staffDeliveryState.courier=courier;
+  }
+  const offsets=[
+    [-0.82,-0.82],[0,-0.82],[0.82,-0.82],
+    [-0.82,0],[0.82,0],[-0.82,0.82],[0,0.82],[0.82,0.82]
+  ];
+  const offset=offsets[staffDeliveryState.delivered%offsets.length];
+  const dropX=offset[0];
+  const dropZ=staffRoomDepth*0.68+offset[1];
+  const parcel=createCourierParcel();
+  parcel.position.set(0,1.02,0.37);
+  staffDeliveryState.courier.add(parcel);
+  staffDeliveryState.parcel=parcel;
+  staffDeliveryState.dropPoint=staffDepotPoint(dropX,0.025,dropZ);
+  staffDeliveryState.path=[
+    staffDepotPoint(0.72,0.025,staffRoomDepth-0.42),
+    staffDeliveryState.dropPoint.clone()
+  ];
+  staffDeliveryState.pathIndex=0;
+  staffDeliveryState.phase='courier_to_bay';
+  staffDeliveryState.timer=0;
+  setStaffCourierAnimation('walk');
+  showStaffSupplyNotice('KARGOCU KOLİ '+(staffDeliveryState.delivered+1)+' / '+staffDeliveryState.total+' TAŞIYOR');
+}
+function beginStaffCourierReturn(){
+  staffDeliveryState.path=[staffDeliveryState.courierStart.clone()];
+  staffDeliveryState.pathIndex=0;
+  staffDeliveryState.phase='courier_returning';
+  setStaffCourierAnimation('walk');
+}
+function startStaffStockDelivery(models){
+  const truckSource=models?.get('pickup-truck');
+  if(!staffDepotRoot || !staffGarageDoor || !truckSource?.scene){
+    finalizeStaffStockProducts();
+    staffDeliveryState.phase='idle';
+    return;
+  }
+  const truck=truckSource.scene.clone(true);
+  truck.name='RED MESA supplier pickup truck';
+  truck.position.set(0,0.035,staffRoomDepth+24);
+  truck.rotation.set(0,0,0);
+  truck.traverse(node=>{
+    if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
+  });
+  staffDepotRoot.add(truck);
+  staffDepotRoot.updateMatrixWorld(true);
+  staffDeliveryState.truck=truck;
+  staffDeliveryState.parkZ=staffRoomDepth+5.8;
+  staffDeliveryState.exitZ=staffRoomDepth+25.5;
+  staffDeliveryState.total=staffStockPendingKinds.length;
+  staffDeliveryState.delivered=0;
+  staffDeliveryState.timer=0;
+  staffDeliveryState.dropProps=[];
+  const center=truck.getWorldPosition(new THREE.Vector3());
+  const initialSize=window.__polyManifest?.parts?.['pickup-truck']?.size_m||{x:2.24,z:5.804};
+  const yaw=staffRoomRotation;
+  const c=Math.cos(yaw),s=Math.sin(yaw);
+  const collider={
+    x:center.x,z:center.z,
+    halfX:(Math.abs(c)*initialSize.x+Math.abs(s)*initialSize.z)*0.5,
+    halfZ:(Math.abs(s)*initialSize.x+Math.abs(c)*initialSize.z)*0.5
+  };
+  staffDeliveryState.truckCollider=collider;
+  collisionBoxes.push(collider);
+  staffDeliveryState.phase='truck_arriving';
+  showStaffSupplyNotice('KARGO ARACI YÜKLEME NOKTASINA GERİ GERİ YANAŞIYOR.');
+}
+function updateStaffDelivery(delta){
+  const state=staffDeliveryState;
+  if(state.phase==='idle')return;
+  if(state.phase==='truck_arriving'){
+    state.truck.position.z=Math.max(state.parkZ,state.truck.position.z-8.5*delta);
+    staffDepotRoot.updateMatrixWorld(true);
+    updateStaffDeliveryTruckCollider();
+    if(state.truck.position.z<=state.parkZ+0.001){
+      state.truck.position.z=state.parkZ;
+      state.truck.updateMatrixWorld(true);
+      state.timer=0;
+      staffGarageDoor.open=true;staffGarageDoor.target=1;
+      setStaffGarageDoorCollision(false);
+      state.phase='garage_opening';
+      playGameSound('slideStart');
+      showStaffSupplyNotice('ARAÇ PARK ETTİ · GARAJ KAPISI AÇILIYOR');
+    }
+    return;
+  }
+  if(state.phase==='garage_opening'){
+    state.timer+=delta;
+    if(state.timer>=1.15)beginStaffCourierTrip();
+    return;
+  }
+  if(state.phase==='courier_to_bay' || state.phase==='courier_returning'){
+    const target=state.path[state.pathIndex];
+    if(!target)return;
+    const courier=state.courier;
+    const dx=target.x-courier.position.x,dz=target.z-courier.position.z;
+    const distance=Math.hypot(dx,dz);
+    if(distance<0.16){
+      state.pathIndex++;
+      if(state.pathIndex>=state.path.length){
+        if(state.phase==='courier_to_bay'){
+          const parcel=state.parcel;
+          courier.remove(parcel);
+          worldMapRoot.add(parcel);
+          parcel.position.copy(worldMapRoot.worldToLocal(state.dropPoint.clone()));
+          parcel.rotation.y=courier.rotation.y;
+          state.dropProps.push(parcel);
+          state.parcel=null;
+          state.delivered++;
+          state.phase='courier_pause';
+          state.timer=0;
+          setStaffCourierAnimation('idle');
+          playGameSound('place');
+          showStaffSupplyNotice('KOLİ '+state.delivered+' / '+state.total+' SARI ALANA BIRAKILDI');
+        }else{
+          if(state.delivered<state.total)beginStaffCourierTrip();
+          else{
+            clearStaffCourier();
+            finalizeStaffStockProducts();
+            staffGarageDoor.open=false;staffGarageDoor.target=0;
+            setStaffGarageDoorCollision(true);
+            state.phase='truck_departing';
+            state.timer=0;
+          }
+        }
+      }
+    }else{
+      const step=Math.min(distance,1.9*delta);
+      courier.position.x+=dx/distance*step;
+      courier.position.z+=dz/distance*step;
+      courier.rotation.y=Math.atan2(dx,dz);
+    }
+    return;
+  }
+  if(state.phase==='courier_pause'){
+    state.timer+=delta;
+    if(state.timer>=0.45)beginStaffCourierReturn();
+    return;
+  }
+  if(state.phase==='truck_departing'){
+    if(!state.truck)return;
+    state.truck.position.z+=9.0*delta;
+    staffDepotRoot.updateMatrixWorld(true);
+    updateStaffDeliveryTruckCollider();
+    if(state.truck.position.z>=state.exitZ){
+      state.truck.parent?.remove(state.truck);
+      if(state.truckCollider){
+        const index=collisionBoxes.indexOf(state.truckCollider);
+        if(index>=0)collisionBoxes.splice(index,1);
+      }
+      state.truck=null;state.truckCollider=null;
+      state.phase='idle';
+      state.delivered=0;state.total=0;
+      showStaffSupplyNotice('KARGO ARACI AYRILDI.');
+    }
+  }
+}
+
 function nearestStockCrate(maxDistance=2.7){
   let nearest=null,best=maxDistance;
   const worldPosition=new THREE.Vector3();
@@ -3009,15 +3412,10 @@ function removeShiftCustomer(){
 function updateShiftSimulation(delta){
   const customer=shiftState.customer;
   if(staffStockDeliveryPending && staffStockDeliveryAt>0 && performance.now()>=staffStockDeliveryAt){
-    shiftState.stockCartonKinds=staffStockPendingKinds.slice();
-    shiftState.boxCount=shiftState.stockCartonKinds.length;
-    staffStockPendingKinds=[];shiftState.nextShipmentAt=0;staffStockDeliveryAt=0;staffStockDeliveryPending=false;
-    createStockSupply(activeModels);updateStaffStockMonitor(true);updateShiftHud();
-    playGameSound('delivery');
-    showStaffSupplyNotice('TESLİMAT GELDİ · '+shiftState.boxCount+' KOLİ PALETE BIRAKILDI');
-    interactionToastText='Odenmis kargo teslim edildi. '+shiftState.boxCount+' koli palete birakildi.';
-    interactionToastUntil=performance.now()+2800;
+    staffStockDeliveryAt=0;
+    startStaffStockDelivery(activeModels);
   }
+  updateStaffDelivery(delta);
   if(customer && (customer.state==='arriving'||customer.state==='leaving')){
     const target=customer.path[customer.pathIndex];
     if(target){
@@ -3626,6 +4024,7 @@ function animate() {
     prompt.style.display=interactionText?'block':'none';
     updateSlidingDoor(delta);
     updateStaffRoomDoor(delta);
+    updateStaffGarageDoor(delta);
     applyStoreDoorCollision();
   } else {
     updatePlayerRig(delta,false,false);
