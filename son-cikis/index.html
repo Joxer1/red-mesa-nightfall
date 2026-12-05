@@ -5915,6 +5915,7 @@ function tryHitCustomer(actor,now=performance.now()){
   customer.stunId=(customer.stunId||0)+1;
   customer.stunUntil=now+CUSTOMER_STUN_MS;
   customer.stunBegan=now;
+  recordAcceptedCustomerHit(actor,customer,now);
   return true;
 }
 function applyGuestPunch(peerId,payload,now=performance.now()){
@@ -5926,7 +5927,7 @@ function applyGuestPunch(peerId,payload,now=performance.now()){
      remote.actionPacket?.type!=='punch'||token<=(remote.lastPunchToken||0)||
      now<(remote.nextPunchAt||0))return false;
   remote.lastPunchToken=token;remote.nextPunchAt=now+PUNCH_INTERVAL*.85;
-  return tryHitCustomer({x:remote.target.x,z:remote.target.z,yaw:remote.targetYaw,headYaw:remote.targetHeadYaw},now);
+  return tryHitCustomer({id:peerId,x:remote.target.x,z:remote.target.z,yaw:remote.targetYaw,headYaw:remote.targetHeadYaw},now);
 }
 let customerStarGeometry=null,customerStarMaterial=null;
 function updateCustomerStunVisual(customer,now=performance.now()){
@@ -6278,6 +6279,216 @@ function applyOfficerComedy(officer,bones,phase,age,now){
   }
   updateOfficerCue(officer,beat.cue,now);
 }
+// Ordinary customers call the game's police after three accepted hits by
+// the same actor. Defensive hits against the thief never enter this ledger.
+const CUSTOMER_FINE=150, CUSTOMER_FINE_HITS=3;
+const customerCitationCounts=new Map(), customerCitationQueue=[];
+let marketCitation=null,citationRemote=null,citationRemoteAt=0,citationOfficer=null;
+let citationSerial=0,citationLastShown=0,citationPaper=null;
+function addCustomerCitationHit(counts,queue,active,actorId,name){
+  if(!actorId||active?.actorId===actorId||queue.some(v=>v.actorId===actorId))return {status:'pending'};
+  const count=(counts.get(actorId)||0)+1;
+  if(count<CUSTOMER_FINE_HITS){counts.set(actorId,count);return {status:'warn',count};}
+  counts.delete(actorId);
+  queue.push({actorId,name});return {status:'queue',count};
+}
+function debitCustomerCitation(citation,cash){
+  if(citation.issued)return {cash,charged:0};
+  const charged=Math.min(Math.max(0,cash),CUSTOMER_FINE);
+  citation.issued=true;
+  citation.paid=charged;
+  return {cash:cash-charged,charged};
+}
+function citationNotice(text,now=performance.now(),duration=2900){
+  interactionToastText=text;interactionToastUntil=now+duration;
+}
+function recordAcceptedCustomerHit(actor,customer,now){
+  const actorId=String(actor.id||online.peer?.id||'local');
+  const remote=online.remotePlayers.get(actorId);
+  const name=remote?.name||online.playerName||'Oyuncu';
+  const hit=addCustomerCitationHit(customerCitationCounts,customerCitationQueue,marketCitation,actorId,name);
+  const queued=hit.status==='queue';
+  if(queued){
+    customer.citationCallUntil=now+1750;
+    citationNotice('Müşteri polisi aradı!',now);
+  }
+  const text=queued?'Müşteri polisi aradı · 3/3 uyarı.':
+    hit.status==='warn'?'Müşteriye vurma · Uyarı '+hit.count+'/'+CUSTOMER_FINE_HITS:
+    'Polis işlemi sırada. Müşteriye vurma.';
+  if(remote){
+    sendConnection(online.connections.get(actorId),{type:'customer-citation-notice',text});
+  }else citationNotice(text,now);
+}
+function releaseCustomerCitationCall(customer){
+  const badge=customer?.citationCallBadge;
+  if(!badge)return;
+  badge.parent?.remove(badge);
+  badge.material.map?.dispose();badge.material.dispose();
+  customer.citationCallBadge=null;
+}
+function renderCustomerCitationCall(customer,now){
+  if(!(customer?.citationCallUntil>now)){releaseCustomerCitationCall(customer);return;}
+  if(customer.citationCallBadge)return;
+  const badge=makeNameSprite('POLİSİ ARIYOR');
+  badge.position.y=2.20;badge.scale.set(1.42,.34,1);
+  customer.instance.add(badge);customer.citationCallBadge=badge;
+}
+function clearCustomerCitation(){
+  if(citationOfficer)thiefRemoveNPC(citationOfficer);
+  citationOfficer=null;marketCitation=citationRemote=null;
+  if(citationPaper)citationPaper.visible=false;
+}
+function resetCustomerCitations(){
+  clearCustomerCitation();customerCitationCounts.clear();customerCitationQueue.length=0;
+  citationLastShown=0;
+}
+function citationPenaltyText(paid){
+  return paid===CUSTOMER_FINE?'POLİS CEZA KESTİ · '+formatCash(CUSTOMER_FINE)+' kasadan kesildi.':
+    'POLİS CEZA KESTİ · '+formatCash(CUSTOMER_FINE)+' / '+formatCash(paid)+' kasadan kesildi.';
+}
+function citationMeetingPosition(unit){
+  // Keep the handoff outside the supermarket and off the patrol's bumper.
+  const preferred=thiefWorld(-.32,6.18);
+  if(!isBlockedAt(preferred.x,preferred.z))return preferred;
+  for(const [x,z] of [[-.9,6.48],[.84,6.12],[-.42,7.28]]){
+    const pt=thiefWorld(x,z);
+    if(!isBlockedAt(pt.x,pt.z))return pt;
+  }
+  return unit.anchors.driverDoor.clone().add(new THREE.Vector3(-.7,0,0));
+}
+function tickCustomerCitation(delta,now){
+  let c=marketCitation;
+  if(!c){
+    if(!customerCitationQueue.length||marketThief||marketOfficer||marketPolice||!storePosition)return;
+    const next=customerCitationQueue.shift();
+    const unit=createPoliceDispatch(THREE,storePosition,storeRotation,now);
+    unit.step(0);
+    marketCitation={...next,id:++citationSerial,phase:'incoming',phaseAt:now,unit,issued:false,paid:0};
+    citationNotice('Polis, müşteri şikâyeti için geliyor.',now);
+    return;
+  }
+  const unit=c.unit,age=now-c.phaseAt,officer=citationOfficer;
+  const phase=mode=>{c.phase=mode;c.phaseAt=now;};
+  if(c.phase==='incoming'){
+    if(!unit.step(delta))return;
+    citationOfficer=thiefNPC('officer');
+    if(!citationOfficer){unit.set('departing',now);phase('departing');return;}
+    const next=citationOfficer;
+    next.instance.position.copy(unit.anchors.driverSeat);next.instance.position.y=-.48;
+    next.instance.visible=false;next.instance.rotation.y=unit.park.yaw-Math.PI/2;
+    thiefMode(next,'idle');thiefSetPhase(next,'exiting-car',now);
+    unit.set('officer-exit',now);phase('exiting-car');return;
+  }
+  if(c.phase==='exiting-car'&&officer){
+    const progress=policeTransition(age,205,625);
+    officer.instance.position.lerpVectors(unit.anchors.driverSeat,unit.anchors.driverDoor,progress);
+    officer.instance.position.y=THREE.MathUtils.lerp(-.48,.15,progress);
+    officer.instance.visible=progress>.18;
+    if(age<POLICE_TIMING.exit)return;
+    c.meet=citationMeetingPosition(unit);
+    unit.set('parked',now);phase('approaching');thiefMode(officer,'walk');return;
+  }
+  if(c.phase==='approaching'&&officer){
+    if(!thiefMoveNPC(officer,c.meet,delta,1.92))return;
+    const position=c.actorId===String(online.peer?.id||'local')?playerBody.position:online.remotePlayers.get(c.actorId)?.target;
+    const face=position&&thiefDistance(position,officer.instance.position)<7?position:thiefWorld(0,4.65);
+    const p=officer.instance.position;
+    officer.instance.rotation.y=Math.atan2(face.x-p.x,face.z-p.z);
+    thiefMode(officer,'idle');thiefSetPhase(officer,'ticket',now);phase('ticket');return;
+  }
+  if(c.phase==='ticket'&&officer){
+    if(!c.issued&&age>650){
+      const result=debitCustomerCitation(c,shiftState.cash);
+      shiftState.cash=result.cash;citationLastShown=c.id;
+      citationNotice(citationPenaltyText(result.charged),now,3800);
+      updateShiftHud();updateStaffStockMonitor(true);
+      if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+    }
+    if(age<3850)return;
+    phase('returning');thiefSetPhase(officer,'returning',now);thiefMode(officer,'walk');return;
+  }
+  if(c.phase==='returning'&&officer){
+    if(!thiefMoveNPC(officer,unit.anchors.driverDoor,delta,1.92))return;
+    c.boardFrom=officer.instance.position.clone();thiefMode(officer,'idle');
+    unit.set('boarding',now);phase('boarding');return;
+  }
+  if(c.phase==='boarding'&&officer){
+    const progress=policeTransition(age,220,630);
+    unit.doors.driver=policeTransition(age,0,250)*(1-policeTransition(age,825,350));
+    officer.instance.position.lerpVectors(c.boardFrom,unit.anchors.driverSeat,progress);
+    officer.instance.position.y=THREE.MathUtils.lerp(.15,-.56,progress);
+    officer.instance.rotation.y=unit.park.yaw+Math.PI/2;officer.instance.visible=progress<.91;
+    if(age<POLICE_TIMING.enter+330)return;
+    unit.doors.driver=0;unit.set('departing',now);phase('departing');return;
+  }
+  if(c.phase==='departing'&&unit.step(delta))clearCustomerCitation();
+}
+function snapshotCustomerCitation(now=performance.now()){
+  const c=marketCitation;
+  return c?{id:c.id,phase:c.phase,age:now-c.phaseAt,issued:c.issued,paid:c.paid,
+    unit:c.unit.snapshot(now),officer:thiefActorSnapshot(citationOfficer,now)}:null;
+}
+function syncCustomerCitation(data,now=performance.now()){
+  if(!data){if(citationRemote)clearCustomerCitation();return;}
+  citationRemote=data;citationRemoteAt=now;
+  citationOfficer=thiefActorSync(citationOfficer,'officer',data.officer,now);
+  if(data.issued&&data.id>citationLastShown){
+    citationLastShown=data.id;
+    citationNotice(citationPenaltyText(data.paid),now,3800);
+  }
+}
+function citationTicketMesh(){
+  if(citationPaper)return citationPaper;
+  const canvas=document.createElement('canvas');canvas.width=192;canvas.height=256;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#e7d5a6';ctx.fillRect(0,0,192,256);
+  ctx.fillStyle='#213453';ctx.fillRect(0,0,192,68);
+  ctx.fillStyle='#fff5db';ctx.font='bold 28px sans-serif';ctx.textAlign='center';
+  ctx.fillText('POLİS',96,45);
+  ctx.fillStyle='#282233';ctx.font='bold 23px sans-serif';ctx.fillText('CEZA',96,108);
+  ctx.fillStyle='#8f301a';ctx.font='bold 28px sans-serif';ctx.fillText(formatCash(CUSTOMER_FINE),96,152);
+  ctx.strokeStyle='#716858';ctx.lineWidth=4;
+  for(const [y,width] of [[182,139],[202,128],[222,112]]){
+    ctx.beginPath();ctx.moveTo(26,y);ctx.lineTo(26+width,y);ctx.stroke();
+  }
+  const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
+  citationPaper=new THREE.Mesh(new THREE.PlaneGeometry(.22,.31),new THREE.MeshBasicMaterial({map,side:THREE.DoubleSide}));
+  citationPaper.name='Red Mesa customer citation ticket';citationPaper.visible=false;
+  worldMapRoot.add(citationPaper);
+  return citationPaper;
+}
+function renderCustomerCitation(now){
+  const c=isOnlineGuest()&&citationRemote?{...citationRemote,phaseAt:citationRemoteAt-citationRemote.age}:marketCitation;
+  const npc=citationOfficer;
+  if(!npc?.instance?.visible){
+    if(citationPaper)citationPaper.visible=false;
+    return;
+  }
+  npc.openOfficer?.begin();
+  if(c?.phase!=='ticket'){
+    npc.openOfficer?.finish();
+    if(citationPaper)citationPaper.visible=false;
+    npc.contactPose=null;
+    return;
+  }
+  const age=now-c.phaseAt;
+  const actor=npc.instance,bones=npc.openOfficer?.contactBones||contactBones(actor);
+  takeContactPose(npc,bones);
+  const rotation=actor.getWorldQuaternion(new THREE.Quaternion());
+  const body=actor.getWorldPosition(new THREE.Vector3());
+  const handGoal=new THREE.Vector3(.19,1.17,.34).applyQuaternion(rotation).add(body);
+  const strength=policeTransition(age,120,380)*(1-policeTransition(age,3220,420));
+  solveActorHand(npc,bones,'right',handGoal,strength);
+  npc.openOfficer?.finish();
+  const hand=bones.righthand?.getWorldPosition(new THREE.Vector3())||handGoal;
+  const mesh=citationTicketMesh();
+  mesh.visible=age>=340&&age<3560;
+  if(mesh.visible){
+    mesh.position.copy(hand).add(new THREE.Vector3(0,.086,.035).applyQuaternion(rotation));
+    mesh.quaternion.copy(rotation);
+    mesh.rotateX(-.08);
+  }
+}
 function clearPoliceResponse(){
   marketPolice=policeRemote=null;
   policeVisual?.update(null,performance.now());
@@ -6291,8 +6502,9 @@ function clearPoliceResponse(){
 }
 function policeVisualFrame(now){
   const guest=isOnlineGuest();
-  const state=guest&&policeRemote?{...policeRemote,age:policeRemote.age+Math.max(0,now-policeRemoteAt)}:
-    marketPolice?.snapshot(now);
+  const remotePatrol=policeRemote||citationRemote?.unit,receivedAt=policeRemote?policeRemoteAt:citationRemoteAt;
+  const state=guest&&remotePatrol?{...remotePatrol,age:remotePatrol.age+Math.max(0,now-receivedAt)}:
+    (marketPolice||marketCitation?.unit)?.snapshot(now);
   if(state&&!policeVisual)policeVisual=createPoliceResponseVisual(THREE,{
     root:worldMapRoot,camera,getAudioContext:()=>punchAudioContext,mobile:MOBILE_GPU_MODE
   });
@@ -6313,6 +6525,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)policeVisua
 function thiefProcess(delta,now){
   thiefPlayMs+=Math.max(0,delta)*1000;
   if(!marketThief){
+    if(marketCitation)return;
     if(!thiefCanAppear(thiefPlayMs,lastThiefAppearanceMs))return;
     if(stolenItem&&!['returned','lost'].includes(stolenItem.phase))return;
     if(!storePosition||!activeCharacters||shiftState.stock<=0)return;
@@ -7064,6 +7277,7 @@ function addCustomerCharacter(sharedCustomer=null){
 function removeShiftCustomer(){
   const customer=shiftState.customer;
   if(!customer)return;
+  releaseCustomerCitationCall(customer);
   settleCustomerShopping(customer,true);
   if(customer.collider){
     const index=collisionBoxes.indexOf(customer.collider);
@@ -7777,7 +7991,7 @@ function snapshotSharedWorldState(){
     }),
     supplierCart:{...staffSupplyCart},
     shelfLayout:{installed:[...shopShelfLayout.installed],available:shopShelfLayout.available},
-    theft:thiefSnapshot(),guardDog:snapshotGuardDog(guardDog),
+    theft:thiefSnapshot(),guardDog:snapshotGuardDog(guardDog),citation:snapshotCustomerCitation(),
     shelves:shelfInteractionPoints.map(shelf=>({
       id:shelf.id,
       products:(shelf.generatedProducts||[]).map((product,index)=>({
@@ -7818,6 +8032,7 @@ function snapshotSharedWorldState(){
       state:customer.state,pathIndex:customer.pathIndex,stage:shiftState.stage,
       panic:customer.panic?{age:Math.max(0,performance.now()-customer.panic.started),returning:customer.panic.returning,moving:customer.panic.moving}:null,
       stunId:customer.stunId||0,stunMs:Math.max(0,(customer.stunUntil||0)-performance.now()),
+      citationCallMs:Math.max(0,(customer.citationCallUntil||0)-performance.now()),
       position:customerPosition?{x:customerPosition.x,y:customerPosition.y,z:customerPosition.z}:null,
       yaw:customer.instance?.rotation.y||0,
       shopping:snapshotCustomerShopping(customer),
@@ -7849,6 +8064,7 @@ function syncSharedCourierDropProps(state,sharedProps){
 function removeSharedCustomer(){
   const customer=shiftState.customer;
   if(!customer)return;
+  releaseCustomerCitationCall(customer);
   customer.shopping?.carryRoot?.parent?.remove(customer.shopping.carryRoot);
   if(customer.collider){
     const index=collisionBoxes.indexOf(customer.collider);
@@ -7882,6 +8098,7 @@ function applySharedWorldState(world){
   syncSharedShelfProducts(world.shelves);
   syncShelfCompletion();
   thiefSync(world.theft);
+  syncCustomerCitation(world.citation);
   syncGuardDog(world.guardDog);
   staffSupplyCart.bottle=THREE.MathUtils.clamp(Number(world.supplierCart?.bottle)||0,0,3);
   staffSupplyCart.bag=THREE.MathUtils.clamp(Number(world.supplierCart?.bag)||0,0,3);
@@ -7940,6 +8157,7 @@ function applySharedWorldState(world){
         Object.assign(current.order,data,{items:[...(data.items||[])],itemPrices:[...(data.itemPrices||[])]});
       }
       syncCustomerShopping(current,incoming.shopping);
+      current.citationCallUntil=performance.now()+Math.max(0,Number(incoming.citationCallMs)||0);
       const remaining=THREE.MathUtils.clamp(Number(incoming.stunMs)||0,0,CUSTOMER_STUN_MS);
       const stunId=Number(incoming.stunId)||0;
       if(stunId>current.stunId){
@@ -9433,6 +9651,8 @@ function handleGuestMessage(message) {
   } else if(message.type==='state' || message.type==='player-joined') {
     updateRemotePlayer(message.player);
     if(message.world)applySharedWorldState(message.world);
+  } else if(message.type==='customer-citation-notice'){
+    if(typeof message.text==='string')citationNotice(message.text.slice(0,125));
   } else if(message.type==='guard-dog-result'){
     showGuardDogResult(message.status,message.monitor===true);
   } else if(message.type==='shop-shelf-result'){
@@ -9548,6 +9768,7 @@ function leaveOnline(unlock=true) {
   clearTimeout(savedRoomTimer);savedRoomConnecting=false;
   forecourt?.releaseCustomerPump(pumpActor());
   pendingTruckCargo=null;
+  resetCustomerCitations();
   if(online.peer&&!online.isHost)syncGuardDog(null);
   else if(guardDog.leader)releaseGuardDogFollower(guardDog,guardDog.leader);
   if(isOnlineGuest()){
@@ -10186,7 +10407,7 @@ const SHIFT_SAVE_MESSAGES={
   guest:'Misafir vardiyası kaydedilmez. Oda sahibi kaydedebilir.',
   start:'Kaydetmek için önce vardiyaya gir ve açılışı bitir.',
   delivery:'Kargo teslimatı bitince kayıt yapılabilir.',
-  theft:'Hırsız ve polis olayı tamamlandıktan sonra kaydedebilirsin.',
+  theft:'Hırsız veya polis olayı tamamlandıktan sonra kaydedebilirsin.',
   customer:'Müşteri işlemi bitince kaydedebilirsin.',
   holding:'Kaydetmeden önce elindeki eşyayı bırak ve diğer oyuncuların eşyalarını bırakmasını bekle.',
   car:'Araçtan in ve yakıt dolumunun bitmesini bekle.',
@@ -10198,7 +10419,7 @@ function gameShiftSaveBlocker(){
     guest:shiftSaveRole==='guest'||Boolean(online.peer&&!online.isHost),
     started:Boolean(shiftSaveRole),parked:Boolean(forecourt?.parked),
     delivery:staffStockDeliveryPending||staffDeliveryState.phase!=='idle',
-    theft:Boolean(marketThief||marketOfficer||stolenItem||thiefLooseProduct||thiefHandProduct),
+    theft:Boolean(marketThief||marketOfficer||stolenItem||thiefLooseProduct||thiefHandProduct||marketCitation||customerCitationQueue.length),
     checkout:Boolean(shiftState.order),customer:Boolean(shiftState.customer),
     carrying:Boolean(shiftState.carryingCrate||shiftState.carryingBox||firstPersonHands.inventoryAction||
       firstPersonHands.pendingShelfPlacement||pendingTruckCargo||performance.now()-shiftSharedInventoryAt<300||guests.some(p=>p.carryingCrate||p.carryingProduct)),
@@ -10823,7 +11044,7 @@ function animate(timestamp=performance.now()) {
   if(gameActive){
     if(!online.peer || online.isHost)forecourt?.tick(delta);
     updateShiftSimulation(delta);
-    if(!online.peer||online.isHost){tickMarketGuardDog(delta,now);thiefProcess(delta,now);}
+    if(!online.peer||online.isHost){tickMarketGuardDog(delta,now);tickCustomerCitation(delta,now);thiefProcess(delta,now);}
   }
   updateTrashTosses(delta);
   updateCheckoutTerminal();
@@ -10869,12 +11090,16 @@ function animate(timestamp=performance.now()) {
   renderMarketGuardDog(delta);
   if(!gameActive)renderCharacterPreview(delta);
   marketOfficer?.openOfficer?.restore();
+  citationOfficer?.openOfficer?.restore();
+  restoreActorContact(citationOfficer);
   restoreActorContact(marketThief);
   restoreActorContact(marketOfficer);
   restoreActorContact(shiftState.customer);
   for(const entry of animatedMixers)entry.mixer.update(delta);
   applyThiefContactRigs(now);
   marketOfficer?.openOfficer?.finish();
+  renderCustomerCitation(now);
+  renderCustomerCitationCall(shiftState.customer,now);
   updateOpenSceneCuffs(now);
   if(customerPanicking(shiftState.customer))applyCustomerPanicPose(shiftState.customer,now);
   else applyCustomerShoppingVisual(shiftState.customer,now);
