@@ -50,7 +50,7 @@ jobs:
           from pathlib import Path
           import re
           source = Path("son-cikis/index.html").read_text(encoding="utf-8")
-          match = re.search(r'<script type="module">\s*(.*?)\s*</script>', source, re.S)
+          match = re.search(r'<script type="module"(?: id="red-mesa-main")?>\s*(.*?)\s*</script>', source, re.S)
           if not match:
               raise SystemExit("RED MESA module script not found")
           required = ["createOnlineRoom", "joinOnlineRoom", "sendOnlineState", "syncObjective", "peerjs@1.5.5", "mobile-joystick", "touch-look-area", "mobile-flashlight", "mobile-interact", "mobile-sprint", "function startGame(", "function applyTouchLook(dx,dy)", "function updateLeftHandPose(delta,crateT)", "hands.flashlightProgress=flashlightOn", "remote.flashlightHandLocalOffset", "pitch*0.24,-0.18,0.18", "-0.24+lookForward.y*0.10", "weight,side,-0.10", "function createRemoteFootwear(remote,replacementFeet)", "function updateRemoteFootwearGrounding(remote)", "updateRemoteFootwearGrounding(remote);", "foot.attach(shoe)", "Rounded ankle collar", "createRemoteFootwear(remote,replacementFeet);", "needed<0.12", "function hideOriginalRemoteFootwear(avatar,bones)", "hideOriginalRemoteFootwear(avatar,remote.bones);"]
@@ -63,7 +63,7 @@ jobs:
           PY
           node --check /tmp/red-mesa-son-cikis.mjs
           node --check son-cikis/forecourt.js
-          node --test tools/test_remote_footwear.mjs
+          node --test tools/test_remote_footwear.mjs tools/test_son_cikis_startup.mjs
           python3 - <<'PY'
           import re
           from pathlib import Path
