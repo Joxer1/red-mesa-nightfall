@@ -4732,7 +4732,8 @@ function syncRemoteHeldItems(remote){
     remote.carryCrateVisual=null;
   }
   const productKind=remote.carriedProductKind||'product-box';
-  const showProduct=Boolean(remote.carryingProduct && remote.characterId &&
+  const productPulledOut=remote.action?.type==='take-product' && remote.actionProgress>=0.48;
+  const showProduct=Boolean((remote.carryingProduct||productPulledOut) && remote.characterId &&
     !(remote.action?.type==='place-product' && remote.actionProgress>=0.62));
   const source=activeModels?.get(productKind);
   if(showProduct && !remote.heldProduct && source){
@@ -4806,11 +4807,12 @@ function applyRemotePlayerPose(remote){
   setRemoteBonePose(remote,'leftArm',0,-1.05*leftCarry+0.38*drop,leftX-0.08*leftCarry);
   setRemoteBonePose(remote,'leftForeArm',0,-0.25*leftCarry+0.32*drop,-0.05*leftCarry);
   setRemoteBonePose(remote,'leftHand',0,-0.02*leftCarry,0);
+  const productHold=holdingProduct && !action?1:0;
   const rightReach=Math.max(take,place);
-  const rightArmY=0.22*rightCarry+0.72*take+0.92*place+0.40*drop;
-  const rightArmZ=0.05*rightCarry+0.12*take+0.20*place+0.24*drop;
+  const rightArmY=0.22*rightCarry+0.62*productHold+0.72*take+0.92*place+0.40*drop;
+  const rightArmZ=0.05*rightCarry+0.16*productHold+0.12*take+0.20*place+0.24*drop;
   setRemoteBonePose(remote,'rightArm',0,rightArmY,rightArmZ);
-  setRemoteBonePose(remote,'rightForeArm',0,0.12*rightCarry+0.38*take+0.26*place+0.28*drop,-0.08*rightReach);
+  setRemoteBonePose(remote,'rightForeArm',0,0.12*rightCarry+0.30*productHold+0.38*take+0.26*place+0.28*drop,-0.08*rightReach);
   setRemoteBonePose(remote,'rightHand',0,0.02*rightReach,0);
 }
 function setRemotePlayerAnimation(remote,name){
