@@ -5293,7 +5293,8 @@ function disposeRemoteAvatar(remote){
   }
   if(remote.avatar)remote.group.remove(remote.avatar);
   remote.avatar=null;remote.mixer=null;remote.actions={};remote.currentAction=null;
-  remote.head=null;remote.headLookOffset?.identity();
+  remote.head=null;remote.neck=null;
+  remote.headLookOffset?.identity();remote.neckLookOffset?.identity();
   if(remote.fallbackVisual){
     remote.fallbackVisual.traverse(node=>{
       if(node.isMesh){
@@ -5320,7 +5321,8 @@ function buildRemoteAvatar(remote,state){
     applyOutfitTint(avatar,outfitColor);
     avatar.traverse(node=>{
       if(node.isMesh || node.isSkinnedMesh){node.castShadow=true;node.receiveShadow=true;}
-      if(node.isBone && /head/i.test(node.name||''))remote.head=node;
+      // Head/Neck are selected by exact normalized bone names below; do not
+      // accidentally pick helper bones such as HeadTop_End.
     });
     remote.group.add(avatar);
     remote.avatar=avatar;
@@ -5370,6 +5372,10 @@ function buildRemoteAvatar(remote,state){
     const boneMap=new Map();
     avatar.traverse(node=>{if(node.isBone)boneMap.set(normalizeBone(node.name),node);});
     const findBone=aliases=>aliases.map(name=>boneMap.get(name)).find(Boolean)||null;
+    remote.head=findBone(['head']);
+    remote.neck=findBone(['neck']);
+    remote.headLookOffset=new THREE.Quaternion();
+    remote.neckLookOffset=new THREE.Quaternion();
     remote.bones={
       hips:findBone(['hips','pelvis','bip001pelvis','root']),
       spine:findBone(['spine','spine0','spinebase']),
@@ -5716,7 +5722,7 @@ function createRemotePlayer(state) {
   group.add(nameSprite,remoteLamp);
   scene.add(group);
   const remote={
-    id:state.id,name:state.name||'Gezgin',group,nameSprite,head:null,avatar:null,mixer:null,
+    id:state.id,name:state.name||'Gezgin',group,nameSprite,head:null,neck:null,avatar:null,mixer:null,
     actions:{},currentAction:null,currentActions:[],compositeActions:{},fallbackVisual:null,characterId:null,outfitColor:null,sprinting:false,
     animation:'idle',activity:'standing',seated:false,seatBlend:0,seatPosition:null,seatYaw:null,
     proceduralFallback:false,animationClock:0,walkClip:null,carryClip:null,
@@ -5725,7 +5731,8 @@ function createRemotePlayer(state) {
     action:null,actionToken:0,actionPacket:null,actionProgress:0,
     target:new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0),
     targetYaw:Number(state.yaw)||0,targetHeadYaw:Number(state.headYaw)||0,
-    targetPitch:Number(state.pitch)||0,headLookOffset:new THREE.Quaternion(),
+    targetPitch:Number(state.pitch)||0,
+    headLookOffset:new THREE.Quaternion(),neckLookOffset:new THREE.Quaternion(),
     flashlightOn:Boolean(state.flashlight),remoteLamp,lastSeen:performance.now()
   };
   buildRemoteAvatar(remote,state);
@@ -6085,6 +6092,8 @@ function smoothRemotePlayers(delta) {
   const blend=1-Math.exp(-delta*14);
   for(const remote of online.remotePlayers.values()){
     // Undo last frame's view offset before the GLTF mixer evaluates its pose.
+    if(remote.neck && remote.neckLookOffset)
+      remote.neck.quaternion.multiply(remote.neckLookOffset.clone().invert());
     if(remote.head && remote.headLookOffset)
       remote.head.quaternion.multiply(remote.headLookOffset.clone().invert());
     remote.group.position.lerp(remote.target,blend);
@@ -6149,15 +6158,27 @@ function smoothRemotePlayers(delta) {
     if(remote.head){
       // Smoothly apply replicated horizontal and vertical head look on top of
       // the current GLTF animation pose.
-      const offset=remote.headLookOffset||new THREE.Quaternion();
-      const targetOffset=new THREE.Quaternion().setFromEuler(new THREE.Euler(
-        -THREE.MathUtils.clamp(remote.targetPitch,-MAX_HEAD_PITCH,MAX_HEAD_PITCH),
-        THREE.MathUtils.clamp(remote.targetHeadYaw,-MAX_HEAD_YAW,MAX_HEAD_YAW),
-        0,'YXZ'
-      ));
-      offset.slerp(targetOffset,1-Math.exp(-delta*13));
-      remote.head.quaternion.multiply(offset);
-      remote.headLookOffset=offset;
+      const lookBlend=1-Math.exp(-delta*13);
+      const pitch=-THREE.MathUtils.clamp(remote.targetPitch,-MAX_HEAD_PITCH,MAX_HEAD_PITCH);
+      const yaw=THREE.MathUtils.clamp(remote.targetHeadYaw,-MAX_HEAD_YAW,MAX_HEAD_YAW);
+      if(remote.neck){
+        const neckOffset=remote.neckLookOffset||new THREE.Quaternion();
+        const neckTarget=new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(pitch*0.30,yaw*0.30,0,'YXZ')
+        );
+        neckOffset.slerp(neckTarget,lookBlend);
+        remote.neck.quaternion.multiply(neckOffset);
+        remote.neckLookOffset=neckOffset;
+      }
+      if(remote.head){
+        const headOffset=remote.headLookOffset||new THREE.Quaternion();
+        const headTarget=new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(pitch*0.70,yaw*0.70,0,'YXZ')
+        );
+        headOffset.slerp(headTarget,lookBlend);
+        remote.head.quaternion.multiply(headOffset);
+        remote.headLookOffset=headOffset;
+      }
     }
     if(remote.flashlightVisual)
       remote.remoteLamp.position.copy(remote.flashlightVisual.position).add(new THREE.Vector3(0,0.05,-0.12));
