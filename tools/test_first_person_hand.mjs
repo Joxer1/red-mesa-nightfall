@@ -1,3 +1,7 @@
+import {
+  createFlashlightReactions, faceBeamScore, flashlightGesture,
+  FLASHLIGHT_FACE_MS, FLASHLIGHT_WINDUP_MS, FLASHLIGHT_STUN_MS
+} from '../son-cikis/assets/police-open/flashlight-reaction.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {firstPersonHandData,FLASHLIGHT_GRIP,flashlightFingerCurl} from '../son-cikis/first-person-hand.mjs';
@@ -32,4 +36,43 @@ test('each flashlight finger wraps the same cylindrical handle without an extend
     assert.ok(arc[0][1]>cy&&arc.at(-1)[1]<cy);
     assert.ok(arc.at(-1)[2]>arc[2][2],'fingertip folds back around the handle');
   }
+});
+
+test('only a face inside the flashlight cone and range can react',()=>{
+  const beam={x:0,y:1.66,z:0,dx:0,dy:0,dz:-1};
+  assert.equal(faceBeamScore(beam,{x:0,y:1.66,z:-2}),2);
+  for(const face of [{x:2,y:1.66,z:-2},{x:0,y:.3,z:-2},{x:0,y:1.66,z:2},{x:0,y:1.66,z:-9}])
+    assert.equal(faceBeamScore(beam,face),Infinity);
+});
+
+test('only sustained exposure at reach can stun the selected player',()=>{
+  const reaction=createFlashlightReactions();
+  const target='guest-1',key='driver:queue:4',hits=new Map([[key,target]]);
+  let inReach=true;
+  const tick=(t,h=hits)=>{
+    reaction.tick(t,h,(selected,id)=>inReach&&selected===key&&id===target);
+    return reaction.snapshot(t);
+  };
+  tick(0);
+  let frame;
+  for(let i=70;i<=FLASHLIGHT_FACE_MS;i+=70)frame=tick(i);
+  assert.equal(tick(300+FLASHLIGHT_FACE_MS).actors[0].swinging,true);
+  assert.equal(frame.events.length,0);
+  frame=tick(FLASHLIGHT_FACE_MS+FLASHLIGHT_WINDUP_MS*.56+1);
+  assert.equal(frame.events.length,1);
+  assert.equal(frame.events[0].target,target);
+  assert.equal(frame.events[0].remaining,FLASHLIGHT_STUN_MS);
+  assert.ok(flashlightGesture(frame.actors[0],0).strike>.8);
+  assert.deepEqual(tick(FLASHLIGHT_FACE_MS+FLASHLIGHT_WINDUP_MS*.56+FLASHLIGHT_STUN_MS+10).events,[]);
+  reaction.reset();
+  tick(0);assert.equal(tick(280).events.length,0); // A broken beam never inherits old exposure.
+  assert.equal(tick(560).actors[0].warn,false);
+  for(let i=630;i<=2730;i+=70)frame=tick(i);
+  assert.equal(frame.actors[0].swinging,true);
+  inReach=false;
+  assert.deepEqual(tick(3300,new Map()).events,[]); // Leave range before contact.
+  reaction.reset();
+  for(let t=0;t<=FLASHLIGHT_FACE_MS+1000;t+=70)frame=tick(t);
+  assert.equal(frame.actors.some(a=>a.swinging),false); // Distant beam warns, but cannot stun.
+  assert.deepEqual(frame.events,[]);
 });

@@ -1,11 +1,11 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=driver-bonk1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=flashlight-reaction1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=2';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump} from './fuel-service.mjs?v=fuel-driver-choice1';
-import {createFuelCustomerCar,fuelWindowInteraction} from './fuel-customer-car.mjs?v=driver-bonk1';
+import {createFuelCustomerCar,fuelWindowInteraction} from './fuel-customer-car.mjs?v=flashlight-reaction1';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
@@ -827,6 +827,19 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       return text+(count?(text?' · ':'')+'Yakıt sırasında '+count+' araç':'');
     },
     interaction,act,updateServiceVisual,hitFuelDriver,
+    flashlightActors(){
+      const actors=[];
+      for(const [id,unit] of workerVisuals){
+        if(unit.rig.visible)actors.push({key:'pump-worker:'+id,rig:unit.rig,freeArm:unit.hand?'left':null});
+      }
+      if(docked()&&sale.windowAge>=.34&&visitor.visible)
+        actors.push({key:'fuel-driver:'+sale.id,vehicle:customerCar,collider:visitorBlock});
+      for(const entry of traffic.waitingVisuals){
+        if(entry.vis&&entry.target.age>=0)
+          actors.push({key:'queued-driver:'+entry.target.id,vehicle:entry.vis,collider:entry.collider});
+      }
+      return actors;
+    },
     driverPunchPoint(actor,inArc,lineBlocked){return driverTarget(actor,inArc,lineBlocked)?.point||null;},
     holdsNozzle(actor){return sale.nozzle==='hand'&&sale.operator===actor;},
     releaseCustomerPump(actor){releaseCustomerPump(sale,actor);renderSale();},

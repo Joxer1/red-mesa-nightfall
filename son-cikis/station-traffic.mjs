@@ -379,7 +379,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       if(waiting||Math.abs(target.x-plan.approach)<78){
         if(!collisionBoxes.includes(collider))collisionBoxes.push(collider);
       }else uncollide(entry);
-      if(waiting&&target.style==='visitor')waitingVisitors.push({object,collider,target});
+      if(waiting&&target.style==='visitor')waitingVisitors.push({object,collider,target,vis});
     }
     for(const [id,entry] of slots){
       if(seen.has(id))continue;
