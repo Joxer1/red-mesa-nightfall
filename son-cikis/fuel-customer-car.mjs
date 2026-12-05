@@ -350,6 +350,34 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
       fallbackSegment(armUpper,armOrigin,armElbow);fallbackSegment(armLower,armElbow,focus);
     }
   }
+  function flashlightFace(out){
+    return (driver?.head||fallback.head).getWorldPosition(out);
+  }
+  function flashlightAtWindow(from){
+    root.worldToLocal(viewPoint.copy(from));
+    return viewPoint.x<-.84&&viewPoint.z>-.78&&viewPoint.z<1.38&&viewPoint.y>.72&&viewPoint.y<2.34;
+  }
+  function flashlightPose(from,shield,strike){
+    if(shield<=.001&&strike<=.001)return;
+    const face=root.worldToLocal(flashlightFace(facePoint));
+    root.worldToLocal(viewPoint.copy(from));
+    faceDirection.copy(viewPoint).sub(face).normalize();
+    handTarget.copy(face).addScaledVector(faceDirection,.15);
+    handTarget.y+=.05;
+    if(strike>.001){
+      handTarget.lerp(target.copy(face).addScaledVector(faceDirection,.59).setY(face.y-.12),strike);
+    }
+    leftGesture.visible=false;
+    if(driver)articulate(driver.arms[0],handTarget,Math.max(shield,strike));
+    else{
+      fallbackArm.visible=true;
+      armOrigin.set(-.57,1.11,.10);
+      armElbow.copy(armOrigin).lerp(handTarget,.48);
+      armElbow.y-=.10;
+      fallbackSegment(armUpper,armOrigin,armElbow);
+      fallbackSegment(armLower,armElbow,handTarget);
+    }
+  }
   // Loading this small optional sedan does not delay the map or any sale.
   const ready=Promise.resolve().then(loadModel).then(gltf=>{
     if(!gltf?.scene)return false;
@@ -372,5 +400,5 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     update(previous.parked,previous.id,previous.time,previous.talking,previous.driverIndex,previous.frame);
     return true;
   }).catch(()=>false);
-  return {root,ready,update,get driverGlass(){return pane||fallback.driverGlass;}};
+  return {root,ready,update,flashlightFace,flashlightAtWindow,flashlightPose,get driverGlass(){return pane||fallback.driverGlass;}};
 }
