@@ -4796,7 +4796,9 @@ function applySharedWorldState(world){
     order.scannedTotal=Number(orderData.scannedTotal)||0;
     if(order.scanItems?.length && orderData.scanItems?.length){
       order.scanItems.forEach((item,index)=>{
-        if(orderData.scanItems[index])item.scanned=Boolean(orderData.scanItems[index].scanned);
+        const scanned=Boolean(orderData.scanItems[index]?.scanned);
+        if(scanned && !item.scanned)putScannedProductIntoBag(item);
+        item.scanned=scanned;
       });
     }
     if(shiftState.customer)shiftState.customer.state='checkout';
@@ -5216,6 +5218,64 @@ function updateRemoteCount() {
 function sendToAllGuests(message,exceptPeerId='') {
   for(const [id,connection] of online.connections) if(id!==exceptPeerId) sendConnection(connection,message);
 }
+function applySharedAction(action,payload={}){
+  if(!online.isHost)return;
+  switch(action){
+    case 'toggle-shop-door':toggleShopDoor();break;
+    case 'toggle-staff-room-door':toggleStaffRoomDoor();break;
+    case 'toggle-staff-garage-door':toggleStaffGarageDoor();break;
+    case 'supplier-cart':{
+      const id=String(payload.id||'');
+      if(['bottle','bag','box'].includes(id))
+        staffSupplyCart[id]=THREE.MathUtils.clamp(Number(payload.quantity)||0,0,3);
+      updateStaffStockMonitor(true);
+      break;
+    }
+    case 'supplier-order':{
+      const cart=payload.cart||{};
+      for(const id of ['bottle','bag','box'])
+        staffSupplyCart[id]=THREE.MathUtils.clamp(Number(cart[id])||0,0,3);
+      requestStaffStockDelivery();
+      updateStaffStockMonitor(true);
+      break;
+    }
+    case 'customer-accept-order':{
+      const customer=shiftState.customer;
+      if(!customer || customer.state!=='waiting')break;
+      customer.state='checkout';
+      shiftState.order=customer.order;
+      shiftState.stage='checkout';
+      spawnCheckoutOrderProducts(shiftState.order);
+      playGameSound('accept');updateShiftHud();
+      break;
+    }
+    case 'customer-decline-order':{
+      const customer=shiftState.customer;
+      if(!customer || customer.state!=='waiting')break;
+      customer.state='leaving';customer.pathIndex=0;customer.path=customer.exitPath;
+      setCharacterAnimation(customer.instance,'walk');
+      clearCheckoutOrderProducts();shiftState.order=null;
+      shiftState.stage=shiftState.stock<4?'restock':'ready';
+      shiftState.changeGiven=0;updateShiftHud();updateCheckoutTerminal(true);
+      playGameSound('deny');
+      break;
+    }
+    case 'checkout-scan':{
+      const item=shiftState.order?.scanItems?.[Math.floor(Number(payload.index))];
+      if(item)scanCheckoutProduct(item);
+      break;
+    }
+    case 'checkout-change':addChange(payload.value);break;
+    case 'checkout-reset':
+      shiftState.changeGiven=0;
+      if(checkoutTerminal3D)checkoutTerminal3D.errorText='';
+      updateCheckoutTerminal(true);
+      break;
+    case 'checkout-pay':confirmCashPayment();break;
+    default:console.warn('Bilinmeyen ortak oyun etkileşimi:',action);
+  }
+}
+
 function hostHandleMessage(connection,message) {
   if(!message || typeof message!=='object') return;
   if(message.type==='join') {
@@ -5229,12 +5289,20 @@ function hostHandleMessage(connection,message) {
       yaw:SPAWN_YAW,pitch:0,flashlight:false
     };
     updateRemotePlayer(player);
-    sendConnection(connection,{type:'welcome',host:localPlayerState(),players:snapshotAllPlayers()});
+    sendConnection(connection,{
+      type:'welcome',host:localPlayerState(),players:snapshotAllPlayers(),
+      world:snapshotSharedWorldState()
+    });
     sendToAllGuests({type:'player-joined',player},connection.peer);
     updateRemoteCount();
   } else if(message.type==='state' && message.player && message.player.id===connection.peer) {
     updateRemotePlayer(message.player);
-    sendToAllGuests({type:'state',player:message.player});
+    sendToAllGuests({
+      type:'state',player:message.player,world:snapshotSharedWorldState()
+    });
+  } else if(message.type==='shared-action'){
+    applySharedAction(message.action,message.payload||{});
+    sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
   } else if(message.type==='objective' && message.name==='generator') {
     generatorFound=true;
     prompt.textContent='JENERATÖRÜN KABLOLARI KESİLMİŞ...';
@@ -5262,10 +5330,14 @@ function handleGuestMessage(message) {
     if(message.host) updateRemotePlayer(message.host);
     for(const player of (message.players||[])) updateRemotePlayer(player);
     online.ready=true;
+    if(message.world)applySharedWorldState(message.world);
     setOnlineStatus('Odaya bağlandın. Arkadaşların katılabilir!');
     updateRemoteCount();
   } else if(message.type==='state' || message.type==='player-joined') {
     updateRemotePlayer(message.player);
+    if(message.world)applySharedWorldState(message.world);
+  } else if(message.type==='world'){
+    applySharedWorldState(message.world);
   } else if(message.type==='player-left') {
     removeRemotePlayer(message.id);
   } else if(message.type==='objective' && message.name==='generator') {
@@ -5379,7 +5451,10 @@ function syncObjective() {
 function sendOnlineState(now) {
   if(!online.peer || !online.ready || !gameActive || now-online.lastSend<65)return;
   online.lastSend=now;
-  const message={type:'state',player:localPlayerState()};
+  const message={
+    type:'state',player:localPlayerState(),
+    ...(online.isHost?{world:snapshotSharedWorldState()}: {})
+  };
   if(online.isHost)sendToAllGuests(message);
   else sendConnection(online.hostConnection,message);
 }
