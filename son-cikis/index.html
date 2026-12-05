@@ -1667,18 +1667,34 @@ function createStaffRoom(models){
   return true;
 }
 
+function setCameraWorldPose(worldPosition,worldQuaternion){
+  const parent=camera.parent;
+  if(parent){
+    parent.updateWorldMatrix(true,false);
+    const parentQuaternion=parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+    camera.position.copy(parent.worldToLocal(worldPosition.clone()));
+    camera.quaternion.copy(parentQuaternion.multiply(worldQuaternion.clone()));
+  }else{
+    camera.position.copy(worldPosition);
+    camera.quaternion.copy(worldQuaternion);
+  }
+  camera.updateMatrixWorld(true);
+}
 function getStaffMonitorFrontView(maxDistance=4.8){
   if(!staffRoomMonitor?.screen)return false;
   const screen=staffRoomMonitor.screen;
   screen.updateWorldMatrix(true,false);
+  camera.updateWorldMatrix(true,false);
   const center=screen.getWorldPosition(new THREE.Vector3());
   const q=screen.getWorldQuaternion(new THREE.Quaternion());
   const normal=new THREE.Vector3(0,0,1).applyQuaternion(q).normalize();
-  const toScreen=center.clone().sub(camera.position);
+  const cameraPosition=camera.getWorldPosition(new THREE.Vector3());
+  const cameraQuaternion=camera.getWorldQuaternion(new THREE.Quaternion());
+  const toScreen=center.clone().sub(cameraPosition);
   const distance=toScreen.length();
   if(distance>maxDistance || distance<0.25)return false;
   toScreen.normalize();
-  const facing=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).normalize();
+  const facing=new THREE.Vector3(0,0,-1).applyQuaternion(cameraQuaternion).normalize();
   return normal.dot(toScreen)<-0.72 && facing.dot(toScreen)>0.72;
 }
 function enterStaffMonitorZoom(){
@@ -1693,17 +1709,21 @@ function enterStaffMonitorZoom(){
   const center=screen.getWorldPosition(new THREE.Vector3());
   const q=screen.getWorldQuaternion(new THREE.Quaternion());
   const outward=new THREE.Vector3(0,0,1).applyQuaternion(q).normalize();
+  camera.updateMatrixWorld(true);
   staffMonitorZoomReturn={
-    position:camera.position.clone(),quaternion:camera.quaternion.clone(),fov:camera.fov
+    position:camera.getWorldPosition(new THREE.Vector3()),
+    quaternion:camera.getWorldQuaternion(new THREE.Quaternion()),fov:camera.fov
   };
   staffMonitorZoomActive=true;
   if(!isTouchDevice() && controls.isLocked)controls.unlock();
-  camera.position.copy(center).addScaledVector(outward,1.28).add(new THREE.Vector3(0,0.025,0));
+  const fixedPosition=center.clone().addScaledVector(outward,1.28).add(new THREE.Vector3(0,0.025,0));
+  setCameraWorldPose(fixedPosition,camera.getWorldQuaternion(new THREE.Quaternion()));
   camera.up.set(0,1,0);
   camera.lookAt(center);
   camera.fov=42;camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
   staffMonitorZoomView={
-    position:camera.position.clone(),quaternion:camera.quaternion.clone(),fov:camera.fov
+    position:camera.getWorldPosition(new THREE.Vector3()),
+    quaternion:camera.getWorldQuaternion(new THREE.Quaternion()),fov:camera.fov
   };
   for(const key in keys)keys[key]=false;
   staffRoomMonitor.cursorInside=false;
@@ -1713,7 +1733,7 @@ function exitStaffMonitorZoom(relock=true){
   if(!staffMonitorZoomActive || !staffMonitorZoomReturn)return;
   const saved=staffMonitorZoomReturn;
   staffMonitorZoomActive=false;staffMonitorZoomReturn=null;staffMonitorZoomView=null;
-  camera.position.copy(saved.position);camera.quaternion.copy(saved.quaternion);
+  setCameraWorldPose(saved.position,saved.quaternion);
   camera.fov=saved.fov;camera.updateProjectionMatrix();
   if(relock && gameActive && !isTouchDevice())controls.lock();
 }
@@ -4540,8 +4560,7 @@ function animate() {
       firstPersonHands.scannerBeam.visible=scannerActive && performance.now()<firstPersonHands.scanPulseUntil;
   }
   if(staffMonitorZoomActive && staffMonitorZoomView){
-    camera.position.copy(staffMonitorZoomView.position);
-    camera.quaternion.copy(staffMonitorZoomView.quaternion);
+    setCameraWorldPose(staffMonitorZoomView.position,staffMonitorZoomView.quaternion);
     camera.fov=staffMonitorZoomView.fov;
     camera.updateProjectionMatrix();
   }else if(posZoomActive){
