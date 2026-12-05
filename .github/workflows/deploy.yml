@@ -61,6 +61,18 @@ jobs:
           PY
           node --check /tmp/red-mesa-son-cikis.mjs
           node --check son-cikis/forecourt.js
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          source=Path("son-cikis/index.html").read_text(encoding="utf-8")
+          required=[
+            "flashlightBaseLeftAnchor","flashlightBaseLeftArm",
+            "remote.flashlightHandLocalOffset","needed<0.12"
+          ]
+          missing=[item for item in required if item not in source]
+          if missing:
+              raise SystemExit("Flashlight/character regression guard failed: "+", ".join(missing))
+          PY
       - name: Build free Poly Molly gas-station scene and rigged characters
         run: |
           set -euo pipefail
