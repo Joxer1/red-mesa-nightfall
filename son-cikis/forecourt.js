@@ -8,7 +8,7 @@ import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles} from './player-car.mjs?v=fuel-tow1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,RED_CAR_TANK} from './player-car.mjs?v=fuel-tow1';
 import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=1';
 import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=hinge-boarding2';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
@@ -412,25 +412,45 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   const pumpOrder=['pump-b1','pump-a1','pump-b2','pump-a2'].filter(id=>fuelStops.has(id));
   for(const id of fuelStops.keys())if(!pumpOrder.includes(id))pumpOrder.push(id);
   const playerPumps=[...fuelStops.values()].map(({id,pump})=>({id,x:pump.x,z:pump.z}));
-  function availablePlayerPumps({rescue=false}={}){
-    const enabled=enabledPumps();
-    // The service progression applies to customers, not an empty-tank
-    // recovery. An unused pre-opening pump may rescue the player's car.
-    return playerPumps.filter(p=>(rescue||enabled.includes(p.id))&&sites.get(p.id)?.sale.phase==='idle');
+  function availablePlayerPumps(){
+    // Commercial unlocks control NPC admission only. The player's red sedan
+    // may use any idle station pump at any fuel level, including before opening.
+    return playerPumps.filter(p=>sites.get(p.id)?.sale.phase==='idle');
   }
-  const usablePlayerPumps=()=>availablePlayerPumps({rescue:redCar.fuel<=.00001||redCar.pose.recoveryHold});
+  const rescueFuelPump=()=>redCar.pose.recoveryHold?
+    redCarFuelPump(redCar.pose,redCar.pose,playerPumps):null;
+  function usablePlayerPumps(){
+    const reserved=rescueFuelPump();
+    const available=availablePlayerPumps();
+    // After roadside assistance has set the car down, keep the chosen pump
+    // reserved for the red car until its own fill starts or it drives away.
+    return reserved?[reserved,...available.filter(p=>p.id!==reserved.id)]:available;
+  }
 
   const owner = sedan(models.get('passenger-car'),0x814334);
   const updateOwnerWheels=buildRedCarWheelRig(owner);
   const cockpit=buildPlayerCarCabin(THREE,owner,Boolean(models.get('passenger-car')),clonePlayerCarOccupant);
-  const headlights = new THREE.SpotLight(0xffe5ac,110,38,.4,.65,1.25);
-  headlights.position.set(0,.8,2.2);
-  headlights.target.position.set(0,.02,22);
-  // Both physical headlamps glow; one shadowless projected beam is enough
-  // to illuminate the drive without increasing the mobile light count twice.
+  // One stable, shadowless projected beam serves both the intro and the
+  // drivable sedan. Intensity 0 is the off state; adding/removing a SpotLight
+  // would invalidate the already-warmed service-vehicle shaders.
+  const playerLampRig=new THREE.Group();
+  playerLampRig.name='Player car stable headlight slot';
   const playerLamp=new THREE.SpotLight(0xffe6b5,0,29,.49,.68,1.32);
   playerLamp.name='Player car projected headlights';
   playerLamp.position.set(0,.72,2.31);
+  playerLampRig.add(playerLamp,playerLamp.target);root.add(playerLampRig);
+  function followPlayerLamp(){
+    playerLampRig.position.copy(owner.position);
+    playerLampRig.quaternion.copy(owner.quaternion);
+    playerLampRig.scale.copy(owner.scale);
+  }
+  function beginIntroBeam(){
+    playerLamp.color.setHex(0xffe5ac);
+    playerLamp.intensity=110;playerLamp.distance=38;
+    playerLamp.angle=.4;playerLamp.penumbra=.65;playerLamp.decay=1.25;
+    playerLamp.position.set(0,.8,2.2);
+    playerLamp.target.position.set(0,.02,22);
+  }
   const lampMat=new THREE.MeshStandardMaterial({
     color:0xffecbc,emissive:0xffe2a2,emissiveIntensity:0,roughness:.34,metalness:0
   });
@@ -447,14 +467,16 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     if(mode===previousBeam)return;
     previousBeam=mode;
     for(const lens of lamps)lens.visible=mode!==0;
-    if(!mode){owner.remove(playerLamp,playerLamp.target);return;}
+    if(!mode){playerLamp.intensity=0;return;}
     const high=mode===2;
+    playerLamp.color.setHex(0xffe6b5);
+    playerLamp.position.set(0,.72,2.31);
+    playerLamp.penumbra=.68;playerLamp.decay=1.32;
     playerLamp.intensity=high?170:89;
     playerLamp.distance=high?55:26;
     playerLamp.angle=high?.29:.48;
     playerLamp.target.position.set(0,high?.54:.03,high?36:11);
     lampMat.emissiveIntensity=high?3.2:1.7;
-    if(playerLamp.parent!==owner)owner.add(playerLamp,playerLamp.target);
   }
   function updatePlayerHorn(event){
     if(!event||event.id<=lastPlayerHonk)return;
@@ -506,7 +528,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   const recovery=createRedCarRecovery({redCar,bounds:()=>towBounds,blocks:()=>collisionBoxes,ignored:ownerBlock,
     evacuate:evacuateRedCar,announce:notice,targets(){
       const fuel=[];
-      for(const pump of availablePlayerPumps({rescue:true})){
+      for(const pump of availablePlayerPumps()){
         for(const z of [2.65,-2.65])for(const yaw of [-Math.PI/2,Math.PI/2]){
           fuel.push({x:pump.x,z:pump.z+z,yaw,pumpId:pump.id});
         }
@@ -547,6 +569,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     owner.rotation.set(0,pose.yaw,pose.roll,'YXZ');
     towView.update(dt,redCar.pose.tow,pose,guest);
     setPlayerBeam(pose.headlights);
+    if(pose.headlights)followPlayerLamp();
     cockpit.update(dt,pose,redCar.occupants(),getPlayerCarOccupant,boardingFrames);
     updateOwnerWheels(pose.steering,pose.recoveryBusy?0:pose.speed*Math.min(dt,.10));
     updatePlayerHorn(redCar.horn);
@@ -570,7 +593,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   function finish() {
     if (intro !== 'driving') return;
     intro = 'parked'; owner.visible=true; audio.stop();
-    owner.remove(headlights,headlights.target);
+    playerLamp.intensity=0;previousBeam=-1;
     positionOnRoute(owner,drive,1);
     if(!collisionBoxes.includes(ownerBlock))collisionBoxes.push(ownerBlock);
     document.body.classList.remove('driving');
@@ -580,7 +603,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     elapsed += dt;
     const t = Math.min(elapsed/introDuration,1);
     const travel = 1-(1-Math.min(elapsed/(introDuration-1),1))**1.35;
-    positionOnRoute(owner,drive,travel);
+    positionOnRoute(owner,drive,travel);followPlayerLamp();
     // Cut on route distance so the geography reads the same at any frame rate.
     if (travel<.29) {
       eye.set(-2.8,3.45,-8.8).applyQuaternion(owner.quaternion).add(owner.position);
@@ -925,14 +948,18 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     stop.display={ctx,texture,last:''};
   }
   function drawPumpDisplays(){
-    const unlocked=enabledPumps();
+    const unlocked=enabledPumps(),reserved=rescueFuelPump()?.id;
+    const personal=redCar.ready&&!redCar.pose.recoveryBusy&&!redCar.pose.roll&&redCar.fuel<RED_CAR_TANK-.001?
+      redCarFuelPump(redCar.pose,redCar.pose,availablePlayerPumps())?.id:null;
     for(const stop of fuelStops.values()){
       const sale=sites.get(stop.id).sale;
       const {ctx,texture}=stop.display;
       const active=stop.id===sale.pumpId&&sale.phase!=='idle';
-      const tag=active&&sale.phase==='filling'?'DOLUM':active&&sale.complete?'DOLUM TAMAM':
+      const ownFill=redCar.fueling===stop.id;
+      const rescue=stop.id===reserved;
+      const tag=ownFill?'ARACIN DOLUYOR':rescue?'ARACINA AYRILDI':stop.id===personal?'KIRMIZI ARAÇ':active&&sale.phase==='filling'?'DOLUM':active&&sale.complete?'DOLUM TAMAM':
         active&&sale.phase==='waiting'&&sale.nozzle==='tank'?'LİTRE GİR':active?'MÜŞTERİ':unlocked.includes(stop.id)?'HAZIR':'KİLİTLİ';
-      const line=active&&sale.phase==='filling'?sale.litres.toFixed(1)+' / '+sale.amount+' L':
+      const line=ownFill||stop.id===personal?Math.floor(redCar.fuel)+' L':active&&sale.phase==='filling'?sale.litres.toFixed(1)+' / '+sale.amount+' L':
         active&&sale.complete?sale.litres.toFixed(1)+' L':'0 L';
       const key=tag+'|'+line;
       if(stop.display.last===key)continue;
@@ -982,8 +1009,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   }
   function selectPump(unlocked){
     const workers=getPumpWorkers(),pose=redCar.pose,extent=redCarExtent(pose.yaw);
+    const reserved=recovery.reservedPump??rescueFuelPump()?.id;
     const isFree=id=>{
-      if(sites.get(id).sale.phase!=='idle'||redCar.fueling===id||recovery.reservedPump===id)return false;
+      if(sites.get(id).sale.phase!=='idle'||redCar.fueling===id||reserved===id)return false;
       const {dock}=fuelStops.get(id);
       return !redCar.ready||Math.abs(pose.x-dock.x)>=2.20+extent.halfX||Math.abs(pose.z-dock.z)>=1.02+extent.halfZ;
     };
@@ -1086,12 +1114,16 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     redCar,updateRedCar,redCarBoardGrip:slot=>cockpit.boarding.grip(slot),clearRedCarTow:recovery.clear,setRedCarViewer:slot=>cockpit.setViewer(slot),
     restoreRedCar(saved,bounds,players=[]){recovery.clear();return redCar.restore(saved,bounds,collisionBoxes,ownerBlock,players);},
     playerFuelPump(position){return redCarFuelPump(redCar.pose,position,usablePlayerPumps());},
+    playerRescueFuelPrompt(position){
+      const pump=rescueFuelPump();
+      return Boolean(pump&&redCarFuelPump(redCar.pose,position,[pump]));
+    },
     startPlayerFuel(id,position){return redCar.startFuel(id,position,usablePlayerPumps());},
     begin() {
       if (intro!=='new') return;
       intro='driving';
       owner.visible=true;
-      owner.add(headlights,headlights.target);
+      beginIntroBeam();
       const ownerIndex=collisionBoxes.indexOf(ownerBlock);
       if(ownerIndex>=0)collisionBoxes.splice(ownerIndex,1);
       document.body.classList.add('driving'); audio.start(); tune(0); updateDrive(0,innerWidth/innerHeight);

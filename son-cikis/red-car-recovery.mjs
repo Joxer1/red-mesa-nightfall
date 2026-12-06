@@ -169,7 +169,7 @@ export function createRedCarRecovery({redCar,bounds=()=>null,blocks=()=>[],ignor
   const setup=(plan,reason,initial)=>{
     job={...plan,id:++id,origin:{...initial},reason,stage:'arrive',elapsed:0,distance:0};
     redCar.beginRecovery();
-    announce(reason==='fuel'?'Çekici geliyor. Aracı boş pompaya bırakacak.':'Çekici geliyor. Aracı doğrultup parka bırakacak.');
+    announce(reason==='fuel'?'Çekici geliyor. Aracı benzinliğe götürecek.':'Çekici geliyor. Aracı doğrultup parka bırakacak.');
   };
   function tick(dt,now,players=[]){
     const p=redCar.pose;let time=clamp(finite(dt)?dt:0,0,.15);
@@ -237,7 +237,7 @@ export function createRedCarRecovery({redCar,bounds=()=>null,blocks=()=>[],ignor
       redCar.setRecoveryVisual({...job.drop,id:job.id,reason:job.reason,stage:job.stage,loading:1-t});
       if(job.elapsed>=1.35){
         redCar.finishRecovery(job.reason);
-        announce(job.reason==='fuel'?'Araç boş pompanın yanında. Yakıt doldurabilirsin.':'Araç istasyonun park yerine bırakıldı.');
+        announce(job.reason==='fuel'?'Araç benzinlikte. Kırmızı araca ayrılan pompada yakıt doldurabilirsin.':'Araç istasyonun park yerine bırakıldı.');
         setStage('depart');
       }
     }else{

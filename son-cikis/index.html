@@ -634,7 +634,7 @@ import {CHECKOUT_CONTACT,CHECKOUT_SPEECH_RANGE,checkoutApproachCandidates,checko
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,SUPPLIER_SHIPPING,supplierMayOrderStock,supplierStockReserve,supplierOrderStatus,supplierQuantity,DRINK_PRODUCTS,specialtyProduct,specialtyLabelKind,specialtyCart,storeProductDetails,baseProductKind,isStoreProduct,premiumProduct,premiumLabelKind} from './store-economy.mjs?v=typed1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=fuel-tow1';
+import {createForecourt} from './forecourt.js?v=stable-rescue2';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
@@ -2833,7 +2833,7 @@ function interactWithWorld() {
   const doorTarget=findStaffDoorInteraction();
   // A visible lever at hand range wins over nearby cargo/garage proxies.
   if(doorTarget?.aimed){requestManualDoor(doorTarget.kind);return;}
-  if(useCustomerFuel()||tryPlayerCarFuel()||useTruckCargo()||useThiefInteraction()||tryRedCarInteraction()||useGuardDog())return;
+  if(tryPlayerCarFuel()||useCustomerFuel()||useTruckCargo()||useThiefInteraction()||tryRedCarInteraction()||useGuardDog())return;
   if(!staffMonitorZoomActive&&!posZoomActive&&useCartonAtShelfOrBin())return;
   if(staffMonitorZoomActive)return;
   if(doorTarget){requestManualDoor(doorTarget.kind);return;}
@@ -14432,6 +14432,9 @@ function updateQuietHud(now){
       const label=marketShelfType==='drink'?'İÇECEK RAFI':'YİYECEK RAFI';
       notice=verdict&&verdict!=='ok'?(SHOP_SHELF_MESSAGES[verdict]||'Bu zemine raf kurulamaz.'):
         label+(isTouchDevice()?' · KULLAN: KUR':' · E: KUR · R: DÖNDÜR'+(shopShelfLayout.available&&shopShelfLayout.drinkAvailable?' · T: TÜR':''));
+    }
+    else if(seat<0&&forecourt?.redCar.fuel<RED_CAR_TANK-.001&&canUsePlayerCarFuel()){
+      notice=(isTouchDevice()?'KULLAN · ':'E · ')+'KIRMIZI ARACA YAKIT DOLDUR';
     }
     else if(seat<0&&!stationProgress.shopOpened){
       const action=marketCleanupAction(marketActorId());

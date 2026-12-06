@@ -22,7 +22,7 @@ test('quiet HUD only shows a small driver readout or timed result and clears ove
     posZoomActive:false,staffMonitorZoomActive:false,forecourt:{parked:true,
       redCar:{fuel:28.4,pose:{speed:10,gear:'D2'}}},
     redCarSeat:()=>env.seat,seat:-1,redCarHudUntil:0,redCarHudText:'',
-    marketShelfPlacement:false,stationProgress:{shopOpened:true},interactionToastUntil:0,interactionToastText:'',document:{documentElement:{classList:{toggle:(k,v)=>v?cls.add(k):cls.delete(k)}}}
+    marketShelfPlacement:false,stationProgress:{shopOpened:true},RED_CAR_TANK:42,isTouchDevice:()=>false,canUsePlayerCarFuel:()=>env.nearOwnPump,nearOwnPump:false,interactionToastUntil:0,interactionToastText:'',document:{documentElement:{classList:{toggle:(k,v)=>v?cls.add(k):cls.delete(k)}}}
   };
   vm.createContext(env);
   vm.runInContext(functionBlock('redCarInstrumentText','showRedCarStatus'),env);
@@ -30,6 +30,8 @@ test('quiet HUD only shows a small driver readout or timed result and clears ove
   render(100);
   assert.equal(prompt.hidden,true);
   assert.equal(redCarInstruments.hidden,true);
+  env.nearOwnPump=true;render(120);assert.match(prompt.textContent,/KIRMIZI ARACA YAKIT DOLDUR/);
+  env.nearOwnPump=false;
   env.seat=0;render(200);
   assert.deepEqual(redCarInstruments,{hidden:false,textContent:'36 km/sa · D2 · 28,4 L'});
   assert.equal(prompt.hidden,true);
