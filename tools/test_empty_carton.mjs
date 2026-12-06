@@ -8,7 +8,7 @@ test('ground carton pickup includes an empty nearby carton, but ignores detached
   const entry=(x,attached,len)=>({items:Array(len),root:{parent:attached,
     getWorldPosition:point=>{point.x=x;point.z=0;}}});
   const empty=entry(.85,true,0),full=entry(1.5,true,6),stale=entry(.3,false,0);
-  const pick=runInNewContext('('+code+')',{THREE:{Vector3:class{}},
+  const pick=runInNewContext('('+code+')',{THREE:{Vector3:class{}},marketPalletContents:()=>[],marketPalletIndex:()=>-1,
     playerBody:{position:{x:0,z:0}},stockSupplyCrates:[stale,full,empty]});
   assert.equal(pick()?.crate,empty);
   assert.equal(pick(.75),null);
@@ -23,7 +23,7 @@ test('the host only grants one player the same ground carton',()=>{
   const entry={id:'A',root:{parent:true}},stockSupplyCrates=[entry],groundCartonGrants=new Map(),out=[];
   const players=new Map(['one','two'].map(id=>[id,{activity:'standing',target:{x:0,z:0}}]));
   const grant=runInNewContext('('+production('handleGroundCartonRequest')+')',{
-    stockSupplyCrates,groundCartonGrants,truckCargoGrants:new Map(),forecourt:null,
+    stockSupplyCrates,groundCartonGrants,truckCargoGrants:new Map(),forecourt:null,marketPalletIndex:()=>-1,
     online:{remotePlayers:players,connections:new Map([['one','one'],['two','two']])},
     validCartonId:id=>typeof id==='string',groundStockCrateId:crate=>crate.id,
     describeGroundCarton:()=>({id:'A',kind:'product-box',position:{x:1,z:1}}),

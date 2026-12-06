@@ -1,3 +1,5 @@
+import {marketFixturePose} from './market-fixture-placement.mjs';
+import {normalizeStationProgression} from './station-progression.mjs';
 import {normalizeTrafficCheckpoint} from './traffic-day.mjs?v=1';
 import {normalizeHomeNeeds} from './station-home.mjs?v=walkin2';
 import {makeStationLedger} from './station-ledger.mjs?v=20min1';
@@ -78,15 +80,23 @@ export function cleanShiftSave(raw){
         ...(w.cashier===undefined?{}:{cashier:cashierStatus(w.cashier)}),
         ...(w.marketCourierHired===undefined?{}:{marketCourierHired:boolean(w.marketCourierHired)}),
         ...(w.stationLedger===undefined?{}:{stationLedger:makeStationLedger(w.stationLedger)}),
+        ...(Object.hasOwn(w,'progression')?{progression:normalizeStationProgression(w.progression)}:{}),
+        ...(w.cleanup?.version===1&&typeof w.cleanup.enabled==='boolean'?{cleanup:{
+          version:1,enabled:w.cleanup.enabled,cleaned:Array.isArray(w.cleanup.cleaned)?
+            [...new Set(w.cleanup.cleaned.filter(x=>typeof x==='string'&&/^[\w.-]{1,40}$/.test(x)))].slice(0,32):[]
+        }}:{}),
         ...(w.pumpWorkers===undefined?{}:{pumpWorkers:Object.fromEntries(PUMP_WORKER_SLOTS
           .filter(slot=>w.pumpWorkers?.[slot.id]===true).map(slot=>[slot.id,true]))}),
         ...(w.businessClosed===undefined?{}:{businessClosed:boolean(w.businessClosed)}),
         ...(traffic?{traffic}:{}),
         ...(w.houseNeeds===undefined?{}:{houseNeeds:normalizeHomeNeeds(w.houseNeeds)}),
         ...(w.homeRevision===undefined?{}:{homeRevision:number(w.homeRevision,1,2,true)}),
-        shelfLayout:{installed,available:number(l.available,0,80,true)},shelves,crates,
+        shelfLayout:{installed,available:number(l.available,0,80,true),
+          ...(object(l.poses)?{poses:Object.fromEntries(installed.flatMap(key=>{
+            const pose=marketFixturePose(l.poses[key]);return pose?[[key,pose]]:[];
+          }))}:{})},shelves,crates,
         supplier:Object.fromEntries(SUPPLIER_IDS.filter((key,i)=>i<3||w.supplier[key]!==undefined)
-          .map(key=>[key,number(w.supplier[key],0,3,true)])),
+          .map(key=>[key,number(w.supplier[key],0,10,true)])),
         redCar:{x:number(c.x,-5000,5000),z:number(c.z,-5000,5000),yaw:number(c.yaw,-1e6,1e6),
           fuel:number(c.fuel,0,100)},
         doors:{store:boolean(d.store),staff:boolean(d.staff),garage:boolean(d.garage)}

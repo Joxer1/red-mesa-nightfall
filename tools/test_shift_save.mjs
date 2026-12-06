@@ -100,3 +100,15 @@ test('old saves still open, while new host saves remember the room mode without 
   assert.equal(Object.hasOwn(reopened,'roomCode'),false);
   room.mode='guest';assert.equal(cleanShiftSave(room),null);
 });
+
+test('saved world keeps unfinished cleaning, precise movable shelves and only individually purchased pumps',()=>{
+  const draft=state();
+  const id=draft.world.shelfLayout.installed[0];
+  draft.world.shelfLayout.poses={[id]:{x:-2.8,z:-18.1,turn:1}};
+  draft.world.progression={shopOpened:true,pumps:['bogus','pump-b1','pump-b1'],neighborhood:false};
+  draft.world.cleanup={version:1,enabled:true,cleaned:['depot-box-1','depot-box-1','not a spot!']};
+  let result=cleanShiftSave(draft);
+  assert.deepEqual(result.world.cleanup,{version:1,enabled:true,cleaned:['depot-box-1']});
+  assert.deepEqual(result.world.progression,{shopOpened:true,pumps:['pump-b1'],neighborhood:false});
+  assert.deepEqual(result.world.shelfLayout.poses,draft.world.shelfLayout.poses);
+});

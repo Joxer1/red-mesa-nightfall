@@ -1,0 +1,153 @@
+const MAX_SPOTS = 32;
+const RANGE = 1.75;
+const MAX_DRIFT = .65;
+const ACTOR = /^[\w.-]{1,100}$/;
+const SPOT = /^[\w.-]{1,40}$/;
+const RULES = Object.freeze({ trash: 1.6, mop: 3 });
+const clamp = (v) => Math.max(0, Math.min(1, v));
+const smooth = (v) => { v = clamp(v); return v * v * (3 - 2 * v); };
+const finite = Number.isFinite;
+const isId = (value, pattern) => typeof value === 'string' && pattern.test(value);
+const hasKind = (value) => typeof value === 'string' && Object.hasOwn(RULES, value);
+const validPoint = (p) => p && [p.x,p.y,p.z].every(n => finite(n) && Math.abs(n) <= 10000);
+const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
+const close = (a,b) => validPoint(a) && Math.abs(a.y-b.y)<=1 && dist(a,b)<=RANGE;
+
+export function marketCleanupPrompt(kind) {
+  return kind === 'mop' ? 'Zemini paspasla' : 'Çöpü topla';
+}
+
+export function cleanupActionFrame(action, elapsed) {
+  if (!hasKind(action?.kind) || !finite(elapsed)) return null;
+  const p = clamp(elapsed / RULES[action.kind]);
+  if (action.kind === 'trash') {
+    return { progress:p, bend: smooth(p/.33)*(1-smooth((p-.54)/.38)),
+      contact: smooth((p-.16)/.23)*(1-smooth((p-.8)/.14)),
+      lift: smooth((p-.43)/.32), carried: p>=.43 && p<.93, stroke:0 };
+  }
+  const work = clamp((p-.18)/.66);
+  const contact = smooth((p-.1)/.13)*(1-smooth((p-.77)/.23));
+  return { progress:p, bend:.48*contact, contact, lift:0, carried:false,
+    stroke:contact ? Math.sin(work*6*Math.PI)*contact : 0 };
+}
+
+// Invalid or absent saves never introduce cleanup into a migrated world. Resuming an
+// unfinished onboarding preserves completed spots, never a now-ownerless action.
+export function createMarketCleanup({fresh=false, spots=[], saved=null}={}) {
+  const known = new Map();
+  for (const s of Array.isArray(spots) ? spots.slice(0, MAX_SPOTS) : []) {
+    if (validPoint(s) && isId(s.id,SPOT) && hasKind(s.kind) && !known.has(s.id))
+      known.set(s.id,{id:s.id,kind:s.kind,x:s.x,y:s.y,z:s.z});
+  }
+  const activeWorld = fresh === true || saved?.version===1 && saved.enabled===true;
+  const cleaned = new Set(activeWorld && Array.isArray(saved?.cleaned) ?
+    saved.cleaned.slice(0, MAX_SPOTS).filter(id => known.has(id)) : []);
+  const actions = new Map(), reserved = new Map(), cooldowns = new Map();
+  let revision = 0;
+  let priorTime = -Infinity;
+  function time(now) {
+    if (!finite(now)) return null;
+    priorTime = Math.max(priorTime,now);
+    return priorTime;
+  }
+  const mayAct = (pose,spot) => close(pose,spot) && !pose.busy &&
+    !pose.airborne && (pose.speed == null || finite(pose.speed) && pose.speed>=0 && pose.speed<=.8);
+  function start(actorId,spotId,pose,now) {
+    const spot=known.get(spotId);
+    if (!activeWorld || !spot || cleaned.has(spotId) || !isId(actorId,ACTOR)) return {ok:false,reason:'unavailable'};
+    if (!mayAct(pose,spot)) return {ok:false,reason:'position'};
+    now=time(now);
+    if (now===null || actions.has(actorId) || reserved.has(spotId) || (cooldowns.get(actorId)??-Infinity)>now)
+      return {ok:false,reason:'busy'};
+    const action={actorId,spotId,kind:spot.kind,token:revision+1,started:now,origin:{x:pose.x,y:pose.y,z:pose.z}};
+    actions.set(actorId,action);
+    reserved.set(spotId,actorId);
+    revision++;
+    return {ok:true,action:{actorId,spotId,kind:spot.kind,token:action.token,elapsed:0}};
+  }
+  function end(action,now,completed) {
+    actions.delete(action.actorId);
+    reserved.delete(action.spotId);
+    cooldowns.set(action.actorId,now+.35);
+    if (completed) cleaned.add(action.spotId);
+    revision++;
+    return {actorId:action.actorId,spotId:action.spotId,completed};
+  }
+  function tick(now,getActor) {
+    now=time(now);
+    if (now===null) return [];
+    for (const [actor,expiry] of cooldowns) if (expiry<=now) cooldowns.delete(actor);
+    const changes=[];
+    for (const action of actions.values()) {
+      const pose=getActor(action.actorId);
+      const spot=known.get(action.spotId);
+      if (!mayAct(pose,spot) || dist(pose,action.origin)>MAX_DRIFT ||
+        Math.abs(pose.y-action.origin.y)>.4) {
+        changes.push(end(action,now,false));
+      } else if (now-action.started>=RULES[action.kind]) {
+        changes.push(end(action,now,true));
+      }
+    }
+    return changes;
+  }
+  function cancel(actorId,now) {
+    const action=actions.get(actorId);
+    now=time(now);
+    return action && now!==null ? end(action,now,false) : null;
+  }
+  function nearest(pose) {
+    if (!activeWorld) return null;
+    let best=null, min=Infinity;
+    for (const spot of known.values()) if (!cleaned.has(spot.id) && !reserved.has(spot.id) && close(pose,spot)) {
+      const distance=dist(pose,spot);
+      if (distance<min) { best=spot; min=distance; }
+    }
+    return best ? {...best} : null;
+  }
+  const save=()=>({version:1,enabled:activeWorld,cleaned:[...cleaned]});
+  function snapshot(now) {
+    now=finite(now)?Math.max(priorTime,now):priorTime;
+    return {version:1,revision,enabled:activeWorld,
+      spots:activeWorld?[...known.values()].map(s=>({...s,clean:cleaned.has(s.id)})):[],
+      actions:[...actions.values()].map(a=>({actorId:a.actorId,spotId:a.spotId,kind:a.kind,token:a.token,
+        elapsed:Math.min(RULES[a.kind],Math.max(0,now-a.started))}))};
+  }
+  return {start,tick,cancel,nearest,save,snapshot};
+}
+
+// A room snapshot is presentation-only for guests. The host starts/ticks authority
+// with its own known player ID and movement state, never a client-supplied position.
+export function readMarketCleanup(raw) {
+  if (raw?.version!==1 || !Number.isSafeInteger(raw.revision) || raw.revision<0) return null;
+  if (raw.enabled!==true) return {version:1,revision:raw.revision,enabled:false,spots:[],actions:[]};
+  if (!Array.isArray(raw.spots) || !Array.isArray(raw.actions)) return null;
+  const spots=new Map(), actors=new Set(), reserved=new Set();
+  const actions=[];
+  for (const s of raw.spots.slice(0,MAX_SPOTS)) {
+    if (validPoint(s) && isId(s.id,SPOT) && hasKind(s.kind) && !spots.has(s.id)) {
+      spots.set(s.id,{id:s.id,kind:s.kind,x:s.x,y:s.y,z:s.z,clean:s.clean===true});
+    }
+  }
+  for (const a of raw.actions.slice(0,MAX_SPOTS)) {
+    if (!a || !isId(a.actorId,ACTOR) || !isId(a.spotId,SPOT)) continue;
+    const s=spots.get(a.spotId);
+    if (!s || s.clean || a.kind!==s.kind || actors.has(a.actorId) || reserved.has(a.spotId) ||
+      !Number.isSafeInteger(a.token) || a.token<1 || a.token>raw.revision || !finite(a.elapsed) || a.elapsed<0 || a.elapsed>RULES[s.kind]) continue;
+    actors.add(a.actorId);reserved.add(a.spotId);
+    actions.push({actorId:a.actorId,spotId:a.spotId,kind:s.kind,token:a.token,elapsed:a.elapsed});
+  }
+  return {version:1,revision:raw.revision,enabled:true,spots:[...spots.values()],actions};
+}
+
+export function syncMarketCleanup(previous, raw, receivedAt) {
+  const next=readMarketCleanup(raw);
+  if (!next || !finite(receivedAt) || previous && next.revision<previous.revision) return previous;
+  if (previous) {
+    if (receivedAt<previous.receivedAt) return previous;
+    for (const a of next.actions) {
+      const old=previous.actions.find(o=>o.actorId===a.actorId && o.spotId===a.spotId && o.token===a.token);
+      if (old) a.elapsed=Math.max(a.elapsed,Math.min(RULES[a.kind],old.elapsed+receivedAt-previous.receivedAt));
+    }
+  }
+  return {...next,receivedAt};
+}

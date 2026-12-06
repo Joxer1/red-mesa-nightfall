@@ -1,0 +1,180 @@
+import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH} from './shop-shelves.mjs';
+
+export const MAX_MARKET_SHELVES=5;
+export const MAX_PALLET_BOXES=10;
+const GRID=.1, EDGE=.00001, SHELF_ID=/^[a-z0-9_-]{1,64}$/i;
+const finite=Number.isFinite;
+const clampInt=(value,max)=>finite(value)?Math.min(max,Math.max(0,Math.floor(value))):0;
+const quant=n=>Math.round(n/GRID)*GRID;
+const has=(o,k)=>Object.hasOwn(o,k);
+
+export function marketFixturePose(raw,{snap=false}={}){
+  if(!raw||!finite(raw.x)||!finite(raw.z)||Math.abs(raw.x)>2000||Math.abs(raw.z)>2000||
+     !Number.isInteger(raw.turn)||raw.turn<0||raw.turn>3)return null;
+  return {x:snap?quant(raw.x):raw.x,z:snap?quant(raw.z):raw.z,turn:raw.turn};
+}
+function staticBox(box){
+  if(!box)return null;
+  if([box.minX,box.maxX,box.minZ,box.maxZ].every(finite)&&box.maxX>=box.minX&&box.maxZ>=box.minZ)
+    return {minX:box.minX,maxX:box.maxX,minZ:box.minZ,maxZ:box.maxZ};
+  if(![box.x,box.z,box.halfX,box.halfZ].every(finite)||box.halfX<0||box.halfZ<0)return null;
+  return {minX:box.x-box.halfX,maxX:box.x+box.halfX,minZ:box.z-box.halfZ,maxZ:box.z+box.halfZ};
+}
+export function marketFixtureBounds(raw,size,margin=0){
+  const pose=marketFixturePose(raw);
+  if(!pose||!size||![size.halfX,size.halfZ,margin].every(finite)||size.halfX<=0||size.halfZ<=0||margin<0)return null;
+  const halfX=(pose.turn%2?size.halfZ:size.halfX)+margin;
+  const halfZ=(pose.turn%2?size.halfX:size.halfZ)+margin;
+  return staticBox({x:pose.x,z:pose.z,halfX,halfZ});
+}
+function inside(a,b){return a.minX>=b.minX-EDGE&&a.maxX<=b.maxX+EDGE&&a.minZ>=b.minZ-EDGE&&a.maxZ<=b.maxZ+EDGE;}
+function clashes(a,b){return a.minX<b.maxX-EDGE&&a.maxX>b.minX+EDGE&&a.minZ<b.maxZ-EDGE&&a.maxZ>b.minZ+EDGE;}
+function containsPoint(b,x,z){return x>b.minX+EDGE&&x<b.maxX-EDGE&&z>b.minZ+EDGE&&z<b.maxZ-EDGE;}
+export function marketFixtureDistance(raw,size,actor){
+  const b=marketFixtureBounds(raw,size);
+  if(!b||!actor||![actor.x,actor.z].every(finite))return Infinity;
+  return Math.hypot(Math.max(b.minX-actor.x,actor.x-b.maxX,0),Math.max(b.minZ-actor.z,actor.z-b.maxZ,0));
+}
+
+// Maintains the legacy key list alongside a per-ID pose record, letting
+// existing stock/sales keep their stable shelf IDs. Geometry is deliberately
+// checked for operator actions, not historical authored wall-adjacent shelves.
+export function normalizeMarketFixtureLayout(input,{legacyPoses={},idPool=[],max=MAX_MARKET_SHELVES}={}){
+  max=Math.max(0,Math.min(MAX_MARKET_SHELVES,clampInt(max,MAX_MARKET_SHELVES)));
+  const allowed=new Set([...idPool,...Object.keys(legacyPoses)]);
+  const installed=[],poses={};
+  for(const id of Array.isArray(input?.installed)?input.installed.slice(0,32):[]){
+    if(installed.length>=max)break;
+    if(typeof id!=='string'||!SHELF_ID.test(id)||!allowed.has(id)||installed.includes(id))continue;
+    const stored=has(input?.poses||{},id)?input.poses[id]:null;
+    const pose=marketFixturePose(stored)||marketFixturePose(legacyPoses[id]);
+    if(!pose)continue;
+    installed.push(id);poses[id]=pose;
+  }
+  installed.sort();
+  return {installed,available:clampInt(input?.available,max-installed.length),poses};
+}
+
+function routeExists(route,blocks){
+  // Optional stronger check when callers can provide a doorway/aisle/cashier
+  // rectangle and named links. Four-way steps disallow cutting diagonal gaps.
+  const area=staticBox(route?.area);
+  if(!area||!Array.isArray(route?.links)||route.links.length>8)return false;
+  const step=finite(route.step)?Math.min(.45,Math.max(.15,route.step)):.25;
+  const radius=finite(route.radius)?Math.min(.65,Math.max(.20,route.radius)):.32;
+  const width=Math.floor((area.maxX-area.minX)/step)+1;
+  const depth=Math.floor((area.maxZ-area.minZ)/step)+1;
+  if(width<1||depth<1||width*depth>8000)return false;
+  const inflated=blocks.map(b=>({minX:b.minX-radius,maxX:b.maxX+radius,minZ:b.minZ-radius,maxZ:b.maxZ+radius}));
+  const cells=new Uint8Array(width*depth);
+  for(let j=0;j<depth;j++)for(let i=0;i<width;i++){
+    const x=area.minX+i*step,z=area.minZ+j*step;
+    cells[j*width+i]=inflated.some(b=>containsPoint(b,x,z))?1:0;
+  }
+  const node=point=>{
+    if(!point||![point.x,point.z].every(finite))return -1;
+    const i=Math.round((point.x-area.minX)/step),j=Math.round((point.z-area.minZ)/step);
+    if(i<0||j<0||i>=width||j>=depth)return -1;
+    return j*width+i;
+  };
+  for(const link of route.links){
+    const start=node(link?.from),goal=node(link?.to);
+    if(start<0||goal<0||cells[start]||cells[goal])return false;
+    const visited=new Uint8Array(cells.length),queue=[start];visited[start]=1;
+    for(let q=0;q<queue.length&&!visited[goal];q++){
+      const p=queue[q],i=p%width,j=(p-i)/width;
+      const ns=[i>0?p-1:-1,i+1<width?p+1:-1,j>0?p-width:-1,j+1<depth?p+width:-1];
+      for(const n of ns)if(n>=0&&!cells[n]&&!visited[n]){visited[n]=1;queue.push(n);}
+    }
+    if(!visited[goal])return false;
+  }
+  return true;
+}
+
+// Geometry comes entirely from the host, never a claimed client footprint:
+// size = {halfX,halfZ}; regions = market spans; blockers = permanent walls,
+// counters, etc.; corridors = mandatory door/walking zones; actors = current
+// positions/props. Optional route validates named paths still connect.
+export function marketPlacementValid(raw,{size,regions=[],blockers=[],corridors=[],fixtures=[],actors=[],route=null,margin=.10}={}){
+  const candidate=marketFixtureBounds(raw,size,margin);
+  if(!candidate)return {ok:false,code:'invalid'};
+  if(!regions.some(r=>{const b=staticBox(r);return b&&inside(candidate,b);}))return {ok:false,code:'outside'};
+  const walls=blockers.map(staticBox).filter(Boolean);
+  const shelves=fixtures.map(staticBox).filter(Boolean);
+  const blocked=[...walls,...shelves,...corridors.map(staticBox).filter(Boolean)];
+  if(blocked.some(b=>clashes(candidate,b)))return {ok:false,code:'blocked'};
+  for(const actor of actors){
+    if(!actor||![actor.x,actor.z].every(finite))continue;
+    const r=finite(actor.radius)?Math.max(0,Math.min(2,actor.radius)):.35;
+    if(clashes(candidate,staticBox({x:actor.x,z:actor.z,halfX:r,halfZ:r})))return {ok:false,code:'occupied'};
+  }
+  if(route&&!routeExists(route,[...walls,...shelves,candidate]))return {ok:false,code:'path'};
+  return {ok:true,code:'ok'};
+}
+
+export function marketFixtureAction(previous,request={},geometry={}){
+  const layout=normalizeMarketFixtureLayout(previous,geometry);
+  const {action,id,actor,canEdit=false,isBusy=()=>false}=request;
+  let cash=request.cash;
+  const reject=code=>({code,layout,cash});
+  if(!canEdit||!finite(cash))return reject('invalid');
+  if(action==='buy'){
+    const cap=geometry.max===undefined?MAX_MARKET_SHELVES:clampInt(geometry.max,MAX_MARKET_SHELVES);
+    if(layout.installed.length+layout.available>=cap)return reject('limit');
+    if(cash<SHOP_SHELF_BUY)return reject('funds');
+    layout.available++;cash-=SHOP_SHELF_BUY;
+  }else if(action==='sell'){
+    if(!layout.available)return reject('no-shelf');
+    layout.available--;cash+=SHOP_SHELF_SELL;
+  }else if(action==='install'||action==='move'||action==='remove'){
+    const index=layout.installed.indexOf(id);
+    if(action!=='install'){
+      if(index<0)return reject('empty-slot');
+      if(marketFixtureDistance(layout.poses[id],geometry.size,actor)>SHOP_SHELF_REACH)return reject('distance');
+      if(isBusy(id,action))return reject('in-use');
+    }
+    if(action==='remove'){
+      layout.installed.splice(index,1);delete layout.poses[id];layout.available++;
+    }else{
+      if(action==='install'&&!layout.available)return reject('no-shelf');
+      const wanted=marketFixturePose(request.pose,{snap:true});
+      if(!wanted)return reject('invalid');
+      if(marketFixtureDistance(wanted,geometry.size,actor)>(geometry.placeReach??3.2))return reject('distance');
+      const fixtures=layout.installed.filter(k=>action!=='move'||k!==id).map(k=>marketFixtureBounds(layout.poses[k],geometry.size)).filter(Boolean);
+      const verdict=marketPlacementValid(wanted,{...geometry,fixtures:[...(geometry.fixtures||[]),...fixtures]});
+      if(!verdict.ok)return reject(verdict.code);
+      const key=action==='move'?id:[...new Set([...(geometry.idPool||[]),...Object.keys(geometry.legacyPoses||{})])].find(
+        k=>typeof k==='string'&&SHELF_ID.test(k)&&!layout.installed.includes(k)
+      );
+      if(!key)return reject('limit');
+      layout.poses[key]=wanted;
+      if(action==='install'){layout.available--;layout.installed.push(key);layout.installed.sort();}
+      return {code:action,layout,cash,id:key};
+    }
+  }else return reject('invalid');
+  return {code:action,layout,cash};
+}
+
+// Local pose under an authored pallet's origin. The first six are on the
+// deck; the four top boxes align with lower boxes rather than overhanging.
+// Asset and carton height are measured by the caller, never client supplied.
+export function palletBoxPose(index,{deckY=.145,cartonHeight=.57,stepX=.97,stepZ=.82}={}){
+  if(!Number.isInteger(index)||index<0||index>=MAX_PALLET_BOXES||
+     ![deckY,cartonHeight,stepX,stepZ].every(finite)||deckY<0||cartonHeight<=0||stepX<=0||stepZ<=0)return null;
+  const layer=index<6?0:1;
+  const slot=layer?[0,2,3,5][index-6]:index;
+  return {x:((slot%3)-1)*stepX,y:deckY+layer*cartonHeight,z:(Math.floor(slot/3)-.5)*stepZ,
+    layer,support:layer?slot:null};
+}
+
+// Let callers preserve carton IDs and physical stacking after arbitrary player
+// pickups. A base carton with a carton above is taken only after the top one.
+export function nextPalletBoxSlot(occupied){
+  const used=new Set(Array.isArray(occupied)?occupied.filter(i=>Number.isInteger(i)&&i>=0&&i<MAX_PALLET_BOXES):[]);
+  for(let i=0;i<MAX_PALLET_BOXES;i++)if(!used.has(i))return i;
+  return -1;
+}
+export function palletBoxCanTake(index,occupied){
+  if(!Number.isInteger(index)||index<0||index>=MAX_PALLET_BOXES||!Array.isArray(occupied)||!occupied.includes(index))return false;
+  return index>=6||!occupied.some(top=>top>=6&&palletBoxPose(top)?.support===index);
+}

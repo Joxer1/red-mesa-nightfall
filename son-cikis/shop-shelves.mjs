@@ -1,5 +1,5 @@
-export const SHOP_SHELF_BUY = 35;
-export const SHOP_SHELF_SELL = 25;
+export const SHOP_SHELF_BUY = 115;
+export const SHOP_SHELF_SELL = 80;
 export const SHOP_SHELF_REACH = 1.7;
 
 // Store only stable authored slot IDs and an uninstalled-shelf count. The

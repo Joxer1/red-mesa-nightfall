@@ -628,13 +628,13 @@ import {fuelDriverRoster} from './fuel-customer-car.mjs?v=npc-speech1';
 import {applyProductPackaging,productPackaging} from './product-packaging.mjs?v=1';
 import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MOUNT,sampleCheckoutScan,updateBarcodeScanner,disposeBarcodeRig} from './checkout-scanner.js?v=reader3';
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
-  MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=sale-farewell1';
+  MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=setup1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=handling2';
+import {createForecourt} from './forecourt.js?v=market-upgrades1';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
-import {createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=1';
+import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
 import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=handling2';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
@@ -656,14 +656,17 @@ import {createFirstPersonHand,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashli
 import {READY_HANDS_URL,installReadyHandRig,createReadyHand,createCartoonLimbMaterial,createCartoonSleeveGeometry,setReadyHandPressure} from './ready-hand-rig.mjs?v=cartoon2';
 import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,checkoutScreenDistance,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=point2';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
-import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH,normalizeShelfLayout,shelfLayoutAction} from './shop-shelves.mjs?v=1';
+import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH} from './shop-shelves.mjs?v=setup1';
+import {MAX_MARKET_SHELVES,MAX_PALLET_BOXES,normalizeMarketFixtureLayout,marketFixtureAction,marketFixturePose,marketFixtureBounds,marketPlacementValid,palletBoxPose,palletBoxCanTake} from './market-fixture-placement.mjs?v=1';
 import {GUARD_DOG_COST,GUARD_DOG_REACH,createGuardDogState,buyGuardDog,commandGuardDog,releaseGuardDogFollower,stepGuardDog,snapshotGuardDog,createGuardDogVisual} from './guard-dog.mjs?v=1';
-import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker,shiftResumeMode,projectShiftInventory} from './shift-save.mjs?v=traffic-week1';
+import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker,shiftResumeMode,projectShiftInventory} from './shift-save.mjs?v=market-setup1';
 import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBill,STATION_DAY_MS,
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
+import {createMarketCleanup,syncMarketCleanup,cleanupActionFrame} from './market-cleanup.mjs?v=1';
+import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,normalizeStationProgression,restoreStationProgression,stationProgressionAction} from './station-progression.mjs?v=setup1';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=home-clearance2';
-import {stationRoadPlan} from './station-traffic.mjs?v=npc-speech1';
+import {stationRoadPlan} from './station-traffic.mjs?v=purchased-bays1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=camp-episodes3';
 import {createDesertRoutineView} from './desert-routines-view.mjs?v=episodes3';
@@ -963,7 +966,8 @@ scene.add(storeLight);
 const cartoonArt=createCartoonArt(THREE,scene,{ambient:stationAmbient,key:moon,warm,store:storeLight});
 const cartoonInk=createCartoonInk(THREE,{mobile:MOBILE_GPU_MODE});
 let stationLedger=makeStationLedger(), pumpWorkers={};
-let stationHome=null,desertRoutine=null,businessClosed=false,businessSign=null,homeSeatActive=false;
+let stationProgress=normalizeStationProgression();
+let stationHome=null,desertRoutine=null,businessClosed=true,businessSign=null,homeSeatActive=false;
 let neighborhoodView=null,neighborhoodShoppers=null,neighborhoodRoutes=null;
 let lastHomeView='walk',sleepWalkView=null;
 const sleepEyelids=document.getElementById('sleep-eyelids');
@@ -1001,10 +1005,278 @@ function updateHomeView(mode,delta){
   setLockedSeatCameraPose(pose.position,homeViewQuaternion);
   return true;
 }
+let marketCleanup=null,marketCleanupGuest=null,marketCleanupSpots=[],marketCleanupAssets=null;
+let marketPalletRoot=null,marketDirtTexture=null;
+const marketPalletLocalZ=()=>staffRoomDepth*.68;
+function marketPalletPoint(index){
+  const slot=palletBoxPose(index,{deckY:.165,cartonHeight:.49});
+  return slot&&staffDepotPoint(slot.x,slot.y,marketPalletLocalZ()+slot.z);
+}
+function marketPalletIndex(point){
+  for(let i=0;i<MAX_PALLET_BOXES;i++){
+    const p=marketPalletPoint(i);
+    if(p&&Math.hypot(p.x-point.x,p.y-point.y,p.z-point.z)<.135)return i;
+  }
+  return -1;
+}
+function marketPalletContents(){
+  const occupied=[];
+  for(const crate of stockSupplyCrates){
+    const p=crate.root?.getWorldPosition(new THREE.Vector3());
+    if(p){const k=marketPalletIndex(p);if(k>=0)occupied.push(k);}
+  }
+  return occupied;
+}
+function setupDeliveryPallet(loader){
+  if(!staffDepotRoot||marketPalletRoot)return;
+  void loadMarketSetupAsset(loader,'quaternius-pallet.glb').then(model=>{
+    if(!model||marketPalletRoot)return;
+    const baked=model.clone(true);baked.updateMatrixWorld(true);
+    const bounds=new THREE.Box3().setFromObject(baked),size=bounds.getSize(new THREE.Vector3()),c=bounds.getCenter(new THREE.Vector3());
+    if(Math.min(size.x,size.y,size.z)<.001)return;
+    const x=3.04/size.x,y=.15/size.y,z=1.78/size.z;
+    const root=new THREE.Group();root.name='Delivery pallet · Quaternius';
+    root.add(baked);baked.scale.multiply(new THREE.Vector3(x,y,z));
+    baked.position.set(-c.x*x,-bounds.min.y*y,-c.z*z);
+    root.position.copy(staffDepotPoint(0,.015,marketPalletLocalZ()));root.rotation.y=staffRoomRotation;
+    baked.traverse(o=>{if(o.isMesh)o.receiveShadow=true;});
+    worldMapRoot.add(root);marketPalletRoot=root;
+  });
+}
+const marketCleanupProps=new Map(),marketTools=new Map();
+const marketCleanupNow=()=>performance.now()/1000;
+const marketActorId=()=>online.peer?.id||'solo';
+function marketCleanupSnapshot(){return marketCleanup?.snapshot(marketCleanupNow())??null;}
+function marketCleanupDisplay(){return isOnlineGuest()?marketCleanupGuest:marketCleanupSnapshot();}
+function marketCleanupRemaining(){return marketCleanupDisplay()?.spots.filter(p=>!p.clean).length??0;}
+function marketCleanupSave(){return marketCleanup?.save();}
+function restoreMarketCleanup(world){
+  marketCleanup=createMarketCleanup({fresh:false,spots:marketCleanupSpots,saved:world?.cleanup});
+  marketCleanupGuest=null;
+}
+function applyMarketCleanupSnapshot(raw){
+  marketCleanupGuest=syncMarketCleanup(marketCleanupGuest,raw,marketCleanupNow());
+}
+function marketCleanupActor(id){
+  if(id===marketActorId()){
+    return {x:playerBody.position.x,y:playerBody.position.y,z:playerBody.position.z,
+      busy:!!(staffMonitorZoomActive||posZoomActive||shiftState.carryingCrate||shiftState.carryingBox||shiftState.panelMode||
+        stationHome?.action||stationHome?.riding||redCarSeat()>=0||localPunch||localEmergencyDown()||
+        forecourt?.holdsNozzle(pumpActor()))};
+  }
+  const p=online.remotePlayers.get(id);
+  if(!p)return null;
+  return {x:p.target.x,y:p.target.y,z:p.target.z,busy:!!(p.seated||p.carryingCrate||p.carryingProduct||
+    (p.activity&&p.activity!=='standing')||p.homeActivity||
+    (forecourt?.redCar.seatOf(id)??-1)>=0||forecourt?.holdsNozzle(id))};
+}
+function marketCleanupAction(id,now=marketCleanupNow()){
+  const state=marketCleanupDisplay(),a=state?.actions.find(a=>a.actorId===id);
+  if(!a)return null;
+  const spot=state.spots.find(p=>p.id===a.spotId);
+  const frame=cleanupActionFrame(a,a.elapsed+(state.receivedAt===undefined?0:Math.max(0,now-state.receivedAt)));
+  return spot&&frame?{...a,spot,frame}:null;
+}
+function findMarketCleanupTarget(){
+  if(stationProgress.shopOpened||!marketCleanupAssets||!marketCleanupRemaining())return null;
+  const pose=marketCleanupActor(marketActorId());
+  if(!pose||pose.busy)return null;
+  const list=marketCleanupDisplay()?.spots??[];
+  let best=null,dist=Infinity;
+  for(const s of list){
+    const d=Math.hypot(s.x-pose.x,s.z-pose.z),yaw=getViewYaw();
+    if(s.clean||d>=1.65||d>=dist||(d>.44&&-(Math.sin(yaw)*(s.x-pose.x)+Math.cos(yaw)*(s.z-pose.z))/d<.45))continue;
+    if(punchLineBlocked(pose.x,pose.z,s.x,s.z,collisionBoxes,null))continue;
+    best=s;dist=d;
+  }
+  return best;
+}
+function tryMarketCleanup(){
+  if(marketCleanupAction(marketActorId()))return true;
+  const best=findMarketCleanupTarget();
+  if(!best)return false;
+  if(isOnlineGuest()){
+    sendOnlineState(performance.now(),true);sendSharedAction('market-cleanup',{id:best.id});
+  }else startMarketCleanup(marketActorId(),best.id);
+  return true;
+}
+function startMarketCleanup(id,spot){
+  const pose=marketCleanupActor(id);
+  if(!pose||stationProgress.shopOpened)return false;
+  const known=marketCleanupSpots.find(s=>s.id===spot);
+  if(!known||punchLineBlocked(pose.x,pose.z,known.x,known.z,collisionBoxes,null))return false;
+  const out=marketCleanup?.start(id,spot,pose,marketCleanupNow());
+  if(!out?.ok)return false;
+  if(id===marketActorId()){resetFlashlight();interactionToastText=known.kind==='trash'?'Eski kutu toplanıyor':'Zemin paspaslanıyor';interactionToastUntil=performance.now()+1300;}
+  if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+  return true;
+}
+function loadMarketSetupAsset(loader,file){
+  return loader.loadAsync(new URL('./assets/station-scenery/market-setup/'+file,location.href).href)
+    .then(gltf=>gltf.scene).catch(e=>{console.warn('Market hazırlık modeli yüklenemedi:',file,e);return null;});
+}
+function fitMarketProp(src,width,floor=0){
+  const base=src.clone(true),root=new THREE.Group();
+  root.add(base);base.updateMatrixWorld(true);
+  const b=new THREE.Box3().setFromObject(base),size=b.getSize(new THREE.Vector3()),c=b.getCenter(new THREE.Vector3());
+  const k=width/Math.max(.001,size.x,size.z);
+  base.scale.multiplyScalar(k);
+  base.position.multiplyScalar(k).add(new THREE.Vector3(-c.x*k,floor-b.min.y*k,-c.z*k));
+  base.traverse(o=>{if(o.isMesh){o.castShadow=!MOBILE_GPU_MODE;o.receiveShadow=true;}});
+  return root;
+}
+function marketDirtProp(){
+  if(!marketDirtTexture){
+    marketDirtTexture=new THREE.TextureLoader().load(
+      new URL('./assets/station-scenery/market-setup/dried-puddle.png',location.href).href);
+    marketDirtTexture.colorSpace=THREE.SRGBColorSpace;
+  }
+  const mat=new THREE.MeshBasicMaterial({map:marketDirtTexture,color:0xb19573,
+    transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(1.42,1.23),mat);
+  mesh.rotation.x=-Math.PI/2;return mesh;
+}
+function setupMarketCleanup(loader){
+  if(!storePosition||!staffDepotRoot)return;
+  const market=(x,z)=>rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(x,.17,z));
+  const depot=(x,z)=>staffDepotPoint(x,.03,z);
+  const locations=[
+    ['market-dirt-1','mop',market(-2.4,1.55)],['market-dirt-2','mop',market(1.2,-.3)],
+    ['market-box-1','trash',market(-4.45,2.5)],['market-box-2','trash',market(-4.1,-2.7)],
+    ['depot-dirt-1','mop',depot(.4,2.4)],['depot-box-1','trash',depot(-2.5,staffRoomDepth*.54)],
+  ];
+  marketCleanupSpots=locations.map(([id,kind,point])=>({id,kind,x:point.x,y:point.y,z:point.z}));
+  marketCleanup=createMarketCleanup({fresh:true,spots:marketCleanupSpots});
+  const assetRoot=worldMapRoot;
+  const mopURL='j-toastie-mop-bucket.glb',oldBoxURL='kenney-old-box.glb';
+  void Promise.all([loadMarketSetupAsset(loader,mopURL),loadMarketSetupAsset(loader,oldBoxURL)]).then(([set,box])=>{
+    if(!set||!box)return;
+    let mop=null,bucket=null;
+    set.traverse(n=>{
+      if(n.isMesh&&/^Broom_Cylinder/i.test(n.name))mop=n;
+      if(n.isMesh&&/^Bucket_Cube/i.test(n.name))bucket=n;
+    });
+    if(!mop)return;
+    marketCleanupAssets={mop,box};
+    if(bucket){
+      const at=depot(-2.3,2.55),prop=fitMarketProp(bucket,.45);
+      assetRoot.add(prop);prop.position.copy(at);prop.name='Cleaning supplies · J-Toastie';
+    }
+    radarMarketCleanup();
+  });
+}
+function radarMarketCleanup(){
+  const data=marketCleanupDisplay();
+  if(!data||!marketCleanupAssets)return;
+  for(const spot of data.spots){
+    let m=marketCleanupProps.get(spot.id);
+    if(!m){
+      m=spot.kind==='mop'?marketDirtProp():fitMarketProp(marketCleanupAssets.box,.51);
+      m.position.set(spot.x,spot.y,spot.z);m.name='Market cleanup · '+spot.id;
+      worldMapRoot.add(m);marketCleanupProps.set(spot.id,m);
+    }
+    const a=data.actions.find(a=>a.spotId===spot.id);
+    const frame=a&&cleanupActionFrame(a,a.elapsed+Math.max(0,data.receivedAt===undefined?0:marketCleanupNow()-data.receivedAt));
+    m.visible=!spot.clean&&!(frame&&spot.kind==='trash'&&frame.progress>=.43);
+    if(spot.kind==='mop')m.material.opacity=frame?Math.max(.08,1-frame.progress*.94):1;
+  }
+  for(const [id,m] of marketCleanupProps)if(!data.spots.some(s=>s.id===id))m.visible=false;
+}
+function marketCleanupPose(action,actorPosition,avatar=null,remote=null){
+  const {spot,kind,frame}=action;
+  let item=marketTools.get(action.actorId);
+  if(item?.kind!==kind){item?.root.removeFromParent();item=null;}
+  if(!item&&marketCleanupAssets){
+    const model=kind==='mop'?marketCleanupAssets.mop:marketCleanupAssets.box;
+    // For the upright authored mop, normalize height instead of depth.
+    let root;
+    if(kind==='mop'){
+      const raw=model.clone(true);root=new THREE.Group();root.add(raw);
+      raw.updateMatrixWorld(true);
+      const b=new THREE.Box3().setFromObject(raw),sz=b.getSize(new THREE.Vector3()),c=b.getCenter(new THREE.Vector3());
+      const k=1.32/Math.max(.01,sz.y);
+      raw.scale.multiplyScalar(k);raw.position.multiplyScalar(k).add(new THREE.Vector3(-c.x*k,-b.min.y*k,-c.z*k));
+    }else root=fitMarketProp(model,.51);
+    worldMapRoot.add(root);item={kind,root};marketTools.set(action.actorId,item);
+  }
+  if(!item)return;
+  const dx=spot.x-actorPosition.x,dz=spot.z-actorPosition.z,yaw=Math.atan2(dx,dz);
+  const m=item.root;
+  if(kind==='mop'){
+    const sweep=.41*frame.stroke;
+    m.visible=frame.contact>.025;
+    m.position.set(spot.x+Math.cos(yaw)*sweep,spot.y+.014,spot.z-Math.sin(yaw)*sweep);
+    m.rotation.set(.25,yaw,.22*frame.stroke,'YXZ');
+  }else{
+    m.visible=frame.carried;const lift=frame.lift;
+    m.position.set(spot.x+(actorPosition.x-spot.x)*.62*lift,spot.y+.89*lift,spot.z+(actorPosition.z-spot.z)*.62*lift);
+    m.rotation.set(.16*lift,yaw,.10*lift);
+  }
+  if(!remote||!avatar){
+    if(action.actorId!==marketActorId()||frame.contact<.018)return;
+    camera.updateWorldMatrix(true,false);
+    const hands=firstPersonHands;hands.root.visible=true;
+    for(const side of ['right','left']){
+      const anchor=hands[side+'Anchor'],arm=hands[side+'Arm'];
+      if(!anchor||!arm)continue;
+      const sign=side==='right'?1:-1;
+      const touch=m.position.clone();
+      if(kind==='mop')touch.y+=side==='right'?1.10:.82;
+      else{touch.x+=Math.cos(yaw)*.22*sign;touch.z-=Math.sin(yaw)*.22*sign;touch.y+=.13;}
+      camera.worldToLocal(touch);
+      const elbow=new THREE.Vector3(sign*.46,-.60,-.35);
+      touch.sub(elbow).clampLength(0,.76).add(elbow);
+      if(touch.z>-.12)touch.z=-.12;
+      anchor.position.lerp(touch,frame.contact);
+      const vector=anchor.position.clone().sub(elbow);
+      arm.position.copy(elbow).lerp(anchor.position,.5);
+      arm.scale.y=Math.max(.06,vector.length())/arm.geometry.parameters.height;
+      if(vector.lengthSq()>.00001)arm.quaternion.setFromUnitVectors(doorSleeveAxis,vector.normalize());
+      if(hands[side+'GripHand'])hands[side+'GripHand'].visible=frame.contact>.23;
+      if(hands[side+'OpenHand'])hands[side+'OpenHand'].visible=frame.contact<=.23;
+    }
+    return;
+  }
+  const b=contactBones(avatar);
+  b.spine?.rotateX(.44*frame.bend);
+  avatar.updateMatrixWorld(true);
+  const right=m.position.clone(),left=m.position.clone();
+  if(kind==='mop'){
+    right.y+=1.10;left.y+=.82;
+  }else{
+    right.x+=Math.cos(yaw)*.22;left.x-=Math.cos(yaw)*.22;
+    right.z-=Math.sin(yaw)*.22;left.z+=Math.sin(yaw)*.22;
+    right.y+=.13;left.y+=.13;
+  }
+  setRemoteContactArm(remote,'right',right,frame.contact);
+  setRemoteContactArm(remote,'left',left,frame.contact);
+}
+function tickMarketCleanup(){
+  if(!marketCleanup||!gameActive)return;
+  if(!isOnlineGuest()){
+    const changes=marketCleanup.tick(marketCleanupNow(),marketCleanupActor);
+    if(changes.some(c=>c.completed&&c.actorId===marketActorId()))playGameSound('accept');
+    if(changes.length&&online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+  }
+  const a=marketCleanupAction(marketActorId());
+  if(a)marketCleanupPose(a,playerBody.position);
+  const live=new Set(marketCleanupDisplay()?.actions.map(a=>a.actorId));
+  for(const [id,item] of marketTools)if(!live.has(id)){item.root.removeFromParent();marketTools.delete(id);}
+  radarMarketCleanup();
+}
 function businessNight(){const hour=stationDisplayHour();return hour>=20||hour<6;}
 function businessContext(){return {night:businessNight(),closed:businessClosed};}
 function openCloseBusiness(position){
   if(!businessSign||Math.hypot(position.x-businessSign.position.x,position.z-businessSign.position.z)>BUSINESS_PLACARD_RANGE+.20)return false;
+  if(!stationProgress.shopOpened){
+    const result=stationProgressionAction(stationProgress,{action:'open',cash:shiftState.cash,cleanupComplete:marketCleanupRemaining()===0&&!!marketCleanupAssets,stockedShelf:shiftState.stock>0&&shelfInteractionPoints.some(s=>s.generatedProducts.length)});
+    if(result.result!=='opened'){
+      citationNotice(result.result==='cleanup'?'Önce marketi ve depoyu temizle.':'Önce bir raf kurup üzerine ürün yerleştir.');
+      return false;
+    }
+    stationProgress=result.state;customerShopOpened=true;
+    businessClosed=true;
+  }
   if(!businessClosed&&shiftState.customer){citationNotice('Market müşterisi çıkınca dükkânı kapat.');return false;}
   businessClosed=!businessClosed;
   const now=performance.now();
@@ -1085,6 +1357,7 @@ function requestMarketDelivery(action){
   if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
 }
 function useMarketDelivery(){
+  if(!stationProgress.shopOpened)return false;
   const interaction=deliveryInteraction();
   if(!interaction?.verb)return false;
   if(interaction.verb==='menu'){
@@ -1328,13 +1601,19 @@ const animatedMixers=[];
 const ACTIVE_SCENE_PARTS=new Set(['ground-tile','ground-marking','road-tile','kerb','fuel-canopy','pump-island','fuel-pump','safety-bollard','convenience-store','shelf-unit','checkout-counter','product-box','product-bottle','product-bag','fridge-cooler','shopping-basket','potted-plant','oil-display-rack','waste-bin','trash-station','price-pylon','coffee-station','ice-chest','propane-cage']);
 const shelfInteractionPoints=[];
 const shopShelfSlots=new Map();
-let shopShelfLayout={installed:[],available:0};
+let shopShelfLayout={installed:[],available:0,poses:{}};
+const marketShelfIds=Array.from({length:MAX_MARKET_SHELVES},(_,i)=>'shelf-'+i);
+let marketShelfPlacement=false,marketShelfTurn=1,marketShelfPreview=null,marketShelfPreviewAt=0;
+const marketShelfRay=new THREE.Vector3(),marketShelfEye=new THREE.Vector3();
 const SHOP_SHELF_MESSAGES={
-  buy:'Raf depoya eklendi. Marketteki sarı alanlardan birine kur.',
+  buy:'Raf depoya eklendi. Markette H / RAF ile kurulum önizlemesini aç.',
   sell:'Depodaki raf satıldı.',
   install:'Raf kuruldu. Koliden ürün alıp yerleştirebilirsin.',
   remove:'Raf depoya kaldırıldı. Başka bir alana kurabilir veya depo PC’sinden satabilirsin.',
-  limit:'Tüm raf yerleri için zaten rafın var.',
+  limit:'Depo ve market toplamında en fazla 5 raf alabilirsin.',
+  outside:'Bu raf tamamen marketin içinde olmalı.',
+  occupied:'Rafın yerinde biri veya bir koli var.',
+  path:'Önce geçişi ve girişi boş bırak.',
   funds:'Raf almak için bakiye yetersiz.',
   'no-shelf':'Depoda raf yok. Tedarik bilgisayarındaki RAFLAR sekmesini kullan.',
   'in-use':'Raf dolu veya kullanılıyor. Ürünler satıldıktan sonra tekrar dene.',
@@ -1963,7 +2242,7 @@ function tickMarketEntranceEgress(now){
   if(shiftState.customer)escorts.push(shiftState.customer.instance.position);
   if(marketThief&&!marketThief.seatMotion)escorts.push(marketThief.instance.position);
   if(marketOfficer&&!marketOfficer.seatMotion)escorts.push(marketOfficer.instance.position);
-  const open=stepBusinessEgress(marketEgress,{door:storeDoorFrame(),closed:true,now,
+  const open=!stationProgress.shopOpened?null:stepBusinessEgress(marketEgress,{door:storeDoorFrame(),closed:true,now,
     progress:storeDoor.progress,positions,escorts});
   if(open!==null)setStoreDoorTravel(open,true);
 }
@@ -1979,7 +2258,7 @@ function updateSlidingDoor(delta) {
   }
 }
 function toggleShopDoor(position=playerBody.position,local=true) {
-  if(!marketDoorManualAllowed(storeDoorFrame(),position,businessClosed)){
+  if(!marketDoorManualAllowed(storeDoorFrame(),position,businessClosed&&stationProgress.shopOpened)){
     if(local&&businessClosed)citationNotice('Market kapalı. Açmak için levhaya bak.');
     return false;
   }
@@ -1987,7 +2266,7 @@ function toggleShopDoor(position=playerBody.position,local=true) {
     markPlayerNetworkAction('interact-door',0.42);
     if(isOnlineGuest()){sendOnlineState(performance.now(),true);return sendSharedAction('toggle-shop-door');}
   }
-  if(businessClosed){
+  if(businessClosed&&stationProgress.shopOpened){
     holdBusinessEgress(marketEgress,performance.now(),950);
     setStoreDoorTravel(true,true);
   }else setStoreDoorTravel(!storeDoor.open,true);
@@ -2006,19 +2285,88 @@ function registerShopShelfSlot(item,entry,gltf){
   const size=entry.size_m||{x:2.4,z:0.9};
   const halfX=(Math.abs(Math.cos(rotation))*size.x+Math.abs(Math.sin(rotation))*size.z)*0.5;
   const halfZ=(Math.abs(Math.sin(rotation))*size.x+Math.abs(Math.cos(rotation))*size.z)*0.5;
-  const marker=new THREE.Group();
-  marker.position.set(x,y+0.015,z);marker.rotation.y=rotation;
-  marker.name='Shelf installation marker '+item.id;
-  const paint=new THREE.MeshBasicMaterial({color:0xe9b955,transparent:true,opacity:0.67,depthWrite:false});
-  for(const side of [-1,1]){
-    const longLine=new THREE.Mesh(new THREE.BoxGeometry(size.x,0.008,0.035),paint);
-    longLine.position.z=side*size.z/2;marker.add(longLine);
-    const shortLine=new THREE.Mesh(new THREE.BoxGeometry(0.035,0.008,size.z),paint);
-    shortLine.position.x=side*size.x/2;marker.add(shortLine);
-  }
-  worldMapRoot.add(marker);
-  shopShelfSlots.set(item.id,{item,entry,gltf,marker,x,z,halfX,halfZ,shelf:null});
+  shopShelfSlots.set(item.id,{item:{...item,position:[...item.position]},entry,gltf,x,y,z,halfX,halfZ,shelf:null,
+    legacy:{x,z,turn:((Math.round(rotation/(Math.PI/2))%4)+4)%4}});
 }
+function registerExtraShelfIds(){
+  const source=shopShelfSlots.get('shelf-0');
+  if(!source)return;
+  for(const id of marketShelfIds)if(!shopShelfSlots.has(id))
+    shopShelfSlots.set(id,{...source,item:{...source.item,id,position:[...source.item.position]},legacy:null,shelf:null});
+}
+function marketShelfGeometry(){
+  const sample=shopShelfSlots.get('shelf-0'),size=sample?.entry.size_m||{x:2.4,z:.9};
+  const rect=(x1,z1,x2,z2)=>{
+    const a=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(x1,0,z1)),
+      b=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(x2,0,z2));
+    return {minX:Math.min(a.x,b.x),maxX:Math.max(a.x,b.x),minZ:Math.min(a.z,b.z),maxZ:Math.max(a.z,b.z)};
+  };
+  const legacyPoses=Object.fromEntries([...shopShelfSlots].filter(([,v])=>v.legacy).map(([id,v])=>[id,v.legacy]));
+  if(!storePosition)return {idPool:marketShelfIds,legacyPoses,regions:[]};
+  const ignored=new Set(shelfInteractionPoints.flatMap(s=>s.colliders||[]));
+  return {idPool:marketShelfIds,legacyPoses,size:{halfX:size.x*.5,halfZ:size.z*.5},margin:.14,
+    regions:[rect(-6.68,-3.99,6.68,4.15)],
+    corridors:[rect(-.82,2.1,.82,4.22),rect(-6.65,.9,6.65,1.67),rect(1.22,-2.14,5.9,1.66)],
+    blockers:collisionBoxes.filter(c=>!ignored.has(c)&&(c.y1===undefined||c.y1>.30)),
+    actors:[playerBody.position,...[...online.remotePlayers.values()].map(r=>r.target),
+      shiftState.customer?.instance?.position,...[...marketWaitActors.values()].map(row=>row.instance?.position),
+      ...stockSupplyCrates.map(crate=>crate.root?.position)].filter(Boolean)};
+}
+function marketShelfAim(){
+  camera.getWorldPosition(marketShelfEye);camera.getWorldDirection(marketShelfRay);
+  const distance=marketShelfRay.y<-.13?(.15-marketShelfEye.y)/marketShelfRay.y:2.15;
+  const t=THREE.MathUtils.clamp(distance,1.2,3.10);
+  return marketFixturePose({x:marketShelfEye.x+t*marketShelfRay.x,z:marketShelfEye.z+t*marketShelfRay.z,turn:marketShelfTurn},{snap:true});
+}
+function closeMarketShelfPreview(){
+  marketShelfPlacement=false;
+  if(marketShelfPreview)marketShelfPreview.visible=false;
+}
+function toggleMarketShelfPreview(){
+  if(marketShelfPlacement){closeMarketShelfPreview();return true;}
+  if(!canManageShopShelf()||!storePosition||distanceTo(storePosition)>9||marketCleanupRemaining()>0)return false;
+  if(!shopShelfLayout.available){showShopShelfResult('no-shelf',false);return true;}
+  marketShelfPlacement=true;return true;
+}
+function rotateMarketShelfPreview(){
+  if(!marketShelfPlacement)return false;
+  marketShelfTurn=(marketShelfTurn+1)%4;marketShelfPreviewAt=0;return true;
+}
+const marketShelfButtons=document.createElement('div');
+marketShelfButtons.style.cssText='position:fixed;right:max(9px,env(safe-area-inset-right));bottom:136px;gap:5px;z-index:9;display:none;touch-action:none';
+const marketShelfToggleButton=document.createElement('button'),marketShelfRotateButton=document.createElement('button');
+for(const button of [marketShelfToggleButton,marketShelfRotateButton]){
+  button.type='button';button.style.cssText='font-size:11px;min-height:33px;border:1px solid #b4975f;background:#2f3529;color:#f9e4be;padding:4px 8px;border-radius:5px';
+  marketShelfButtons.append(button);button.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();});
+}
+marketShelfToggleButton.textContent='RAF';marketShelfToggleButton.addEventListener('click',toggleMarketShelfPreview);
+marketShelfRotateButton.textContent='DÖNDÜR';marketShelfRotateButton.addEventListener('click',rotateMarketShelfPreview);
+document.body.append(marketShelfButtons);
+function tickMarketShelfPreview(now){
+  if(marketShelfPlacement&&(!canManageShopShelf()||!shopShelfLayout.available))closeMarketShelfPreview();
+  const atMarket=storePosition&&distanceTo(storePosition)<9;
+  marketShelfButtons.style.display=isTouchDevice()&&atMarket&&canManageShopShelf()&&shopShelfLayout.available&&marketCleanupRemaining()===0?'flex':'none';
+  marketShelfRotateButton.hidden=!marketShelfPlacement;
+  marketShelfToggleButton.textContent=marketShelfPlacement?'İPTAL':'RAF';
+  if(!marketShelfPlacement||now-marketShelfPreviewAt<65)return;
+  marketShelfPreviewAt=now;
+  const pose=marketShelfAim(),geometry=marketShelfGeometry(),src=shopShelfSlots.get('shelf-0')?.gltf?.scene;
+  if(!pose||!src)return;
+  if(!marketShelfPreview){
+    marketShelfPreview=src.clone(true);
+    const ok=new THREE.MeshBasicMaterial({color:0x6dad6b,transparent:true,opacity:.29,depthWrite:false});
+    marketShelfPreview.userData.previewMat=ok;
+    marketShelfPreview.traverse(node=>{if(node.isMesh){node.material=ok;node.castShadow=false;node.receiveShadow=false;}
+      if(/stock|goods|merchandise/i.test(node.name))node.visible=false;});
+    worldMapRoot.add(marketShelfPreview);
+  }
+  const fixtures=Object.values(shopShelfLayout.poses).map(p=>marketFixtureBounds(p,geometry.size));
+  const allowed=marketPlacementValid(pose,{...geometry,fixtures}).ok;
+  marketShelfPreview.visible=true;marketShelfPreview.position.set(pose.x,.15,pose.z);
+  marketShelfPreview.rotation.y=pose.turn*Math.PI/2;
+  marketShelfPreview.userData.previewMat.color.set(allowed?0x6dad6b:0xcc513f);
+}
+
 function installShopShelf(slot){
   const {item,entry,gltf}=slot;
   const instance=gltf.scene.clone(true);
@@ -2053,7 +2401,6 @@ function installShopShelf(slot){
     generatedProducts:[],displaySurfaces:null,colliders:collisionBoxes.slice(colliderStart)};
   shelfInteractionPoints.push(shelf);
   slot.shelf=shelf;
-  slot.marker.visible=false;
 }
 function uninstallShopShelf(slot){
   const shelf=slot.shelf;
@@ -2067,17 +2414,23 @@ function uninstallShopShelf(slot){
   for(const product of shelf.generatedProducts)product.removeFromParent();
   shelfInteractionPoints.splice(shelfInteractionPoints.indexOf(shelf),1);
   slot.shelf=null;
-  slot.marker.visible=true;
 }
 function syncShopShelfLayout(snapshot){
-  shopShelfLayout=normalizeShelfLayout(snapshot,[...shopShelfSlots.keys()]);
-  const installed=new Set(shopShelfLayout.installed);
+  shopShelfLayout=normalizeMarketFixtureLayout(snapshot,marketShelfGeometry());
   for(const [id,slot] of shopShelfSlots){
-    if(installed.has(id) && !slot.shelf)installShopShelf(slot);
-    else if(!installed.has(id) && slot.shelf)uninstallShopShelf(slot);
+    const p=shopShelfLayout.poses[id];
+    if(p){
+      const differs=slot.x!==p.x||slot.z!==p.z||slot.item.rotY!==p.turn*90;
+      if(slot.shelf&&differs)uninstallShopShelf(slot);
+      slot.item.position=[p.x,slot.y??.15,p.z];slot.item.rotY=p.turn*90;slot.x=p.x;slot.z=p.z;
+      const b=marketFixtureBounds(p,marketShelfGeometry().size);
+      if(b){slot.halfX=(b.maxX-b.minX)*.5;slot.halfZ=(b.maxZ-b.minZ)*.5;}
+      if(!slot.shelf)installShopShelf(slot);
+    }else if(slot.shelf)uninstallShopShelf(slot);
   }
   syncShelfCompletion();
 }
+
 function shopShelfDistance(slot,position){
   return Math.hypot(Math.max(0,Math.abs(slot.x-position.x)-slot.halfX),
     Math.max(0,Math.abs(slot.z-position.z)-slot.halfZ));
@@ -2086,7 +2439,7 @@ function nearestShopShelfSlot(position){
   let best=SHOP_SHELF_REACH,nearest=null;
   for(const slot of shopShelfSlots.values()){
     const distance=shopShelfDistance(slot,position);
-    if(distance<best){best=distance;nearest=slot;}
+    if(slot.shelf&&distance<best){best=distance;nearest=slot;}
   }
   return nearest;
 }
@@ -2101,7 +2454,7 @@ function shopShelfUsageLocked(shelf){
     (stolenItem?.shelfId===shelf.id && ['stolen','dropped','carried'].includes(stolenItem.phase)) ||
     (typeof customerShelfInUse==='function' && customerShelfInUse(shelf.id))));
 }
-function shopShelfAction(action,id='',peerId=null){
+function shopShelfAction(action,id='',peerId=null,pose=null){
   const remote=peerId?online.remotePlayers.get(peerId):null;
   const monitorAction=action==='buy'||action==='sell';
   if(monitorAction){
@@ -2111,13 +2464,12 @@ function shopShelfAction(action,id='',peerId=null){
        stolenItem?.carrier===peerId||(forecourt?.redCar.seatOf(peerId)??-1)>=0):!canManageShopShelf()){
     return 'invalid';
   }
-  const slot=shopShelfSlots.get(id);
   const position=peerId?remote.target:playerBody.position;
-  const result=shelfLayoutAction(shopShelfLayout,{
-    action,id,cash:shiftState.cash,slotIds:[...shopShelfSlots.keys()],
-    inReach:Boolean(slot&&shopShelfDistance(slot,position)<SHOP_SHELF_REACH),
-    occupied:action==='install'&&slot&&shopShelfSlotBlocked(slot),inUse:shopShelfUsageLocked(slot?.shelf)
-  });
+  if(!monitorAction&&marketCleanupRemaining()>0)return 'invalid';
+  const result=marketFixtureAction(shopShelfLayout,{
+    action,id,cash:shiftState.cash,canEdit:true,actor:position,pose,
+    isBusy:shelfId=>shopShelfUsageLocked(shopShelfSlots.get(shelfId)?.shelf)
+  },marketShelfGeometry());
   if(result.code===action){
     shiftState.cash=result.cash;
     syncShopShelfLayout(result.layout);
@@ -2131,11 +2483,15 @@ function showShopShelfResult(code,monitor){
   if(monitor){showStaffSupplyNotice(message);return;}
   interactionToastText=message;interactionToastUntil=performance.now()+2400;
 }
-function requestShopShelfAction(action,id=''){
+function requestShopShelfAction(action,id='',pose=null){
   const monitor=action==='buy'||action==='sell';
   if(isOnlineGuest()){
-    if(!sendSharedAction('shop-shelf',{action,id}))showShopShelfResult('invalid',monitor);
-  }else showShopShelfResult(shopShelfAction(action,id),monitor);
+    sendOnlineState(performance.now(),true);
+    if(!sendSharedAction('shop-shelf',{action,id,pose}))showShopShelfResult('invalid',monitor);
+  }else{
+    const code=shopShelfAction(action,id,null,pose);showShopShelfResult(code,monitor);
+    if(code==='install')closeMarketShelfPreview();
+  }
 }
 function canManageShopShelf(){
   return gameActive&&!shiftState.panelMode&&!staffMonitorZoomActive&&!posZoomActive&&!localPunch&&
@@ -2204,21 +2560,21 @@ function requestCustomerFuel(action,id,litres){
   }else{
     const result=forecourt.act(id,pumpActor(),action,playerBody.position,litres);
     showFuelResult(result);
-    if(result==='ok'&&action==='talk')openFuelCustomerDialogue(id,forecourt.snapshot().request,forecourt.pumpLabel);
+    const fuel=result==='ok'&&action==='talk'?forecourt.saleDetails(id):null;
+    if(fuel)openFuelCustomerDialogue(id,fuel.request,fuel.label);
     if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
   }
 }
 function openFuelCustomerDialogue(id,litres,pump){
-  if(!gameActive||shiftState.panelMode||forecourt?.saleId!==id||
+  if(!gameActive||shiftState.panelMode||!forecourt?.saleDetails(id)||
     !Number.isInteger(litres)||litres<1||litres>99)return;
   const replies=['Selam, '+litres+' litre alabilir miyim?','Şu pompaya '+litres+' litre doldurur musun?','İyi akşamlar. '+litres+' litre, lütfen.'];
   showShiftPanel('fuel-talk','POMPA '+pump+' · SÜRÜCÜ',replies[(id-1)%replies.length],[
     {label:'TAMAM',run:closeShiftPanel}
   ],'Tabancayı depoya tak. Pompa ekranına '+litres+' yazıp dolumu başlat.');
 }
-function openFuelLitresPanel(){
-  const {id,request}=forecourt.snapshot();
-  showShiftPanel('fuel-litres','POMPA '+forecourt.pumpLabel+' · YAKIT AYARI',
+function openFuelLitresPanel({id,request,pumpLabel}){
+  showShiftPanel('fuel-litres','POMPA '+pumpLabel+' · YAKIT AYARI',
     'Müşteri '+request+' litre istiyor. Miktarı yaz ve dolumu başlat.',
     [],'Dolum bitince depodaki tabancayı çıkar ve pompaya geri as.');
   const form=document.createElement('form');form.id='fuel-litres-form';form.noValidate=true;
@@ -2246,8 +2602,8 @@ function useCustomerFuel(){
   if(!handsFreeForPump())return false;
   const interaction=forecourt?.interaction(playerBody.position,pumpActor());
   if(!interaction)return Boolean(forecourt?.holdsNozzle(pumpActor()));
-  if(interaction.action==='screen')openFuelLitresPanel();
-  else if(interaction.action)requestCustomerFuel(interaction.action,forecourt.saleId);
+  if(interaction.action==='screen')openFuelLitresPanel(interaction);
+  else if(interaction.action)requestCustomerFuel(interaction.action,interaction.id);
   return true;
 }
 function pumpNozzleGrip(actor){
@@ -2267,6 +2623,8 @@ function interactWithWorld() {
   if(redCarBoardFrame(redCarId()))return;
   if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch||stationHome?.riding||stationHome?.action||localEmergencyDown())return;
   if(manualDoorForActor(manualDoorActor(),performance.now()))return;
+  if(tryMarketCleanup())return;
+  if(marketShelfPlacement){requestShopShelfAction('install','',marketShelfAim());return;}
   if(useMarketDelivery())return;
   if(homeInteractionAvailable()){
     if(stationHome?.use(playerBody.position,businessContext()))return;
@@ -2320,7 +2678,7 @@ function interactWithWorld() {
     pickUpStockCrate();return;
   }
   const rack=canManageShopShelf()?nearestShopShelfSlot(playerBody.position):null;
-  if(rack){requestShopShelfAction(rack.shelf?'remove':'install',rack.item.id);return;}
+  if(rack){requestShopShelfAction('remove',rack.item.id);return;}
   if(getDoorDistance()<2.6){toggleShopDoor();return;}
 }
 function applyStoreDoorCollision() {
@@ -3741,10 +4099,21 @@ function stationDepotAction(action,id,peerId=null){
     playGameSound('cash');updateShiftHud();updateStaffStockMonitor(true);
     return 'paid';
   }
+  if(action==='pump'||action==='neighborhood'){
+    if(peerId)return 'owner';
+    const result=stationProgressionAction(stationProgress,{action,id,cash:shiftState.cash});
+    if(result.result==='bought'){
+      stationProgress=result.state;shiftState.cash=result.cash;
+      playGameSound('order');updateShiftHud();updateStaffStockMonitor(true);
+      if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+    }
+    return result.result;
+  }
   const slot=PUMP_WORKER_SLOTS.find(p=>p.id===id);
   if(!slot)return 'invalid';
   if(action==='hire'){
     if(pumpWorkers[id])return 'already';
+    if(!stationProgress.pumps.includes(id))return 'pump-locked';
     if(shiftState.cash<slot.price)return 'poor';
     pumpWorkers={...pumpWorkers,[id]:true};
     shiftState.cash-=slot.price;
@@ -3755,6 +4124,8 @@ function stationDepotAction(action,id,peerId=null){
 }
 function stationDepotNotice(result){
   const notice={monitor:'Önce depo bilgisayarını aç.',poor:'Kasada yeterli para yok.',
+    owner:'Bu geliştirmeyi oda sahibi satın alabilir.',closed:'Önce temizleyip ürün yerleştir ve marketi aç.',bought:'Geliştirme satın alındı.',
+    'pump-required':'Önce en az bir pompa aç.','pump-locked':'Önce bu pompayı Gelişim sekmesinden aç.',
     hired:'Pompacı görevine başladı. Bu pompadaki müşterilere hizmet edecek.',
     already:'Bu pompada zaten bir görevli var.',paid:'Mevcut bakiyeden fatura borcu ödendi.',
     clear:'Ödenecek fatura borcu yok.'}[result];
@@ -4015,7 +4386,7 @@ function drawStaffStockMonitor(){
     ...SUPPLIER_IDS.map(id=>staffSupplyCart[id]),storeCashierStatus,
     ...(m.tab==='billing'?[stationLedger.day,stationLedger.due,stationLedger.pendingPolice,stationLedger.lastInvoice?.day]:[]),
     PUMP_WORKER_SLOTS.map(slot=>+Boolean(pumpWorkers[slot.id])).join(''),
-    m.tab,shopShelfLayout.available,shopShelfLayout.installed.length,guardDog.owned,
+    m.tab,stationProgress.shopOpened,...stationProgress.pumps,stationProgress.neighborhood,shopShelfLayout.available,shopShelfLayout.installed.length,guardDog.owned,
     m.notice,m.cursorInside?Math.round(m.cursorX):'out',m.cursorInside?Math.round(m.cursorY):'out'
   ].join('|');
   if(signature===m.lastSignature)return;
@@ -4040,15 +4411,31 @@ function drawStaffStockMonitor(){
   ctx.fillStyle='#e9dfca';ctx.font='bold 22px monospace';ctx.textAlign='right';
   ctx.fillText('BAKİYE  '+formatCash(shiftState.cash),990,91);ctx.textAlign='left';
   ctx.fillStyle='#35493d';ctx.fillRect(0,155,1024,42);
-  for(const [i,tab] of ['products','premium','shelves','security','staff','pumps','billing'].entries()){
-    const button={x:18+i*143,y:158,w:130,h:37,action:'tab',id:tab};
+  for(const [i,tab] of ['products','premium','shelves','security','staff','pumps','billing','growth'].entries()){
+    const button={x:12+i*126,y:158,w:118,h:37,action:'tab',id:tab};
     ctx.fillStyle=m.tab===tab?'#786047':'#26392f';ctx.fillRect(button.x,button.y,button.w,button.h);
     ctx.fillStyle='#f0d5aa';ctx.font='bold 19px monospace';
-    ctx.fillText(({products:'ÜRÜNLER',premium:'PREMIUM',shelves:'RAFLAR',security:'GÜVENLİK',staff:'PERSONEL',pumps:'POMPACI',billing:'FATURA'})[tab],button.x+10,184);
+    ctx.fillText(({products:'ÜRÜNLER',premium:'PREMIUM',shelves:'RAFLAR',security:'GÜVENLİK',staff:'PERSONEL',pumps:'POMPACI',billing:'FATURA',growth:'GELİŞİM'})[tab],button.x+10,184);
     m.buttonRects.push(button);
   }
   m.buttonRects.push(close);
-  if(m.tab==='pumps'){
+  if(m.tab==='growth'){
+    const guest=isOnlineGuest();
+    ctx.fillStyle='#35493d';ctx.font='bold 27px monospace';
+    ctx.fillText('İSTASYON GELİŞİMİ',24,244);
+    const options=[...STATION_PUMP_UPGRADES.map(p=>({...p,action:'station-pump',label:p.label+' POMPASINI AÇ',owned:stationProgress.pumps.includes(p.id),ready:stationProgress.shopOpened})),
+      {id:'neighborhood',price:STATION_NEIGHBORHOOD_PRICE,label:'MAHALLE MÜŞTERİLERİ',action:'station-neighborhood',owned:stationProgress.neighborhood,ready:stationProgress.shopOpened&&stationProgress.pumps.length>0}];
+    for(let i=0;i<options.length;i++){
+      const o=options[i],x=24+(i%2)*500,y=270+Math.floor(i/2)*132;
+      const b={x,y,w:476,h:110,action:o.action,id:o.id};
+      ctx.fillStyle=o.owned?'#546057':o.ready&&!guest?'#244b38':'#554637';ctx.fillRect(x,y,b.w,b.h);
+      ctx.fillStyle='#f5e4c4';ctx.font='bold 23px monospace';ctx.fillText(o.label,x+18,y+37,440);
+      ctx.font='18px monospace';ctx.fillText(o.owned?'AKTİF':o.ready?(guest?'ODA SAHİBİ ALABİLİR':formatCash(o.price)):o.id==='neighborhood'?'ÖNCE BİR POMPA AÇ':'ÖNCE MARKETİ AÇ',x+18,y+77);
+      if(o.ready&&!o.owned&&!guest)m.buttonRects.push(b);
+    }
+    ctx.fillStyle='#35493d';ctx.font='18px monospace';
+    ctx.fillText('Açık pompa: '+stationProgress.pumps.length+'/4 · Her açılış hizmet kapasitesini artırır.',24,694,976);
+  }else if(m.tab==='pumps'){
     ctx.fillStyle='#35493d';ctx.font='bold 25px monospace';
     ctx.fillText('POMPACILAR · HER POMPA İÇİN BİR GÖREVLİ',24,244);
     for(const [i,slot] of PUMP_WORKER_SLOTS.entries()){
@@ -4062,7 +4449,8 @@ function drawStaffStockMonitor(){
       ctx.fillStyle=employed?'#546057':'#244b38';ctx.fillRect(button.x,button.y,button.w,button.h);
       ctx.fillStyle='#f5e4c4';ctx.font='bold 22px monospace';
       ctx.fillText(employed?'GÖREVDE':'İŞE AL · '+formatCash(slot.price),x+42,y+151);
-      if(!employed)m.buttonRects.push(button);
+      if(!employed&&stationProgress.pumps.includes(slot.id))m.buttonRects.push(button);
+      if(!employed&&!stationProgress.pumps.includes(slot.id)){ctx.fillStyle='#d8b297';ctx.fillText('POMPA KAPALI',x+232,y+149);}
     }
   }else if(m.tab==='billing'){
     const bill=stationLedger.lastInvoice;
@@ -4119,8 +4507,8 @@ function drawStaffStockMonitor(){
     ctx.fillStyle='#35493d';ctx.font='bold 33px monospace';ctx.fillText('MARKET RAFI',52,278);
     ctx.font='bold 25px monospace';ctx.fillText('DEPODA: '+shopShelfLayout.available+'    KURULU: '+shopShelfLayout.installed.length,52,328);
     ctx.font='20px monospace';
-    ctx.fillText('Vitrin rafı · 6 ürün alır.',52,381);
-    ctx.fillText('Marketin sarı işaretlerinde E / KULLAN ile raf kur.',52,425);
+    ctx.fillText('Raf başına 6 ürün · Toplam en fazla 5 raf.',52,381);
+    ctx.fillText('Markette H / RAF, R / DÖNDÜR, sonra E / KULLAN.',52,425);
     ctx.fillText('Boş rafı kaldır, başka yere kur veya buradan sat.',52,465);
     // Draw the rack silhouette without an extra texture/download.
     ctx.strokeStyle='#826448';ctx.lineWidth=9;
@@ -4211,7 +4599,7 @@ function requestStaffStockDelivery(){
     return;
   }
   const totals=getStaffSupplyTotals();
-  if(totals.cartons>MAX_SUPPLY_CARTONS){showStaffSupplyNotice('Teslimat başına en fazla 9 koli seçebilirsin.');return;}
+  if(totals.cartons>MAX_SUPPLY_CARTONS){showStaffSupplyNotice('Teslimat başına en fazla 10 koli seçebilirsin.');return;}
   if(totals.cartons===0){showStaffSupplyNotice('Sepetin boş. Önce ürün kolisi seç.');return;}
   if(shiftState.cash<totals.total){
     showStaffSupplyNotice('Bakiye yetersiz. Sepeti azalt veya satış yapıp tekrar dene.');return;
@@ -4237,7 +4625,7 @@ function findPhysicalMonitorButton(rectangles,x,y,slop=0){
   if(exact||slop<=0)return exact;
   let nearest,min=slop;
   for(const rect of rectangles){
-    if(rect.action==='order'||rect.action==='pay'||rect.action==='guard-dog-buy'||rect.action==='cashier-staff'||rect.action==='station-hire'||rect.action==='station-pay')continue;
+    if(rect.action==='station-pump'||rect.action==='station-neighborhood'||rect.action==='order'||rect.action==='pay'||rect.action==='guard-dog-buy'||rect.action==='cashier-staff'||rect.action==='station-hire'||rect.action==='station-pay')continue;
     const d=Math.hypot(Math.max(rect.x-x,0,x-rect.x-rect.w),Math.max(rect.y-y,0,y-rect.y-rect.h));
     if(d<min){min=d;nearest=rect;}
   }
@@ -4255,6 +4643,8 @@ function touchStaffStockMonitor(hit){
   }
   if(button.action==='guard-dog-buy'){requestGuardDogPurchase();return true;}
   if(button.action==='station-hire'){requestStationDepotAction('hire',button.id);return true;}
+  if(button.action==='station-pump'){requestStationDepotAction('pump',button.id);return true;}
+  if(button.action==='station-neighborhood'){requestStationDepotAction('neighborhood');return true;}
   if(button.action==='station-pay'){requestStationDepotAction('pay');return true;}
   if(button.action==='cashier-staff'){
     if(button.id==='fire'){
@@ -4270,8 +4660,8 @@ function touchStaffStockMonitor(hit){
   }
   if(button.action==='qty'){
     playGameSound('button');
-    if(button.delta>0&&getStaffSupplyTotals().cartons>=MAX_SUPPLY_CARTONS){showStaffSupplyNotice('Teslimat başına en fazla 9 koli seçebilirsin.');return true;}
-    const next=Math.max(0,Math.min(3,(staffSupplyCart[button.id]||0)+button.delta));
+    if(button.delta>0&&getStaffSupplyTotals().cartons>=MAX_SUPPLY_CARTONS){showStaffSupplyNotice('Teslimat başına en fazla 10 koli seçebilirsin.');return true;}
+    const next=Math.max(0,Math.min(MAX_SUPPLY_CARTONS,(staffSupplyCart[button.id]||0)+button.delta));
     staffSupplyCart[button.id]=next;
     if(isOnlineGuest())sendSharedAction('supplier-cart',{id:button.id,quantity:next});
     updateStaffStockMonitor(true);return true;
@@ -4344,17 +4734,14 @@ function createStockSupply(models){
   stockSupplyGroup.rotation.y=staffRoomRotation||storeRotation;
   stockSupplyMeshes=[];stockSupplyCrates=[];
   if(!stockSupplyPosition || !shiftState.boxCount)return;
-  const placements=[
-    [-1.0,0,-0.80],[0,0,-0.80],[1.0,0,-0.80],
-    [-1.0,0,0],[0,0,0],[1.0,0,0],
-    [-1.0,0,0.80],[0,0,0.80],[1.0,0,0.80]
-  ];
   const slots=[[-0.25,0.22,-0.17],[0,0.22,-0.17],[0.25,0.22,-0.17],[-0.25,0.22,0.16],[0,0.22,0.16],[0.25,0.22,0.16]];
   for(let i=0;i<shiftState.boxCount;i++){
     const kind=shiftState.stockCartonKinds[i]||'product-box';
     const crateRoot=new THREE.Group();crateRoot.name='Paid stock carton '+(i+1)+' · '+kind;
-    const place=placements[i%placements.length];
-    crateRoot.position.set(place[0],place[1],place[2]);
+    const world=marketPalletPoint(i);
+    stockSupplyGroup.updateMatrixWorld(true);
+    if(world)crateRoot.position.copy(stockSupplyGroup.worldToLocal(world));
+    else crateRoot.position.set((i%3-1)*.98,0,Math.floor(i/3)*.8);
     crateRoot.add(createOpenStockCarton(kind));
     const items=[];
     for(let slot=0;slot<6;slot++){
@@ -4760,12 +5147,12 @@ function finalizeStaffStockProducts(fallbackKinds=[]){
     return {kind:parcel.userData.kind||'product-box',position:{x:pos.x,y:pos.y,z:pos.z},yaw:parcel.rotation.y};
   });
   fallbackKinds.forEach((kind,index)=>{
-    const place=depot.clone().add(new THREE.Vector3((index%3-1)*.98,.015,(Math.floor(index/3)+2)*.72));
+    const place=marketPalletPoint(loaded.length)||depot.clone().add(new THREE.Vector3((index%3-1)*.98,.015,(Math.floor(index/3)+2)*.72));
     loaded.push({kind,yaw:staffRoomRotation,position:{x:place.x,y:place.y,z:place.z}});
   });
   let added=0;
-  loaded.forEach((item,index)=>{
-    if(addGroundStockEntry({...item,id:'delivery-'+state.shipmentId+'-'+index,items:Array(6).fill(item.kind)}))added++;
+  loaded.slice(0,MAX_PALLET_BOXES).forEach((item,index)=>{
+    if(addGroundStockEntry({...item,yaw:staffRoomRotation,id:'delivery-'+state.shipmentId+'-'+index,items:Array(6).fill(item.kind)}))added++;
   });
   clearCourierDropProps(state);
   staffStockPendingKinds=[];
@@ -4775,8 +5162,8 @@ function finalizeStaffStockProducts(fallbackKinds=[]){
   updateStaffStockMonitor(true);
   updateShiftHud();
   playGameSound('delivery');
-  showStaffSupplyNotice(added?'TESLİMAT TAMAMLANDI · KOLİLER SARI ALANDA':'TESLİMAT TAMAMLANDI · KASADA KOLİ KALMADI');
-  markTruckCargoNotice(added?'Teslimat bitti. '+added+' koli sarı alanda.':'Teslimat bitti. Kamyon boşaldı.');
+  showStaffSupplyNotice(added?'TESLİMAT TAMAMLANDI · KOLİLER PALETTE':'TESLİMAT TAMAMLANDI · KASADA KOLİ KALMADI');
+  markTruckCargoNotice(added?'Teslimat bitti. '+added+' koli teslimat paletinde.':'Teslimat bitti. Kamyon boşaldı.');
 }
 function finishStaffDeliveryDeparture(){
   const state=staffDeliveryState;
@@ -5052,13 +5439,8 @@ function updateStaffDelivery(delta){
     }
     if(state.loadingProgress>=1){
       state.loadingProgress=1;state.crouchProgress=0;
-      const offsets=[
-        [-1.0,-0.80],[0,-0.80],[1.0,-0.80],
-        [-1.0,0],[0,0],[1.0,0],
-        [-1.0,0.80],[0,0.80],[1.0,0.80]
-      ];
-      const offset=offsets[state.delivered%offsets.length];
-      state.dropPoint=staffDepotPoint(offset[0],0.025,staffRoomDepth*0.68+offset[1]);
+      state.dropPoint=marketPalletPoint(state.delivered);
+      if(!state.dropPoint){finishStaffDeliveryDeparture();return;}
       const stagingPoint=staffDepotPoint(0.72,0.025,staffRoomDepth-0.42);
       const deliveryDirection=state.dropPoint.clone().sub(stagingPoint);
       deliveryDirection.y=0;
@@ -5122,8 +5504,8 @@ function updateStaffDelivery(delta){
         parcel.parent?.remove(parcel);
         worldMapRoot.add(parcel);
         parcel.position.copy(worldMapRoot.worldToLocal(state.dropPoint.clone()));
-        parcel.rotation.set(0,state.courier.rotation.y,0);
-        parcel.scale.x=1;
+        parcel.rotation.set(0,staffRoomRotation,0);
+        parcel.scale.set(1.88,1.44,1.89);
         state.dropProps.push(parcel);
         state.parcel=null;
         state.delivered++;
@@ -5133,7 +5515,7 @@ function updateStaffDelivery(delta){
           window.__RED_MESA_DELIVERY__.delivered=state.delivered;
         }
         playGameSound('place');
-        showStaffSupplyNotice('KOLİ '+state.delivered+' / '+state.total+' · YERE DİKKATLİCE BIRAKILDI');
+        showStaffSupplyNotice('KOLİ '+state.delivered+' / '+state.total+' · PALETE BIRAKILDI');
       }
     }
     if(state.timer>=bendIn+lowerBox+standUp){
@@ -5309,11 +5691,14 @@ function syncSharedStockCrates(sharedCrates){
   shiftState.boxCount=ordered.length;
 }
 function nearestStockCrate(maxDistance=2.7){
+  const slots=marketPalletContents();
   let nearest=null,best=maxDistance;
   const worldPosition=new THREE.Vector3();
   for(const crate of stockSupplyCrates){
     if(!crate.root.parent)continue; // Empty cartons can still be carried to the bin.
     crate.root.getWorldPosition(worldPosition);
+    const k=marketPalletIndex(worldPosition);
+    if(k>=0&&!palletBoxCanTake(k,slots))continue;
     const distance=Math.hypot(playerBody.position.x-worldPosition.x,playerBody.position.z-worldPosition.z);
     if(distance<best){best=distance;nearest=crate;}
   }
@@ -5505,6 +5890,8 @@ function handleGroundCartonRequest(peerId,payload){
   let data=null;
   if(candidate&&!unavailable){
     const proposed=describeGroundCarton(candidate);
+    const index=marketPalletIndex(proposed.position);
+    if(index>=0&&!palletBoxCanTake(index,marketPalletContents()))return sendConnection(online.connections.get(peerId),{type:'stock-crate-result',token,data:null});
     if(Math.hypot(proposed.position.x-remote.target.x,proposed.position.z-remote.target.z)<2.95&&consumeSharedStockCrate(id)){
       data=proposed;
       groundCartonGrants.set(peerId,{token,data});
@@ -6145,7 +6532,7 @@ async function loadPolyMollyScene() {
       placed++;
     }
 
-    // The authored sample delivery-pallet is intentionally omitted: paid stock cartons are delivered loose into the yellow floor bay.
+    // The licensed empty delivery pallet is installed in the depot after the room is ready.
 
     // The player is a fully visible, selectable rigged Poly Molly character.
     makePlayerAvatar(characters,selectedCharacterId,selectedOutfitColor);
@@ -6187,6 +6574,9 @@ async function loadPolyMollyScene() {
       }
     }
 
+    registerExtraShelfIds();
+    setupMarketCleanup(polyLoader);
+    setupDeliveryPallet(polyLoader);
     cartoonInk.finish(worldMapRoot);
     if(MOBILE_GPU_MODE)batchMobileScenery(THREE,worldMapRoot,mobileStaticRoots);
 
@@ -6250,7 +6640,7 @@ async function loadPolyMollyScene() {
     lookYawPivot.rotation.set(0,0,0);
     pitchPivot.position.set(0,1.66,0);
     createPhysicalCheckoutTerminal();
-    forecourt=createForecourt({
+    forecourt=createForecourt({getUnlockedPumps:()=>stationProgress.pumps,
       mobile:MOBILE_GPU_MODE,
       layout,models,root:worldMapRoot,collisionBoxes,credit:recordSale,handPosition:pumpNozzleGrip,getFuelCharacters:()=>activeCharacters,getPumpWorkers:()=>pumpWorkers,
       trafficAudio:()=>punchAudioContext,trafficListener:()=>playerBody.position,evacuateRedCar:evacuateRedCarForTow,warmVisual:warmVehicleVisual,
@@ -6558,6 +6948,14 @@ function updateShiftHud(){
     task=shopShelfLayout.available
       ?'Görev: Sarı alanlarda raf kur ('+shelfInteractionPoints.length+'/3)'
       :'Görev: Depo PC’sinde RAFLAR sekmesinden raf al ('+shelfInteractionPoints.length+'/3)';
+  if(!stationProgress.shopOpened&&!shiftState.carryingCrate&&!shiftState.carryingBox){
+    const left=marketCleanupRemaining();
+    task=left?'Market ve depoyu temizle · '+left+' iş kaldı':
+      !shelfInteractionPoints.length?(shopShelfLayout.available?'Boş zemine bak: RAF KUR':'Depo PC › RAFLAR: ilk rafı al'):
+      shiftState.stock<1?(shiftState.boxCount?'Paletten koli al ve rafa ürün koy':staffStockDeliveryPending?'Kuryeyi ve palet teslimatını bekle':'Depo PC’den bir ürün kolisi sipariş et'):
+      'İlk satışlar için girişteki levhadan marketi aç';
+  }else if(stationProgress.shopOpened&&!stationProgress.pumps.length&&shiftState.stage!=='checkout')
+    task='Gelişim: Depo PC’den ilk pompayı aç';
   if(MOBILE_GPU_MODE)task=task.replace(/^Görev: /,'')
     .replace('Personel odasındaki tedarik bilgisayarından koli sipariş et','Personel PC’sinden koli sipariş et')
     .replace('Personel odasındaki bilgisayardan ürün sipariş et','Personel PC’sinden ürün sipariş et')
@@ -9424,6 +9822,39 @@ function shoppingShelfPoint(pick,ownCollider,near=false){
   }
   return best;
 }
+function planMarketCustomerWalk(customer,wanted){
+  if(!wanted||!storePosition)return null;
+  const from=customer.instance.position;
+  const c=Math.cos(storeRotation),s=Math.sin(storeRotation);
+  const allowed=p=>{
+    const dx=p.x-storePosition.x,dz=p.z-storePosition.z;
+    return Math.abs(dx*c-dz*s)<6.83&&dz*c+dx*s>-4.20&&dz*c+dx*s<4.48;
+  };
+  const bounds=collisionBoxes.filter(b=>b!==customer.collider&&b!==storeDoor.blocker&&
+    b.part!=='market-customer'&&(b.y1===undefined||b.y1>.33)&&
+    Math.abs(b.x-storePosition.x)<9&&Math.abs(b.z-storePosition.z)<7);
+  const clear=(a,b)=>{
+    const dx=b.x-a.x,dz=b.z-a.z,edge=Math.max(.00001,Math.hypot(dx,dz));
+    return [-.23,0,.23].every(k=>{
+      const x=dz*k/edge,z=-dx*k/edge;
+      return !punchLineBlocked(a.x+x,a.z+z,b.x+x,b.z+z,bounds,null);
+    });
+  };
+  return planFootLink(from,wanted,{clear,allowed,step:.48})?.map(p=>new THREE.Vector3(p.x,.15,p.z))??null;
+}
+function planMarketCheckoutWalk(customer,queue){
+  const at=checkoutPosition||queue;
+  const outward=new THREE.Vector3(queue.x-at.x,0,queue.z-at.z);
+  if(outward.lengthSq()<.001)outward.set(-1,0,0);
+  outward.normalize();
+  const left=new THREE.Vector3(outward.z,0,-outward.x);
+  for(const [away,side] of [[0,0],[.24,0],[.36,.28],[.36,-.28],[.53,0],[.60,.42],[.60,-.42]]){
+    const place=queue.clone().addScaledVector(outward,away).addScaledVector(left,side);
+    const route=planMarketCustomerWalk(customer,place);
+    if(route)return route;
+  }
+  return null;
+}
 function shoppingSetRoute(customer,nodes,mode){
   customer.path=nodes;
   customer.pathIndex=0;
@@ -9443,7 +9874,8 @@ function shoppingRouteToShelf(customer){
   shop.target=where.target;
   const actor=customer.instance.position;
   const direct=new THREE.Vector3(actor.x,.15,actor.z).distanceTo(where.candidate)<.21;
-  const route=direct?[]:[...(shop.lastLane?[shop.lastLane]:[]),where.lane,where.candidate];
+  const route=direct?[]:planMarketCustomerWalk(customer,where.candidate);
+  if(!route)return false;
   shop.lastLane=where.lane;
   if(direct){
     shop.mode='taking';shop.actAt=performance.now();shoppingAim(customer,shop.target);
@@ -9559,7 +9991,9 @@ function tickCustomerHands(customer,now){
       if(!shoppingRouteToShelf(customer))abortCustomerShopping(customer);
     }else if(taking){
       const queue=shiftState.customerStand||thiefWorld(2.35,-1.6);
-      shoppingSetRoute(customer,[shop.lastLane,thiefWorld(.78,1.72),queue],'to-counter');
+      const route=planMarketCheckoutWalk(customer,queue);
+      if(route)shoppingSetRoute(customer,route,'to-counter');
+      else abortCustomerShopping(customer);
     }else if(shop.placed<shop.picks.length){
       shop.actAt=now;
       if(!shoppingAimCounter(customer))abortCustomerShopping(customer);
@@ -9687,7 +10121,7 @@ function applyCustomerShoppingVisual(customer,now){
 const neighborhoodActors=new Map();
 function tickNeighborhoodShopperVisuals(dt,guest){
   if(!neighborhoodShoppers)return;
-  const rows=neighborhoodShoppers.tick(dt,{enabled:customerShopOpened&&!businessClosed&&shiftState.stock>0&&forecourt?.parked&&
+  const rows=neighborhoodShoppers.tick(dt,{enabled:stationProgress.neighborhood&&customerShopOpened&&!businessClosed&&shiftState.stock>0&&forecourt?.parked&&
     (!neighborhoodView||neighborhoodView.ready),guest});
   const present=new Set(rows.map(row=>row.id));
   for(const [id,actor] of neighborhoodActors)if(!present.has(id)){
@@ -10280,7 +10714,7 @@ function updateShiftSimulation(delta){
     }
   }
   if(!guestMirror&&!customer&&!businessClosed){
-    customerShopOpened||=completedShelfCount()>=3&&shiftState.stock>=4;
+    customerShopOpened=stationProgress.shopOpened;
     if(customerShopOpened&&performance.now()>=shiftState.nextCustomerAt){
       shiftState.nextCustomerAt=performance.now()+1000;
       if(!marketWaitPromote()&&shiftState.stock>=1&&!marketWaitState.rows.some(marketCountsForLane)&&!neighborhoodCustomerReady())addCustomerCharacter();
@@ -11137,9 +11571,9 @@ function snapshotSharedWorldState(){
       };
     }),
     supplierCart:{...staffSupplyCart},
-    shelfLayout:{installed:[...shopShelfLayout.installed],available:shopShelfLayout.available},
+    shelfLayout:{installed:[...shopShelfLayout.installed],available:shopShelfLayout.available,poses:shopShelfLayout.poses},
     marketWaiting:marketQueuePacket(marketWaitState),neighborhoodShoppers:neighborhoodShoppers?.serialize(),theft:thiefSnapshot(),guardDog:snapshotGuardDog(guardDog),citation:snapshotCustomerCitation(),cashier:storeCashierStatus,
-    stationLedger,pumpWorkers,businessClosed,marketDelivery:marketDelivery?{...marketDelivery.state}:null,
+    stationLedger,pumpWorkers,businessClosed,progression:stationProgress,cleanup:marketCleanupSnapshot(),marketDelivery:marketDelivery?{...marketDelivery.state}:null,
     shelves:shelfInteractionPoints.map(shelf=>({
       id:shelf.id,
       products:(shelf.generatedProducts||[]).map((product,index)=>({
@@ -11209,6 +11643,7 @@ function syncSharedCourierDropProps(state,sharedProps){
     }
     if(data.position)parcel.position.set(data.position.x,data.position.y,data.position.z);
     parcel.rotation.set(0,Number(data.rotationY)||0,0);
+    parcel.scale.set(1.88,1.44,1.89);
   }
 }
 function removeSharedCustomer(){
@@ -11237,6 +11672,9 @@ function clearTruckMirror(state){
 }
 function applySharedWorldState(world){
   if(!world || online.isHost)return;
+  stationProgress=restoreStationProgression(world);
+  customerShopOpened=stationProgress.shopOpened;
+  applyMarketCleanupSnapshot(world.cleanup);
   if(marketDelivery&&world.marketDelivery){
     const next=world.marketDelivery,old=marketDelivery.state;
     if(next.id===old.id&&next.carrier===pumpActor()&&next.received&&!old.received){
@@ -11268,7 +11706,7 @@ function applySharedWorldState(world){
   storeCashierStatus=cashierStatus(world.cashier);
   stationLedger=makeStationLedger(world.stationLedger);pumpWorkers=normalizePumpWorkers(world.pumpWorkers);
   businessClosed=world.businessClosed===true;updateBusinessSign();
-  for(const id of SUPPLIER_IDS)staffSupplyCart[id]=THREE.MathUtils.clamp(Number(world.supplierCart?.[id])||0,0,3);
+  for(const id of SUPPLIER_IDS)staffSupplyCart[id]=THREE.MathUtils.clamp(Number(world.supplierCart?.[id])||0,0,MAX_SUPPLY_CARTONS);
   if(world.storeDoor){
     storeDoor.open=Boolean(world.storeDoor.open);
     storeDoor.target=Number(world.storeDoor.target)||0;
@@ -12735,7 +13173,8 @@ function applySharedAction(action,payload={},peerId){
       const unavailable=!remote||remote.carryingCrate||remote.carryingProduct||remote.seated||
         forecourt?.redCar.seatOf(peerId)>=0;
       const status=unavailable?'sequence':forecourt?.act(payload.id,peerId,payload.action,remote.target,payload.litres);
-      const answer=status==='ok'&&payload.action==='talk'?{id:forecourt.saleId,litres:forecourt.snapshot().request,pump:forecourt.pumpLabel}:null;
+      const fuel=status==='ok'&&payload.action==='talk'?forecourt.saleDetails(payload.id):null;
+      const answer=fuel?{id:fuel.id,litres:fuel.request,pump:fuel.label}:null;
       sendConnection(online.connections.get(peerId),{type:'fuel-service-result',status,answer});
       break;
     }
@@ -12759,7 +13198,7 @@ function applySharedAction(action,payload={},peerId){
     case 'supplier-cart':{
       const id=String(payload.id||'');
       if(SUPPLIER_IDS.includes(id))
-        staffSupplyCart[id]=THREE.MathUtils.clamp(Number(payload.quantity)||0,0,3);
+        staffSupplyCart[id]=THREE.MathUtils.clamp(Number(payload.quantity)||0,0,MAX_SUPPLY_CARTONS);
       updateStaffStockMonitor(true);
       break;
     }
@@ -12816,6 +13255,7 @@ function applySharedAction(action,payload={},peerId){
          performance.now()-sleep.seen<540&&sleepAtHome(remote.target,seq))remote.stationSleepClockSeq=seq;
       break;
     }
+    case 'market-cleanup':{startMarketCleanup(peerId,payload.id);break;}
     case 'station-depot':{
       const result=stationDepotAction(payload.action,payload.id,peerId);
       sendConnection(online.connections.get(peerId),{type:'station-depot-result',result});
@@ -12833,7 +13273,7 @@ function applySharedAction(action,payload={},peerId){
     }
     case 'shop-shelf':{
       const shelfAction=String(payload.action||'');
-      const code=shopShelfAction(shelfAction,String(payload.id||''),peerId);
+      const code=shopShelfAction(shelfAction,String(payload.id||''),peerId,payload.pose);
       sendConnection(online.connections.get(peerId),{
         type:'shop-shelf-result',code,monitor:shelfAction==='buy'||shelfAction==='sell'
       });
@@ -12863,7 +13303,7 @@ function applySharedAction(action,payload={},peerId){
     case 'supplier-order':{
       const cart=payload.cart||{};
       for(const id of SUPPLIER_IDS)
-        staffSupplyCart[id]=THREE.MathUtils.clamp(Number(cart[id])||0,0,3);
+        staffSupplyCart[id]=THREE.MathUtils.clamp(Number(cart[id])||0,0,MAX_SUPPLY_CARTONS);
       requestStaffStockDelivery();
       updateStaffStockMonitor(true);
       break;
@@ -13066,6 +13506,7 @@ function handleGuestMessage(message) {
   } else if(message.type==='guard-dog-result'){
     showGuardDogResult(message.status,message.monitor===true);
   } else if(message.type==='shop-shelf-result'){
+    if(message.code==='install')closeMarketShelfPreview();
     showShopShelfResult(message.code,message.monitor===true);
   } else if(message.type==='shelf-place-result'){
     settleGuestShelfPlacement(Number(message.token),message.accepted===true,message.target);
@@ -13191,7 +13632,7 @@ function leaveOnline(unlock=true) {
   pendingTruckCargo=null;
   pendingGroundCarton=null;
   resetCustomerCitations();
-  if(online.peer&&!online.isHost){syncGuardDog(null);storeCashierStatus='none';stationLedger=makeStationLedger();pumpWorkers={};stationLightHour=null;businessClosed=false;updateBusinessSign();}
+  if(online.peer&&!online.isHost){syncGuardDog(null);storeCashierStatus='none';stationLedger=makeStationLedger();pumpWorkers={};stationLightHour=null;stationProgress=normalizeStationProgression();customerShopOpened=false;marketCleanupGuest=null;marketCleanup=createMarketCleanup({fresh:true,spots:marketCleanupSpots});businessClosed=true;updateBusinessSign();}
   else if(guardDog.leader)releaseGuardDogFollower(guardDog,guardDog.leader);
   if(isOnlineGuest()){
     thiefRemoveNPC(marketThief);thiefRemoveNPC(marketOfficer);
@@ -13511,12 +13952,17 @@ function updateQuietHud(now){
   if(show){
     if(redCarHudUntil>now)notice=redCarHudText;
     else if(seat<0&&interactionToastUntil>now)notice=interactionToastText;
+    else if(seat<0&&marketShelfPlacement)notice=isTouchDevice()?'KULLAN · RAFI KUR':'E: KUR · R: DÖNDÜR · ESC: İPTAL';
+    else if(seat<0&&!stationProgress.shopOpened){
+      const target=findMarketCleanupTarget();
+      if(target)notice=(isTouchDevice()?'KULLAN · ':'E · ')+(target.kind==='mop'?'ZEMİNİ PASPASLA':'ESKİ KUTUYU TOPLA');
+    }
   }
   setQuietHudText(prompt,notice);
   setQuietHudText(redCarInstruments,seat===0?redCarInstrumentText(seat):'');
 }
 function updateDeliveryHud(){
-  if(!marketDelivery||!gameActive||!prompt.hidden||shiftState.panelMode||roomChat.isOpen()||
+  if(!stationProgress.shopOpened||!marketDelivery||!gameActive||!prompt.hidden||shiftState.panelMode||roomChat.isOpen()||
     npcTalkPanel.isOpen()||staffMonitorZoomActive||posZoomActive||stationHome?.action||stationHome?.riding)return;
   if(redCarSeat()>=0){
     if(marketDelivery.state.carrier===pumpActor())
@@ -14123,6 +14569,7 @@ function smoothRemotePlayers(delta) {
     const usingToilet=homeFrame?.key==='toilet'&&homeFrame.seat>.35;
     const seatedVisual=remote.seated||Boolean(busSeat)||usingToilet||Boolean(boarding&&boarding.seated>.41);
     remote.nameSprite.visible=!busSeat&&!boarding&&!(homeFrame?.key==='sleep'&&homeFrame.lying>.75);
+    const cleaning=marketCleanupAction(remote.id,now/1000);
     const doorPull=manualDoorForActor(remote.id,now);
     const doorStance=!busSeat&&applyRemoteDoorStance(remote,doorPull,now,delta);
     const oldX=remote.group.position.x,oldZ=remote.group.position.z;
@@ -14211,7 +14658,8 @@ function smoothRemotePlayers(delta) {
     remote.animationClock=(remote.animationClock||0)+delta;
     captureRemoteMixerPose(remote);
     syncRemoteHeldItems(remote);
-    if(boarding)applyRemoteRedCarBoardPose(remote,boarding);
+    if(cleaning)marketCleanupPose(cleaning,remote.group.position,remote.avatar,remote);
+    else if(boarding)applyRemoteRedCarBoardPose(remote,boarding);
     else if(homeFrame)applyRemoteHomePose(remote,homeFrame);
     else{
       if(remote.homeProp)clearRemoteHomeProp(remote);
@@ -14409,7 +14857,7 @@ function captureGameShiftSave(){
       character:deferredShiftCharacter||selectedCharacterId,color:selectedOutfitColor},
     world:{
       cash:savedCash,stock:inventory.stock,served:shiftState.served,marketCourierHired:marketDelivery?.state.hired,stationLedger:safeLedger,pumpWorkers,businessClosed,houseNeeds:stationHome?.needs,homeRevision:2,
-      shopOpened:customerShopOpened,generatorFound,guardDog:guardDog.owned||undefined,cashier:storeCashierStatus,
+      shopOpened:customerShopOpened,progression:stationProgress,cleanup:marketCleanupSave(),generatorFound,guardDog:guardDog.owned||undefined,cashier:storeCashierStatus,
       shelfLayout:base.shelfLayout,shelves:inventory.shelves,crates:inventory.crates,
       supplier:base.supplierCart,redCar:{x:car.x,z:car.z,yaw:car.yaw,fuel:car.fuel},
       traffic:forecourt?.trafficCheckpoint(),
@@ -14481,12 +14929,15 @@ function resumeGameShift(choice='saved'){
   marketDelivery?.reset(world.marketCourierHired===true);
   shiftState.stage=world.stock>=4?'ready':'restock';
   shiftState.nextCustomerAt=performance.now()+3200;
-  customerShopOpened=world.shopOpened;generatorFound=world.generatorFound;
+  stationProgress=restoreStationProgression(world);
+  customerShopOpened=stationProgress.shopOpened;
+  restoreMarketCleanup(world);
+  generatorFound=world.generatorFound;
   guardDog=createGuardDogState(guardDogHome());
   if(world.guardDog){guardDog.owned=true;primeGuardDog();}
   storeCashierStatus=cashierStatus(world.cashier);cashierTrackedOrder='';cashierNextAt=0;
   stationLedger=makeStationLedger(world.stationLedger);pumpWorkers=normalizePumpWorkers(world.pumpWorkers);stationLightHour=null;
-  businessClosed=world.businessClosed===true;updateBusinessSign();stationHome?.setNeeds?.(world.houseNeeds);
+  businessClosed=!stationProgress.shopOpened||world.businessClosed===true;updateBusinessSign();stationHome?.setNeeds?.(world.houseNeeds);
   for(const key of SUPPLIER_IDS)staffSupplyCart[key]=world.supplier[key]??0;
   const resetDoor=(door,open)=>{if(door){door.open=open;door.progress=door.target=open?1:0;}};
   resetDoor(storeDoor,world.doors.store);updateSlidingDoor(0);applyStoreDoorCollision();
@@ -14588,6 +15039,9 @@ document.addEventListener('keydown', event => {
     if(event.code==='Escape'&&!event.repeat){event.preventDefault();npcTalkPanel.close();}
     return;
   }
+  if(event.code==='Escape'&&marketShelfPlacement){closeMarketShelfPreview();event.preventDefault();return;}
+  if(event.code==='KeyH'&&!event.repeat&&toggleMarketShelfPreview()){event.preventDefault();return;}
+  if(event.code==='KeyR'&&!event.repeat&&rotateMarketShelfPreview()){event.preventDefault();return;}
   if(event.code==='KeyB'&&!event.repeat&&npcTalkPanel.open()){event.preventDefault();return;}
   if(roomChat.isOpen()){
     if(event.code==='Escape'&&!event.repeat){event.preventDefault();roomChat.close();}
@@ -14999,7 +15453,7 @@ function animate(timestamp=performance.now()) {
 
   if(gameActive || controls.isLocked) {
     const interfaceLocked=Boolean(emergency)||npcTalkPanel.isOpen()||roomChat.isOpen()||posZoomActive||staffMonitorZoomActive||riding||homeSleeping||
-      Boolean(manualDoorForActor(manualDoorActor(),now));
+      Boolean(manualDoorForActor(manualDoorActor(),now))||Boolean(marketCleanupAction(marketActorId(),now/1000));
     const wantsCrouch=!interfaceLocked && Boolean(keys.KeyC||keys.ControlLeft||keys.ControlRight||mobileCrouch);
     const crouchTarget=wantsCrouch?1:0;
     crouchBlend+=(crouchTarget-crouchBlend)*(1-Math.exp(-delta*10));
@@ -15159,6 +15613,8 @@ function animate(timestamp=performance.now()) {
   renderStaffCourierActing(now);
   updateCustomerCarriedBags();
   sendOnlineState(performance.now());
+  tickMarketCleanup();
+  tickMarketShelfPreview(now);
   smoothRemotePlayers(delta);
   forecourt?.updateServiceVisual(now);
   renderFlashlightNpcs(now);

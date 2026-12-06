@@ -249,16 +249,17 @@ function laneVehicle(plan,direction,style,x,speed){
     yaw:direction>0?Math.PI/2:-Math.PI/2,speed,honks:0,wait:0,style};
 }
 export function trafficCheckpoint(state,unpaid=false){
-  return {version:1,queued:Math.min(CAPACITY,state.queue.length+(state.resumeDemand||0)+Number(unpaid===true))};
+  const active=Number.isInteger(unpaid)?Math.max(0,unpaid):Number(unpaid===true);
+  return {version:1,queued:Math.min(CAPACITY,state.queue.length+(state.resumeDemand||0)+active)};
 }
-export function restoreHighway(state,plan,checkpoint,day,actors=[],isBlocked=()=>false,random=Math.random){
+export function restoreHighway(state,plan,checkpoint,day,actors=[],isBlocked=()=>false,random=Math.random,fuelPumps){
   if(!plan||state.resumePrepared)return state;
   state.resumePrepared=true;
   // Old saves had no traffic fields. A modest starter priority demand prevents
   // the resumed shop from looking abandoned, without awarding a sale twice.
   const restored=normalizeTrafficCheckpoint(checkpoint);
   const profile=trafficDayProfile(day);
-  const wanted=Math.min(profile.capacity,restored?.queued??(profile.quiet?0:1));
+  const wanted=Math.min(fuelQueueCapacity(profile,fuelPumps),restored?.queued??(profile.quiet?0:1));
   for(let q=0;q<wanted;q++){
     const x=queueGoal(plan,q),car=laneVehicle(plan,-1,'visitor',x,14);
     car.phase='waiting';car.z=plan.holdZ;car.queueX=x;car.turnX=x;
@@ -291,13 +292,20 @@ export function restoreHighway(state,plan,checkpoint,day,actors=[],isBlocked=()=
   state.nextEast=state.clock+(profile.quiet?16:9.5);
   return state;
 }
-function spawnLane(state,plan,direction,random,actors,isBlocked,profile){
+export function fuelQueueCapacity(profile,pumps){
+  return Number.isInteger(pumps)?Math.min(profile.capacity,Math.max(0,pumps)):profile.capacity;
+}
+export function wantsFuelStop(trip,quiet,pumps){
+  if(!Number.isInteger(pumps))return quiet?trip%3===1:trip%3!==2;
+  return pumps>0&&trip%(Math.min(4,pumps)+(quiet?3:1))<=Math.min(4,pumps)&&trip%(Math.min(4,pumps)+(quiet?3:1))>0;
+}
+function spawnLane(state,plan,direction,random,actors,isBlocked,profile,fuelPumps){
   const counter=direction>0?'eastTrips':'westTrips';
   const timer=direction>0?'nextEast':'nextWest';
   const trip=state[counter]+1;
-  const resumeLine=direction<0&&state.resumeDemand>0;
+  const resumeLine=direction<0&&state.resumeDemand>0&&fuelQueueCapacity(profile,fuelPumps)>0;
   // Near-lane traffic can either leave the highway for the pumps or pass by.
-  const join=direction<0&&(resumeLine||(profile.quiet?trip%3===1:trip%3!==2));
+  const join=direction<0&&(resumeLine||wantsFuelStop(trip,profile.quiet,fuelPumps));
   const style=join?'visitor':(state.serial+1)%3===0?'truck':'sedan';
   const starts=trip===1?[64,91,118]:[];
   const options=[...starts.map(gap=>clamp(plan.approach-direction*gap,plan.west+2,plan.east-2)),wrapLane(plan,direction)];
@@ -349,11 +357,11 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
     vehiclesClear:![...state.cars,...external].some(vehicle=>crossingVehicleOccupies(crossing,vehicle))
   });
   const phase=state.signal?.phase;
-  const profile=trafficDayProfile(day);
+  const profile=trafficDayProfile(day), fuelPumps=crossingContext?.fuelPumps;
   if(state.clock>=state.nextEast&&state.cars.length-state.queue.length<MAX_HIGHWAY)
-    spawnLane(state,plan,1,random,actors,isBlocked,profile);
+    spawnLane(state,plan,1,random,actors,isBlocked,profile,fuelPumps);
   if(state.clock>=state.nextWest&&state.cars.length-state.queue.length<MAX_HIGHWAY)
-    spawnLane(state,plan,-1,random,actors,isBlocked,profile);
+    spawnLane(state,plan,-1,random,actors,isBlocked,profile,fuelPumps);
   // Head-to-tail order matters when remaining cars close the gap after boarding a pump.
   const cars=[...state.cars].sort((a,b)=>{
     const ai=queueIndex(state,a),bi=queueIndex(state,b);
@@ -494,7 +502,7 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
     if(car.join&&car.direction===-1){
       const place=state.queue.length, goal=queueGoal(plan,place), pull=plan.pullStart+QUEUE_GAP*place;
       if(car.x>=pull&&proposed<=pull){
-        if(place<profile.capacity&&state.queue.every(id=>{
+        if(place<fuelQueueCapacity(profile,fuelPumps)&&state.queue.every(id=>{
           const other=state.cars.find(existing=>existing.id===id);
           return other&&other.phase!=='turning'&&other.x<=goal-QUEUE_GAP+.1;
         })){
@@ -893,10 +901,10 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       data=highwaySnapshot(state);signals.update(data.crossing);playNewHorn(data.horn);playNewShout(data.shout);incident.acknowledgeSkid(data.skid,false);visual();
     },
     checkpoint(unpaid){return trafficCheckpoint(state,unpaid);},
-    restore(checkpoint,day,actors){
+    restore(checkpoint,day,actors,fuelPumps){
       if(remote)return false;
       stopDriverSpeech();
-      restoreHighway(state,plan,checkpoint,day,actors,isBlocked);
+      restoreHighway(state,plan,checkpoint,day,actors,isBlocked,Math.random,fuelPumps);
       data=highwaySnapshot(state);visual();return true;
     },
     sync(packet){
