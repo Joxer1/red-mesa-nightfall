@@ -1,7 +1,7 @@
 import {HOME_VIEW_LIPS,homeContactBeat,homeHandheldPose,homeWashTargets,homePerformance} from './home-contact.mjs?v=acting1';
 import {playerTransitFrame} from './assets/station-home/player-transit-motion.mjs?v=1';
 import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=bed-heading2';
-import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
+import {createHingedDoorLevers,hingedDoorCoordinates} from './hinged-door-pose.mjs?v=lever2';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';
 import {BUS_SERVICE,BUS_NPCS,busRideSegment,busDoorAmount,busPassengerCue,busNpcCabinFrame,busMarketPassengerCue} from './bus-passengers.mjs?v=fleet1';
@@ -409,12 +409,13 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   const doorPivot=new THREE.Group();doorPivot.name='Hinged village house door';
   doorPivot.position.set(-DOOR_WIDTH/2,0,FRONT_Z+.028);outsideHouse.add(doorPivot);
   doorPivot.visible=false;
-  const houseHinge={angle:-Math.PI*.52,span:DOOR_WIDTH-.020,grab:[DOOR_WIDTH-.20,1.02,.079]};
-  const houseLeaf=(side,progress)=>hingedDoorCoordinates(THREE,doorPivot,houseHinge,side,progress);
+  const houseHinge={angle:-Math.PI*.52,span:DOOR_WIDTH-.020,grab:[DOOR_WIDTH-.20,1.02,.105]};
+  const houseLeaf=(side,progress,press)=>hingedDoorCoordinates(THREE,doorPivot,houseHinge,side,progress,press);
   const doorBlocks=Array.from({length:7},()=>({x:doorPosition.x,z:doorPosition.z,halfX:0,halfZ:0}));
   let houseColliderAt=-1;
   let doorClosed=true,doorAngle=0,externalDoorProgress=null;
-  function setHouseDoor(open,progress){
+  function setHouseDoor(open,progress,press=0){
+    houseLevers.setPress(press);
     doorClosed=!open;externalDoorProgress=clamp(progress,0,1);
     updateHouseDoor(0);
   }
@@ -505,7 +506,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   box(doorPivot,DOOR_WIDTH*.5,DOOR_HEIGHT*.5,0,DOOR_WIDTH-.040,DOOR_HEIGHT-.064,.085,0x4c8e80);
   for(const x of [.25,.64,1.02])box(doorPivot,x,DOOR_HEIGHT*.52,.045,.025,DOOR_HEIGHT-.17,.024,0x5ba597);
   for(const y of [.28,1.88])box(doorPivot,DOOR_WIDTH*.50,y,.048,DOOR_WIDTH-.10,.045,.024,0x315f61);
-  for(const z of [-.064,.064])box(doorPivot,DOOR_WIDTH-.20,1.02,z,.144,.059,.083,0xf0bb69);
+  const houseLevers=createHingedDoorLevers(THREE,doorPivot,houseHinge.grab);
 
   const roomWalls=0xe0c6a5,trim=0x528879,tile=0xaabfba;
   function solid(px,py,pz,w,h,d,c){
@@ -636,6 +637,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const {at,size}=layoutAssets[key==='eat'?'meal':'cup'];
     model.position.sub(gridToWorld(at[0],at[1]+size[1]*.5,at[2]));
     model.visible=true;prop.add(model);prop.name='Shared home '+(key==='eat'?'meal':'cup');
+    prop.userData.contactBounds=new THREE.Box3().setFromObject(prop,true);
     return prop;
   }
   function activityLocators(key){
@@ -891,7 +893,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       if(object&&pose.taking&&!heldHouseProp){
         heldHouseProp=createRemoteActivityProp(key);
         if(heldHouseProp){
-          heldHouseProp.name=key==='eat'?'Food held by both hands':'Cup lifted in the right hand';
+          heldHouseProp.name=key==='eat'?'Sandwich supported by the right hand':'Cup lifted in the right hand';
           camera.add(heldHouseProp);hiddenHouseProp=object;object.visible=false;
         }
       }
@@ -899,7 +901,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         const offset=pose.centerFromWrist;
         heldHouseProp.position.copy(right).add(new THREE.Vector3(offset.x,offset.y,offset.z));
         if(hands.nativeArms){
-          heldHouseProp.position.x*=key==='eat'?.18:.63;
+          heldHouseProp.position.x*=key==='eat'?.54:.63;
           heldHouseProp.position.z=Math.min(-.295,heldHouseProp.position.z);
         }
         heldHouseProp.scale.setScalar(pose.scale);

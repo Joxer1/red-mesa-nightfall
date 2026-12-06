@@ -50,7 +50,8 @@ export function manualDoorFrame(kind,now,move){
   const score=doorActionScore(t,kind),hand=score.reach;
   const swing=easeContact((t-.22)/.56);
   const lean=move.lean?(preparing?easeContact((approachT-.52)/.48):1-easeContact((t-.70)/.29))*move.lean:0;
-  return {t,hand,progress:move.open?swing:1-swing,preparing,approachT,lean,brace:score.brace,wristLead:score.wristLead};
+  const lever=kind==='garage'?0:easeContact((t-.16)/.06)*(1-easeContact((t-.74)/.13));
+  return {t,hand,lever,progress:move.open?swing:1-swing,preparing,approachT,lean,brace:score.brace,wristLead:score.wristLead};
 }
 // Use the closed frame's normal, not the rotating leaf, to reliably
 // keep the player's feet on the side from which they took the handle.

@@ -1,3 +1,4 @@
+import {createHingedDoorLevers,hingedDoorCoordinates} from './hinged-door-pose.mjs?v=lever2';
 // Existing City Kit (Suburban) Type G by Kenney, CC0, credited in
 // assets/station-home/CREDITS.txt. Reuse one geometry and texture for all houses.
 const URL_HOUSE=new URL('./assets/station-home/kenney-ranch-house.glb',import.meta.url).href;
@@ -200,8 +201,7 @@ export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0
     source.traverse(o=>{if(o.isMesh)trimEntrance(T,o,.184,.302,.064);});
     const darkFoundation=new T.MeshStandardMaterial({color:0x665449,roughness:1});
     const wood=new T.MeshStandardMaterial({color:0x52746b,roughness:.88});
-    const brass=new T.MeshStandardMaterial({color:0xeaad62,roughness:.7});
-    const doorGeo=new T.BoxGeometry(.182,.30,.019),handleGeo=new T.BoxGeometry(.026,.017,.030);
+    const doorGeo=new T.BoxGeometry(.182,.30,.019);
     for(const h of plan.homes){
       const k=h.width/1.45,house=new T.Group();
       house.name='Mahalle Evi · '+h.id;house.position.set(h.x,h.y,h.z);house.rotation.y=h.yaw;
@@ -232,16 +232,25 @@ export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0
       const entryStep=new T.Mesh(ramp,darkFoundation);entryStep.name='Kapı eşiği rampası';interior.add(entryStep);
       const hinge=new T.Group();hinge.name='Mahalle kapısı';hinge.position.set(-.091,0,.002);house.add(hinge);
       const panel=new T.Mesh(doorGeo,wood);panel.position.set(.091,.15,0);hinge.add(panel);
-      const handle=new T.Mesh(handleGeo,brass);handle.position.set(.154,.15,.012);hinge.add(handle);
-      group.add(house);rotations.push({h,hinge,open:0,floor,light});
+      const geometry={angle:-1.68,span:.182,grab:[.141,.15,.022],leverScale:.18};
+      const levers=createHingedDoorLevers(T,hinge,geometry.grab,geometry.leverScale);
+      group.add(house);rotations.push({h,hinge,geometry,levers,open:0,floor,light});
       registerBounds(collisionBoxes,h,k*.091);
     }
     ready=true;warmVisual(group);
   },undefined,()=>{});
   return {get ready(){return ready;},
-    setDeliveryDoor(id,open){
-      if(open===null)deliveryDoors.delete(id);
-      else deliveryDoors.set(id,open);
+    setDeliveryDoor(id,open,visit){
+      if(open===null){deliveryDoors.delete(id);return null;}
+      deliveryDoors.set(id,visit??{swing:Number(open),lever:0});
+      const item=rotations.find(entry=>entry.h.id===id);
+      if(!item)return null;
+      if(visit){
+        item.open=visit.swing;
+        item.hinge.rotation.y=item.geometry.angle*item.open;
+        item.levers.setPress(visit.lever);
+      }
+      return hingedDoorCoordinates(T,item.hinge,item.geometry,1,item.open,visit?.lever);
     },
     floorAt(x,z){
       for(const {h,floor} of rotations){
@@ -261,7 +270,10 @@ export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0
       const {h,hinge,light}=item;
       light.visible=people.some(p=>p&&gap(p,h)<10);
       const nearby=people.some(p=>Math.abs((p?.x??Infinity)-h.x)<1.33&&Math.abs((p?.z??Infinity)-h.z)<2.2);
-      item.open+=(Number(deliveryDoors.get(h.id)??nearby)-item.open)*f;hinge.rotation.y=-1.68*item.open;
+      if(deliveryDoors.has(h.id))continue;
+      item.open+=(Number(nearby)-item.open)*f;
+      hinge.rotation.y=item.geometry.angle*item.open;
+      item.levers.setPress(0);
     }
   }};
 }

@@ -129,3 +129,43 @@ for(const sex of ['female','male'])test(sex+' bends from capture and restores wi
   assert.ok(pos.distanceTo(hip.getWorldPosition(new T.Vector3()))<1e-5);
   assert.ok(original.angleTo(bones.leftLeg.quaternion)<1e-5);
 });
+
+for(const sex of ['female','male'])test(sex+' right palm supports the sandwich during the bite', {skip:!installed},async()=>{
+  const T=THREE,{scene}=await load(sex);
+  const fingers=createPlayerFingerPose(T);
+  const camera=new T.PerspectiveCamera();
+  const arms=createNativeCameraArms(T,camera,scene,{poseFingers:fingers.pose,clearFingers:fingers.restore});
+  const {scene:meal}=await readGltf(await readFile(new URL('../son-cikis/assets/station-home/interior/meal.glb',import.meta.url)));
+  const bounds=new T.Box3().setFromObject(meal,true);
+  const center=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3());
+  const scale=Math.min(.2/size.x,.11/size.y,.19/size.z);
+  meal.scale.setScalar(scale);meal.position.copy(center).multiplyScalar(-scale);
+  const prop=new T.Group();prop.add(meal);
+  prop.userData.contactBounds=new T.Box3().setFromObject(prop,true);
+  prop.position.set(.092,-.23,-.40);camera.add(prop);
+  const anchor=new T.Group();
+  for(const angle of [0,.31,.59]){
+    prop.rotation.x=angle;camera.updateMatrixWorld(true);
+    arms.reset();
+    const contact=homeItemContact(T,prop,'eat','right');
+    anchor.position.copy(camera.worldToLocal(contact.point.clone()));
+    arms.pose([{side:'right',shape:'open',anchor,palm:contact.palm,contact:anchor.position.clone(),
+      weight:1,planeNormal:contact.normal}]);
+    camera.updateMatrixWorld(true);
+    const hand=scene.getObjectByName('hand_R');
+    let gap=Infinity,depth=Infinity;
+    for(let i=0;i<hand.geometry.attributes.position.count;i++){
+      const point=hand.getVertexPosition(i,new T.Vector3()).applyMatrix4(hand.matrixWorld);
+      const offset=point.clone().sub(contact.surface).dot(contact.normal);
+      const local=prop.worldToLocal(point);
+      const box=prop.userData.contactBounds;
+      if(local.x<box.min.x||local.x>box.max.x||local.z<box.min.z||local.z>box.max.z)continue;
+      gap=Math.min(gap,Math.abs(offset));
+      depth=Math.min(depth,offset);
+    }
+    assert.ok(gap<.025,'sandwich floats '+gap);
+    assert.ok(depth>-.024,'fingers enter sandwich '+depth);
+    assert.equal(scene.getObjectByName('hand_L').visible,false);
+  }
+  arms.dispose();
+});

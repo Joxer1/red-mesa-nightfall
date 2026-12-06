@@ -1,15 +1,38 @@
-import {easeContact,manualDoorRetreatFrame,manualDoorSweepClear} from './rig-contact.mjs?v=door-approach1';
+import {easeContact,manualDoorRetreatFrame,manualDoorSweepClear} from './rig-contact.mjs?v=lever2';
 
-export function hingedDoorCoordinates(THREE,leaf,{base=0,angle,span,grab},side,progress){
+const LEVER_REACH=.067, LEVER_ROTATION=.63;
+export function createHingedDoorLevers(T,leaf,[x,y,z],scale=1){
+  const material=new T.MeshStandardMaterial({color:0xcfa96d,roughness:.42,metalness:.45});
+  const box=(parent,w,h,d,px,py,pz)=>{
+    const part=new T.Mesh(new T.BoxGeometry(w*scale,h*scale,d*scale),material);
+    part.position.set(px,py,pz);parent.add(part);
+  };
+  const levers=[-1,1].map(side=>{
+    const pivot=new T.Group();
+    pivot.name='Hinged door lever';
+    pivot.position.set(x+LEVER_REACH*scale,y,side*z);
+    leaf.add(pivot);
+    box(leaf,.061,.102,.018,x+LEVER_REACH*scale,y,side*(z-.039*scale));
+    box(pivot,.040,.043,.065,0,0,-side*.024*scale);
+    box(pivot,.14,.028,.034,-LEVER_REACH*scale,0,0);
+    return pivot;
+  });
+  return {setPress(amount){for(const pivot of levers)pivot.rotation.z=LEVER_ROTATION*amount;}};
+}
+
+export function hingedDoorCoordinates(THREE,leaf,{base=0,angle,span,grab,leverScale=1},side,progress,press=0){
   const parent=leaf.parent;
   parent.updateWorldMatrix(true,false);
   const theta=base+angle*progress,c=Math.cos(theta),s=Math.sin(theta);
   const local=(x,y,z)=>parent.localToWorld(new THREE.Vector3(
     leaf.position.x+c*x+s*z,leaf.position.y+y,leaf.position.z-s*x+c*z));
   const hinge=local(0,0,0),tip=local(span,0,0);
-  const center=local(grab[0],grab[1],grab[2]*side);
-  const outward=local(grab[0],grab[1],(grab[2]+.1)*side).sub(center).normalize();
-  return {hinge,tip,center,outward};
+  const leverAngle=LEVER_ROTATION*press;
+  const x=grab[0]+LEVER_REACH*leverScale*(1-Math.cos(leverAngle)),y=grab[1]-LEVER_REACH*leverScale*Math.sin(leverAngle);
+  const center=local(x,y,grab[2]*side);
+  const outward=local(x,y,(grab[2]+.1)*side).sub(center).normalize();
+  const top=local(x-.1*Math.sin(leverAngle),y+.1*Math.cos(leverAngle),grab[2]*side).sub(center).normalize();
+  return {hinge,tip,center,outward,top,palmPoint:center.clone().addScaledVector(top,.019)};
 }
 
 // Camera and network-avatar presentation use the same real door-space target.
