@@ -192,6 +192,7 @@ function field(x,z){
     +.08*Math.cos(z*.34+x*.17);
 }
 export function desertClearance(x,z,road,home){
+  // Keep the lane and sandy turnaround level even past the last tile.
   const roadGap=Math.abs(z-road.z)-road.width*.5-1.85;
   const forecourt=Math.max(road.first-10-x,x-(road.last+10),road.z-59-z,z-(road.z+2));
   const stopX=home?.homeStop?.x??road.first-171;
@@ -298,12 +299,15 @@ export function createDesertHeightfield(bounds,road,home,{mobile=false}={}){
 }
 
 function addSandyShoulders(THREE,root,road,map,home,mobile){
-  const points=[],uv=[],colors=[],index=[];
   const bands=[0,.56,1.30,2.30],steps=Math.ceil((road.east-road.west)/(mobile?5:3.6));
   const amber=new THREE.Color(0xd2a17b),light=new THREE.Color(0xe5b587),shade=new THREE.Color();
-  for(const side of [-1,1]){
-    const start=points.length/3;
-    for(let i=0;i<=steps;i++){
+  const material=new THREE.MeshStandardMaterial({map,vertexColors:true,roughness:1,flatShading:true});
+  // A long highway should not keep both full-length shoulders submitted
+  // when only the segment near this camera can contribute.
+  const span=mobile?12:16;
+  for(const side of [-1,1])for(let from=0;from<steps;from+=span){
+    const points=[],uv=[],colors=[],index=[],to=Math.min(steps,from+span);
+    for(let i=from;i<=to;i++){
       const x=lerp(road.west,road.east,i/steps);
       for(const [j,band] of bands.entries()){
         const l=band+(j>0?.19*Math.sin(i*1.65+side):0);
@@ -312,21 +316,22 @@ function addSandyShoulders(THREE,root,road,map,home,mobile){
         points.push(x,y,z);uv.push(x/6.7,z/6.7);
         shade.copy(amber).lerp(light,clamp01(.20+field(x,z)*.61));
         colors.push(shade.r,shade.g,shade.b);
-        if(i<steps&&j<bands.length-1){
-          const here=start+i*bands.length+j,next=here+bands.length;
+        if(i<to&&j<bands.length-1){
+          const here=(i-from)*bands.length+j,next=here+bands.length;
           if(side>0)index.push(here,here+1,next,here+1,next+1,next);
           else index.push(here,next,here+1,here+1,next,next+1);
         }
       }
     }
+    const shape=new THREE.BufferGeometry();
+    shape.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+    shape.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    shape.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    shape.setIndex(index);shape.computeVertexNormals();shape.computeBoundingSphere();
+    const shoulder=new THREE.Mesh(shape,material);
+    shoulder.name='Graded sandy highway shoulders';shoulder.receiveShadow=true;shoulder.matrixAutoUpdate=false;
+    root.add(shoulder);
   }
-  const shape=new THREE.BufferGeometry();
-  shape.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
-  shape.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  shape.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  shape.setIndex(index);shape.computeVertexNormals();
-  const shoulder=new THREE.Mesh(shape,new THREE.MeshStandardMaterial({map,vertexColors:true,roughness:1,flatShading:true}));
-  shoulder.name='Graded sandy highway shoulders';shoulder.receiveShadow=true;root.add(shoulder);
 }
 
 export function addDesertSurface({THREE,root,center,bounds,road,home,mobile=false}){

@@ -1,0 +1,14 @@
+Son Çıkış player-car audio | ready-made recordings, not generated audio.
+start.mp3, stop.mp3: "Car engine start up running and turning off.wav"
+by sound_catcher99, CC0 1.0. Edited to isolate ignition and shutdown.
+https://freesound.org/people/sound_catcher99/sounds/425158/
+idle.mp3, drive.mp3: "racing car engine sound loops" by domasx2,
+CC0 1.0. Selected loops loop_0.wav and loop_2_0.wav, converted to MP3.
+https://opengameart.org/content/racing-car-engine-sound-loops
+gear.mp3: "Gear Shift" by microman502, CC0 1.0. Trimmed to one mechanical click.
+https://freesound.org/people/microman502/sounds/818294/
+https://creativecommons.org/publicdomain/zero/1.0/
+skid.mp3: "Car tire squeal skid loop", original recording by audible-edge
+(Tom Haigh), loop editing by qubodup, under CC BY 3.0. Converted to mono MP3.
+https://opengameart.org/content/car-tire-squeal-skid-loop
+https://creativecommons.org/licenses/by/3.0/
