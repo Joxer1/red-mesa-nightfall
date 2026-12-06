@@ -622,7 +622,7 @@ import * as THREE from 'three';
 import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware,makeBusinessEgress,
   holdBusinessEgress,marketDoorManualAllowed,placardAim,stepBusinessEgress} from './business-entrance.mjs?v=1';
 
-import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing} from './player-gait.mjs?v=2';
+import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing} from './player-gait.mjs?v=3';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {fuelDriverRoster} from './fuel-customer-car.mjs?v=npc-speech1';
 import {applyProductPackaging,productPackaging} from './product-packaging.mjs?v=1';
@@ -630,13 +630,13 @@ import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MO
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=sale-farewell1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=npc-speech1';
+import {createForecourt} from './forecourt.js?v=handling2';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
 import {createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
-import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=handling1';
+import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=handling2';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
 import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,courierGaitScale,
   startCourierRest,tickCourierPerformance,requestCourierHurry,courierPerformancePacket,mirrorCourierPerformance,

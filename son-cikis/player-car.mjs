@@ -6,15 +6,25 @@ const HALF_WIDTH=.97, HALF_LENGTH=2.25;
 const MAX_FORWARD=17, MAX_REVERSE=6;
 const TIMEOUT=350;
 export const RED_CAR_HANDLING=Object.freeze({
-  wheelBase:2.48,rackAngle:.576,lateralGrip:8.4,rackTurn:3.1,rackCenter:4.2,
+  wheelBase:2.75,trackWidth:1.59,rackAngle:.76,lateralGrip:8.9,rackTurn:6.4,rackCenter:7.5,
   brakeBuild:7.9,brakeRelease:10.6,serviceDecel:10.2
 });
 /** Rack travel is smaller at speed. Geometry and the steering-wheel pose share it. */
 export function redCarRackRequest(steer,speed){
   const response=clamp(number(steer),-1,1);
   const ratio=Math.min(1,Math.abs(number(speed))/17);
-  const curve=response*(.77+.23*Math.abs(response));
-  return curve/(1+1.08*ratio**1.18);
+  const curve=response*(.89+.11*Math.abs(response));
+  return curve/(1+1.90*ratio**1.75);
+}
+export function redCarWheelAngles(steering){
+  const rack=clamp(number(steering),-1,1)*RED_CAR_HANDLING.rackAngle;
+  if(Math.abs(rack)<1e-5)return {left:0,right:0};
+  // The inside front wheel takes the smaller radius. +X is the driver's left.
+  const {wheelBase,trackWidth}=RED_CAR_HANDLING;
+  const sign=Math.sign(rack),radius=wheelBase/Math.tan(Math.abs(rack));
+  const inside=Math.atan2(wheelBase,radius-trackWidth*.5)*sign;
+  const outside=Math.atan2(wheelBase,radius+trackWidth*.5)*sign;
+  return sign>0?{left:inside,right:outside}:{left:outside,right:inside};
 }
 export const RED_CAR_TANK=42;
 export const RED_CAR_INITIAL_FUEL=16;
@@ -33,6 +43,13 @@ const validBeam=value=>value===1||value===2?value:0;
 const serial=value=>Number.isSafeInteger(value)&&value>=0?value:0;
 export const RED_CAR_GEARS=Object.freeze(['R','N','D1','D2','D3','D4']);
 export const RED_CAR_SHIFT=Object.freeze({reach:.22,detentStart:.25,commit:.383,detentEnd:.515,release:.57,end:.82,retry:.98});
+function advanceGearReach(age,from,to,dt){
+  if((from==='N'||from==='R'||to==='R')&&age<RED_CAR_SHIFT.commit){
+    const release=(RED_CAR_SHIFT.commit-age)/3.55;
+    return dt<release?age+dt*3.55:RED_CAR_SHIFT.commit+dt-release;
+  }
+  return age+dt;
+}
 const PARK_DELAY=32, PARK_VIEW_RANGE=20;
 const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
 const gearAngles=Object.freeze({R:-.53,N:-.25,D1:.02,D2:.20,D3:.36,D4:.53});
@@ -50,7 +67,7 @@ export function redCarShiftFrame(gear,shift,turnGrip=0){
 export function redCarGearRequest(speed,gear,gas,brake){
   // Drive stays selected while stopped/creeping at a pump. Direction changes
   // require an actual input and a near-zero speed, never the sign of jitter.
-  const direction=!brake&&Math.abs(gas)>=.10?Math.sign(gas):0;
+  const direction=!brake&&Math.abs(gas)>=.085?Math.sign(gas):0;
   const v=number(speed),n=Number(gear?.[1]);
   if(gear==='N')return direction>0?'D1':direction<0?'R':'N';
   if(gear==='R')return direction>0&&Math.abs(v)<.13?'D1':'R';
@@ -229,7 +246,7 @@ export function createRedCar(park,otherParks=[]){
     shiftWait=Math.max(0,shiftWait-elapsed);
     if(pose.shift){
       const motion=pose.shift;
-      motion.age=Math.min(RED_CAR_SHIFT.end,motion.age+elapsed);
+      motion.age=Math.min(RED_CAR_SHIFT.end,advanceGearReach(motion.age,motion.from,motion.to,elapsed));
       if(motion.age>=RED_CAR_SHIFT.commit)pose.gear=motion.to;
       if(motion.age>=RED_CAR_SHIFT.end)pose.shift=null;
       return;
@@ -239,7 +256,7 @@ export function createRedCar(park,otherParks=[]){
     if(candidate!==next){candidate=next;candidateAge=0;}
     candidateAge+=elapsed;
     const ordinary=/^D[1-4]$/.test(next)&&/^D[1-4]$/.test(pose.gear);
-    if(!shiftWait&&candidateAge>=(ordinary?.16:.055)){
+    if(!shiftWait&&candidateAge>=(ordinary?.16:.028)){
       pose.shift={from:pose.gear,to:next,age:0};
       pose.shiftSerial++;
       candidate=null;candidateAge=0;shiftWait=RED_CAR_SHIFT.retry;
@@ -415,7 +432,7 @@ export function createRedCar(park,otherParks=[]){
       }
       const active=seats[0]!==null&&now-control.at<=TIMEOUT;
       const steer=active?control.steer:0,brake=!active||control.brake;
-      const rawGas=active&&fuel>0&&Math.abs(control.gas)>=.10?control.gas:0;
+      const rawGas=active&&fuel>0&&Math.abs(control.gas)>=.085?control.gas:0;
       if(seats[0]!==null)updateGear(elapsed,rawGas,brake);
       const gas=rawGas<0&&pose.gear==='R'||rawGas>0&&pose.gear.startsWith('D')?rawGas:0;
       const H=RED_CAR_HANDLING;
@@ -431,7 +448,7 @@ export function createRedCar(park,otherParks=[]){
           (stopping?H.brakeBuild:H.brakeRelease)*h);
         // Pedal take-up, engine drag and an opposing direction are separate:
         // releasing W coasts; S first slows a moving car then selects reverse.
-        pedal=approach(pedal,stopping||fuel<=0?0:gas,(stopping?10:gas?5.6:7.2)*h);
+        pedal=approach(pedal,stopping||fuel<=0?0:gas,(stopping?10:gas?11.2:8.4)*h);
         let speed=previousSpeed;
         if(stopping||pose.braking>.006){
           const power=(active?H.serviceDecel:13.6)*(.87+.13*Math.min(1,currentSpeed/11));
@@ -439,8 +456,8 @@ export function createRedCar(park,otherParks=[]){
         }else if(Math.abs(pedal)>.004){
           const demand=Math.abs(pedal);
           const target=pedal<0?-MAX_REVERSE*demand:MAX_FORWARD*demand;
-          const torque=pedal<0?4.5:6.8-3.6*clamp(currentSpeed/MAX_FORWARD,0,1);
-          const drive=pose.shift&&pose.shift.age>.24&&pose.shift.age<.48?.79:1;
+          const torque=pedal<0?6.2:9.4-5.6*clamp(currentSpeed/MAX_FORWARD,0,1);
+          const drive=pose.shift&&pose.shift.from.startsWith('D')&&pose.shift.to.startsWith('D')&&pose.shift.age>.24&&pose.shift.age<.48?.86:1;
           const force=Math.min(1,.56+.74*demand)*drive;
           speed=approach(previousSpeed,target,(currentSpeed>Math.abs(target)?1.53:torque*force)*h);
         }else{
@@ -458,14 +475,15 @@ export function createRedCar(park,otherParks=[]){
         const grip=H.lateralGrip*(1-.19*pose.braking);
         const limit=grip/Math.max(3.2,absolute);
         const requested=clamp(speed*Math.tan(frontAngle)/H.wheelBase,-limit,limit);
-        const headingWeight=1-Math.exp(-h*(11.6-4.5*clamp(absolute/MAX_FORWARD,0,1)));
+        const headingWeight=1-Math.exp(-h*(20.0-12.7*clamp(absolute/MAX_FORWARD,0,1)));
         yawRate=absolute<.028?0:yawRate+(requested-yawRate)*headingWeight;
         const yaw=pose.yaw+yawRate*h;
         // Tyres align velocity to the chassis over a short settling time.
         // The higher-speed momentum lag is limited to ~7 degrees, never a
         // sideways slide when steering into a bay.
-        const settle=1-Math.exp(-h*(18-10.7*clamp(absolute/MAX_FORWARD,0,1)));
-        const skew=clamp(yawDelta(yaw,momentumYaw)*(1-settle),-.124,.124);
+        const settle=1-Math.exp(-h*(24-15.5*clamp(absolute/MAX_FORWARD,0,1)));
+        const drift=.027+.09*clamp((absolute-3)/12,0,1);
+        const skew=clamp(yawDelta(yaw,momentumYaw)*(1-settle),-drift,drift);
         momentumYaw=absolute<.028?yaw:yaw+skew;
         const average=(previousSpeed+speed)*.5;
         const next={x:pose.x+Math.sin(momentumYaw)*average*h,z:pose.z+Math.cos(momentumYaw)*average*h,yaw,speed};
@@ -496,7 +514,7 @@ export function createRedCar(park,otherParks=[]){
       shown.roll+=(pose.roll-shown.roll)*t;shown.lift+=(pose.lift-shown.lift)*t;
       if(pose.shift){
         if(!guest||renderedSerial!==pose.shiftSerial){renderedSerial=pose.shiftSerial;renderedAge=pose.shift.age;}
-        else renderedAge=Math.max(pose.shift.age,renderedAge+elapsed);
+        else renderedAge=Math.max(pose.shift.age,advanceGearReach(renderedAge,pose.shift.from,pose.shift.to,elapsed));
         shown.shift=renderedAge<RED_CAR_SHIFT.end?{...pose.shift,age:renderedAge}:null;
         if(renderedAge>=RED_CAR_SHIFT.commit)shown.gear=pose.shift.to;
       }else shown.shift=null;

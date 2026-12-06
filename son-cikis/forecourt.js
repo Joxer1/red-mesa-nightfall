@@ -7,7 +7,7 @@ import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
 import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=npc-speech1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=handling1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles} from './player-car.mjs?v=handling2';
 import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=hinge-boarding2';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
 import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=npc-speech1';
@@ -42,9 +42,36 @@ function sedan(model, color) {
   };
   box(0,.63,0,1.85,.65,4.4,color).name='Solid car body fallback';
   box(0,1.12,-.1,1.55,.52,2.05,0x34464a).name='Opaque car cabin fallback';
-  for (const x of [-.91,.91]) for (const z of [-1.35,1.35]) box(x,.34,z,.22,.61,.69,0x17191a);
+  const rubber=new THREE.MeshStandardMaterial({color:0x17191a,roughness:.95});
+  let number=0;
+  for(const x of [-.795,.795])for(const z of [-1.33,1.42]){
+    const wheel=new THREE.Group();wheel.name='wheel_'+(++number);wheel.position.set(x,.33,z);
+    const tire=new THREE.Mesh(new THREE.CylinderGeometry(.33,.33,.20,14),rubber);
+    tire.rotation.z=Math.PI/2;wheel.add(tire);car.add(wheel);
+  }
   for (const x of [-.64,.64]) box(x,.72,2.21,.34,.17,.04,0xffe3ae);
   return car;
+}
+
+export function buildRedCarWheelRig(car){
+  const wheels=[],axisX=new THREE.Vector3(1,0,0),axisY=new THREE.Vector3(0,1,0);
+  const wheelYaw=new THREE.Quaternion(),wheelSpin=new THREE.Quaternion();
+  car.traverse(node=>{
+    if(/^wheel_[1-4]$/.test(node.name)){
+      wheels.push({node,base:node.quaternion.clone(),front:node.position.z>0,left:node.position.x>0});
+    }
+  });
+  let spin=0;
+  return (steering,meters)=>{
+    const angles=redCarWheelAngles(steering);
+    spin=(spin+(Number.isFinite(meters)?meters:0)/.33)%(2*Math.PI);
+    wheelSpin.setFromAxisAngle(axisX,spin);
+    for(const {node,base,front,left} of wheels){
+      const angle=front?(left?angles.left:angles.right):0;
+      wheelYaw.setFromAxisAngle(axisY,angle);
+      node.quaternion.copy(wheelYaw).multiply(wheelSpin).multiply(base);
+    }
+  };
 }
 
 // Build repeated roadside details in batches so the desert also fits the mobile renderer.
@@ -383,6 +410,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   }
 
   const owner = sedan(models.get('passenger-car'),0x814334);
+  const updateOwnerWheels=buildRedCarWheelRig(owner);
   const cockpit=buildPlayerCarCabin(THREE,owner,Boolean(models.get('passenger-car')),clonePlayerCarOccupant);
   const headlights = new THREE.SpotLight(0xffe5ac,110,38,.4,.65,1.25);
   headlights.position.set(0,.8,2.2);
@@ -508,6 +536,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     towView.update(dt,redCar.pose.tow,pose,guest);
     setPlayerBeam(pose.headlights);
     cockpit.update(dt,pose,redCar.occupants(),getPlayerCarOccupant,boardingFrames);
+    updateOwnerWheels(pose.steering,pose.recoveryBusy?0:pose.speed*Math.min(dt,.10));
     updatePlayerHorn(redCar.horn);
     Object.assign(ownerBlock,{x:pose.x,z:pose.z,...redCarExtent(pose.yaw)});
     // Use the exact host position so a just-received guest fill cannot hook

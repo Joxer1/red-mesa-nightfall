@@ -183,7 +183,7 @@ test('a real shift waits for the hand, moves the lever, and completes before ano
   car.activate();car.enter('driver',start);
   let now=0;
   const step=(gas,steer=0,brake=false)=>{now+=1000/60;car.input('driver',{gas,steer,brake},now);car.step(1/60,now,road,[]);};
-  for(let i=0;i<15;i++)step(1);
+  for(let i=0;i<7;i++)step(1);
   assert.equal(car.pose.gear,'N');
   assert.equal(car.pose.speed,0);
   const hand=redCarShiftFrame(car.pose.gear,car.pose.shift);
@@ -194,8 +194,8 @@ test('a real shift waits for the hand, moves the lever, and completes before ano
   assert.ok(redCarShiftFrame(follow.render(.22,true).gear,follow.shown.shift).angle>hand.angle);
   assert.equal(redCarShiftFrame(follow.render(1,true).gear,follow.shown.shift).grip,0);
   assert.equal(redCarShiftFrame(follow.render(.1,true).gear,follow.shown.shift).grip,0,'no repeated reach with cached packet');
-  for(let i=0;i<35;i++)step(1);
-  assert.equal(car.pose.gear,'D1');assert.ok(car.pose.speed>2);
+  for(let i=0;i<15;i++)step(1);
+  assert.equal(car.pose.gear,'D1');assert.ok(car.pose.speed>1.35);
   const serial=car.pose.shiftSerial;
   for(let i=0;i<180;i++)step(0);
   assert.equal(car.pose.gear,'D1');assert.equal(car.pose.shiftSerial,serial,'stopping does not select neutral');
@@ -270,4 +270,15 @@ test('driving forward turns wheel and vehicle toward the same side from the driv
     assert.equal(Math.sign(redCarSteeringWheelAngle(guest.shown.steering)),sign);
   }
   assert.equal(Math.abs(redCarSteeringWheelAngle(0)),0);
+});
+
+test('standard front wheels turn left and right with a tighter inside radius and stop straight at neutral',async()=>{
+  const {redCarWheelAngles,redCarRackRequest}=await import('../son-cikis/player-car.mjs');
+  const left=redCarWheelAngles(1),right=redCarWheelAngles(-1);
+  assert.ok(left.left>left.right&&left.right>.55);
+  assert.equal(left.left,-right.right);
+  assert.equal(left.right,-right.left);
+  assert.deepEqual(redCarWheelAngles(0),{left:0,right:0});
+  assert.ok(redCarRackRequest(1,3)>.9);
+  assert.ok(redCarRackRequest(1,17)<.36);
 });
