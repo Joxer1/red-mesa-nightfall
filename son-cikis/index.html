@@ -716,7 +716,7 @@ import {worldDistanceProfile} from './world-distance.mjs?v=1';
 import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=wide-road1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=expedition1';
-import {createDesertRoutineView} from './desert-routines-view.mjs?v=library1-expedition-sharedwalk';
+import {createDesertRoutineView} from './desert-routines-view.mjs?v=camp-spatial1';
 import {createStoryRigPerformance} from './living-story-view.mjs?v=1';
 import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING,DEALER_RESCUE_TIMING,CHASE} from './flashlight-emergency.mjs?v=side-transfer1';
 import {createRescueRiseRig,rescueRisePose} from './rescue-rise.mjs?v=1';
@@ -734,7 +734,7 @@ import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
 import {createNpcSpeechFace} from './npc-speech-face.mjs?v=1';
-import {currentNpcSpeechFace,playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=npc-speech1';
+import {currentNpcSpeechFace,playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=camp-spatial1';
 import {newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,MARKET_QUEUE_CAST,marketQueueVoice,marketQueueStaging,marketCountsForLane,marketWaitAngry,marketNextQuiet,marketCanQueue,marketQueueAdvanceRow,marketQueueSafeTravel,marketQueueWalkPace,MARKET_QUEUE_SPEED,MARKET_QUEUE_READY_DELAY,STOCKOUT_DWELL,marketStockoutKind,marketRetryShelf,marketStockoutPose} from './market-queue.mjs?v=stockout1';
 import {createGameMusic} from './cozy-music.mjs?v=1';
 const gameMusic=createGameMusic({getAudio:()=>punchAudioContext,
@@ -16661,7 +16661,7 @@ function tickDesertRoutine(delta,enabled,render=enabled){
   }
   if(render&&staffDeliveryState.courier&&distanceTo(staffDeliveryState.courier.position)<14)
     warmNpcTimeline(courierVoicePreview());
-  syncNpcTimeline(render?((stationProgress.deliveryService?marketDelivery?.timeline(position):null)??checkoutFarewellTimeline(position)??staffCourierTimeline(position)??marketWaitTimeline(position)??forecourt?.dialogueTimeline?.(position)??desertRoutine?.timeline(position)):null);
+  syncNpcTimeline(render?((stationProgress.deliveryService?marketDelivery?.timeline(position):null)??checkoutFarewellTimeline(position)??staffCourierTimeline(position)??marketWaitTimeline(position)??forecourt?.dialogueTimeline?.(position)??desertRoutine?.timeline(position,THREE.MathUtils.lerp(1.66,1.08,crouchBlend))):null);
   recordedNpcFaces.pose(render?currentNpcSpeechFace():null,performance.now());
 }
 const desktopIdleFrameState={next:NaN};

@@ -4,7 +4,7 @@ import test from 'node:test';
 import {campDialogueCapacity,campDialogueLines,campDialogueSpeechLevel} from '../son-cikis/camp-dialogue.mjs';
 import {CAMP_DIALOGUE_CLIPS} from '../son-cikis/camp-dialogue-data.mjs';
 import {CAMP_MOUTH_CURVES} from '../son-cikis/camp-dialogue-mouth.mjs';
-import {configureNpcDialogue,npcDialogueSpeaking,resetNpcDialogue,selectNpcClip,
+import {campDialogueVolume,configureNpcDialogue,npcDialogueSpeaking,resetNpcDialogue,selectNpcClip,
   setNpcVoiceEnabled,syncNpcTimeline,warmNpcTimeline} from '../son-cikis/assets/station-scenery/npc-dialogue.mjs';
 
 test('every contextual conversation is deterministic, no variant or wording repeats, and no exhaustion wrap',()=>{
@@ -105,4 +105,61 @@ test('late bank pauses subtitle until actual source starts, seeks to its live ro
   assert.equal(element.textContent,line.name+': '+line.text);
   syncNpcTimeline({...event,elapsed:line.at+line.duration+.025});
   assert.equal(element.hidden,true);
+});
+
+test('camp speech comes from its current speaker and goes quiet with distance for each listener',async t=>{
+  const {configureNpcDialogue,npcDialogueSpeaking,resetNpcDialogue,syncNpcTimeline}=await import('../son-cikis/assets/station-scenery/npc-dialogue.mjs?camp-listeners');
+  resetNpcDialogue();
+  const saved={fetch:globalThis.fetch,document:globalThis.document,requestAnimationFrame:globalThis.requestAnimationFrame,
+    cancelAnimationFrame:globalThis.cancelAnimationFrame};
+  let caption, currentGain, currentPan, plays=0, stops=0, yaw=0, release;
+  globalThis.document={createElement:()=>({dataset:{},style:{},setAttribute(){},hidden:true}),
+    body:{append(el){caption=el;}}};
+  globalThis.requestAnimationFrame=()=>1;globalThis.cancelAnimationFrame=()=>{};
+  globalThis.fetch=()=>new Promise(resolve=>{release=()=>resolve({ok:true,arrayBuffer:async()=>new ArrayBuffer(1)});});
+  const param=()=>({value:0,setTargetAtTime(v){this.value=v;}});
+  const audio={state:'running',currentTime:20,destination:{},decodeAudioData:async()=>({duration:200}),
+    createGain:()=>({gain:currentGain=param(),connect(){},disconnect(){}}),
+    createStereoPanner:()=>({pan:currentPan=param(),connect(){},disconnect(){}}),
+    createBufferSource:()=>({connect(){},disconnect(){},start(){plays++;},stop(){stops++;this.onended?.();}})};
+  configureNpcDialogue({getAudio:()=>audio,isPlaying:()=>true,project:()=>null,getYaw:()=>yaw});
+  t.after(()=>{resetNpcDialogue();configureNpcDialogue({getAudio:()=>null});Object.assign(globalThis,saved);});
+
+  const first={x:2,y:1.65,z:0},other={x:-3,y:1.65,z:0};
+  const lines=campDialogueLines('day_map',{seed:14,occurrence:0}).map((line,i)=>({...line,anchor:()=>i===0?first:other}));
+  const event={id:'camp-audio-local',elapsed:lines[0].at+.5,x:-2,z:0,worldVoice:'camp',lines};
+  const tick=(x,y=1.65,z=0,elapsed=event.elapsed)=>syncNpcTimeline({...event,elapsed,listener:{x,y,z}});
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+
+  // The midpoint is closer, but the actual speaker is too far; no audible caption.
+  tick(-5.5);
+  await Promise.resolve();
+  // Approach while the bank is loading, then leave before it is decoded.
+  tick(0);tick(-35);
+  release();await flush();
+  assert.equal(plays,0);
+  assert.equal(npcDialogueSpeaking(),false);
+
+  tick(0);await flush();
+  assert.equal(plays,1);
+  assert.equal(caption.dataset.npcAudio,'playing');
+  assert.equal(currentGain.value,campDialogueVolume(2));
+  assert.ok(currentPan.value>.5,'voice should come from the speaker on the right, not the event centre');
+  tick(-3);
+  assert.ok(currentGain.value<.04);
+  yaw=Math.PI;tick(0);
+  assert.ok(currentPan.value<-.5);
+  tick(2,9);
+  assert.equal(stops,1);
+  assert.equal(caption.hidden,true);
+
+  // Second speaker, same elapsed room clock, near and far listening positions.
+  yaw=0;
+  tick(20,1.65,0,lines[1].at+.25);
+  assert.equal(plays,1);
+  tick(-2,1.65,0,lines[1].at+.25);await flush();
+  assert.equal(plays,2);
+  assert.ok(currentPan.value<0);
+  assert.equal(caption.textContent,lines[1].name+': '+lines[1].text);
+  assert.equal(campDialogueVolume(7),0);
 });

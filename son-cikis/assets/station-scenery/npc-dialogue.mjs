@@ -41,6 +41,13 @@ export function npcDialogueVolume(distance){
   const t=Math.max(0,distance-1)/12;
   return .82*(1-t*t)*(1-t*.7);
 }
+// Camp conversations use a close, local voice rather than the general NPC floor.
+export const CAMP_DIALOGUE_RANGE=7;
+export function campDialogueVolume(distance){
+  if(!Number.isFinite(distance)||distance>=CAMP_DIALOGUE_RANGE)return 0;
+  const remaining=1-Math.max(0,distance-1.4)/(CAMP_DIALOGUE_RANGE-1.4);
+  return .72*remaining**3;
+}
 const volumeFor=event=>npcDialogueVolume(Math.hypot(event.x-event.listener.x,event.z-event.listener.z));
 export function configureNpcDialogue(opts){config={...config,...opts};}
 function relocateCaption(){
@@ -146,9 +153,7 @@ function audioLine(ctx,buffer,line,volume,event,offset=0,immediate=false){
     gain.gain.value=volume;source.buffer=buffer;
     const panner=ctx.createStereoPanner?.();
     if(panner){
-      const yaw=config.getYaw?.()||0;
-      const rel=(event.x-event.listener.x)*Math.cos(yaw)-(event.z-event.listener.z)*Math.sin(yaw);
-      panner.pan.value=Math.max(-.6,Math.min(.6,rel/8));source.connect(gain);gain.connect(panner);panner.connect(ctx.destination);
+      panner.pan.value=spatialPan(event);source.connect(gain);gain.connect(panner);panner.connect(ctx.destination);
     }else{source.connect(gain);gain.connect(ctx.destination);}
     const start=ctx.currentTime+(immediate?0:.016);
     try{source.start(start,clip.at+offset,Math.min(clip.duration-offset,buffer.duration-clip.at-offset));}
@@ -231,16 +236,30 @@ function timedText(scene,cue,mode){
   show((cue.line.name?cue.line.name+': ':'')+cue.line.clip.text,cue.line,scene.event,mode);
 }
 const timedVolume=(distance,range)=>distance<range?Math.max(.048,npcDialogueVolume(distance*13/range)):0;
-function updateTimedSpatial(source,event,range){
-  const node=voiceNodes.get(source);if(!node)return;
+function spatialPan(event){
   const yaw=config.getYaw?.()||0;
   const x=event.x-event.listener.x,z=event.z-event.listener.z;
-  const d=Math.hypot(x,z), t=node.ctx.currentTime;
-  const vol=timedVolume(d,range);
+  const side=x*Math.cos(yaw)-z*Math.sin(yaw);
+  return event.worldVoice==='camp'?.72*side/Math.max(1.5,Math.hypot(x,z)):Math.max(-.6,Math.min(.6,side/8));
+}
+function timedVoiceSpace(event,line,range){
+  if(event.worldVoice!=='camp'){
+    const d=Math.hypot(event.x-event.listener.x,event.z-event.listener.z);
+    return {event,volume:timedVolume(d,range)};
+  }
+  const point=typeof line.anchor==='function'?line.anchor():line.anchor;
+  if(!point||![point.x,point.y,point.z,event.listener.y].every(Number.isFinite))return null;
+  const {listener}=event;
+  const distance=Math.hypot(point.x-listener.x,point.y-listener.y,point.z-listener.z);
+  return {event:{...event,x:point.x,z:point.z},volume:campDialogueVolume(distance)};
+}
+function updateTimedSpatial(source,event,vol){
+  const node=voiceNodes.get(source);if(!node)return;
+  const t=node.ctx.currentTime;
   if(node.gain.gain.setTargetAtTime)node.gain.gain.setTargetAtTime(vol,t,.08);
   else node.gain.gain.value=vol;
   if(node.panner){
-    const pan=Math.max(-.6,Math.min(.6,(x*Math.cos(yaw)-z*Math.sin(yaw))/8));
+    const pan=spatialPan(event);
     if(node.panner.pan.setTargetAtTime)node.panner.pan.setTargetAtTime(pan,t,.08);
     else node.panner.pan.value=pan;
   }
@@ -252,7 +271,7 @@ export function syncNpcTimeline(event){
   }
   const range=Math.min(19,Math.max(8,Number(event.range)||13));
   const distance=Math.hypot(event.x-event.listener.x,event.z-event.listener.z);
-  if(distance>=range){stopNpcTimeline();return;}
+  if(event.worldVoice!=='camp'&&distance>=range){stopNpcTimeline();return;}
   if(timedScene?.id!==event.id){
     stopNpcTimeline();
     generation++;waiting.length=0;stopActiveVoice();
@@ -273,6 +292,13 @@ export function syncNpcTimeline(event){
     scene.retryAt=0;scene.firstSeen=now;scene.captionMode=null;scene.lastSeek=0;show('');
   }
   if(!beat)return;
+  const spatial=timedVoiceSpace(event,beat.line,range);
+  if(!spatial?.volume){
+    if(active)stopActiveVoice();
+    scene.started=false;scene.request=null;scene.retryAt=0;
+    if(scene.captionMode!==null){scene.captionMode=null;show('');}
+    return;
+  }
   const ctx=voiceEnabled?config.getAudio():null;
   if(!voiceEnabled){timedText(scene,beat,'muted');return;}
   if(!ctx||ctx.state!=='running'){
@@ -281,7 +307,7 @@ export function syncNpcTimeline(event){
     return;
   }
   if(scene.started&&active){
-    updateTimedSpatial(active,event,range);
+    updateTimedSpatial(active,spatial.event,spatial.volume);
     const node=voiceNodes.get(active);
     const renderedOffset=node&&node.ctx.currentTime-node.start+node.offset;
     if(Number.isFinite(renderedOffset)&&Math.abs(renderedOffset-beat.offset)>.49&&
@@ -300,9 +326,9 @@ export function syncNpcTimeline(event){
     const latest=scene.event,elapsed=latest.elapsed+Math.max(0,Math.min(150,performance.now()-scene.seenAt))/1000;
     const cue=timedDialogueBeat(scene.lines,elapsed);
     if(!cue||cue.index!==request.index)return;
-    const d=Math.hypot(latest.x-latest.listener.x,latest.z-latest.listener.z);
-    if(d>=range)return;
-    const started=buffer&&audioLine(ctx,buffer,cue.line,timedVolume(d,range),latest,cue.offset,true);
+    const placement=timedVoiceSpace(latest,cue.line,range);
+    if(!placement?.volume)return;
+    const started=buffer&&audioLine(ctx,buffer,cue.line,placement.volume,placement.event,cue.offset,true);
     if(started){scene.started=true;timedText(scene,cue,'playing');}
     else{
       scene.retryAt=performance.now()+650;
