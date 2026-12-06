@@ -673,6 +673,7 @@ import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v
 import {createFlashlightSocial,readFlashlightSocialPacket} from './flashlight-social.mjs?v=driver2';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
+import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=1';
 import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP} from './station-home.mjs?v=neighborhood3';
 import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
@@ -1022,6 +1023,82 @@ const businessEye=new THREE.Vector3(),businessAim=new THREE.Vector3();
 function aimedBusinessSign(){
   return Boolean(businessSign&&placardAim(playerBody.position,camera.getWorldPosition(businessEye),
     camera.getWorldDirection(businessAim),businessSign.position,isTouchDevice()));
+}
+let marketDelivery=null;
+function deliveryInteraction(){
+  if(!marketDelivery||!homeInteractionAvailable())return null;
+  const state=marketDelivery.state;
+  const zones=marketDelivery.zones(playerBody.position);
+  const use=isTouchDevice()?'KULLAN':'E';
+  const action=(verb,text)=>({verb,label:'[ '+use+' ] '+text});
+  if(state.phase==='carried'&&state.carrier===pumpActor()){
+    if(zones.porch)return state.drove?action('deliver','POŞETİ TESLİM ET'):{label:'TESLİMAT İÇİN ÖNCE ARABAYI SÜR'};
+    if(zones.bag)return action('return','POŞETİ RAFA BIRAK');
+    const to=marketDelivery.homeAt;
+    const dx=to.x-playerBody.position.x,dz=to.z-playerBody.position.z,yaw=getViewYaw();
+    const bearing=Math.atan2(dx*Math.cos(yaw)-dz*Math.sin(yaw),-dx*Math.sin(yaw)-dz*Math.cos(yaw));
+    const arrow=['↑','↗','→','↘','↓','↙','←','↖'][(Math.round(bearing/(Math.PI/4))+8)%8];
+    return {label:arrow+' TESLİMAT EVİ · '+Math.round(Math.hypot(dx,dz))+' m'};
+  }
+  if(zones.phone&&state.phase==='ringing')return action('answer','TELEFONU AÇ');
+  if(zones.bag&&state.phase==='ready')return action('take','SİPARİŞ POŞETİNİ AL');
+  if(zones.phone&&state.phase==='call')return {label:'TELEFONDA SİPARİŞ ALINIYOR…'};
+  if(zones.phone&&!state.hired)return action('menu','KURYE İŞE AL · 3.700');
+  return null;
+}
+function marketDeliveryFeedback(result){
+  const lines={bought:'Kurye işe başladı. Kendi arabasıyla teslimat yapacak.',
+    answered:'Telefonu açtın. Sipariş alınıyor…',taken:'Poşeti aldın. Kırmızı arabayla işaretli eve git.',
+    returned:'Poşeti telefonun yanındaki rafa bıraktın.',delivered:'Sipariş teslim edildi · +'+MARKET_DELIVERY_PAY,
+    funds:'Kuryeyi işe almak için 3.700 gerekiyor.',invalid:'İşlem yapılamadı. Siparişin durumunu ve mesafeyi kontrol et.'};
+  if(lines[result])citationNotice(lines[result],performance.now(),3200);
+  if(result==='taken'||result==='delivered')playGameSound(result==='taken'?'bag':'cash');
+}
+function authorizeMarketDelivery(action,actor,position){
+  if(!marketDelivery)return 'invalid';
+  const result=marketDeliveryAction(marketDelivery.state,action,{actor,cash:shiftState.cash,...marketDelivery.zones(position)});
+  if(result==='bought')shiftState.cash-=MARKET_COURIER_PRICE;
+  if(result==='delivered')recordSale(MARKET_DELIVERY_PAY,false);
+  if(result==='bought'||result==='delivered')updateShiftHud();
+  return result;
+}
+function requestMarketDelivery(action){
+  if(isOnlineGuest()){
+    sendOnlineState(performance.now(),true);
+    sendSharedAction('market-delivery',{action});
+    return;
+  }
+  marketDeliveryFeedback(authorizeMarketDelivery(action,pumpActor(),playerBody.position));
+  if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+}
+function useMarketDelivery(){
+  const interaction=deliveryInteraction();
+  if(!interaction?.verb)return false;
+  if(interaction.verb==='menu'){
+    showShiftPanel('market-courier','MARKET KURYESİ',
+      'Kurye kendi aracıyla çalışır. Hazır poşeti 10 saniye içinde sen almazsan siparişi o götürür.',
+      [{label:'İŞE AL · 3.700',run:()=>{closeShiftPanel();requestMarketDelivery('hire');}},
+        {label:'VAZGEÇ',run:()=>closeShiftPanel()}]);
+  }else requestMarketDelivery(interaction.verb);
+  return true;
+}
+function updateMarketDelivery(dt){
+  if(!marketDelivery)return;
+  if(!online.peer||online.isHost){
+    const state=marketDelivery.state,car=forecourt?.redCar;
+    const driver=Math.abs(car?.pose.speed||0)>.75?car.occupants()[0]:null;
+    const previous=state.phase;
+    if(tickMarketDelivery(state,dt,{open:!businessClosed,driver})){
+      recordSale(MARKET_DELIVERY_PAY,false);updateShiftHud();
+      citationNotice('Kurye siparişi teslim etti · +'+MARKET_DELIVERY_PAY,performance.now(),3000);
+    }
+    if(state.phase!==previous){
+      if(state.phase==='ready'&&previous==='call')citationNotice('Sipariş hazır · Telefonun sağındaki poşeti al.',performance.now(),3200);
+      if(state.phase==='collecting')setStoreDoorTravel(true,true);
+      if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+    }
+  }
+  marketDelivery.draw(playerBody.position,pumpActor(),!document.hidden);
 }
 function homeInteractionAvailable(){
   return !shiftState.carryingCrate&&!shiftState.carryingBox&&!staffMonitorZoomActive&&!posZoomActive&&
@@ -1865,6 +1942,7 @@ function tickMarketEntranceEgress(now){
         !stationHome?.passengerPose(r.id))positions.push(r.target);
   }
   const escorts=[];
+  if(marketDelivery?.state.phase==='collecting')escorts.push(storeDoor.position);
   // Rows are already being sent out by the queue controller. Keep them
   // moving through the same doorway instead of dissolving or pinning them.
   for(const r of marketWaitState.rows)if(r.state==='leave'||r.state==='enter'||r.state==='complain')escorts.push(r);
@@ -2175,6 +2253,7 @@ function interactWithWorld() {
   if(redCarBoardFrame(redCarId()))return;
   if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch||stationHome?.riding||stationHome?.action||localEmergencyDown())return;
   if(manualDoorForActor(manualDoorActor(),performance.now()))return;
+  if(useMarketDelivery())return;
   if(homeInteractionAvailable()){
     if(stationHome?.use(playerBody.position,businessContext()))return;
     if(aimedBusinessSign()){
@@ -6253,6 +6332,21 @@ async function loadPolyMollyScene() {
     const campMap=planCampMap(roadPlan,isBlockedAt,groundAt);
     const plaza=roadPlan?.crossing,marketStart=storePosition?thiefWorld(0,6.75):null;
     const nearbyHomes=plaza&&planNeighborhoodHomes(roadPlan,{far:plaza.far,blocked:isBlockedAt,groundAt});
+    if(storePosition&&convenienceStoreBounds&&marketStart&&roadPlan&&desertHome){
+      const {min,max}=convenienceStoreBounds;
+      const phoneAt=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(max.x-.25,1.51,
+        Math.min(max.z-1.1,Math.max(min.z+1.5,2.65))));
+      const home=nearbyHomes?.homes[0]?.porch||desertHome.entry;
+      marketDelivery=createMarketDelivery(THREE,{root:worldMapRoot,phoneAt,yaw:storeRotation-Math.PI/2,inside:thiefWorld(0,2.65),
+        threshold:storeDoor.position.clone(),exit:marketStart,
+        road:roadPlan,home,ground:groundAt,getAudio:()=>punchAudioContext,getCharacters:()=>activeCharacters,
+        createActor:()=>createLivingActor(['yard-worker','office-worker','gas-attendant-f']),animateActor:setCharacterAnimation,
+        carrierPose:id=>{
+          if(forecourt?.redCar.seatOf(id)>=0)return null;
+          const anchor=id===pumpActor()?firstPersonHands.rightAnchor:online.remotePlayers.get(id)?.bones?.rightHand;
+          return anchor?.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,-.36,0));
+        }});
+    }
     if(marketStart&&plaza){
       // Cache static geometry only; a parked player vehicle isn't a permanent
       // obstruction across a public pavement in the route planner.
@@ -11012,7 +11106,7 @@ function snapshotSharedWorldState(){
     supplierCart:{...staffSupplyCart},
     shelfLayout:{installed:[...shopShelfLayout.installed],available:shopShelfLayout.available},
     marketWaiting:marketQueuePacket(marketWaitState),neighborhoodShoppers:neighborhoodShoppers?.serialize(),theft:thiefSnapshot(),guardDog:snapshotGuardDog(guardDog),citation:snapshotCustomerCitation(),cashier:storeCashierStatus,
-    stationLedger,pumpWorkers,businessClosed,
+    stationLedger,pumpWorkers,businessClosed,marketDelivery:marketDelivery?{...marketDelivery.state}:null,
     shelves:shelfInteractionPoints.map(shelf=>({
       id:shelf.id,
       products:(shelf.generatedProducts||[]).map((product,index)=>({
@@ -11110,6 +11204,7 @@ function clearTruckMirror(state){
 }
 function applySharedWorldState(world){
   if(!world || online.isHost)return;
+  if(marketDelivery&&world.marketDelivery)Object.assign(marketDelivery.state,world.marketDelivery);
   applyFlashlightNpcPacket(world.flashlightNpcs);
   applyFlashlightSocial(world.flashlightSocial);
   flashlightEmergencyView.sync(world.flashlightEmergency,performance.now());
@@ -12549,6 +12644,7 @@ function removeRemotePlayer(id) {
   redCarBoardMoves.delete(id);
   const remote=online.remotePlayers.get(id);
   if(!remote)return;
+  if(online.isHost&&marketDelivery)releaseMarketDelivery(marketDelivery.state,id);
   scene.remove(remote.group);
   if(online.isHost&&stationHome?.releaseBusSeat(id))broadcastSharedHomeBus(true);
   if(online.isHost){forecourt?.releaseCustomerPump(id);releaseThiefCarrier(id,remote.target);recoverUndeliveredTruckGrant(id,remote.target);restoreGroundCartonGrant(id);releaseGuardDogFollower(guardDog,id);}
@@ -12643,6 +12739,15 @@ function applySharedAction(action,payload={},peerId){
         shiftState.boxCount+=1;
         updateStaffStockMonitor(true);updateShiftHud();
       }
+      break;
+    }
+    case 'market-delivery':{
+      const remote=online.remotePlayers.get(peerId);
+      if(!remote||remote.seated||remote.activity!=='standing'||remote.carryingCrate||remote.carryingProduct||
+        remote.homeActivity||forecourt?.holdsNozzle(peerId)||(forecourt?.redCar.seatOf(peerId)??-1)>=0)break;
+      const result=authorizeMarketDelivery(payload.action,peerId,remote.target);
+      sendConnection(online.connections.get(peerId),{type:'market-delivery-result',result});
+      sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
       break;
     }
     case 'station-business':{
@@ -12887,6 +12992,8 @@ function handleGuestMessage(message) {
     settleTruckCargoGrant(message);
   } else if(message.type==='stock-crate-result'){
     settleGroundCartonGrant(message);
+  } else if(message.type==='market-delivery-result'){
+    marketDeliveryFeedback(message.result);
   } else if(message.type==='red-car-result'){
     syncRedCarShared(message.car);
     redCarRequestUntil=0;
@@ -13034,6 +13141,7 @@ function joinOnlineRoom() {
   peer.on('close',()=>{if(online.peer===peer){resetRoomChat();setOnlineStatus('Bağlantı kapandı.');}});
 }
 function leaveOnline(unlock=true) {
+  marketDelivery?.reset(online.isHost&&marketDelivery.state.hired);
   manualDoorMoves={};
   resetRoomChat();
   resetFlashlightNpcRoom();
@@ -13366,6 +13474,17 @@ function updateQuietHud(now){
   }
   setQuietHudText(prompt,notice);
   setQuietHudText(redCarInstruments,seat===0?redCarInstrumentText(seat):'');
+}
+function updateDeliveryHud(){
+  if(!marketDelivery||!gameActive||!prompt.hidden||shiftState.panelMode||roomChat.isOpen()||
+    npcTalkPanel.isOpen()||staffMonitorZoomActive||posZoomActive||stationHome?.action||stationHome?.riding)return;
+  if(redCarSeat()>=0){
+    if(marketDelivery.state.carrier===pumpActor())
+      setQuietHudText(prompt,'TESLİMAT EVİ · '+Math.round(distanceTo(marketDelivery.homeAt))+' m');
+  }else{
+    const label=deliveryInteraction()?.label;
+    if(label)setQuietHudText(prompt,label);
+  }
 }
 function showRedCarStatus(status){
   redCarHudText={
@@ -14249,7 +14368,7 @@ function captureGameShiftSave(){
     player:{position:{x,y,z},yaw:getViewYaw(),pitch:pitchPivot.rotation.x,
       character:deferredShiftCharacter||selectedCharacterId,color:selectedOutfitColor},
     world:{
-      cash:savedCash,stock:inventory.stock,served:shiftState.served,stationLedger:safeLedger,pumpWorkers,businessClosed,houseNeeds:stationHome?.needs,homeRevision:2,
+      cash:savedCash,stock:inventory.stock,served:shiftState.served,marketCourierHired:marketDelivery?.state.hired,stationLedger:safeLedger,pumpWorkers,businessClosed,houseNeeds:stationHome?.needs,homeRevision:2,
       shopOpened:customerShopOpened,generatorFound,guardDog:guardDog.owned||undefined,cashier:storeCashierStatus,
       shelfLayout:base.shelfLayout,shelves:inventory.shelves,crates:inventory.crates,
       supplier:base.supplierCart,redCar:{x:car.x,z:car.z,yaw:car.yaw,fuel:car.fuel},
@@ -14319,6 +14438,7 @@ function resumeGameShift(choice='saved'){
   shiftState.stockCartonKinds=stockSupplyCrates.map(crate=>crate.kind);
   shiftState.boxCount=stockSupplyCrates.length;
   shiftState.cash=world.cash;shiftState.stock=world.stock;shiftState.served=world.served;
+  marketDelivery?.reset(world.marketCourierHired===true);
   shiftState.stage=world.stock>=4?'ready':'restock';
   shiftState.nextCustomerAt=performance.now()+3200;
   customerShopOpened=world.shopOpened;generatorFound=world.generatorFound;
@@ -14816,7 +14936,9 @@ function animate(timestamp=performance.now()) {
   const emergency=localEmergencyDown(now);
   if(emergency?.victim)playerBody.position.set(emergency.victim.x,emergency.victim.y,emergency.victim.z);
   if(forecourt?.parked)updateRedCarSession(delta,now);
+  if(gameActive&&forecourt?.parked)updateMarketDelivery(delta);
   updateQuietHud(now);
+  updateDeliveryHud();
   stationHome?.tickBus(now);
   if(online.isHost&&!gameActive)broadcastSharedHomeBus();
   updateManualDoors(now);
