@@ -36,8 +36,9 @@ test('first delivery can sell in-stock goods even without a matching catalog bas
 test('basket reserves original shelf slots until settled and only a decline restores them',()=>{
   const state={stock:5},customer={shopping:{picks:goods('product-box','product-box'),taken:1}};
   state.customer=customer;
-  const restored=[];
-  const g=game(['customerShelfSlotReserved','customerShelfInUse','settleCustomerShopping'],{
+  const restored=[],marketWaitState={rows:[]};
+  const g=game(['customerShelfReserved','customerShelfSlotReserved','customerShelfInUse','settleCustomerShopping'],{
+    marketWaitState,
     shiftState:state,addSharedShelfProduct:(...args)=>{restored.push(args);return true;},
     syncShelfCompletion:()=>{},
   });
@@ -52,6 +53,13 @@ test('basket reserves original shelf slots until settled and only a decline rest
   g.settleCustomerShopping(customer,false);
   assert.equal(state.stock,6);
   assert.equal(restored.length,1);
+  const queued={shopping:{picks:goods('product-box','product-box'),taken:1}};
+  marketWaitState.rows.push(queued);
+  assert.equal(g.customerShelfSlotReserved({id:'rack'},1),true);
+  g.settleCustomerShopping(queued,true);
+  assert.equal(g.customerShelfSlotReserved({id:'rack'},1),false);
+  assert.equal(state.stock,7);
+  assert.equal(restored.length,2);
 });
 test('theft cannot occur in the first five active minutes or within five minutes of last appearance',()=>{
   const {thiefCanAppear}=game(['thiefCanAppear'],{MIN_THIEF_GAP_MS:300000});

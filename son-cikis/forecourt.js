@@ -4,7 +4,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=1';
 import {createTowTruckView} from './tow-truck-view.mjs?v=1';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=station-face1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=station-face-chase1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=recovery1';
 import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=grip1';
@@ -835,9 +835,11 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     if(sale.phase==='leaving')positionOnRoute(visitor,stop.outbound,sale.time/7);
     else positionOnRoute(visitor,stop.inbound,sale.phase==='arriving'?sale.time/8:1);
   }
+  let heldEmergencyDriver=null;
   function tick(dt,actors,day){
     traffic.tick(dt,actors,redCar.ready&&redCar.pose.headlights===2?redCar.pose:null,day);
-    const originPhase=sale.phase, waiting=originPhase==='idle'?traffic.waiting():null;
+    const originPhase=sale.phase, candidate=originPhase==='idle'?traffic.waiting():null;
+    const waiting=candidate&&'queued-driver:'+candidate.id!==heldEmergencyDriver?candidate:null;
     // Let the arriving car use an open pump immediately. When there is an
     // active sale, the trailing customer stays safely clear of the lanes.
     if(waiting)sale.time=Math.max(sale.time,11);
@@ -990,6 +992,18 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       return text+(count?(text?' · ':'')+'Yakıt sırasında '+count+' araç':'');
     },
     interaction,act,updateServiceVisual,hitFuelDriver,dialogueTimeline,
+    holdEmergencyDriver(key){heldEmergencyDriver=typeof key==='string'?key:null;},
+    retireEmergencyDriver(key){
+      if(heldEmergencyDriver===key)heldEmergencyDriver=null;
+      if(key==='fuel-driver:'+sale.id&&sale.phase!=='idle'){
+        const {id,driverIndex,dialogueSeq}=sale;
+        Object.assign(sale,customerFuelSale(),{id,driverIndex,dialogueSeq});
+        renderSale();
+        return true;
+      }
+      if(typeof key==='string'&&key.startsWith('queued-driver:'))return traffic.retireEmergencyDriver(key.slice(14));
+      return false;
+    },
     flashlightActors(){
       const actors=[];
       for(const [id,unit] of workerVisuals){
@@ -999,7 +1013,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
         actors.push({key:'fuel-driver:'+sale.id,vehicle:customerCar,collider:visitorBlock,voice:pumpDriverVoice()});
       for(const entry of traffic.waitingVisuals){
         if(entry.vis&&entry.target.age>=0)
-          actors.push({key:'queued-driver:'+entry.target.id,vehicle:entry.vis,collider:entry.collider});
+          actors.push({key:'queued-driver:'+entry.target.id,vehicle:entry.vis,collider:entry.collider,
+            voice:castVoice(fuelDriverRoster[(Number(entry.target.appearance||entry.target.id)-1)%4])});
       }
       return actors;
     },

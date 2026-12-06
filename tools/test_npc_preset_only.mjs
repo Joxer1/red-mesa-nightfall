@@ -3,14 +3,16 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {mountNpcTalk} from '../son-cikis/assets/station-scenery/npc-interact.mjs';
 class Node extends EventTarget{
-  constructor(){super();this.children=[];this.nodes=new Map();this.hidden=false;}
+  constructor(){super();this.children=[];this.nodes=new Map();this.hidden=false;this.dataset={};}
   append(...children){this.children.push(...children);}
+  replaceChildren(...children){this.children=children;}
+  contains(){return false;}
   setAttribute(){}
   querySelector(key){if(!this.nodes.has(key))this.nodes.set(key,new Node());return this.nodes.get(key);}
   querySelectorAll(){return [];}
   blur(){}
 }
-test('NPC buttons and typed preset still work, but no microphone and no arbitrary chat',t=>{
+test('NPC role buttons work without a question field or microphone',t=>{
   const doc=new Node();doc.createElement=()=>new Node();doc.body=new Node();doc.head=new Node();
   const w=new EventTarget();
   Object.defineProperty(w,'SpeechRecognition',{get(){throw Error('NPC may not access speech recognition');}});
@@ -18,13 +20,11 @@ test('NPC buttons and typed preset still work, but no microphone and no arbitrar
   t.after(()=>{delete globalThis.window;delete globalThis.document;});
   const sent=[],talk=mountNpcTalk({chooseTarget:()=>({key:'cashier',label:'Kasiyer'}),send:(...args)=>{sent.push(args);return true;}});
   assert.equal(talk.open(),true);
-  const panel=doc.body.children[1],form=panel.querySelector('form'),input=panel.querySelector('input');
-  assert.doesNotMatch(panel.innerHTML,/npct-mic|mikrofon|NVIDIA|Ollama/i);
-  input.value='Bugün ne iş yaptın?';form.onsubmit({preventDefault(){}});
-  assert.equal(sent.length,0);
-  assert.match(panel.querySelector('.npct-status').textContent,/hazır replik/);
-  input.value='Selam';form.onsubmit({preventDefault(){}});
-  assert.deepEqual(sent,[['cashier','greet']]);
+  const panel=doc.body.children[1],options=panel.querySelector('.npct-options').children;
+  assert.doesNotMatch(panel.innerHTML,/<(?:form|input|textarea)\b|npct-mic|mikrofon|NVIDIA|Ollama/i);
+  assert.deepEqual(options.map(button=>button.dataset.intent),['cashier-shift','thanks-checkout','cashier-praise']);
+  options[0].onclick();
+  assert.deepEqual(sent,[['cashier','cashier-shift']]);
   assert.equal(talk.isOpen(),false);
 });
 test('main game and NPC interactions contain no AI transport; ordinary room voice and NPC audio stay',()=>{

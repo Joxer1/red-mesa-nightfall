@@ -140,17 +140,17 @@ export function poseRemoteMonitorTouch(THREE,{avatar,bones,point,normal,frame,so
       new THREE.Vector3(0,1,0).cross(normal).normalize());
     wrist.sub(presentedFingerPad(THREE,shown,normal,pointing,new THREE.Vector3().setScalar(displayScale)));
   }
-  // The seated torso follows the arm a little when the selected pixel is
-  // beyond normal wrist reach. Correct in parent coordinates without
-  // changing collision, base seat or underlying animation state.
+  // Cameras sit farther back to frame the larger display. An observer
+  // sees the reach transfer weight in the floor plane, not a floating body.
   const shoulder=upper.getWorldPosition(new THREE.Vector3());
   const elbow=fore.getWorldPosition(new THREE.Vector3()),restWrist=hand.getWorldPosition(new THREE.Vector3());
-  const reach=shoulder.distanceTo(elbow)+elbow.distanceTo(restWrist)-.035;
-  const reachRay=wrist.clone().sub(shoulder);
-  const lean=Math.min(.35,Math.max(0,reachRay.length()-reach))*frame.amount;
+  const reach=shoulder.distanceTo(elbow)+elbow.distanceTo(restWrist)-.021;
+  const reachRay=wrist.clone().sub(shoulder),height=reachRay.y;
+  reachRay.y=0;
+  const reachableFlat=Math.sqrt(Math.max(.008,reach*reach-height*height));
+  const lean=Math.min(.62,Math.max(0,reachRay.length()-reachableFlat))*frame.amount;
   if(lean>.001&&avatar.parent){
-    const here=avatar.getWorldPosition(new THREE.Vector3());
-    const moved=here.clone().addScaledVector(reachRay.normalize(),lean);
+    const moved=avatar.getWorldPosition(new THREE.Vector3()).addScaledVector(reachRay.normalize(),lean);
     avatar.position.copy(avatar.parent.worldToLocal(moved));
     avatar.updateWorldMatrix(true,true);
   }

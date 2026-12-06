@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {BASE_NPC_CLIP_BANK as NPC_CLIP_BANK} from '../son-cikis/assets/station-scenery/voices/clip-bank.mjs';
 import {selectNpcClip,npcDialogueVolume,npcVoiceEnabled,setNpcVoiceEnabled} from '../son-cikis/assets/station-scenery/npc-dialogue.mjs';
-import {classifyNpcPhrase} from '../son-cikis/assets/station-scenery/npc-interact.mjs';
+import {npcTalkLine,npcTalkOptions,npcTalkRequest} from '../son-cikis/assets/station-scenery/npc-interact.mjs';
 const source=new URL('../son-cikis/assets/station-scenery/voices/',import.meta.url);
 test('each Turkish NPC role gets local synthetic female and male clips with repeat-safe variations',()=>{
   const banks=new Set();
@@ -56,22 +56,16 @@ test('near NPC sound falls off to zero and audio preference can be changed',()=>
   assert.equal(setNpcVoiceEnabled(true),true);
 });
 
-test('NPC phrases accept Turkish and ASCII keyboard spelling without matching substrings',()=>{
-  const cases=[
-    ['Teşekkürler','tesekkurler','thanks'],
-    ['Sağ ol','sag ol','thanks'],
-    ['Nasılsın','nasilsin','greet'],
-    ['Çabuk ol','cabuk ol','rude'],
-    ['Çok güzel','cok guzel','pleasant'],
-    ['Günaydın','gunaydin','greet'],
-    ['İyi çalışmalar','iyi calismalar','pleasant'],
-    ['Selamün aleyküm','selamun aleykum','greet']
-  ];
-  for(const [turkish,ascii,intent] of cases){
-    for(const input of [turkish,turkish.normalize('NFD'),turkish.toLocaleUpperCase('tr'),ascii,ascii.toUpperCase()]){
-      assert.equal(classifyNpcPhrase('  '+input+'!  '),intent,input);
-    }
+test('role-appropriate Turkish quick options select a local 2-voice recording; no arbitrary text passes',()=>{
+  const roles=['shop:customer-1','cashier','pump-worker:p1','fuel-driver:2','courier'];
+  for(const role of roles)for(const line of npcTalkOptions(role)){
+    assert.equal(npcTalkLine(role,line.intent),line);
+    for(const voice of ['f','m'])assert.ok(selectNpcClip({...line,voice}),role+': '+line.label);
   }
-  for(const input of ['güle güle','Xnasilsin','cabuk olduk',null])assert.equal(classifyNpcPhrase(input),null);
-  assert.equal(classifyNpcPhrase('selam, cabuk ol'),'rude');
+  assert.equal(npcTalkRequest('courier','Biraz daha hızlı olabilir misin?'),null);
+  assert.equal(npcTalkRequest('cashier','welcome-shop'),null);
+  assert.equal(npcTalkRequest('shop:customer-1','cashier-praise'),null);
+  assert.deepEqual(npcTalkOptions('fuel-driver:<script>'),[]);
+  const source=readFileSync(new URL('../son-cikis/assets/station-scenery/npc-interact.mjs',import.meta.url),'utf8');
+  assert.doesNotMatch(source,/<form|<input|<textarea|onsubmit|classifyNpcPhrase|type="submit"/);
 });

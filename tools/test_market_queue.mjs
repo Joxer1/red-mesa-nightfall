@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {marketQueueTiming,newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep} from '../son-cikis/market-queue.mjs';
+import {marketQueueTiming,newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,marketNextQuiet,marketWaitAngry,marketCanQueue,marketCountsForLane} from '../son-cikis/market-queue.mjs';
 import {MARKET_QUEUE_CLIPS} from '../son-cikis/market-queue-clips.mjs';
 
 test('market is moderately busy five days, calmer two; queue size stays bounded',()=>{
@@ -75,4 +75,37 @@ test('only promoted shopper requests an order; unpaid front exits through standa
   assert.match(complaint,/clearCheckoutOrderProducts\(\);shiftState.order=null/);
   assert.doesNotMatch(complaint,/recordSale|confirmCashPayment|shiftState.cash/);
   assert.match(page,/marketWaitSync\(world.marketWaiting\)/);
+});
+
+test('three every ten checked-in shoppers silently time out after the normal patience window',()=>{
+  const state=newMarketQueue();
+  const groups=Array.from({length:5},()=>Array.from({length:10},()=>marketNextQuiet(state)));
+  for(const group of groups)assert.equal(group.filter(Boolean).length,3);
+  const row={state:'queue',id:1,since:0,quiet:true};
+  assert.equal(marketWaitAngry(row),false);
+  state.clock=40;assert.equal(marketQueueDue(state,row,1),false);
+  state.clock=60;state.busyUntil=100;assert.equal(marketQueueDue(state,row,1),true);
+});
+test('a shelf unit is required for admission to the line and survives a bounded host snapshot',()=>{
+  const state=newMarketQueue();
+  const row={id:1,model:'barista',state:'to-shelf',x:4,z:5,yaw:0,moving:true,quiet:false};
+  state.rows=[row];
+  assert.ok(marketCountsForLane(row));assert.equal(marketCanQueue(row),false);
+  row.shopping={picks:[{shelfId:'shop-shelf-a',slot:2,kind:'product-box'}],mode:'taking',taken:0,target:{x:2,y:1,z:3},actAt:performance.now()};
+  assert.equal(marketCanQueue(row),false);
+  row.shopping={...row.shopping,taken:1,mode:'carrying',target:null};
+  row.state='queue';row.quiet=true;
+  assert.ok(marketCanQueue(row));
+  const packet=marketQueuePacket(state),reading=readMarketQueuePacket(packet,4).rows[0];
+  assert.equal(reading.quiet,true);assert.ok(marketCanQueue(reading));
+  assert.deepEqual(reading.shopping.picks,row.shopping.picks);
+  for(const bad of [{slot:200},{kind:'../other'},{shelfId:''}]){
+    const copy=structuredClone(packet);
+    Object.assign(copy.rows[0].shopping.pick,bad);
+    assert.equal(readMarketQueuePacket(copy,4).rows[0].shopping,null);
+  }
+  const copy=structuredClone(packet);copy.rows[0].cue=marketQueuePacket({...state,
+    rows:[{...row,cue:marketCreateCue(state,row.model,row.id)}]
+  }).rows[0].cue;
+  assert.equal(readMarketQueuePacket(copy,4).rows[0].cue,null);
 });

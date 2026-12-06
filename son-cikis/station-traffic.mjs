@@ -861,6 +861,13 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       const claimed=claimHighwayDriver(state,plan);
       data=highwaySnapshot(state);visual();return claimed;
     },
+    retireEmergencyDriver(id){
+      if(remote)return false;
+      const car=state.cars.find(c=>String(c.id)===String(id)&&c.style==='visitor'&&c.phase==='waiting');
+      if(!car)return false;
+      state.cars=state.cars.filter(c=>c!==car);state.queue=state.queue.filter(key=>key!==car.id);
+      data=highwaySnapshot(state);visual();return true;
+    },
     release(x,z,appearance){
       const car={...laneVehicle(plan,-1,'visitor',x,13.2),z,appearance};
       if(state.cars.length-state.queue.length>=MAX_HIGHWAY||

@@ -9,12 +9,48 @@ export const MARKET_QUEUE_CAST=Object.freeze([
   ['office-worker','m'],['gas-attendant-f','f'],['yard-worker','m'],['student','m'],['barista','f'],['receptionist','f'],['mechanic-f','f'],['camper-f','f'],['camper','m'],['trucker','m'],
 ]);
 const genders=new Map(MARKET_QUEUE_CAST);
-const states=new Set(['enter','queue','complain','leave']);
+const states=new Set(['enter','to-shelf','taking','to-line','queue','complain','leave']);
+const collectModes=new Set(['to-shelf','taking','to-line','carrying']);
+const itemKinds=new Set(['product-box','product-bottle','product-bag','premium-bottle','premium-bag','premium-box']);
+export const marketQueueStaging=row=>['enter','to-shelf','taking','to-line'].includes(row?.state);
+export const marketCountsForLane=row=>marketQueueStaging(row)||row?.state==='queue';
+export const marketWaitAngry=(row)=>row?.quiet!==true;
+// Separate count from cue IDs and aborted approaches. Three per ten people
+// that actually reach the line, not three per ten complaints or spawns.
+export function marketNextQuiet(s){
+  const i=mod(s.shopperSerial++,10);
+  return i===1||i===4||i===7;
+}
+export function marketCanQueue(row){
+  return row?.shopping?.taken===1&&row.shopping.mode==='carrying'&&!row.shopping.settled;
+}
+function readPick(p){
+  return p&&typeof p.shelfId==='string'&&p.shelfId.length>0&&p.shelfId.length<=100&&
+    Number.isInteger(p.slot)&&p.slot>=0&&p.slot<40&&itemKinds.has(p.kind)
+    ?{shelfId:p.shelfId,slot:p.slot,kind:p.kind}:null;
+}
+function readTarget(p){
+  return validPos(p)&&Number.isFinite(p.y)&&p.y>=-1&&p.y<8?{x:p.x,y:p.y,z:p.z}:null;
+}
+function writeShopping(shop){
+  if(!shop||!collectModes.has(shop.mode)||!readPick(shop.picks?.[0]))return null;
+  return {pick:shop.picks[0],taken:shop.taken===1?1:0,mode:shop.mode,
+    target:readTarget(shop.target),actAge:clamp(performance.now()-(shop.actAt||performance.now()),0,1400),
+    transferred:shop.transferred===true,settled:shop.settled===true};
+}
+function readShopping(payload){
+  const pick=readPick(payload?.pick);
+  if(!pick||!collectModes.has(payload.mode)||![0,1].includes(payload.taken)||
+    !Number.isFinite(payload.actAge)||payload.actAge<0||payload.actAge>1400)return null;
+  return {picks:[pick],taken:payload.taken,placed:0,mode:payload.mode,target:readTarget(payload.target),
+    actAt:performance.now()-payload.actAge,transferred:payload.transferred===true,settled:payload.settled===true};
+}
+
 export const marketQueueVoice=id=>genders.get(id)==='f'?'f':'m';
 export const marketQueueTiming=day=>mod(Math.max(1,Math.floor(Number(day)||1))-1,7)<5
   ?{first:13,between:15,variation:12,front:42,patience:31,max:2}
   :{first:25,between:27,variation:15,front:54,patience:39,max:1};
-export const newMarketQueue=()=>({clock:0,serial:0,rows:[],nextAt:0,frontId:'',frontProgress:'',frontSince:0,frontCue:null,busyUntil:0,voiceSerial:0});
+export const newMarketQueue=()=>({clock:0,serial:0,shopperSerial:0,rows:[],nextAt:0,frontId:'',frontProgress:'',frontSince:0,frontCue:null,busyUntil:0,voiceSerial:0});
 export function marketWaitAdvance(s,dt){
   s.clock+=clamp(dt||0,0,.23);
 }
@@ -30,13 +66,13 @@ export function marketScheduleAdmission(s,day,random=Math.random){
 }
 export function marketQueueDue(s,row,day){
   const cfg=marketQueueTiming(day);
-  return row.state==='queue'&&s.clock>=s.busyUntil&&s.clock-row.since>=cfg.patience+mod(row.id*7,17);
+  return row.state==='queue'&&(row.quiet||s.clock>=s.busyUntil)&&s.clock-row.since>=cfg.patience+mod(row.id*7,17)+(row.quiet?13:0);
 }
-export function marketFrontDue(s,id,waiting,day,progress=''){
+export function marketFrontDue(s,id,waiting,day,progress='',quiet=false){
   if(!id||!waiting){s.frontId='';return false;}
   if(s.frontId!==id||s.frontProgress!==progress){s.frontId=id;s.frontProgress=progress;s.frontSince=s.clock;return false;}
   const hash=Array.from(id).reduce((h,c)=>(h*33+c.charCodeAt(0))>>>0,17);
-  return s.clock>=s.busyUntil&&s.clock>=s.frontSince+marketQueueTiming(day).front+hash%19;
+  return (quiet||s.clock>=s.busyUntil)&&s.clock>=s.frontSince+marketQueueTiming(day).front+hash%19+(quiet?13:0);
 }
 export function marketCreateCue(s,customer,rowId,front=false){
   const voice=marketQueueVoice(customer);
@@ -57,7 +93,7 @@ export function readMarketQueueCue(cue,clock){
 }
 export function marketQueuePacket(s){
   return {rows:s.rows.slice(0,MARKET_QUEUE_MAX).map(row=>({
-    id:row.id,model:row.model,state:row.state,x:row.x,z:row.z,yaw:row.yaw,moving:row.moving===true,wait:row.state==='queue'?clamp(s.clock-row.since,0,90):0,cue:marketQueueCueWire(row.cue,s.clock)
+    id:row.id,model:row.model,state:row.state,x:row.x,z:row.z,yaw:row.yaw,moving:row.moving===true,quiet:row.quiet===true,shopping:writeShopping(row.shopping),wait:row.state==='queue'?clamp(s.clock-row.since,0,90):0,cue:marketQueueCueWire(row.cue,s.clock)
   })),front:marketQueueCueWire(s.frontCue,s.clock)};
 }
 export function readMarketQueuePacket(packet,clock){
@@ -68,8 +104,8 @@ export function readMarketQueuePacket(packet,clock){
     seen.add(raw.id);
     const cue=readMarketQueueCue(raw.cue,clock);
     rows.push({id:raw.id,model:raw.model,state:raw.state,x:raw.x,z:raw.z,yaw:raw.yaw,moving:raw.moving===true,
-      since:clock-clamp(Number.isFinite(raw.wait)?raw.wait:0,0,90),
-      cue:cue?.rowId===raw.id&&!cue.front?cue:null});
+      since:clock-clamp(Number.isFinite(raw.wait)?raw.wait:0,0,90),quiet:raw.quiet===true,shopping:readShopping(raw.shopping),
+      cue:raw.quiet!==true&&cue?.rowId===raw.id&&!cue.front?cue:null});
   }
   const front=readMarketQueueCue(packet?.front,clock);
   return {rows,front:front?.front&&front.rowId===0?front:null};

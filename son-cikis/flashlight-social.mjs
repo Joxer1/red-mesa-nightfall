@@ -40,6 +40,7 @@ export function createFlashlightSocial({random=Math.random,chooseMode}={}){
     tick(now,hits,opts={}){
       const attacks=new Map(),calls=[],counters=[];
       const allowCall=opts.allowCall||(()=>true),allowCounter=opts.allowCounter||(()=>true);
+      const paceFor=typeof opts.paceFor==='function'?opts.paceFor:()=>1;
       if(!Number.isFinite(now))return {attacks,calls,counters};
       for(const [key,until] of cooldowns)if(now>=until)cooldowns.delete(key);
       for(const [key,event] of actors)if(now>=event.until)actors.delete(key);
@@ -73,7 +74,7 @@ export function createFlashlightSocial({random=Math.random,chooseMode}={}){
         }
         if(lock.done||cooldowns.has(key))continue;
         const counter=reaction==='counter';
-        if(now-lock.start<(counter?T.counterAt:T.callAt))continue;
+        if(now-lock.start<(counter?T.counterAt:T.callAt)*Math.max(.4,Math.min(1,Number(paceFor(key))||1)))continue;
         lock.done=true;
         cooldowns.set(key,now+(counter?T.counterCooldown:T.callCooldown));
         if(!(counter?allowCounter:allowCall)(key,target))continue;

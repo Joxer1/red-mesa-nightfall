@@ -1,14 +1,17 @@
+import {CHASE,createRoadEmergencyCinematic,emergencyChaseFrame} from './road-emergency-cinematic.mjs?v=1';
+export {CHASE};
 // A stylized, time-based game scene. The host owns the encounter and sends poses,
 // never controls, to guests; visual and sound cues are derived from its clock.
 export const EMERGENCY_TIMING=Object.freeze({
-  qualify:900,breakGrace:420,first:2250,second:2670,down:20000,
-  arriveStart:3600,arriveEnd:7900,walkEnd:12500,careEnd:22250,
+  qualify:440,breakGrace:420,first:1460,second:1790,down:20000,
+  arriveStart:3600,arriveEnd:7900,walkEnd:12500,careEnd:21460,
   walkBack:27550,departStart:28000,departEnd:32300
 });
 const T=EMERGENCY_TIMING;
 export const EMERGENCY_AMBULANCE_SCALE=1.62;
 const MAX_POINT=50000;
 const position=p=>p&&[p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<MAX_POINT)?{x:p.x,y:p.y,z:p.z}:null;
+const carPose=p=>{const w=position(p);return w&&Number.isFinite(p.yaw)&&Math.abs(p.yaw)<10000?{...w,yaw:p.yaw}:null;};
 const safeKey=v=>typeof v==='string'&&v.length>0&&v.length<=96&&/^[\w:-]+$/.test(v);
 export const EMERGENCY_CUE_TEXT=Object.freeze({yell:'O feneri götüne sokarım lan!',medic:'Yanınızdayız. Biraz kıpırdamayın lütfen.'});
 export const emergencyDriverKey=v=>safeKey(v)&&/^(?:fuel|queued)-driver:[\w-]+$/.test(v);
@@ -36,7 +39,7 @@ export function createFlashlightEmergency({random=Math.random}={}){
         if(!driver||!victim)continue;
         lock.rolled=true;
         if(!current&&random()<1/30){
-          current={id:++nextId,driverKey:key,target:hit.target,driver,victim,at:now,voice:hit.voice==='f'?'f':'m'};
+          current={id:++nextId,driverKey:key,target:hit.target,driver,victim,car:carPose(hit.car),at:now,voice:hit.voice==='f'?'f':'m'};
         }
       }
       if(current&&now-current.at<T.first&&typeof victimAt==='function'){
@@ -58,7 +61,7 @@ export function emergencyPacket(raw){
   if(!raw||!Number.isSafeInteger(raw.id)||raw.id<1||!emergencyDriverKey(raw.driverKey)||!safeKey(raw.target)||
     !Number.isFinite(raw.age)||raw.age<0||raw.age>T.departEnd)return null;
   const driver=position(raw.driver),victim=position(raw.victim);
-  return driver&&victim?{id:raw.id,driverKey:raw.driverKey,target:raw.target,driver,victim,age:raw.age,voice:raw.voice==='f'?'f':'m'}:null;
+  return driver&&victim?{id:raw.id,driverKey:raw.driverKey,target:raw.target,driver,victim,car:carPose(raw.car),age:raw.age,voice:raw.voice==='f'?'f':'m'}:null;
 }
 
 export function emergencyDown(age){
@@ -123,27 +126,59 @@ export function emergencyMedicFrame(packet,age,index,van){
 }
 export function createFlashlightEmergencyView({
   THREE,root,loader,listener=()=>null,createMedic=()=>null,setAnimation=()=>{},poseTreatment=()=>{},onCue=()=>{},
-  getDriver=()=>null,playAudio=null,road=null,groundAt=()=>0,speechEnabled=()=>true
+  getDriver=()=>null,createDriver=()=>null,createOfficer=()=>null,playAudio=null,road=null,groundAt=()=>0,speechEnabled=()=>true,
+  warmVisual=()=>{},scheduleWarmup=run=>run()
 }={}){
   const canRender=Boolean(THREE&&root);
   let current=null,currentTime=0,lastId=0,lastAge=-1,van=null,prop=null,flash=null,medics=[];
   let loaded=false;
   const assets=new URL('./assets/police-open/',import.meta.url);
-  const audioFiles={yell:'emergency-driver-m.ogg',yellF:'emergency-driver-f.ogg',shot:'emergency-pop.ogg',siren:'emergency-siren.ogg',medic:'emergency-medic.ogg'};
+  const audioFiles={yell:'emergency-driver-m.ogg',yellF:'emergency-driver-f.ogg',shot:'roadside-comic-pop.ogg',siren:'emergency-siren.ogg',medic:'emergency-medic.ogg',pursuit:'emergency-siren.ogg',swish:'roadside-comic-swish.ogg',burst:'roadside-comic-burst.ogg'};
   const sounds=new Map();
+  const cinematic=canRender?createRoadEmergencyCinematic({THREE,root,mount:mountAsset,groundAt,createDriver,createOfficer,setAnimation,warmVisual}):null;
+  let glowMap=null,preparedSound=false;
+  // Glints are cosmetic drawables, never inserted into the global light
+  // program key. The old PointLight toggled all lit shaders on two pulses
+  // and again when the previously-hidden van entered the frame.
+  function createGlint(color,size){
+    if(!glowMap){
+      const width=24,pixels=new Uint8Array(width*width*4);
+      for(let y=0;y<width;y++)for(let x=0;x<width;x++){
+        const i=(y*width+x)*4,r=Math.hypot((x+.5)/width*2-1,(y+.5)/width*2-1);
+        pixels[i]=pixels[i+1]=pixels[i+2]=255;
+        pixels[i+3]=Math.round(255*Math.max(0,1-r)**1.7);
+      }
+      glowMap=new THREE.DataTexture(pixels,width,width,THREE.RGBAFormat);
+      glowMap.minFilter=glowMap.magFilter=THREE.LinearFilter;glowMap.needsUpdate=true;
+    }
+    const sprite=new THREE.Sprite(new THREE.SpriteMaterial({color,map:glowMap,
+      transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}));
+    sprite.scale.set(size,size,1);return sprite;
+  }
+  function prepareAudio(){
+    if(preparedSound||typeof Audio!=='function'||playAudio)return;
+    preparedSound=true;
+    for(const [name,file] of Object.entries(audioFiles)){
+      const sound=new Audio(new URL(file,assets).href);sound.preload='auto';
+      sounds.set(name,sound);sound.load?.();
+    }
+  }
   function cue(name,p){
     onCue(name,p,EMERGENCY_CUE_TEXT[name]||null);
-    const where=name==='yell'||name==='shot'?p.driver:p.victim;
+    const chaseCue=['pursuit','swish','burst'].includes(name);
+    const frame=chaseCue?emergencyChaseFrame(p,name==='pursuit'?CHASE.follow:name==='swish'?CHASE.swish:CHASE.burst,road):null;
+    const where=name==='yell'||name==='shot'?p.driver:name==='pursuit'?frame.patrol:chaseCue?frame.burst:p.victim;
     const at=typeof listener==='function'?listener():listener;
     const distance=at?Math.hypot(where.x-at.x,where.z-at.z):Infinity;
-    const volume=.72*clamp(1-distance/(name==='siren'?40:30));
+    const volume=(name==='shot'?.85:name==='burst'?.82:.68)*clamp(1-distance/(name==='siren'||name==='pursuit'?50:chaseCue?65:34));
     if(volume<=0||((name==='yell'||name==='medic')&&!speechEnabled()))return;
-    const file=name==='yell'&&p.voice==='f'?audioFiles.yellF:audioFiles[name];
+    const soundKey=name==='yell'&&p.voice==='f'?'yellF':name;
+    const file=audioFiles[soundKey];
     const url=new URL(file,assets).href;
     if(playAudio){playAudio(name,url,volume,where);return;}
     if(typeof Audio!=='function')return;
-    let sound=sounds.get(name);
-    if(!sound||sound.src!==url){sound=new Audio(url);sounds.set(name,sound);}
+    let sound=sounds.get(soundKey);
+    if(!sound||sound.src!==url){sound=new Audio(url);sounds.set(soundKey,sound);}
     sound.volume=volume;try{sound.currentTime=0;}catch{}
     void sound.play().catch(()=>{});
   }
@@ -158,6 +193,7 @@ export function createFlashlightEmergencyView({
   function warm(){
     if(loaded||!canRender)return;
     loaded=true;
+    cinematic?.warm();
     mountAsset('emergency-ambulance.glb',instance=>{
       van=instance;van.name='Kenney Car Kit ambulance';
       van.scale.setScalar(EMERGENCY_AMBULANCE_SCALE);
@@ -171,16 +207,25 @@ export function createFlashlightEmergencyView({
         if(node.name.startsWith('wheel-'))van.userData.wheels.push(node);
         if(node.name.startsWith('door-'))van.userData.doors.push(node);
       });
-      // Tint flashing highlights with lights, not an added 3D model.
-      van.userData.beacon=new THREE.PointLight(0xf13b39,0,3.4,2);
+      van.userData.beacon=createGlint(0xf13b39,.43);
       van.userData.beacon.position.set(0,1.81,.43);van.add(van.userData.beacon);
+      warmVisual(van);
     });
     mountAsset('emergency-blaster.glb',instance=>{
-      prop=instance;prop.name='Kenney fictional blaster prop';prop.scale.setScalar(.24);
-      prop.traverse(node=>{if(node.isMesh){node.castShadow=false;node.receiveShadow=false;}});
+      prop=instance;prop.name='Kenney fictional blaster prop';prop.scale.setScalar(.36);
+      prop.traverse(node=>{
+        if(!node.isMesh)return;
+        node.castShadow=false;node.receiveShadow=false;
+        if(node.material?.color){
+          node.material=node.material.clone();
+          node.material.color.setHex(0xc7cad9);node.material.roughness=.71;
+        }
+      });
+      warmVisual(prop);
     });
-    flash=new THREE.PointLight(0xffb46a,0,2.5,2);
-    flash.visible=false;root.add(flash);
+    flash=createGlint(0xffc987,.54);
+    flash.visible=false;root.add(flash);warmVisual(flash);
+    scheduleWarmup(()=>{ensureMedics();prepareAudio();});
   }
   function ensureMedics(){
     if(!canRender)return;
@@ -189,11 +234,14 @@ export function createFlashlightEmergencyView({
       const actor=createMedic(i);
       if(!actor)continue;
       medics[i]=actor;actor.name=actor.name||'Ambulance crew';
+      actor.visible=false;
       if(!actor.parent)root.add(actor);
+      warmVisual(actor);
     }
   }
   function ageAt(now){return current?clamp(current.age+Math.max(0,now-currentTime),0,T.departEnd):0;}
   function hide(){
+    cinematic?.hide();
     if(van)van.visible=false;if(prop)prop.visible=false;if(flash)flash.visible=false;
     for(const medic of medics)if(medic)medic.visible=false;
   }
@@ -201,6 +249,7 @@ export function createFlashlightEmergencyView({
     if(!canRender)return;
     if(age>=T.departEnd){hide();return;}
     warm();
+    cinematic?.update(p,age,road);
     const v=emergencyAmbulancePose(p,age,road);
     if(van){
       van.visible=v.visible;
@@ -209,14 +258,14 @@ export function createFlashlightEmergencyView({
         van.position.set(v.x,Number.isFinite(terrain)?terrain+van.userData.roadLift+.012:v.y+van.userData.roadLift,v.z);
         van.rotation.y=v.yaw;
         const alt=Math.floor(age/220)%2===0;
-        van.userData.beacon.color.setHex(alt?0xf13b39:0x3677ff);
-        van.userData.beacon.intensity=age%220<155?12:0;
+        van.userData.beacon.material.color.setHex(alt?0xff3635:0x4f8fff);
+        van.userData.beacon.material.opacity=age%220<155?1:.12;
         for(const wheel of van.userData.wheels)wheel.rotation.x=-v.x*v.direction/van.userData.wheelRadius;
         const doors=ease((age-T.arriveEnd+300)/600)*ease((T.departStart-age)/480);
         for(const door of van.userData.doors)door.rotation.y=(door.name.endsWith('left')?1:-1)*1.08*doors;
       }
     }
-    const propVisible=age>=730&&age<=T.second+240;
+    const propVisible=age>=340&&age<=T.second+215;
     if(prop)prop.visible=propVisible;
     if(propVisible){
       const dynamic=getDriver(p.driverKey,p,age);
@@ -228,7 +277,7 @@ export function createFlashlightEmergencyView({
       }
       const pulse=Math.min(Math.abs(age-T.first),Math.abs(age-T.second));
       flash.visible=pulse<84;
-      if(flash.visible){flash.position.set(d.x+(offset+.29)*dx/dist,d.y-drop,d.z+(offset+.29)*dz/dist);flash.intensity=29*(1-pulse/112);}
+      if(flash.visible){flash.position.set(d.x+(offset+.29)*dx/dist,d.y-drop,d.z+(offset+.29)*dz/dist);flash.material.opacity=1-pulse/112;}
     }else flash.visible=false;
     if(age>=T.arriveEnd-170)ensureMedics();
     for(let i=0;i<medics.length;i++){
@@ -260,7 +309,7 @@ export function createFlashlightEmergencyView({
       if(!current)return;
       const age=ageAt(now);
       const p=current;
-      for(const [name,when] of [['yell',0],['shot',T.first],['shot',T.second],['siren',T.arriveStart],['medic',T.walkEnd]]){
+      for(const [name,when] of [['yell',0],['shot',T.first],['shot',T.second],['pursuit',CHASE.follow],['siren',T.arriveStart],['swish',CHASE.swish],['burst',CHASE.burst],['medic',T.walkEnd]]){
         if(lastAge<when&&age>=when&&age-when<850)cue(name,p);
       }
       lastAge=age;
