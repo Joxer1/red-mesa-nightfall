@@ -1,14 +1,14 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=routines1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=traffic-week1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=cockpit2';
-import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=steering3';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=grip1';
+import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=grip1';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines,freshFuelConversation} from './fuel-service.mjs?v=fuel-dialogue1';
-import {createFuelCustomerCar,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=emergency1';
+import {createFuelCustomerCar,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=traffic-week1';
 
-import {playNpcDialogue} from './assets/station-scenery/npc-dialogue.mjs?v=routines1';
+import {playNpcDialogue} from './assets/station-scenery/npc-dialogue.mjs?v=voice2';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
@@ -437,7 +437,10 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   root.add(owner,visitor);
   positionOnRoute(owner,drive,1);
   visitor.visible = false;
-  const redCar=createRedCar({x:owner.position.x,z:owner.position.z,yaw:owner.rotation.y});
+  const redPark={x:owner.position.x,z:owner.position.z,yaw:owner.rotation.y};
+  const otherRedParks=layout.items.filter(i=>/^bay-patio-[1-9]$/.test(i.id))
+    .map(i=>({x:i.position[0],z:i.position[2],yaw:redPark.yaw}));
+  const redCar=createRedCar(redPark,otherRedParks);
   const traffic=createStationTraffic({THREE,root,models,plan:highway,collisionBoxes,
     makeVisitor:()=>createFuelCustomerCar(THREE,{getCharacters:getFuelCharacters}),
     getAudioContext:trafficAudio,getListener:trafficListener,makeCrashDriver,setCrashDriverAnimation,
@@ -469,9 +472,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     playerHose.geometry.dispose();
     playerHose.geometry=new THREE.TubeGeometry(line,12,.04,5,false);
   }
-  function updateRedCar(dt,guest,bounds,now){
+  function updateRedCar(dt,guest,bounds,now,players=[]){
     if(intro!=='parked')return;
-    if(!guest)redCar.step(dt,now,bounds,collisionBoxes,ownerBlock);
+    if(!guest)redCar.step(dt,now,bounds,collisionBoxes,ownerBlock,players);
     const pose=redCar.render(dt,guest);
     owner.position.set(pose.x,0,pose.z);
     owner.rotation.y=pose.yaw;
@@ -791,8 +794,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     if(sale.phase==='leaving')positionOnRoute(visitor,stop.outbound,sale.time/7);
     else positionOnRoute(visitor,stop.inbound,sale.phase==='arriving'?sale.time/8:1);
   }
-  function tick(dt,actors){
-    traffic.tick(dt,actors,redCar.ready&&redCar.pose.headlights===2?redCar.pose:null);
+  function tick(dt,actors,day){
+    traffic.tick(dt,actors,redCar.ready&&redCar.pose.headlights===2?redCar.pose:null,day);
     const originPhase=sale.phase, waiting=originPhase==='idle'?traffic.waiting():null;
     // Let the arriving car use an open pump immediately. When there is an
     // active sale, the trailing customer stays safely clear of the lanes.
@@ -902,6 +905,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     get parked() { return intro==='parked'; },
     get camera() { return shot; },
     redCar,updateRedCar,setRedCarViewer:slot=>cockpit.setViewer(slot),
+    restoreRedCar:(saved,bounds,players=[])=>redCar.restore(saved,bounds,collisionBoxes,ownerBlock,players),
     playerFuelPump(position){return redCarFuelPump(redCar.pose,position,availablePlayerPumps());},
     startPlayerFuel(id,position){return redCar.startFuel(id,position,availablePlayerPumps());},
     begin() {
@@ -928,6 +932,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     },
     get saleId(){return sale.id;},
     get pumpLabel(){return currentStop.label;},
+    trafficCheckpoint:()=>traffic.checkpoint(['arriving','waiting','filling'].includes(sale.phase)&&!sale.complete),
+    restoreTraffic:(checkpoint,day,actors)=>traffic.restore(checkpoint,day,actors),
     trafficRageHit:()=>traffic.rageHit(),
     lateTrafficPose:()=>traffic.latePose?.(),
     get status(){

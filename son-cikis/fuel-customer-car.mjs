@@ -247,8 +247,9 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
       lookYaw=(frame.road?Math.max(-1.19,Math.min(.79,yaw)):Math.max(-1.48,Math.min(-.62,yaw)))*frame.look;
     }
     const bonk=parked?(frame?.bonk||0):0,stars=parked?(frame?.stars||0):0,yell=parked?(frame?.yell||0):0;
+    const shrug=parked?(frame?.shrug||0):0;
     if(frame?.rage>0)lookYaw=(lookYaw||0)+Math.sin((frame.elapsed||0)*17)*.32*frame.rage;
-    else if(yell>.001)lookYaw=-.80*yell;
+    else if(yell>.001)lookYaw=(lookYaw||-.82)*yell+Math.sin((frame.elapsed||0)*13)*.14*shrug;
     fallback.update(parked,id,time,talking,lookYaw,bonk);
     if(!asset&&!root.visible)return;
     if(paintMaterial){
@@ -307,7 +308,7 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     const press=parked?(frame?.hornPress||0):0;
     leftGesture.visible=flip>.20;
     wheelContact.visible=hornArm>.36;
-    fallbackArm.visible=!driver&&(leftGesture.visible||wheelContact.visible);
+    fallbackArm.visible=!driver&&(leftGesture.visible||wheelContact.visible||shrug>.18);
     wheel.scale.y=1-.05*press;
     comicStars.visible=stars>.025;
     if(comicStars.visible){
@@ -333,7 +334,8 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     // Upper wrist is slightly inside the open pane so the knuckles remain
     // readable underneath the roof and don't float outside the door.
     handTarget.set(-.78,1.23,.26);
-    const raised=articulate(driver?.arms[0],handTarget,flip);
+    if(shrug>0)handTarget.set(-.61-.13*shrug,1.08+.19*shrug,.16+.11*Math.sin((frame.elapsed||0)*7)*shrug);
+    const raised=articulate(driver?.arms[0],handTarget,Math.max(flip,shrug));
     if(leftGesture.visible){
       leftGesture.position.copy(raised||kinetic.set(-.66-.12*flip,1.03+.21*flip,.26));
       leftGesture.rotation.set(-.11,-Math.PI/2+.13*(lookYaw||0),-.09);
@@ -346,8 +348,9 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
       wheelContact.rotation.set(-.40,0,0);
     }
     if(fallbackArm.visible){
-      const focus=leftGesture.visible?leftGesture.position:wheelContact.position;
-      armOrigin.set(leftGesture.visible?-.52:-.27,1.12,.10);
+      const left=leftGesture.visible||shrug>.18;
+      const focus=leftGesture.visible?leftGesture.position:left?handTarget:wheelContact.position;
+      armOrigin.set(left?-.52:-.27,1.12,.10);
       armElbow.copy(armOrigin).lerp(focus,.5).add(kinetic.set(0,-.06,0));
       fallbackSegment(armUpper,armOrigin,armElbow);fallbackSegment(armLower,armElbow,focus);
     }

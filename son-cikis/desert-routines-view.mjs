@@ -1,12 +1,17 @@
-import {CAMPERS,createCampRoutine} from './desert-routines.mjs?v=1';
+import {CAMPERS,createCampRoutine,campDiscoveryPoint,campStashPoint,campRabbitStash} from './desert-routines.mjs?v=film1';
+import {campRabbitPoints,ease,preferAnimalClip} from './camp-motion.mjs?v=1';
+import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
+import {campDialogueSpeechLevel} from './camp-dialogue.mjs?v=2';
+import {campFoleyCues,createCampFoley} from './camp-foley.mjs?v=1';
 const at=(p,x,z)=>({x:p.x+x,z:p.z+z});
 const filenames={hearth:'campfire_stones',embers:'campfire_logs',seat:'log_large',pile:'log_stack',shelter:'tent_smallOpen',
-  'find-east':'rock_smallD','find-west':'log_large',wood:'log_large',hare:'rabbit'};
-export function createDesertRoutineView({THREE,root,loader,map,groundAt,createActor,setAnimation,bonesOf,solveArm,swingBone,perform,mobile=false}){
+  'find-east':'rock_smallD','find-west':'log_large',wood:'log_large',hare:'rabbit',cover:'rock_smallD',obstacle:'rock_smallD',torch:'torch'};
+export function createDesertRoutineView({THREE,root,loader,map,groundAt,createActor,setAnimation,bonesOf,solveArm,swingBone,perform,mobile=false,getAudio,viewYaw}){
   const clock=createCampRoutine({map}), actors=[null,null], models={}, props={};
+  const face=createCampFacialActing(THREE),foley=createCampFoley({getAudio,viewYaw});
   const basePose=new Map(), quat=new THREE.Quaternion(), tmp=new THREE.Vector3(), tmp2=new THREE.Vector3(), world=new THREE.Vector3();
   const down=new THREE.Vector3(0,-1,0),forward=new THREE.Vector3(0,0,1);
-  let stage=null,current=null,viewReady=false,nextLoad=0,loaded=false,savedHare=null;
+  let listenerPosition=null,stage=null,current=null,viewReady=false,nextLoad=0,loaded=false,savedHare=null;
   function terrain(p){return groundAt(p.x,p.z)||0;}
   function model(key,p,extent,vertical=false){
     if(!models[key])return null;
@@ -23,9 +28,11 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
   }
   if(!map)return {tick(){},sync(){},snapshot(){return null;},reset(){},applyPoses(){},restore(){},timeline(){return null;}};
   stage=new THREE.Group();stage.name='Selin ve Mert’in kamp rotası';stage.visible=false;root.add(stage);
+  const beam=new THREE.SpotLight(0xffedbf,0,12,.26,.60,1.55);
+  root.add(beam,beam.target);beam.intensity=0;
   const light=new THREE.PointLight(0xff9639,0,5.5,2);
   light.position.set(map.camp.x,terrain(map.camp)+.43,map.camp.z);
-  if(!mobile)stage.add(light);
+  if(!mobile)root.add(light);
   // One billboard sprite effect, not a new 3D model. The actual stone hearth uses a Kenney prefab.
   const canvas=document.createElement('canvas');canvas.width=64;canvas.height=96;
   const ctx=canvas.getContext('2d');
@@ -45,7 +52,8 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
   function warm(){
     if(loaded)return;loaded=true;
     for(const [key,file] of Object.entries(filenames)){
-      loader.load('./assets/station-scenery/camp-'+file+'.glb?v=1',gltf=>{
+      const url=key==='torch'?'./assets/flashlight-social/counter-torch.glb':'./assets/station-scenery/camp-'+file+'.glb?v=1';
+      loader.load(url,gltf=>{
         const box=new THREE.Box3().setFromObject(gltf.scene);
         if(box.isEmpty())return;
         models[key]={gltf,box};
@@ -54,10 +62,18 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
           const wrapper=new THREE.Group(),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
           const scale=.37/Math.max(.02,size.y);const rabbit=gltf.scene;
           rabbit.scale.multiplyScalar(scale);rabbit.position.addScaledVector(new THREE.Vector3(center.x,box.min.y,center.z),-scale);
-          wrapper.add(rabbit);stage.add(wrapper);wrapper.visible=false;
+          rabbit.traverse(n=>{if(n.isSkinnedMesh)n.frustumCulled=false;});
+          wrapper.name='Tavşan · kamp rotası';wrapper.add(rabbit);stage.add(wrapper);wrapper.visible=false;
           const mixer=new THREE.AnimationMixer(rabbit),clips=gltf.animations;
-          const named=(...words)=>clips.find(c=>words.some(w=>c.name.toLowerCase().includes(w)));
-          savedHare={wrapper,rabbit,mixer,actions:{graze:named('eat','idle','rest'),alert:named('idle','walk'),flee:named('run','hop','jump','walk'),still:named('sleep','die','idle')},mode:null,action:null};
+          const actions={
+            idle:preferAnimalClip(clips,['idle','graze']),
+            walk:preferAnimalClip(clips,['walk','hop']),
+            run:preferAnimalClip(clips,['run','gallop','hop','walk'])
+          };
+          for(const k of Object.keys(actions))if(actions[k]){actions[k]=mixer.clipAction(actions[k]);actions[k].play();actions[k].paused=true;}
+          const ears=['LeftEar','RightEar'].map(name=>rabbit.getObjectByName(name));
+          const head=rabbit.getObjectByName('Head'),spine=rabbit.getObjectByName('Spine');
+          savedHare={wrapper,rabbit,mixer,actions,ears,head,spine};
         }
       },undefined,error=>console.warn('Kamp modeli yüklenemedi:',file,error));
     }
@@ -71,7 +87,7 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
       const info=CAMPERS[i],instance=createActor([info.model]);
       if(instance){
         instance.name=info.name+' · '+info.role;instance.userData.campIdentity=info;
-        actors[i]={instance,facing:null,clip:null,pose:null};
+        actors[i]={instance,facing:null,clip:null,pose:null,lamp:0};
       }
     }
     props.hearth??=model('hearth',map.camp,1.02);
@@ -84,6 +100,9 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
     }
     props.pile??=model('pile',at(map.camp,-1.96,.22),1.04);
     props.shelter??=model('shelter',at(map.camp,2.60,1.75),1.85);
+    props.obstacle??=model('obstacle',map.obstacle,.37);
+    props.cover??=model('cover',campRabbitPoints(map,false).cover,1.15);
+    if(!props.torch){props.torch=model('torch',null,.19,true);if(props.torch)props.torch.visible=false;}
     for(const key of ['find-east','find-west','wood']){
       if(!props['carry-'+key]){
         const item=model(key,null,key==='find-east'?.16:.49);
@@ -91,25 +110,28 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
       }
     }
   }
-  function placeHare(frame,dt){
+  function animalPose(h,age,carry=0){
     if(!savedHare)return;
-    const {wrapper,actions,mixer}=savedHare;
-    const p=frame.rabbit?.pos,h=frame.rabbit;
+    const {actions,mixer,ears,head,spine}=savedHare;
+    const run=Math.max(0,Math.min(1,h?.run||0)), walk=h?.mode==='stalk'?.56:0;
+    for(const [k,w] of [['idle',1-Math.max(run,walk)],['walk',walk],['run',run]]){
+      const a=actions[k];if(!a)continue;
+      a.setEffectiveWeight(w);
+      a.time=((k==='idle'?age*.60:h?.clock||0)+.01)%Math.max(.01,a.getClip().duration);
+    }
+    mixer.update(0);
+    if(head){head.rotateX((h?.alert||0)*-.20+carry*.21);head.rotateY(carry*.12);}
+    if(spine)spine.rotateX((h?.load||0)*-.23+carry*.15);
+    for(let i=0;i<ears.length;i++)ears[i]?.rotateX((h?.alert||0)*-.33+.12*Math.sin(age*7+i*1.9)+carry*.34);
+  }
+  function placeHare(frame){
+    if(!savedHare)return;
+    const {wrapper}=savedHare,h=frame.rabbit,p=h?.pos;
     wrapper.visible=Boolean(p);
     if(!p)return;
-    wrapper.position.set(p.x,terrain(p),p.z);wrapper.rotation.y=h.yaw;
-    if(h.mode!==savedHare.mode){
-      savedHare.mode=h.mode;
-      const clip=actions[h.mode]??actions.alert??models.hare.gltf.animations[0];
-      if(clip){
-        const a=mixer.clipAction(clip),previous=savedHare.action;
-        if(a!==previous){previous?.fadeOut(.16);a.reset().fadeIn(.16).play();savedHare.action=a;}
-      }
-    }
-    if(h.mode==='flee'&&!actions.flee)wrapper.position.y+=.11*Math.abs(Math.sin(current.t*11));
-    if(h.mode==='still'){wrapper.rotation.z=-1.04;wrapper.position.y+=.12;}
-    else wrapper.rotation.z=0;
-    mixer.update(Math.min(dt,.12));
+    animalPose(h,current.age);
+    wrapper.position.set(p.x,terrain(p)+(h.rise||0),p.z);
+    wrapper.rotation.set(h.pitch||0,h.yaw,0,'YXZ');
   }
   function remember(b){
     if(b&&!basePose.has(b))basePose.set(b,[b.position.clone(),b.quaternion.clone()]);
@@ -118,48 +140,136 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
     for(const [b,[p,q]] of basePose){b.position.copy(p);b.quaternion.copy(q);}
     basePose.clear();
   }
+  function solveFoot(b,side,dest,front,w){
+    const upper=b[side+'upleg'],shin=b[side+'leg'],foot=b[side+'foot'],toe=b[side+'toebase'];
+    if(!upper||!shin||!foot||!dest||w<=.01)return;
+    remember(upper);remember(shin);remember(foot);
+    const start=upper.getWorldPosition(tmp);
+    const upperLen=start.distanceTo(shin.getWorldPosition(tmp2)),lowerLen=shin.getWorldPosition(tmp2).distanceTo(foot.getWorldPosition(world));
+    const ray=dest.clone().sub(start);
+    if(ray.lengthSq()<1e-7)return;
+    const reach=THREE.MathUtils.clamp(ray.length(),Math.abs(upperLen-lowerLen)+.006,Math.max(.04,upperLen+lowerLen-.006));
+    ray.normalize();
+    const bend=front.clone().addScaledVector(ray,-front.dot(ray)).normalize();
+    const a=(upperLen*upperLen-lowerLen*lowerLen+reach*reach)/(2*reach);
+    const knee=start.clone().addScaledVector(ray,a).addScaledVector(bend,Math.sqrt(Math.max(0,upperLen**2-a**2)));
+    const reachable=start.clone().addScaledVector(ray,reach);
+    swingBone(upper,shin,knee,w);
+    swingBone(shin,foot,reachable,w);
+    if(toe){const level=foot.getWorldPosition(world).clone().addScaledVector(front,.15).addScaledVector(down,.032);swingBone(foot,toe,level,w);}
+  }
   function poseLower(body,b,pose){
-    const hip=b.hips,spine=b.spine;
-    const sit=pose.resting,crouch=pose.reach?pose.reach*.74:pose.sneak?.54:0;
-    const w=Math.max(sit,crouch);
-    if(!hip||w<.01)return;
+    const hip=b.hips,spine=b.spine,t=pose.trip;
+    const sit=pose.resting,crouch=pose.crouch||(!pose.moving&&pose.sneak?.40:0), w=Math.max(sit,crouch,t?.hit||0);
+    const grab=current.frame.activity==='hunt-end'&&current.frame.rabbit&&pose===current.frame.actors[0]?pose.reach:0;
     const ground=terrain(pose.pos);
     body.getWorldQuaternion(quat);
     const f=forward.clone().applyQuaternion(quat),r=new THREE.Vector3(1,0,0).applyQuaternion(quat);
-    const hipPos=hip.getWorldPosition(new THREE.Vector3());
-    const seatedTarget=ground+.455, crouchTarget=hipPos.y-(pose.reach?.52:.30);
-    hipPos.y=THREE.MathUtils.lerp(hipPos.y,sit>=crouch?seatedTarget:crouchTarget,w);
-    remember(hip);
-    hip.position.copy(hip.parent.worldToLocal(hipPos));
-    if(spine){remember(spine);spine.rotateX((pose.reach?.51:.13)*w);}
-    for(const [side,d] of [['left',-1],['right',1]]){
-      const upper=b[side+'upleg'],shin=b[side+'leg'],foot=b[side+'foot'],toe=b[side+'toebase'];
-      if(!upper||!shin||!foot)continue;
-      remember(upper);remember(shin);remember(foot);
-      const start=upper.getWorldPosition(tmp);
-      const upperLen=start.distanceTo(shin.getWorldPosition(tmp2)),lowerLen=shin.getWorldPosition(tmp2).distanceTo(foot.getWorldPosition(world));
-      const dest=new THREE.Vector3(pose.pos.x,ground+.09,pose.pos.z).addScaledVector(f,sit>=crouch?.46:.15).addScaledVector(r,d*.16);
-      dest.y=groundAt(dest.x,dest.z)+.09;
-      const ray=dest.clone().sub(start),reach=THREE.MathUtils.clamp(ray.length(),.035,Math.max(.04,upperLen+lowerLen-.005));
-      ray.normalize();
-      const bend=f.clone().addScaledVector(ray,-f.dot(ray)).normalize();
-      const a=(upperLen*upperLen-lowerLen*lowerLen+reach*reach)/(2*reach);
-      const knee=start.clone().addScaledVector(ray,a).addScaledVector(bend,Math.sqrt(Math.max(0,upperLen**2-a**2)));
-      swingBone(upper,shin,knee,w);
-      swingBone(shin,foot,dest,w);
-      if(toe){const level=foot.getWorldPosition(world).clone().addScaledVector(f,.15).addScaledVector(down,.036);swingBone(foot,toe,level,w);}
+    if(hip&&w>.01){
+      const hipPos=hip.getWorldPosition(new THREE.Vector3());
+      const seatedTarget=ground+.465,crouchTarget=grab?ground+.28:hipPos.y-(pose.reach?.55:.26);
+      remember(hip);
+      hipPos.y=THREE.MathUtils.lerp(hipPos.y,sit>=crouch&&sit>.01?seatedTarget:crouchTarget,Math.max(sit,crouch));
+      hipPos.y-=.12*(t?.hit||0);
+      hipPos.addScaledVector(f,.16*(t?.lean||0)+.16*grab);hip.position.copy(hip.parent.worldToLocal(hipPos));
+    }
+    if(spine&&w>.01){
+      remember(spine);spine.rotateX((pose.reach?.53:.10)*Math.max(sit,crouch)+(t?.lean||0)+.49*grab);
+      if(t)spine.rotateZ(-.26*t.hit);
+    }
+    for(const [i,side] of ['left','right'].entries()){
+      let strength=0,dest;
+      if(pose.feet?.[i]&&pose.plantWeight>.01){
+        const p=pose.feet[i];
+        dest=new THREE.Vector3(p.x,terrain(p)+.076+p.height,p.z);
+        strength=pose.plantWeight*(pose.run?.46:.66);
+      }
+      if(w>.01&&(sit>0||crouch>0)&&!pose.moving){
+        const sitDist=i===0?.41:.39;
+        dest=new THREE.Vector3(pose.pos.x,ground,pose.pos.z).addScaledVector(f,sit>=crouch?sitDist:.16).addScaledVector(r,i===0?-.14:.14);
+        dest.y=terrain(dest)+.074;strength=Math.max(sit,crouch);
+      }
+      if(t?.hit>.01){
+        const obstacle=map.obstacle;
+        if(i===0&&t.toeLock>.01){
+          const snag=new THREE.Vector3(obstacle.x,terrain(obstacle)+.10,obstacle.z);
+          dest=(dest||snag.clone()).lerp(snag,t.toeLock);strength=Math.max(strength,t.toeLock);
+        }else if(i===1&&t.recover>.01){
+          const brace=new THREE.Vector3(map.tripTo.x-.53,0,map.tripTo.z+.43);
+          brace.y=terrain(brace)+.075+.08*(1-t.recover);
+          dest=(dest||brace.clone()).lerp(brace,t.recover);strength=Math.max(strength,t.recover);
+        }
+      }
+      solveFoot(b,side,dest,f,strength);
     }
   }
-  function moveCarry(body,b,pose,i,item){
+  const v3=(x,y,z)=>new THREE.Vector3(x,y,z);
+  const grounded=(p,h=0)=>v3(p.x,terrain(p)+h,p.z);
+  function handAt(body,b,side,aim,weight){
+    const hand=b[side+'hand'],arm=b[side+'arm'],fore=b[side+'forearm'];
+    if(!hand)return null;
+    if(arm&&fore)solveArm(body,arm,fore,hand,aim,weight,side==='right'?1:-1);
+    return hand.getWorldPosition(new THREE.Vector3());
+  }
+  function holdPosition(body,b,side,local,weight){
+    const target=body.localToWorld(v3(...local));
+    return handAt(body,b,side,target,weight);
+  }
+  function put(obj,worldPos,yaw=0,roll=0,pitch=0){
+    if(!obj||!worldPos)return;
+    obj.position.copy(stage.worldToLocal(worldPos.clone()));obj.rotation.set(pitch,yaw,roll,'YXZ');obj.visible=true;
+  }
+  function moveFound(body,b,pose,action){
+    const item=props['carry-'+pose.carrying];
     if(!item)return;
-    const side=i===0?'right':'left', hand=b[side+'hand'],arm=b[side+'arm'],fore=b[side+'forearm'];
+    const stash=campStashPoint(map), spot=campDiscoveryPoint(current.phase.point), p=pose.carryProgress;
+    const destination=(action==='search'||action==='gather')?spot:action==='light'?stash:null;
+    const low=destination?grounded(destination,.095):null;
+    const high=body.localToWorld(v3(.28,.93,.30));
+    const haveSpine=b.spine2??b.spine,orientation=body.getWorldQuaternion(quat);
+    const strap=haveSpine?.getWorldPosition(new THREE.Vector3())??body.localToWorld(v3(.1,1.29,0));
+    strap.add(v3(.24,-.14,-.34).applyQuaternion(orientation));
+    const stow=pose.stowed||0;
+    if(stow>.997){put(item,strap,body.rotation.y+.17,-.24,.21);return;}
+    const aim=(low?low.clone().lerp(high,p):high).lerp(strap,stow*.92);
+    const hand=handAt(body,b,'right',aim,.98);
     if(!hand)return;
-    body.getWorldQuaternion(quat);
-    const target=new THREE.Vector3(i===0?.24:-.23,.91-(pose.resting||0)*.49,.29).applyQuaternion(quat).add(body.getWorldPosition(world));
-    if(arm&&fore){for(const joint of [arm,fore,hand])remember(joint);solveArm(body,arm,fore,hand,target,.92,i===0?1:-1);}
-    item.position.copy(stage.worldToLocal(hand.getWorldPosition(world)));item.position.y-=.055;
-    item.rotation.y=body.rotation.y+.3;item.rotation.z=.23;
-    item.visible=true;
+    const grip=hand.clone();grip.y-=.046;
+    // Keep the same entity at the contact point until the hand has closed.
+    const itemPos=(low?grounded(destination).lerp(grip,p):grip).lerp(strap,stow);
+    put(item,itemPos,body.rotation.y+.3,.23*p-.45*stow,.21*stow);
+  }
+  function moveGame(body,b,pose,frame){
+    if(!savedHare)return;
+    const animal=savedHare.wrapper,action=frame.activity,p=pose.gameCarry;
+    const place=action==='light'?campRabbitStash(map):campRabbitPoints(map,true).grip;
+    const low=action==='hunt-end'||action==='light'?grounded(place,.19):null;
+    const high=body.localToWorld(v3(-.25,.84,.36));
+    const hand=handAt(body,b,'left',low?low.clone().lerp(high,p):high,.98);
+    if(!hand)return;
+    animalPose({alert:.40},current.age,p);
+    hand.y-=.08;
+    const currentPos=low?grounded(place).lerp(hand,p):hand;
+    const initial=frame.rabbit?.yaw??body.rotation.y;
+    const delta=Math.atan2(Math.sin(body.rotation.y-initial),Math.cos(body.rotation.y-initial));
+    put(animal,currentPos,initial+delta*p,-.93*p,.19*p);
+  }
+  function drawTorch(body,b,p,w){
+    if(!props.torch||w<.015)return false;
+    const q=p.look;
+    const aim=grounded(q,p.lookHeight*.51+.20);
+    const palm=holdPosition(body,b,'left',[-.26,1.05+.12*w,.27+.06*w],w*.9);
+    if(!palm)return false;
+    const d=aim.clone().sub(palm);
+    if(d.lengthSq()<.01)d.set(0,0,1).applyQuaternion(body.getWorldQuaternion(quat));
+    d.normalize();
+    put(props.torch,palm);
+    props.torch.quaternion.setFromUnitVectors(v3(0,1,0),d);
+    const lens=palm.clone().addScaledVector(d,.19);
+    beam.intensity=(mobile?13:23)*w;
+    beam.position.copy(root.worldToLocal(lens));beam.target.position.copy(root.worldToLocal(aim));
+    beam.target.updateMatrixWorld();
+    return true;
   }
   function showProps(frame,dt){
     if(!stage.visible)return;
@@ -169,13 +279,16 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
     flame.scale.set(.57+.10*Math.sin(t*12),.88+.13*Math.sin(t*9),1);
     flame.position.set(map.camp.x,terrain(map.camp)+.39,map.camp.z);
     light.intensity=g*(6.0+.85*Math.sin(t*9.6));
-    if(frame.rabbit?.pos&&Math.hypot(frame.rabbit.pos.x-map.camp.x,frame.rabbit.pos.z)>42)return;
-    placeHare(frame,dt);
+    placeHare(frame);
+  }
+  function creatureRest(frame){
+    animalPose({alert:.18},current.age);
+    put(savedHare.wrapper,grounded(campRabbitStash(map)),.78,0,0);
   }
   return {
-    tick(dt,listener,{guest=false,enabled=true}={}){
-      current=clock.tick(dt,{guest,enabled});
-      const active=Boolean(current&&listener);
+    tick(dt,listener,{guest=false,enabled=true,render=true,hour}={}){
+      current=clock.tick(dt,{guest,enabled,hour});listenerPosition=listener;
+      const active=Boolean(render&&current&&listener);
       const frame=current?.frame;
       const visible=active&&[map.camp,...frame.actors.map(p=>p.pos)].some(p=>Math.hypot(listener.x-p.x,listener.z-p.z)<(mobile?36:52));
       if(visible){
@@ -183,12 +296,14 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
         if(!viewReady|| (nextLoad-=dt)<=0){prep();viewReady=true;nextLoad=.65;}
       }
       stage.visible=visible;
+      if(!visible){beam.intensity=0;light.intensity=0;}
       for(let i=0;i<actors.length;i++){
         const a=actors[i];if(!a)continue;
         const {instance}=a;instance.visible=visible;
         if(!visible){a.pose=null;continue;}
         const p=frame.actors[i],o=p.pos;
         a.pose=p;
+        a.lamp+= (p.lamp-a.lamp)*(1-Math.exp(-Math.min(dt,.2)*7));
         instance.position.set(o.x,terrain(o)+(instance.userData.characterGroundOffsetY||0),o.z);
         const d=p.yaw-(a.facing??p.yaw);
         a.facing=(a.facing??p.yaw)+Math.atan2(Math.sin(d),Math.cos(d))*Math.min(1,dt*8);
@@ -197,7 +312,19 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
         if(a.clip!==clip){setAnimation(instance,clip);a.clip=clip;}
         instance.userData.animationController?.current?.setEffectiveTimeScale(p.sneak?.69:p.moving?p.run?1.12:.87:1);
       }
-      if(visible)showProps(frame,dt);
+      if(visible){
+        showProps(frame,dt);
+        const {t,id,phase}=current;
+        for(const cue of campFoleyCues(phase,frame))if(t>=cue.at&&t<cue.at+.18){
+          const point=cue.hare?frame.rabbit?.pos:frame.actors[cue.actor]?.pos;
+          foley.cue(cue.id,id+'-'+cue.id,point,listener);
+        }
+      }
+    },
+    upcoming(listener){
+      if(!current?.next||!stage.visible||!listener||current.phase.duration-current.t>4.5)return [];
+      if(!current.next.lines.length||!current.frame.actors.some(p=>Math.hypot(p.pos.x-listener.x,p.pos.z-listener.z)<20))return [];
+      return current.next.lines;
     },
     timeline(listener){
       if(!stage.visible||!current||!current.phase.lines.length)return null;
@@ -212,36 +339,58 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
     applyPoses(){
       if(!stage.visible||!current)return;
       const {frame,t}=current;
+      beam.intensity=0;if(props.torch)props.torch.visible=false;
+      if(frame.gameAtCamp&&savedHare){
+        creatureRest(frame);
+      }
       for(const key of ['find-east','find-west','wood']){
         const obj=props['carry-'+key];if(obj){obj.visible=false;obj.rotation.z=0;}
       }
       const shown=frame.discovery, deposit=frame.deposit;
       if(shown||deposit!=null){
-        const key=(shown?.branch??deposit)===0?'find-east':'find-west';
+        const key=shown?.wood||deposit==='wood'?'wood':(shown?.branch??deposit)===0?'find-east':'find-west';
         const obj=props['carry-'+key];
-        const pos=shown?at(shown.point,-.45,.35):at(map.camp,-1.04,.16);
+        const pos=shown?campDiscoveryPoint(shown.point):campStashPoint(map);
         if(obj){obj.position.set(pos.x,terrain(pos),pos.z);obj.visible=true;}
       }
       for(let i=0;i<actors.length;i++){
         const a=actors[i];if(!a?.pose)continue;
         const body=a.instance,p=a.pose,b=bonesOf(body);
-        const lookingAt={...p.look,y:terrain(p.look)+(p.reach?.32:p.speaking?1.37:1.14)};
-        poseLower(body,b,p);
-        for(const side of ['left','right'])for(const bone of [b[side+'arm'],b[side+'forearm'],b[side+'hand']])remember(bone);
-        perform(body,{lookAt:lookingAt,gesture:p.gesture,speaking:p.speaking,weight:p.speaking?.79:p.moving?.17:.62,elapsed:t+i*.31});
-        if(p.reach&&!p.carrying&&b.righthand&&b.rightarm&&b.rightforearm){
-          const q=shown?at(shown.point,-.45,.35):frame.activity==='hunt-end'?at(map.hide,-.70,0):at(map.camp,-.14,.38);
-          for(const joint of [b.rightarm,b.rightforearm,b.righthand])remember(joint);
-          solveArm(body,b.rightarm,b.rightforearm,b.righthand,new THREE.Vector3(q.x,terrain(q)+.13,q.z),p.reach,1);
+        const controller=body.userData.animationController,base=controller?.current;
+        if(base){
+          const span=base.getClip().duration;
+          if(span>0)base.time=(p.moving?p.walkMeters/(p.run?1.72:p.sneak?1.01:1.31)*span:current.age*.85+i*.31)%span;
+          controller.mixer.update(0);
         }
-        if(p.carrying)moveCarry(body,b,p,i,props['carry-'+p.carrying]);
-        if(p.gameBag&&savedHare&&!frame.rabbit){
-          moveCarry(body,b,p,i,savedHare.wrapper);savedHare.wrapper.rotation.z=-1.21;
-          savedHare.action?.setEffectiveTimeScale(0);
-        }else if(frame.rabbit)savedHare?.action?.setEffectiveTimeScale(1);
+        const lookingAt={...p.look,y:terrain(p.look)+p.lookHeight};
+        for(const side of ['left','right'])for(const bone of [b[side+'arm'],b[side+'forearm'],b[side+'hand']])remember(bone);
+        poseLower(body,b,p);
+        perform(body,{lookAt:lookingAt,gesture:p.gesture,speaking:p.speaking,weight:p.speaking?.74:p.moving?.28:.62,elapsed:current.age+i*.31});
+        if(p.trip?.arm>.03){
+          holdPosition(body,b,'right',[.35,.92,.61],p.trip.arm);
+          holdPosition(body,b,'left',[-.37,1.07,.49],p.trip.arm);
+        }else if(p.companionTrip?.hit>.08)holdPosition(body,b,'left',[-.43,1.12,.38],p.companionTrip.hit*.72);
+        if(frame.activity==='night-listen'&&!p.speaking&&i===1&&t>.8&&t<3.3)holdPosition(body,b,'right',[.26,1.60,.08],.72*ease((t-.8)/.38)*ease((3.3-t)/.51));
+        if(p.darkSearch&&frame.activity==='survey'&&i===1&&!p.speaking)holdPosition(body,b,'left',[-.23,1.47,.24],.46);
+        const pick=i===0&&frame.activity==='hunt-end'&&frame.rabbit;
+        if(p.reach>.02&&(!p.carrying||pick)){
+          const q=pick?frame.rabbit.pos:shown?campDiscoveryPoint(shown.point):at(map.camp,-.14,.49);
+          handAt(body,b,pick?'left':'right',grounded(q,pick?.19:shown?.095:.22),p.reach);
+        }
+        if(p.carrying)moveFound(body,b,p,frame.activity);
+        if(p.gameBag)moveGame(body,b,p,frame);
+        if(i===0)drawTorch(body,b,p,a.lamp*(p.stance>.35?1-p.stance:1));
+        if(listenerPosition&&Math.hypot(p.pos.x-listenerPosition.x,p.pos.z-listenerPosition.z)<(mobile?14:23)&&
+            (!Number.isFinite(a.faceAt)||Math.abs(current.age-a.faceAt)>(mobile?.054:.036))){
+          a.faceAt=current.age;const line=frame.line;
+          face.apply(body,{time:current.age,role:i,look:lookingAt,action:frame.activity,actionElapsed:t,
+            expression:p.trip?.hit>.19?'trip':p.companionTrip?.hit>.29?'startle':undefined,
+            speaking:Boolean(p.speaking),lineElapsed:line?t-line.at:0,lineDuration:line?.duration,lineText:line?.text||'',
+            speechLevel:line&&p.speaking?campDialogueSpeechLevel(line.key,t-line.at):0});
+        }
       }
     },
     restore,snapshot:clock.snapshot,sync:clock.sync,
-    reset(){restore();clock.reset();current=null;stage.visible=false;for(const a of actors)if(a)a.instance.visible=false;}
+    reset(){restore();clock.reset();foley.reset();current=null;stage.visible=false;beam.intensity=0;light.intensity=0;for(const a of actors)if(a){a.instance.visible=false;a.facing=null;a.lamp=0;a.faceAt=null;}}
   };
 }

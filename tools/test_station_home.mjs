@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {BUS_SERVICE,BUS_NPCS,busRideSegment,busPassengerCue,busNpcCabinFrame,busDoorAmount} from '../son-cikis/bus-passengers.mjs';
+import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle} from '../son-cikis/bus-cabin.mjs';
 import {HOME_DURATIONS,HOME_ASSETS,homePlan,homeTravelState,startHomeBus,
   boardHomeBus,stepHomeBus,homeBusStopAt,homeBusSnapshot,syncHomeBusSnapshot,releaseHomeBusSeat,normalizeHomeNeeds,applyHomeAction,sleepFrame,HOME_SLEEP,homeActivityFrame,HOME_BUS_SEATS} from '../son-cikis/station-home.mjs';
 
@@ -127,13 +129,13 @@ test('house water and toilet effects happen in a readable authored order',()=>{
 
 test('each passenger and eye has a distinct measured authored bus seat anchor',()=>{
   assert.deepEqual(HOME_BUS_SEATS.map(({x,z})=>[x,z]),[
-    [-.33,.48],[.33,.48],[-.33,-.24],[.33,-.24]
+    [-BUS_PASSENGER_X,.48],[BUS_PASSENGER_X,.48],[-BUS_PASSENGER_X,-.24],[BUS_PASSENGER_X,-.24]
   ]);
   for(const seat of HOME_BUS_SEATS){
     const rear=seat.z>0?.238:-.482;
     assert.ok(seat.z>rear+.17&&seat.z<rear+.46);
     assert.ok(seat.eyeY>1.853&&seat.eyeY<2.58);
-    assert.ok(seat.floorY<seat.cushionY&&seat.cushionY<seat.eyeY);
+    assert.ok(seat.floorY===BUS_CABIN_FLOOR&&seat.cushionY-seat.floorY>.35&&seat.cushionY<seat.eyeY);
   }
 });
 
@@ -168,4 +170,59 @@ test('remote observers sample bites, sips, seated toilet and lie/sleep/rise with
   assert.ok(remoteHomeActivityFrame(continued,1120).elapsed>1.3);
   assert.equal(remoteHomeActivityFrame(continued,1800),null);
   assert.equal(receiveHomeActivity(continued,null,1800),null);
+});
+
+
+test('autonomous host bus runs with no player and mirrors NPC boarding at real stops',()=>{
+  const host=homeTravelState(),guest=homeTravelState();
+  assert.equal(startHomeBus(host,'station',{modelReady:true,automatic:true}),'waiting');
+  assert.equal(syncHomeBusSnapshot(guest,homeBusSnapshot(host)),true);
+  assert.equal(busPassengerCue(guest,1,1).mode,'wait');
+  assert.equal(stepHomeBus(host,HOME_DURATIONS.approach).event,'ready');
+  assert.equal(syncHomeBusSnapshot(guest,homeBusSnapshot(host)),true);
+  assert.ok(busDoorAmount(guest,1)>.95);
+  assert.equal(busPassengerCue(guest,2.3,1).mode,'board');
+  assert.equal(busPassengerCue(guest,7,1).mode,'seated');
+  assert.equal(stepHomeBus(host,BUS_SERVICE.originDwell).event,'departed');
+  assert.ok(!host.seats.some(Boolean));
+  assert.equal(syncHomeBusSnapshot(guest,homeBusSnapshot(host)),true);
+  assert.equal(busRideSegment(BUS_SERVICE.midStart+.1).key,'mid');
+  assert.equal(busPassengerCue(guest,6,3).mode,'wait');
+  assert.equal(busPassengerCue(guest,14,1).mode,'exit');
+  assert.equal(busPassengerCue(guest,16.4,3).mode,'board');
+  assert.equal(busPassengerCue(guest,21,3).mode,'seated');
+  assert.equal(busPassengerCue(guest,22,1).mode,'walk-away');
+  assert.equal(stepHomeBus(host,BUS_SERVICE.ride).event,'dock-arrived');
+  assert.equal(syncHomeBusSnapshot(guest,homeBusSnapshot(host)),true);
+  assert.equal(busPassengerCue(guest,2,2).mode,'exit');
+  assert.deepEqual(busPassengerCue(host,2,2),busPassengerCue(guest,2,2));
+  assert.equal(stepHomeBus(host,BUS_SERVICE.alight).event,'final-departure');
+  assert.equal(stepHomeBus(host,BUS_SERVICE.leave).event,'arrived');
+  assert.equal(host.phase,'idle');
+});
+
+test('first passenger preserves exactly ten seconds even on autonomous service and NPC progress does not rewind',()=>{
+  const state=homeTravelState();
+  startHomeBus(state,'station',{modelReady:true,automatic:true});
+  stepHomeBus(state,HOME_DURATIONS.approach);
+  stepHomeBus(state,2.3);
+  const before=busPassengerCue(state,state.elapsed,1);
+  boardHomeBus(state,true,'a');assert.equal(state.elapsed,0);
+  assert.deepEqual(busPassengerCue(state,0,1),before);
+  assert.equal(stepHomeBus(state,9.95),null);
+  boardHomeBus(state,true,'b');
+  assert.deepEqual(state.seats.slice(0,2),['a','b']);
+  assert.equal(stepHomeBus(state,.075).event,'departed');
+});
+
+test('NPC feet climb steps rather than crossing the closed wall and steering respects shortest heading delta',()=>{
+  const seat=BUS_NPCS[1].seat;
+  const pose=amount=>busNpcCabinFrame(seat,{mode:'board',amount},1);
+  assert.equal(pose(0).at.y,0);
+  assert.ok(pose(.50).at.y>.45&&pose(.50).at.y<1.01);
+  assert.equal(pose(1).at.y,BUS_CABIN_FLOOR);
+  assert.equal(pose(1).sit,1);
+  assert.equal(Math.abs(busSteeringAngle(3.14,-3.14,0)),0);
+  assert.ok(Math.abs(busSteeringAngle(3.14,-3.14))<.05);
+  assert.notEqual(busSteeringAngle(0,.15),0);
 });

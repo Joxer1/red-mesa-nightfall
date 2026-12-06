@@ -7,17 +7,17 @@ export const SCENERY_MODELS=Object.freeze([
 const ground=-.153;
 const tau=Math.PI*2;
 const palettes={
-  tree_oak:[0x59673d,0x667745,0x52623e],
-  tree_thin:[0x677346,0x718249,0x586842],
-  cactus_tall:[0x5d7347,0x516b46,0x6f8153],
-  rock_smallA:[0x8b725f,0x9b7d5d,0x77624f],
-  cactus_short:[0x73944e,0x7d9146,0x66864d],
+  tree_oak:[0x568854,0x668a50,0x477b54],
+  tree_thin:[0x488167,0x5d9464,0x548367],
+  cactus_tall:[0x4b986c,0x367e61,0x629f70],
+  rock_smallA:[0xad7966,0xc38d69,0xa97361],
+  cactus_short:[0x6ba364,0x839f58,0x579464],
   rock_largeA:[0xa47752,0x8b674f,0xae8762],
   rock_tallB:[0xae7c54,0x916447,0xa36f4f],
   plant_bushSmall:[0x918052,0x9a8e54,0x7e754e],
   crops_dirtSingle:[0x9a7351,0x926a4b,0x7c6046],
   grass:[0x867448,0x9a8b55,0x6d7041],
-  sand:[0x8a7153,0xa28560,0x86664f,0xa58b6b]
+  sand:[0xd9a471,0xe7b986,0xc88969,0xdfaa7c]
 };
 // Treat the ridges as a backdrop, not terrain. The base of each mesh has
 // a radius of 'width', so its center must clear the playing rectangle by
@@ -255,13 +255,12 @@ export function planRoadsideDetails(road,bounds,home,{mobile=false,terrain=null}
 }
 
 function sandTexture(THREE){
-  const n=128,pixels=new Uint8Array(n*n*4),r=rand(70291);
+  const n=64,pixels=new Uint8Array(n*n*4);
   for(let z=0;z<n;z++)for(let x=0;x<n;x++){
     const a=x/n*tau,b=z/n*tau;
-    const wave=Math.sin(a*3+b*4+.65*Math.sin(b*3))*5.5+
-      Math.sin(a*2-b*3)*5+Math.sin(a*9+b*7)*3.8;
-    const grain=(r()-.5)*20;
-    const c=Math.max(174,Math.min(255,232+wave+grain-(r()>.98?18:0)));
+    // Wide softly-painted ripples, not photographic pebbles or noisy grain.
+    const wave=Math.sin(a*2+b*3+.55*Math.sin(b*2))*4.5+Math.sin(a-b*2)*3.2;
+    const c=Math.round(245+wave);
     pixels.set([c,c,c,255],(z*n+x)*4);
   }
   const map=new THREE.DataTexture(pixels,n,n,THREE.RGBAFormat);
@@ -297,7 +296,7 @@ export function createDesertHeightfield(bounds,road,home,{mobile=false}={}){
 function addSandyShoulders(THREE,root,road,map,home,mobile){
   const points=[],uv=[],colors=[],index=[];
   const bands=[0,.56,1.30,2.30],steps=Math.ceil((road.east-road.west)/(mobile?5:3.6));
-  const amber=new THREE.Color(0xcc9e70),light=new THREE.Color(0xdfb886),shade=new THREE.Color();
+  const amber=new THREE.Color(0xd2a17b),light=new THREE.Color(0xe5b587),shade=new THREE.Color();
   for(const side of [-1,1]){
     const start=points.length/3;
     for(let i=0;i<=steps;i++){
@@ -332,13 +331,7 @@ export function addDesertSurface({THREE,root,center,bounds,road,home,mobile=fals
   const {minX,minZ,maxX,maxZ,nx,nz,dx,dz,heights,edgeHeight}=fieldMesh;
   const fallback=sandTexture(THREE);
   const surfaceMat=new THREE.MeshStandardMaterial({map:fallback,vertexColors:true,roughness:1,flatShading:true});
-  const horizonMat=new THREE.MeshStandardMaterial({map:fallback,color:0xc39a6c,roughness:1,flatShading:true});
-  // Optional licensed sand texture belongs exclusively to the off-road surfaces.
-  if(typeof document!=='undefined')new THREE.TextureLoader().load(SCENERY_ASSET_BASE+'gravelly-sand.jpg?v=terrain2',texture=>{
-    texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=mobile?2:4;
-    texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
-    surfaceMat.map=horizonMat.map=texture;surfaceMat.needsUpdate=horizonMat.needsUpdate=true;
-  },undefined,()=>{});
+  const horizonMat=new THREE.MeshStandardMaterial({map:fallback,color:0xdba67d,roughness:1,flatShading:true});
   const horizon=new THREE.Group();horizon.name='Continuous sand horizon';
   const edge=900,x0=center.x-edge,z0=center.z-edge,x1=center.x+edge,z1=center.z+edge;
   for(const [ax,az,bx,bz] of [[x0,z0,x1,minZ],[x0,maxZ,x1,z1],[x0,minZ,minX,maxZ],[maxX,minZ,x1,maxZ]]){
@@ -349,7 +342,7 @@ export function addDesertSurface({THREE,root,center,bounds,road,home,mobile=fals
   root.add(horizon);
   addSandyShoulders(THREE,root,road,fallback,home,mobile);
   const colors=[],indices=[],positions=[],uv=[];
-  const light=new THREE.Color(0xe8bd86),dark=new THREE.Color(0x946945),edgeColor=new THREE.Color(0xc39a6c),color=new THREE.Color();
+  const light=new THREE.Color(0xf0c08c),dark=new THREE.Color(0xb88266),edgeColor=new THREE.Color(0xdba67d),color=new THREE.Color();
   for(let iz=0;iz<=nz;iz++){
     for(let ix=0;ix<=nx;ix++){
       const n=iz*(nx+1)+ix,x=minX+dx*ix,z=minZ+dz*iz,y=heights[n];

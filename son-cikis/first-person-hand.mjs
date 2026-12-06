@@ -1,3 +1,4 @@
+import {scannerFingerRings} from './checkout-scanner.js?v=grip2-pack1';
 const cross=([ax,ay,az],[bx,by,bz])=>[ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx];
 const sub=(a,b)=>a.map((x,i)=>x-b[i]);
 const unit=v=>{const d=Math.hypot(...v)||1;return v.map(x=>x/d);};
@@ -65,7 +66,7 @@ export function flashlightThumbRings(side='left',press=0){
 // A low-poly, anatomically tapered hand, with wrist bevel, metacarpal ridge,
 // unequal finger lengths, bent phalanges, and an opposed/mirrored thumb.
 export function firstPersonHandData(side='right',pose='open',press=0){
-  const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight',tap=pose==='tap';
+  const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight',tap=pose==='tap',scanner=pose==='scanner';
   const position=[], color=[], index=[];
   function point(v,light){
     const id=position.length/3;position.push(...v);color.push(light,light*.993,light*.982);return id;
@@ -100,8 +101,8 @@ export function firstPersonHandData(side='right',pose='open',press=0){
   shell([
     [0,0,.052,.036,.026,.91],[0,0,.039,.043,.031,.96],
     [-source*.003,.006,.024,.061,.041,.99],[-source*.004,.008,-.019,.076,.045,1],
-    [-source*.005,.006,torch?-.053:-.067,torch?.068:.075,closed?.044:torch?.032:.037,.985],
-    [-source*.006,torch?-.009:.003,torch?-.069:-.083,torch?.055:.060,torch?.024:.031,.96]
+    [-source*.005,.006,torch?-.053:scanner?-.064:-.067,torch?.068:.075,closed?.044:torch?.032:.037,.985],
+    [-source*.006,torch?-.009:.003,torch?-.069:scanner?-.082:-.083,torch?.055:.060,torch?.024:.031,.96]
   ],10);
   // Index, middle, ring, little. The distal sizes and joint bends are not
   // interchangeable; the little finger is noticeably shorter and narrower.
@@ -111,7 +112,10 @@ export function firstPersonHandData(side='right',pose='open',press=0){
   ];
   for(const [i,[x0,z,length,radius,thick]] of fingers.entries()){
     const x=x0*source,spread=x*.17;
-    if(torch){
+    if(scanner){
+      const mirror=side==='right'?1:-1;
+      shell(scannerFingerRings(i,press).map(([x,...r])=>[x*mirror,...r]),8);
+    }else if(torch){
       shell(flashlightFingerRings(i,side),8,right);
     }else if(closed){
       shell([
@@ -157,6 +161,14 @@ export function firstPersonHandData(side='right',pose='open',press=0){
     shell(flashlightThumbRings(side,press),8);
     return {position,color,index};
   }
+  if(scanner){
+    const mirror=side==='right'?1:-1;
+    shell([[-.050,-.006,.006,.024,.017,.95],[-.064,-.015,-.022,.021,.017,.98],
+      [-.073,-.022,-.047,.016,.014,1],[-.064,-.032,-.066,.014,.012,.98],
+      [-.049,-.042,-.087,.012,.010,.97],[-.035,-.048,-.098,.004,.005,.94]]
+      .map(([x,...r])=>[x*mirror,...r]),8);
+    return {position,color,index};
+  }
   const thumb=closed?[
     [.054,-.005,.002,.024,.017,.96],[.071,-.022,-.018,.023,.019,1],
     [.063,-.036,-.049,.021,.016,.97],[.037,-.046,-.072,.017,.013,.96],
@@ -174,7 +186,7 @@ export function createFirstPersonHand(THREE,material,side,pose){
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(data.position,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(data.color,3));
   geometry.setIndex(data.index);
-  if(pose==='flashlight'){
+  if(pose==='flashlight'||pose==='scanner'){
     // Precompute both ends of this morph. No mesh rebuilds during input.
     const pressed=firstPersonHandData(side,pose,1);
     geometry.morphAttributes.position=[new THREE.Float32BufferAttribute(pressed.position,3)];

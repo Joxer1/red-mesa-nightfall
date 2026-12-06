@@ -1,0 +1,70 @@
+// Gait follows resolved horizontal movement, not keys or wall time. A
+// rounded heel-to-toe cycle is shared with footstep audio. Camera forward
+// remains untouched: aim lives exclusively in the existing yaw/pitch rig.
+const clamp=(x,lo=0,hi=1)=>Math.max(lo,Math.min(hi,x));
+const blend=(x,y,t)=>x+(y-x)*t;
+const smooth=(x,y,rate,dt)=>blend(x,y,-Math.expm1(-rate*dt));
+export const GAIT_SPEED=Object.freeze({walk:4.2,run:8,crouch:2.1});
+const STEP=Object.freeze({walk:2.14,run:2.81,crouch:1.34});
+const TAU=Math.PI*2;
+
+export function makeViewGait(){return {steps:0,weight:0,run:0,crouch:0,quiet:0};}
+export function resetViewGait(state){Object.assign(state,makeViewGait());}
+export function stepViewGait(state,{delta,travel=0,sprinting=false,crouch=0,mobile=false,reduceMotion=false}){
+  const dt=clamp(Number(delta)||0,0,.1);
+  const go=Number.isFinite(travel)&&travel>.0005&&travel<=GAIT_SPEED.run*dt*1.28;
+  const speed=go?travel/Math.max(.001,dt):0;
+  const targetRun=sprinting?clamp((speed-2.7)/4.8):0;
+  state.run=smooth(state.run,targetRun,6.5,dt);
+  state.crouch=smooth(state.crouch,clamp(Number(crouch)||0),9,dt);
+  const pace=blend(blend(GAIT_SPEED.walk,GAIT_SPEED.run,state.run),GAIT_SPEED.crouch,state.crouch);
+  // Use a fraction of the full bob when brushing a wall/crouch-walking,
+  // and let the eyes settle without freezing a large offset on release.
+  const moving=go?clamp(speed/pace)**.68:0;
+  state.weight=smooth(state.weight,moving,go?7.9:12.5,dt);
+  let footfall=false;
+  if(go){
+    if(state.quiet>.27)state.steps=.09;
+    state.quiet=0;
+    const before=Math.floor(state.steps);
+    const each=blend(blend(STEP.walk,STEP.run,state.run),STEP.crouch,state.crouch);
+    state.steps+=Math.min(travel/each,dt*3.16);
+    footfall=Math.floor(state.steps)>before;
+    // Actual gameplay would take hours to reach this; keep trig stable
+    // without ever cutting a half-stride or changing left-right parity.
+    if(state.steps>=256)state.steps-=256;
+  }else state.quiet+=dt;
+  const force=reduceMotion?0:state.weight*(mobile?.59:1)*(1-.42*state.crouch);
+  const step=state.steps*TAU,stride=step*.5;
+  // Rounded dip on plant, smooth rise on pass-through; very small harmonics
+  // keep the waveform from looking mechanical without a cusp or hard shake.
+  const vertical=(-.86*Math.cos(step)-.14*Math.sin(2*step+.18))*blend(.010,.016,state.run)*force;
+  const side=Math.sin(stride+.20)*blend(.008,.009,state.run)*force;
+  const fore=Math.sin(step-.40)*blend(.0035,.0060,state.run)*force;
+  const roll=Math.sin(stride-.35)*blend(.00125,.00185,state.run)*force;
+  return {x:side,y:vertical,z:fore,roll,footfall,run:state.run};
+}
+export function gaitActivityRate(previous,delta,travel){
+  const dt=clamp(Number(delta)||0,0,.1);
+  const speed=Number.isFinite(travel)&&travel>.0002&&dt>.0001?clamp(travel/dt,0,8.4):0;
+  return smooth(Number(previous)||0,speed,11,dt);
+}
+export function nativeGaitSpeed(mode,speed,clipDuration){
+  if(mode!=='walk'&&mode!=='run')return 1;
+  const d=clamp(Number(clipDuration)||1,.64,1.45);
+  const expected=(mode==='run'?2.81:2.14)*2;
+  return clamp(speed*d/expected,mode==='run'?.83:.74,mode==='run'?1.28:1.20);
+}
+export function sampleRunActing(phase,strength){
+  const t=(Number(phase)||0)*TAU,w=clamp(Number(strength)||0);
+  return {
+    lean:(.097+.020*Math.sin(t*2-.44))*w,
+    upperLean:.048*w,
+    counterRoll:Math.cos(t)*.039*w,
+    twist:Math.sin(t+.20)*.041*w,
+    leftPump:(.052+Math.sin(t+.75)*.067)*w,
+    rightPump:(.056+Math.sin(t+Math.PI+.52)*.072)*w,
+    elbowOut:(.069+.020*Math.sin(t*2+.25))*w,
+    headCounter:-.038*w
+  };
+}

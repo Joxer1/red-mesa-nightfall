@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
+import {makeViewGait,stepViewGait,resetViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing} from '../son-cikis/player-gait.mjs';
+function sequence(fps,n,speed,settings={},state=makeViewGait()){
+  const dt=1/fps;
+  return Array.from({length:Math.round(n*fps)},()=>stepViewGait(state,{delta:dt,travel:speed*dt,...settings}));
+}
+test('camera and ground-footfall share natural walk and run cadence at 30, 60 and 120 fps',()=>{
+  for(const fps of [30,60,120]){
+    const walk=sequence(fps,5,4.2),run=sequence(fps,5,8,{sprinting:true});
+    const stepCount=frames=>frames.filter(f=>f.footfall).length;
+    assert.ok(stepCount(walk)>=9&&stepCount(walk)<=10);
+    assert.ok(stepCount(run)>=13&&stepCount(run)<=15);
+    assert.ok(Math.max(...walk.map(f=>Math.abs(f.y)))<.012);
+    assert.ok(Math.max(...run.map(f=>Math.abs(f.y)))<.018);
+    assert.ok(Math.max(...run.map(f=>Math.abs(f.roll)))<.002);
+  }
+});
+test('speed transitions, player stopping against a wall, and tab gaps do not pop the view',()=>{
+  const state=makeViewGait();
+  const walk=sequence(60,1.5,4.2,{},state),run=sequence(60,1.5,8,{sprinting:true},state);
+  assert.ok(run[0].run<.15&&run.at(-1).run>.92);
+  assert.ok(Math.abs(run[0].y-walk.at(-1).y)<.005);
+  const stop=sequence(60,.5,0,{sprinting:true},state);
+  assert.ok(stop.every(v=>!v.footfall));
+  assert.ok(Math.abs(stop.at(-1).y)<.00012&&Math.abs(stop.at(-1).roll)<.0001);
+  const warp=stepViewGait(state,{delta:.016,travel:183,sprinting:true});
+  assert.equal(warp.footfall,false);assert.ok(warp.run<.04);
+  resetViewGait(state);
+  assert.deepEqual(state,makeViewGait());
+});
+test('mobile/reduced-motion tuning changes only local camera offsets, not footsteps',()=>{
+  const main=sequence(60,2,8,{sprinting:true});
+  const touch=sequence(60,2,8,{sprinting:true,mobile:true});
+  const reduced=sequence(60,2,8,{sprinting:true,reduceMotion:true});
+  main.forEach((f,i)=>{
+    assert.ok(Math.abs(touch[i].y-f.y*.59)<1e-8);
+    assert.equal(Math.abs(reduced[i].x)+Math.abs(reduced[i].y)+Math.abs(reduced[i].z)+Math.abs(reduced[i].roll),0);
+    assert.equal(f.footfall,reduced[i].footfall);assert.equal(f.footfall,touch[i].footfall);
+  });
+});
+test('remote cadence smoothly follows movement and accents upper body only',()=>{
+  let pace=0;
+  for(let i=0;i<45;i++)pace=gaitActivityRate(pace,1/60,7.9/60);
+  assert.ok(pace>7.75&&pace<7.95);
+  const fast=nativeGaitSpeed('run',pace,.86);
+  assert.ok(fast>1&&fast<1.28);
+  assert.equal(nativeGaitSpeed('sit',8,.5),1);
+  const f=sampleRunActing(.21,1);
+  assert.ok(f.lean>.074&&f.lean<.121);
+  assert.notEqual(f.rightPump,f.leftPump);
+  assert.ok(Math.abs(f.counterRoll)<.04);
+  assert.equal(sampleRunActing(.21,0).lean,0);
+  const html=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
+  const camera=html.slice(html.indexOf('function updateFirstPersonCamera('),html.indexOf('function findRearServiceDoor('));
+  assert.doesNotMatch(camera,/pitchPivot\.rotation|playerBody\.rotation|viewBobTime/);
+  const run=html.slice(html.indexOf('function applyRemoteRunActing('),html.indexOf('function smoothRemotePlayers('));
+  assert.doesNotMatch(run,/\.position|\.scale|b\.(hips|rightLeg|leftLeg|leftFoot|rightFoot)/);
+  assert.match(run,/if\(!remote\.flashlightOn\)/);
+});
