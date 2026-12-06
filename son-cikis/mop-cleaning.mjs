@@ -1,15 +1,17 @@
+import {workMopPath} from './cmu-work-motion-data.mjs?v=1';
 // Distances in metres. Keep the two grips apart on the same shaft and the
 // head low and in front of the feet, with a compact overlapping figure eight.
 export const MOP_RANGES=Object.freeze({near:.34,far:1.03,padWidth:.34,padDepth:.108,shaftRadius:.016});
-export const MOP_GRIPS=Object.freeze({right:1.27,left:1.075});
+export const MOP_GRIPS=Object.freeze({right:1.185,left:.88});
 export const scrubUnit=x=>Math.max(0,Math.min(1,x));
 const smooth=x=>{x=scrubUnit(x);return x*x*(3-2*x);};
 const mix=(a,b,t)=>a+(b-a)*t;
 
 export function mopScrubFrame(progress){
   const p=scrubUnit(Number(progress)||0),work=scrubUnit((p-.14)/.72);
-  const wave=work*Math.PI*4;
-  return {progress:p,work,side:.27*Math.sin(wave),fore:.10*Math.sin(wave*2),
+  const sample=work*(workMopPath.length-1),i=Math.floor(sample);
+  const [x,z]=workMopPath[i].map((v,k)=>mix(v,workMopPath[Math.min(i+1,workMopPath.length-1)][k],sample-i)/8000);
+  return {progress:p,work,side:(x+.1205)*.85,fore:(z+.13325)*.63,
     floorContact:smooth(p/.14)*(1-smooth((p-.86)/.14)),
     tracks:p>=.14&&p<=.86};
 }
@@ -18,13 +20,13 @@ export function mopStroke(origin,spot,frame,carryYaw=0,held=false){
   const dx=spot.x-origin.x,dz=spot.z-origin.z;
   const yaw=!held&&Math.hypot(dx,dz)>.01?Math.atan2(dx,dz):carryYaw;
   const fx=Math.sin(yaw),fz=Math.cos(yaw),sx=-fz,sz=fx;
-  const offset=held?.17:frame.side;
-  const depth=held?.49:Math.hypot(dx,dz)+frame.fore;
+  const offset=held?.10:frame.side;
+  const depth=held?.65:Math.hypot(dx,dz)+frame.fore;
   return {x:origin.x+fx*depth+sx*offset,z:origin.z+fz*depth+sz*offset,
     fx,fz,sx,sz,yaw,headYaw:yaw+(held?.15:.28*Math.sin(frame.work*Math.PI*4+.7)),
     // Both arms guide the same upper shaft, not two independent wrist lerps.
-    tilt:held?.20:Math.atan2(Math.max(.14,depth-.18),1.10),roll:held?-.12:-offset*.74,
-    lift:held?.21:.15*(1-frame.floorContact)};
+    tilt:held?.09:Math.atan2(Math.max(.14,depth-.18),1.10),roll:held?-.12:-offset*.74,
+    lift:held?.065:.15*(1-frame.floorContact)};
 }
 
 export function garageMopDock(leftWall,rearWall){

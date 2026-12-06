@@ -1,4 +1,4 @@
-import {MOP_RANGES,mopScrubFrame} from './mop-cleaning.mjs?v=1';
+import {MOP_RANGES,mopScrubFrame} from './mop-cleaning.mjs?v=cmu1';
 const MAX_SPOTS = 32;
 const RANGE = 1.75;
 const MAX_DRIFT = .65;

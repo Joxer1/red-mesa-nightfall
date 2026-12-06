@@ -1,6 +1,6 @@
 import {HOME_VIEW_LIPS,homeContactBeat,homeHandheldPose,homeWashTargets,homePerformance} from './home-contact.mjs?v=acting1';
 import {playerTransitFrame} from './assets/station-home/player-transit-motion.mjs?v=1';
-import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=contact-choreo1';
+import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=bed-heading2';
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';
@@ -836,7 +836,12 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     }
     const sip=(key==='eat'&&f.t>.53||key==='drink'&&f.t>.50)?2:1;
     if((key==='eat'||key==='drink'||key==='wash')&&f.mouth>.86&&busy.mouthSound!==sip){
-      busy.mouthSound=sip;sound(key==='eat'?'pickup':'slideStop');
+      busy.mouthSound=sip;
+      sound(key==='eat'?'homeBite':key==='drink'?'homeSip':'slideStop');
+      if(key==='eat')busy.chewAt=time+.55;
+    }
+    if(busy.chewAt&&time>=busy.chewAt){
+      busy.chewAt=null;sound('homeChew');
     }
   }
   function clearActivityVisual(){
@@ -886,13 +891,17 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       if(object&&pose.taking&&!heldHouseProp){
         heldHouseProp=createRemoteActivityProp(key);
         if(heldHouseProp){
-          heldHouseProp.name=key==='eat'?'Food lifted in the right hand':'Cup lifted in the right hand';
+          heldHouseProp.name=key==='eat'?'Food held by both hands':'Cup lifted in the right hand';
           camera.add(heldHouseProp);hiddenHouseProp=object;object.visible=false;
         }
       }
       if(heldHouseProp){
         const offset=pose.centerFromWrist;
         heldHouseProp.position.copy(right).add(new THREE.Vector3(offset.x,offset.y,offset.z));
+        if(hands.nativeArms){
+          heldHouseProp.position.x*=key==='eat'?.18:.63;
+          heldHouseProp.position.z=Math.min(-.295,heldHouseProp.position.z);
+        }
         heldHouseProp.scale.setScalar(pose.scale);
         heldHouseProp.rotation.set(pose.angle,0,0);
         heldHouseProp.visible=pose.taking;
@@ -922,7 +931,9 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       hands.rightGripHand.rotation.set(key==='wash'?-.77*palmGrip:0,0,0);
     }
     if(hands.leftHoldHand&&key==='wash')hands.leftHoldHand.rotation.set(-.46*palmGrip,.16,0);
-    hands.nativeHome={key,scoop:palmGrip,held:Boolean(pose?.taking),prop:heldHouseProp};
+    hands.nativeHome={key,scoop:palmGrip,held:Boolean(pose?.taking),prop:heldHouseProp,
+      ...(key==='wash'?{sink:target,lips:camera.localToWorld(mouth.clone()),phase:f.t,
+        reach:homeContactBeat('wash',f.t).reach,transfer:homeContactBeat('wash',f.t).transfer}:null)};
     if(key==='wash'&&hands.nativeArms){
       // The source target was inside the basin. Keep the wrist behind and
       // above the lip while the cupped fingers dip under the running water.

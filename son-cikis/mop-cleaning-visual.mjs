@@ -1,4 +1,4 @@
-import {MOP_GRIPS,MOP_RANGES} from './mop-cleaning.mjs?v=1';
+import {MOP_GRIPS,MOP_RANGES} from './mop-cleaning.mjs?v=cmu1';
 
 const HALF_WIDTH=MOP_RANGES.padWidth/2, HALF_DEPTH=MOP_RANGES.padDepth/2;
 export function buildSpongeMop(T,model){

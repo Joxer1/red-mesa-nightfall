@@ -62,6 +62,7 @@ export function solveNativeArm(T,arm,fore,wrist,wanted,outward){
   return true;
 }
 const sides=['left','right'];
+const v3=T=>new T.Vector3();
 export function createNativeCameraArms(T,camera,avatar,{poseFingers,clearFingers,parent=camera}={}){
   const bones={},parts={left:[],right:[]},hands={left:[],right:[]};
   avatar.traverse(o=>{
@@ -102,6 +103,21 @@ export function createNativeCameraArms(T,camera,avatar,{poseFingers,clearFingers
     if(!specs?.length)return false;
     group.visible=true;avatar.position.copy(base);camera.updateWorldMatrix(true,true);
     const cameraQ=camera.getWorldQuaternion(new T.Quaternion());
+    if(specs.filter(o=>o.contact&&(o.weight??1)>.5).length===2){
+      const lean=v3(T);
+      for(const a of arms){
+        const row=specs.find(s=>s.side===a.side);
+        const target=row.contact.clone();
+        const armBase=camera.worldToLocal(a.upper.getWorldPosition(v3(T)));
+        const fore=camera.worldToLocal(a.fore.getWorldPosition(v3(T)));
+        const wrist=camera.worldToLocal(a.wrist.getWorldPosition(v3(T)));
+        const length=armBase.distanceTo(fore)+fore.distanceTo(wrist)-.025;
+        target.sub(armBase);
+        if(target.length()>length)lean.add(target.setLength(Math.min(.145,target.length()-length)));
+      }
+      avatar.position.add(lean.multiplyScalar(.57).clampLength(0,.13));
+      avatar.updateWorldMatrix(true,true);
+    }
     for(const a of arms){
       const row=specs.find(r=>r.side===a.side);
       for(const o of parts[a.side])o.visible=!!row&&!row?.stowed;
@@ -138,6 +154,21 @@ export function createNativeCameraArms(T,camera,avatar,{poseFingers,clearFingers
           const leaning=camera.worldToLocal(targetWorld.clone()).sub(camera.worldToLocal(at))
             .setLength(Math.min(.195,over)*row.weight);
           avatar.position.add(leaning);avatar.updateWorldMatrix(true,true);
+        }
+      }
+      if(row.planeNormal&&row.weight>.5){
+        // If the arm reaches its limit, slide along the outside face of
+        // the prop. A straight radial clamp would send it through the wall.
+        const normal=row.planeNormal.clone().applyQuaternion(cameraQ).normalize();
+        const shoulder=upper.getWorldPosition(v3(T)),mid=fore.getWorldPosition(v3(T));
+        const limit=shoulder.distanceTo(mid)+mid.distanceTo(wrist.getWorldPosition(v3(T)))-.012;
+        if(shoulder.distanceTo(targetWorld)>limit){
+          const offset=shoulder.clone().sub(targetWorld).dot(normal);
+          if(Math.abs(offset)<limit){
+            const center=shoulder.clone().addScaledVector(normal,-offset);
+            const tangent=targetWorld.sub(center).clampLength(0,Math.sqrt(limit**2-offset**2)*.991);
+            targetWorld=center.add(tangent);
+          }
         }
       }
       solveNativeArm(T,upper,fore,wrist,targetWorld,elbow);
