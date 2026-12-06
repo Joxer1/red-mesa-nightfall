@@ -1,0 +1,68 @@
+import {strict as a} from 'node:assert';
+import {test} from 'node:test';
+import {createMarketCleanup,cleanupActionFrame,readMarketCleanup,syncMarketCleanup} from '../son-cikis/market-cleanup.mjs';
+const spots=[{id:'cup',kind:'trash',x:0,y:0,z:0},{id:'stain',kind:'mop',x:1,y:0,z:1}];
+const at=(x=0,z=0)=>({x,y:0,z,speed:0});
+const world=()=>createMarketCleanup({fresh:true,spots});
+test('migrated worlds remain clean and resumed onboarding preserves completed spots',()=>{
+  const old=createMarketCleanup({spots,saved:{}});
+  a.equal(old.snapshot(0).enabled,false);
+  a.deepEqual(old.snapshot(0).spots,[]);
+  a.equal(old.start('host','cup',at(),0).ok,false);
+  const w=world();
+  w.start('host','cup',at(),0);
+  w.tick(1.6,()=>at());
+  w.start('guest','stain',at(1,1),2);
+  const resumed=createMarketCleanup({spots,saved:w.save()});
+  a.equal(resumed.snapshot(0).spots[0].clean,true);
+  a.deepEqual(resumed.snapshot(0).actions,[]);
+  a.equal(resumed.snapshot(0).spots[1].clean,false);
+});
+test('rejects impossible actors and positions; exclusively reserves spot',()=>{
+  const w=world();
+  a.equal(w.start('host','cup',at(0,7),0).ok,false);
+  a.equal(w.start('host','cup',{...at(),y:2},0).ok,false);
+  a.equal(w.start('host','cup',{...at(),speed:NaN},0).ok,false);
+  a.equal(w.start('host','cup',{...at(),busy:true},0).ok,false);
+  a.equal(w.start('host','cup',at(),0).ok,true);
+  a.equal(w.start('guest','cup',at(),0).ok,false);
+  a.equal(w.nearest(at()).id,'stain');
+  a.equal(w.start('host','stain',at(),0).ok,false);
+  a.equal(w.start('guest','stain',at(1,1),0).ok,true);
+  a.equal(w.tick(1.6,id=>id==='host'?at():at(1,1))[0].completed,true);
+  a.equal(w.tick(3,()=>at(1,1))[0].completed,true);
+});
+test('movement, disconnect, cooldown, and stale clock cannot complete a dirty spot',()=>{
+  const w=world();
+  w.start('guest','cup',at(),10);
+  a.equal(w.tick(9,()=>at()).length,0);
+  a.equal(w.tick(12,()=>at(.8))[0].completed,false);
+  a.equal(w.start('guest','cup',at(),12.1).ok,false);
+  a.equal(w.start('guest','cup',at(),12.36).ok,true);
+  a.equal(w.tick(12.4,()=>undefined)[0].completed,false);
+  a.equal(w.snapshot(20).spots[0].clean,false);
+});
+test('snapshot revision and per-actor animation progress never move backward',()=>{
+  const w=world();w.start('guest','cup',at(),100);
+  const first=syncMarketCleanup(null,w.snapshot(100.25),3);
+  const later=syncMarketCleanup(first,w.snapshot(100.2),3.1);
+  a.ok(later.actions[0].elapsed>first.actions[0].elapsed);
+  w.start('host','stain',at(1,1),100.3);
+  const change=syncMarketCleanup(later,w.snapshot(100.3),3.2);
+  a.ok(change.actions[0].elapsed>later.actions[0].elapsed);
+  a.equal(syncMarketCleanup(change,w.snapshot(100.3),3.1),change);
+  a.equal(syncMarketCleanup(change,w.snapshot(100.3),Infinity),change);
+  const cancel=w.cancel('guest',101);
+  a.equal(cancel.completed,false);
+  const after=syncMarketCleanup(change,w.snapshot(101),4);
+  a.equal(syncMarketCleanup(after,w.snapshot(100),4.1).actions.length,1);
+  a.equal(readMarketCleanup({version:1,revision:0,enabled:true}),null);
+});
+test('native cues are bounded and retain distinct contact phases',()=>{
+  a.equal(cleanupActionFrame({kind:'trash'},0).carried,false);
+  a.equal(cleanupActionFrame({kind:'trash'},1).carried,true);
+  a.equal(cleanupActionFrame({kind:'trash'},3).carried,false);
+  a.equal(cleanupActionFrame({kind:'mop'},3).stroke,0);
+  a.ok(Math.abs(cleanupActionFrame({kind:'mop'},.9).stroke)>.1);
+  a.equal(cleanupActionFrame({kind:'bogus'},.9),null);
+});

@@ -51,7 +51,7 @@ export const PREMIUM_PRODUCTS=Object.freeze([
   Object.freeze({id:'premium-box',kind:'premium-box',base:'product-box',name:'PREMIUM GIDA',label:'Gurme bisküvi',price:510,retail:130,color:'#966540'}),
 ]);
 export const SUPPLIER_IDS=['bottle','bag','box',...PREMIUM_PRODUCTS.map(p=>p.id)];
-export const MAX_SUPPLY_CARTONS=9;
+export const MAX_SUPPLY_CARTONS=10;
 export function premiumProduct(kind){return PREMIUM_PRODUCTS.find(p=>p.kind===kind);}
 export function baseProductKind(kind){return premiumProduct(kind)?.base||kind;}
 export function isStoreProduct(kind){
