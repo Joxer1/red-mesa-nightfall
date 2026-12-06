@@ -249,10 +249,9 @@ export function redCarRimGrip(side,steering){
   return {x:.159*Math.cos(angle),y:.159*Math.sin(angle),z:-.016};
 }
 
-export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
-  const sidePanes=[];
-  let usedAuthoredGlass=false;
-  if(hasModel){
+export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{externalShell=false,sidePanes=[],automatic=false}={}){
+  let usedAuthoredGlass=externalShell;
+  if(hasModel&&!externalShell){
     const body=owner.getObjectByName('body');if(body?.isMesh)openPlayerBody(body);
     // Traverse a snapshot: it avoids splitting the newly added child meshes.
     const toSplit=[];
@@ -339,13 +338,14 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
   const shifterPivot=new T.Group();shifterPivot.name='Moving automatic gear lever';shifterPivot.position.set(.116,.829,-.054);cockpit.add(shifterPivot);
   cylinder(shifterPivot,'Shift lever',[0,.034,0],.011,.068,metal,false);
   const shifterGrip=box(shifterPivot,'Gear shift knob',[0,.073,0],[.050,.033,.038],charcoal);
+  if(automatic){gate.visible=false;shifterPivot.visible=false;}
   const windowButton=box(cockpit,'Power window button',[.756,.937,.049],[.046,.017,.056],charcoal);
   windowButton.rotation.z=.095;
   boarding.addTrim(0,windowButton);
   for(const side of [-1,1]){
     const front=side>0?0:1,rear=front+2;
-    boarding.addTrim(front,box(cockpit,'Front interior door card',[side*.831,.795,.38],[.089,.332,.92],dash));
-    boarding.addTrim(rear,box(cockpit,'Rear interior door card',[side*.831,.795,-.53],[.089,.332,.83],dash));
+    boarding.addTrim(front,box(cockpit,'Front interior door card',[side*(externalShell?.73:.831),.795,.38],[.089,.332,externalShell?.65:.92],dash));
+    boarding.addTrim(rear,box(cockpit,'Rear interior door card',[side*(externalShell?.73:.831),.795,-.53],[.089,.332,externalShell?.64:.83],dash));
     boarding.addTrim(front,box(cockpit,'Padded door armrest',[side*.782,.907,.29],[.121,.067,.425],trim));
     boarding.addTrim(front,box(cockpit,'Interior door release',[side*.778,.969,.342],[.048,.036,.105],metal));
     boarding.addTrim(rear,box(cockpit,'Interior rear door release',[side*.778,.959,-.688],[.048,.035,.105],metal));
@@ -457,12 +457,12 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
       if(pose.windowSerial!==prevWindow){prevWindow=pose.windowSerial;windowAge=0;}
       const step=Math.max(0,dt);windowAge+=step;
       const gazeWeight=1-Math.exp(-Math.min(.25,step)*16);
-      const shift=redCarShiftFrame(pose.gear,pose.shift,pose.turnGrip);
+      const shift=automatic?{angle:0,grip:0,shifting:false}:redCarShiftFrame(pose.gear,pose.shift,pose.turnGrip);
       const windowHand=shift.shifting||shift.grip>.04?0:pulse(windowAge,.30,.57);
       const gearHand=shift.grip;
       if(windowAge>=.17)glassOpen+=(Number(pose.windowsOpen)-glassOpen)*(1-Math.exp(-step*8));
-      for(const {mesh,y} of sidePanes){
-        mesh.position.y=y-.57*glassOpen;mesh.visible=glassOpen<.94;
+      for(const {mesh,y,travel=.57} of sidePanes){
+        mesh.position.y=y-travel*glassOpen;mesh.visible=glassOpen<.94;
       }
       windowButton.position.y=.937-.006*windowHand;
       wheel.rotation.z=redCarSteeringWheelAngle(pose.steering);

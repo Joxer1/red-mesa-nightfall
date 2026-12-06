@@ -3,7 +3,6 @@ const approach=(value,target,step)=>value+clamp(target-value,-step,step);
 const number=value=>typeof value==='number'&&Number.isFinite(value)?value:0;
 const yawDelta=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
 const HALF_WIDTH=.97, HALF_LENGTH=2.25;
-const MAX_FORWARD=17, MAX_REVERSE=6;
 const TIMEOUT=350;
 export const RED_CAR_HANDLING=Object.freeze({
   wheelBase:2.75,trackWidth:1.59,rackAngle:.76,lateralGrip:8.9,rackTurn:6.4,rackCenter:7.5,
@@ -28,6 +27,20 @@ export function redCarWheelAngles(steering){
 }
 export const RED_CAR_TANK=42;
 export const RED_CAR_INITIAL_FUEL=16;
+export const DEFAULT_PLAYER_VEHICLE='station-sedan';
+export const PLAYER_VEHICLES=Object.freeze(Object.fromEntries([
+  {id:DEFAULT_PLAYER_VEHICLE,name:'Kırmızı Sedan',automatic:false,tank:42,initialFuel:16,maxForward:17,maxReverse:6,
+    torque:1,fuelUse:1,grip:1,brake:1},
+  {id:'rally-hatch',name:'Ralli Hatchback',automatic:true,tank:66,initialFuel:24,maxForward:18.5,maxReverse:6,
+    torque:1.17,fuelUse:1.05,grip:1.13,brake:1.09},
+  {id:'utility-pickup',name:'Arazi Pikapı',automatic:true,tank:82,initialFuel:30,maxForward:16.5,maxReverse:5.5,
+    torque:.96,fuelUse:1.19,grip:.89,brake:.93},
+  {id:'desert-suv',name:'Çöl SUV',automatic:true,tank:100,initialFuel:36,maxForward:17.4,maxReverse:5.8,
+    torque:1.03,fuelUse:1.28,grip:.98,brake:1.00},
+].map(profile=>[profile.id,Object.freeze(profile)])));
+export function playerVehicleProfile(id){
+  return typeof id==='string'&&Object.hasOwn(PLAYER_VEHICLES,id)?PLAYER_VEHICLES[id]:PLAYER_VEHICLES[DEFAULT_PLAYER_VEHICLE];
+}
 const REFUEL_RATE=9;
 const DISTANCE_FUEL=.011;
 const THROTTLE_FUEL=.045;
@@ -200,12 +213,18 @@ export function redCarStationBay(parks,bounds,blocks,ignore,players=[]){
     !redCarCollides(p,bounds,blocks,ignore)&&!players.some(a=>a&&Number.isFinite(a.x)&&Number.isFinite(a.z)&&
       Math.hypot(a.x-p.x,a.z-p.z)<2.85))??null;
 }
-export function createRedCar(park,otherParks=[]){
+export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICLE,lockVehicle=false}={}){
+  let vehicle=playerVehicleProfile(vehicleId);
+  const fuelByVehicle=new Map();
+  const setProfile=id=>{
+    vehicle=playerVehicleProfile(id);
+    pose.vehicleId=vehicle.id;
+  };
   const parks=[park,...otherParks];
-  const pose={x:park.x,z:park.z,yaw:park.yaw,speed:0,steering:0,braking:0,windowsOpen:false,windowSerial:0,
+  const pose={vehicleId:vehicle.id,x:park.x,z:park.z,yaw:park.yaw,speed:0,steering:0,braking:0,windowsOpen:false,windowSerial:0,
     gear:'N',shiftSerial:0,shift:null,turnGrip:0,engineOn:false,engineCue:0,engineCueLeft:0,engineLoad:0,parkSerial:0,roll:0,lift:0,recoveryBusy:false,recoveryHold:false,tow:null,headlights:RED_CAR_HEADLIGHTS.OFF};
   const shown={...pose},seats=Array(4).fill(null);
-  let fuel=RED_CAR_INITIAL_FUEL,fueling=null,horn=null,hornSequence=0,lastHonk=-Infinity,lastLampSwitch=-Infinity,lastWindowSwitch=-Infinity,clock=0;
+  let fuel=vehicle.initialFuel,fueling=null,horn=null,hornSequence=0,lastHonk=-Infinity,lastLampSwitch=-Infinity,lastWindowSwitch=-Infinity,clock=0;
   let ready=false,control={gas:0,steer:0,brake:false,at:-Infinity},candidate=null,candidateAge=0,shiftWait=0;
   let cornerAge=0,cornerSign=0,cornerCount=0,restActive=false,parkPending=false,parkAge=0,parkCheck=0,seenReady=false,exactPose=false;
   let renderedSerial=0,renderedAge=0,rollTarget=0;
@@ -278,10 +297,44 @@ export function createRedCar(park,otherParks=[]){
   }
   const seatOf=id=>typeof id==='string'&&id?seats.indexOf(id):-1;
   return {
-    get ready(){return ready;},get fuel(){return fuel;},get fueling(){return fueling;},get horn(){return horn;},pose,shown,seatOf,occupants:()=>seats,
+    get ready(){return ready;},get fuel(){return fuel;},get tank(){return vehicle.tank;},get vehicle(){return vehicle;},
+    get fueling(){return fueling;},get horn(){return horn;},pose,shown,seatOf,occupants:()=>seats,
+    selectVehicle(id){
+      if(lockVehicle||!ready||typeof id!=='string'||!Object.hasOwn(PLAYER_VEHICLES,id)||fueling||pose.recoveryBusy||
+         pose.recoveryHold||pose.tow||pose.roll||seats.some(Boolean)||Math.abs(pose.speed)>STOPPED_SPEED)return false;
+      if(id===vehicle.id)return true;
+      fuelByVehicle.set(vehicle.id,fuel);
+      setProfile(id);
+      fuel=fuelByVehicle.get(id)??vehicle.initialFuel;
+      setEngine(false);resetGear();clearControl();
+      if(pose.windowsOpen){pose.windowsOpen=false;pose.windowSerial++;}
+      pose.headlights=RED_CAR_HEADLIGHTS.OFF;horn=null;exactPose=true;
+      return true;
+    },
+    canSelectVehicle(){
+      return !lockVehicle&&ready&&!fueling&&!pose.recoveryBusy&&!pose.recoveryHold&&!pose.tow&&!pose.roll&&
+        !seats.some(Boolean)&&Math.abs(pose.speed)<=STOPPED_SPEED;
+    },
+    placeAtGarage(position,bounds,blocks=[],ignore,players=[]){
+      if(!this.canSelectVehicle()||!redCarStationBay([position],bounds,blocks,ignore,players))return false;
+      Object.assign(pose,{x:position.x,z:position.z,yaw:position.yaw,speed:0});
+      pose.parkSerial++;exactPose=true;parkPending=false;parkAge=0;
+      clearControl();return true;
+    },
+    garageSave(){
+      const savedFuel=Object.fromEntries(fuelByVehicle);
+      savedFuel[vehicle.id]=fuel;
+      return {vehicleId:vehicle.id,fuel,fuelByVehicle:savedFuel};
+    },
     activate(){ready=true;},
     restore(saved,bounds,blocks=[],ignore,players=[]){
-      if(Number.isFinite(saved?.fuel))fuel=clamp(saved.fuel,0,RED_CAR_TANK);
+      if(!lockVehicle)setProfile(saved?.vehicleId);
+      fuelByVehicle.clear();
+      for(const [id,profile] of Object.entries(PLAYER_VEHICLES)){
+        const total=saved?.fuelByVehicle?.[id];
+        if(Number.isFinite(total))fuelByVehicle.set(id,clamp(total,0,profile.tank));
+      }
+      fuel=Number.isFinite(saved?.fuel)?clamp(saved.fuel,0,vehicle.tank):fuelByVehicle.get(vehicle.id)??vehicle.initialFuel;
       ready=true;fueling=null;seats.fill(null);horn=null;setEngine(false);resetGear();clearControl();
       if(pose.windowsOpen){pose.windowsOpen=false;pose.windowSerial++;}
       parkPending=true;
@@ -306,12 +359,17 @@ export function createRedCar(park,otherParks=[]){
     sync(packet){
       if(!packet||![packet.x,packet.z,packet.yaw,packet.speed].every(Number.isFinite)||
          !Array.isArray(packet.seats)||packet.seats.length!==4)return;
+      if(lockVehicle&&packet.vehicleId!==undefined&&playerVehicleProfile(packet.vehicleId).id!==vehicle.id)return;
+      if(!lockVehicle&&(packet.vehicleId!==undefined||vehicle.id!==DEFAULT_PLAYER_VEHICLE)){
+        const profile=playerVehicleProfile(packet.vehicleId);
+        if(profile.id!==vehicle.id){setProfile(profile.id);fuel=vehicle.initialFuel;exactPose=true;}
+      }
       ready=packet.ready===true;
       const parking=serial(packet.parkSerial), oldShift=pose.shift;
       if(ready&&(!seenReady||parking!==pose.parkSerial))exactPose=true;
       if(!ready)seenReady=false;else seenReady=true;
       pose.parkSerial=parking;
-      if(typeof packet.fuel==='number'&&Number.isFinite(packet.fuel))fuel=clamp(packet.fuel,0,RED_CAR_TANK);
+      if(typeof packet.fuel==='number'&&Number.isFinite(packet.fuel))fuel=clamp(packet.fuel,0,vehicle.tank);
       fueling=typeof packet.fueling==='string'?packet.fueling:null;
       pose.x=packet.x;pose.z=packet.z;pose.yaw=packet.yaw;pose.speed=packet.speed;
       pose.roll=clamp(number(packet.roll),-Math.PI,Math.PI);pose.lift=clamp(number(packet.lift),0,1);
@@ -332,13 +390,13 @@ export function createRedCar(park,otherParks=[]){
       pose.engineLoad=pose.engineOn?clamp(number(packet.engineLoad),0,1):0;
       pose.gear=RED_CAR_GEARS.includes(packet.gear)?packet.gear:'N';
       const shiftSerial=serial(packet.shiftSerial),incoming=packet.shift;
-      const nextShift=shiftSerial>0&&incoming&&RED_CAR_GEARS.includes(incoming.from)&&RED_CAR_GEARS.includes(incoming.to)&&incoming.from!==incoming.to&&
+      const nextShift=!vehicle.automatic&&shiftSerial>0&&incoming&&RED_CAR_GEARS.includes(incoming.from)&&RED_CAR_GEARS.includes(incoming.to)&&incoming.from!==incoming.to&&
         Number.isFinite(incoming.age)&&incoming.age>=0&&incoming.age<RED_CAR_SHIFT.end
         ?{from:incoming.from,to:incoming.to,age:incoming.age}:null;
       if(oldShift&&nextShift&&pose.shiftSerial===shiftSerial&&oldShift.from===nextShift.from&&oldShift.to===nextShift.to)
         nextShift.age=Math.max(oldShift.age,nextShift.age);
       pose.shiftSerial=shiftSerial;pose.shift=nextShift;
-      pose.turnGrip=clamp(number(packet.turnGrip),0,1);
+      pose.turnGrip=vehicle.automatic?0:clamp(number(packet.turnGrip),0,1);
       const event=packet.horn;
       horn=event&&Number.isSafeInteger(event.id)&&event.id>0&&Number.isFinite(event.x)&&Number.isFinite(event.z)
         ?{id:event.id,x:event.x,z:event.z}:null;
@@ -387,7 +445,7 @@ export function createRedCar(park,otherParks=[]){
       if(Math.abs(pose.speed)>STOPPED_SPEED)return 'moving';
       const pump=redCarFuelPump(pose,position,pumps);
       if(!pump)return 'pump-far';
-      if(fuel>=RED_CAR_TANK-.001)return 'tank-full';
+      if(fuel>=vehicle.tank-.001)return 'tank-full';
       fueling=pump.id;
       pose.speed=0;clearControl();
       return 'ok';
@@ -429,9 +487,9 @@ export function createRedCar(park,otherParks=[]){
       if(observeParking(elapsed,bounds,blocks,ignore,players))return;
       if(fueling){
         resetGear();
-        fuel=Math.min(RED_CAR_TANK,fuel+REFUEL_RATE*elapsed);
+        fuel=Math.min(vehicle.tank,fuel+REFUEL_RATE*elapsed);
         if(fuel>=1)pose.recoveryHold=false;
-        if(fuel>=RED_CAR_TANK)fueling=null;
+        if(fuel>=vehicle.tank)fueling=null;
         return;
       }
       if(seats[0]===null&&Math.abs(pose.speed)<STOPPED_SPEED){
@@ -445,9 +503,15 @@ export function createRedCar(park,otherParks=[]){
       const rawGas=active&&fuel>0&&Math.abs(control.gas)>=.085?control.gas:0;
       if(!brake&&rawGas)setEngine(true);
       pose.engineLoad=approach(pose.engineLoad,pose.engineOn&&!brake?Math.abs(rawGas):0,elapsed*3.5);
-      if(seats[0]!==null)updateGear(elapsed,rawGas,brake);
+      if(vehicle.automatic){
+        // Direction changes feel like the manual sedan (slow to a stop),
+        // but they never animate a reach, cut torque or lock the window buttons.
+        const speed=pose.speed;
+        const direction=Math.abs(speed)>.13?Math.sign(speed):Math.sign(rawGas);
+        pose.gear=direction<0?'R':direction>0?redCarAutoGear(Math.max(.27,speed),pose.gear):'N';
+      }else if(seats[0]!==null)updateGear(elapsed,rawGas,brake);
       const gas=rawGas<0&&pose.gear==='R'||rawGas>0&&pose.gear.startsWith('D')?rawGas:0;
-      const H=RED_CAR_HANDLING;
+      const H=RED_CAR_HANDLING, maxForward=vehicle.maxForward, maxReverse=vehicle.maxReverse;
       let remaining=elapsed;
       while(remaining>1e-7){
         const h=Math.min(remaining,1/60);
@@ -463,12 +527,12 @@ export function createRedCar(park,otherParks=[]){
         pedal=approach(pedal,stopping||fuel<=0?0:gas,(stopping?10:gas?11.2:8.4)*h);
         let speed=previousSpeed;
         if(stopping||pose.braking>.006){
-          const power=(active?H.serviceDecel:13.6)*(.87+.13*Math.min(1,currentSpeed/11));
+          const power=(active?H.serviceDecel*vehicle.brake:13.6)*(.87+.13*Math.min(1,currentSpeed/11));
           speed=approach(previousSpeed,0,(.72+power*pose.braking)*h);
         }else if(Math.abs(pedal)>.004){
           const demand=Math.abs(pedal);
-          const target=pedal<0?-MAX_REVERSE*demand:MAX_FORWARD*demand;
-          const torque=pedal<0?6.2:9.4-5.6*clamp(currentSpeed/MAX_FORWARD,0,1);
+          const target=pedal<0?-maxReverse*demand:maxForward*demand;
+          const torque=(pedal<0?6.2:9.4-5.6*clamp(currentSpeed/maxForward,0,1))*vehicle.torque;
           const drive=pose.shift&&pose.shift.from.startsWith('D')&&pose.shift.to.startsWith('D')&&pose.shift.age>.24&&pose.shift.age<.48?.86:1;
           const force=Math.min(1,.56+.74*demand)*drive;
           speed=approach(previousSpeed,target,(currentSpeed>Math.abs(target)?1.53:torque*force)*h);
@@ -484,16 +548,16 @@ export function createRedCar(park,otherParks=[]){
         const unwind=Math.abs(rack)<Math.abs(pose.steering)||rack*pose.steering<0;
         pose.steering=approach(pose.steering,rack,(unwind?H.rackCenter:H.rackTurn)*h);
         const absolute=Math.abs(speed),frontAngle=pose.steering*H.rackAngle;
-        const grip=H.lateralGrip*(1-.19*pose.braking);
+        const grip=H.lateralGrip*vehicle.grip*(1-.19*pose.braking);
         const limit=grip/Math.max(3.2,absolute);
         const requested=clamp(speed*Math.tan(frontAngle)/H.wheelBase,-limit,limit);
-        const headingWeight=1-Math.exp(-h*(20.0-12.7*clamp(absolute/MAX_FORWARD,0,1)));
+        const headingWeight=1-Math.exp(-h*(20.0-12.7*clamp(absolute/maxForward,0,1)));
         yawRate=absolute<.028?0:yawRate+(requested-yawRate)*headingWeight;
         const yaw=pose.yaw+yawRate*h;
         // Tyres align velocity to the chassis over a short settling time.
         // The higher-speed momentum lag is limited to ~7 degrees, never a
         // sideways slide when steering into a bay.
-        const settle=1-Math.exp(-h*(24-15.5*clamp(absolute/MAX_FORWARD,0,1)));
+        const settle=1-Math.exp(-h*(24-15.5*clamp(absolute/maxForward,0,1)));
         const drift=.027+.09*clamp((absolute-3)/12,0,1);
         const skew=clamp(yawDelta(yaw,momentumYaw)*(1-settle),-drift,drift);
         momentumYaw=absolute<.028?yaw:yaw+skew;
@@ -504,7 +568,7 @@ export function createRedCar(park,otherParks=[]){
           // clearance still allows backing away from contact.
           const straight={x:pose.x+Math.sin(pose.yaw)*average*h,z:pose.z+Math.cos(pose.yaw)*average*h};
           if(redCarCollides({...straight,yaw:pose.yaw},bounds,blocks,ignore)){
-            if(!brake)fuel=Math.max(0,fuel-Math.abs(gas)*THROTTLE_FUEL*h);
+            if(!brake)fuel=Math.max(0,fuel-Math.abs(gas)*THROTTLE_FUEL*h*vehicle.fuelUse);
             rollTarget=seats[0]!==null?redCarImpactRollover(previousSpeed,steer):0;
             if(rollTarget){setEngine(false);pose.roll=Math.sign(rollTarget)*.001;pose.headlights=0;resetGear();clearControl();}
             pose.speed=0;pedal=yawRate=0;momentumYaw=pose.yaw;break;
@@ -512,10 +576,10 @@ export function createRedCar(park,otherParks=[]){
           yawRate=0;momentumYaw=pose.yaw;
           Object.assign(pose,straight,{speed});
         }else Object.assign(pose,next);
-        if(!stopping&&gas)fuel=Math.max(0,fuel-Math.hypot(pose.x-previousX,pose.z-previousZ)*DISTANCE_FUEL-Math.abs(gas)*THROTTLE_FUEL*h);
+        if(!stopping&&gas)fuel=Math.max(0,fuel-(Math.hypot(pose.x-previousX,pose.z-previousZ)*DISTANCE_FUEL+Math.abs(gas)*THROTTLE_FUEL*h)*vehicle.fuelUse);
       }
       if(fuel<=.00001)setEngine(false);
-      if(seats[0]!==null)updateCorner(elapsed,steer,brake);
+      if(!vehicle.automatic&&seats[0]!==null)updateCorner(elapsed,steer,brake);
     },
     render(dt,guest){
       const elapsed=Math.max(0,number(dt)),t=guest&&!exactPose?1-Math.exp(-18*elapsed):1;
@@ -524,7 +588,10 @@ export function createRedCar(park,otherParks=[]){
       shown.x+=(pose.x-shown.x)*t;shown.z+=(pose.z-shown.z)*t;
       shown.yaw+=yawDelta(shown.yaw,pose.yaw)*t;shown.speed=pose.speed;shown.headlights=pose.headlights;
       shown.windowsOpen=pose.windowsOpen;shown.windowSerial=pose.windowSerial;
-      shown.gear=pose.gear;
+      shown.vehicleId=vehicle.id;
+      // The cockpit gear-lever rig consumes shown.gear. An automatic
+      // selector stays neutral visually; its effective gear still drives sound/HUD.
+      shown.gear=vehicle.automatic?'N':pose.gear;
       shown.roll+=(pose.roll-shown.roll)*t;shown.lift+=(pose.lift-shown.lift)*t;
       if(pose.shift){
         if(!guest||renderedSerial!==pose.shiftSerial){renderedSerial=pose.shiftSerial;renderedAge=pose.shift.age;}

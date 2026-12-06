@@ -2,10 +2,20 @@ const clamp=(v,lo=0,hi=1)=>Math.max(lo,Math.min(hi,v));
 const num=v=>Number.isFinite(v)?v:0;
 const smooth=v=>{const t=clamp(v);return t*t*(3-2*t);};
 export const RED_CAR_SOUND_RANGE=42;
+const soundProfiles=Object.freeze({
+  'station-sedan':Object.freeze({idle:1,drive:1,ignition:1,rumble:1,roar:1,tone:22000}),
+  'rally-hatch':Object.freeze({idle:1.31,drive:1.37,ignition:1.21,rumble:.80,roar:1.22,tone:7600}),
+  'utility-pickup':Object.freeze({idle:.66,drive:.75,ignition:.77,rumble:1.34,roar:.84,tone:1650}),
+  'desert-suv':Object.freeze({idle:.85,drive:.93,ignition:.90,rumble:1.08,roar:1.05,tone:3020}),
+});
+export function redCarAudioProfile(id){
+  return typeof id==='string'&&Object.hasOwn(soundProfiles,id)?soundProfiles[id]:soundProfiles['station-sedan'];
+}
 export function redCarSoundFrame(state,source,listener,yaw=0){
   if(!source||!listener||![source.x,source.z,listener.x,listener.z].every(Number.isFinite))
-    return {gain:0,pan:0,idle:0,drive:0,skid:0,idleRate:1,driveRate:1};
+    return {gain:0,pan:0,idle:0,drive:0,skid:0,idleRate:1,driveRate:1,tone:22000,ignitionRate:1};
   const dx=source.x-listener.x,dz=source.z-listener.z,d=Math.hypot(dx,dz),speed=Math.abs(num(state.speed));
+  const character=redCarAudioProfile(state.vehicleId);
   const load=clamp(num(state.engineLoad)),brake=clamp(num(state.braking)),steer=clamp(Math.abs(num(state.steering)));
   const gear=/^D[1-4]$/.test(state.gear)?Number(state.gear[1]):1;
   const speedRev=clamp(speed/([0,8,13,18,24][gear]));
@@ -16,16 +26,18 @@ export function redCarSoundFrame(state,source,listener,yaw=0){
   return {
     gain:(1-smooth((d-3)/(RED_CAR_SOUND_RANGE-3)))/(1+d*.095),
     pan:clamp((dx*Math.cos(num(yaw))-dz*Math.sin(num(yaw)))/Math.max(4,d),-1,1)*.80,
-    idle:state.engineOn?.24*(1-mix)*shiftDip:0,
-    drive:state.engineOn?(.12+load*.19)*mix*shiftDip:0,
+    idle:state.engineOn?.24*(1-mix)*shiftDip*character.rumble:0,
+    drive:state.engineOn?(.12+load*.19)*mix*shiftDip*character.roar:0,
     skid:.24*skid,
-    idleRate:.82+rev*.66,driveRate:.71+rev*.72
+    idleRate:(.82+rev*.66)*character.idle,driveRate:(.71+rev*.72)*character.drive,
+    tone:character.tone,ignitionRate:character.ignition
   };
 }
 
 const fileNames=['idle','drive','skid','start','stop','gear'];
+const samplesByContext=new WeakMap();
 export function createRedCarSound({getContext,getListener,getYaw=()=>0}){
-  let context,master,pan,buffers,loading=false,loops={},shots=new Set(),lastCue=0,lastGear='N',lastShift=0,elapsed=0,ignitionUntil=0,pending=[];
+  let context,master,pan,engineTone,buffers,loops={},shots=new Set(),lastCue=0,lastGear='N',lastShift=0,elapsed=0,ignitionUntil=0,pending=[];
   function quiet(){
     for(const entry of [...Object.values(loops),...shots]){
       try{entry.source.stop();}catch{}
@@ -34,19 +46,22 @@ export function createRedCarSound({getContext,getListener,getYaw=()=>0}){
     loops={};shots.clear();
   }
   function init(next){
-    quiet();master?.disconnect();pan?.disconnect();
-    context=next;master=pan=buffers=null;loading=false;
+    quiet();master?.disconnect();pan?.disconnect();engineTone?.disconnect();
+    context=next;master=pan=buffers=engineTone=null;
     if(!context)return;
     master=context.createGain();master.gain.value=0;
+    engineTone=context.createBiquadFilter?.();
+    if(engineTone){engineTone.type='lowpass';engineTone.frequency.value=22000;engineTone.Q.value=.48;engineTone.connect(master);}
     pan=context.createStereoPanner?.();
     if(pan){master.connect(pan);pan.connect(context.destination);}
     else master.connect(context.destination);
   }
   function warm(){
-    if(loading)return;
-    loading=true;
+    if(buffers)return;
+    const cached=samplesByContext.get(context);
+    if(cached){buffers=cached;return;}
     const requested=context,destination={};
-    buffers=destination;
+    samplesByContext.set(context,destination);buffers=destination;
     for(const name of fileNames){
       fetch(new URL('./red-car-audio/'+name+'.mp3',import.meta.url))
         .then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer();})
@@ -58,7 +73,7 @@ export function createRedCarSound({getContext,getListener,getYaw=()=>0}){
     const source=context.createBufferSource(),volume=context.createGain();
     source.buffer=buffers[name];source.loop=repeat;
     volume.gain.value=repeat?0:gain;source.playbackRate.value=rate;
-    source.connect(volume);volume.connect(master);
+    source.connect(volume);volume.connect(name==='skid'||name==='gear'?master:engineTone??master);
     const entry={name,source,volume};
     source.onended=()=>{source.disconnect();volume.disconnect();shots.delete(entry);};
     source.start();
@@ -106,11 +121,13 @@ export function createRedCarSound({getContext,getListener,getYaw=()=>0}){
     const now=context.currentTime;
     master.gain.setTargetAtTime(frame.gain,now,.045);
     pan?.pan.setTargetAtTime(frame.pan,now,.06);
+    engineTone?.frequency.setTargetAtTime(frame.tone,now,.11);
     if(occupied||state.engineOn||pending.length||frame.skid>.01)warm();
     pending=pending.filter(e=>{
       if(!buffers?.[e.name])return true;
       const level=e.name==='gear'?.30:e.name==='start'?.58:.52;
-      const entry=create(e.name,level,.96+(e.id%7)*.013,false);
+      const rate=(.96+(e.id%7)*.013)*(e.name==='gear'?1:frame.ignitionRate);
+      const entry=create(e.name,level,rate,false);
       if(entry)shots.add(entry);
       return false;
     });
