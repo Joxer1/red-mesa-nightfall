@@ -22,9 +22,13 @@ export function monitorTouchPoint(THREE,screen,packet){
   const normal=new THREE.Vector3(0,0,1).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion())).normalize();
   return {point,normal};
 }
-export function checkoutScreenDistance(width,height,aspect,fov){
+export function checkoutScreenDistance(width,height,aspect,fov,viewportHeight){
   const tan=Math.tan(fov*Math.PI/360);
-  return Math.max(height/(2*tan*.87),width/(2*tan*Math.max(.45,aspect)*.89));
+  // Only the physical POS reserves the caption strip; depot framing is unchanged.
+  const captionMargin=54;
+  const verticalFit=Number.isFinite(viewportHeight)&&viewportHeight>0
+    ?Math.min(.87,Math.max(.25,1-2*captionMargin/viewportHeight)):.87;
+  return Math.max(height/(2*tan*verticalFit),width/(2*tan*Math.max(.45,aspect)*.89));
 }
 export function monitorTouchFrame(elapsedMs){
   if(!Number.isFinite(elapsedMs)||elapsedMs<0||elapsedMs>=MONITOR_TOUCH.duration)return null;

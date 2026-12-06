@@ -1,0 +1,10 @@
+Son Çıkış store customer grip — authored kinematics
+Quaternius, Universal Animation Library (CC0 1.0 Universal)
+https://quaternius.com/packs/universalanimationlibrary.html
+https://creativecommons.org/publicdomain/zero/1.0/
+Source package: UAL1.glb (Unreal-Godot); SHA-256:
+d1cb4537efa4c06a953ca951e5935062f88c2580ac68e45045592d587bddb43d
+The library's Crouch_Enter, Crouch_Exit and PickUp_Table are sampled into
+the game's skeleton basis. Fixed foot contact and the reaching constraint
+keep the animation aligned with the actual shelf and selected package.
+Regenerate with python tools/bake_camp_library.py /path/to/pack --shop

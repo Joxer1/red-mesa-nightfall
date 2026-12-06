@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {marketQueueTiming,newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,marketNextQuiet,marketWaitAngry,marketCanQueue,marketCountsForLane} from '../son-cikis/market-queue.mjs';
+import {marketQueueTiming,newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,marketNextQuiet,marketWaitAngry,marketCanQueue,marketCountsForLane,marketQueueSafeTravel,marketQueueAdvanceRow,MARKET_QUEUE_SPEED,MARKET_QUEUE_READY_DELAY,MARKET_QUEUE_GAP} from '../son-cikis/market-queue.mjs';
 import {MARKET_QUEUE_CLIPS} from '../son-cikis/market-queue-clips.mjs';
 
 test('market is moderately busy five days, calmer two; queue size stays bounded',()=>{
@@ -108,4 +108,33 @@ test('a shelf unit is required for admission to the line and survives a bounded 
     rows:[{...row,cue:marketCreateCue(state,row.model,row.id)}]
   }).rows[0].cue;
   assert.equal(readMarketQueuePacket(copy,4).rows[0].cue,null);
+});
+
+test('queue fills a newly free slot promptly, but waits outside an occupied or crossing slot',()=>{
+  const spot={x:0,z:0};
+  const make=()=>({x:0,z:1.15,yaw:Math.PI,state:'queue'});
+  let row=make(),frames=0;
+  for(;frames<20;frames++)if(marketQueueAdvanceRow(row,spot,.05,MARKET_QUEUE_SPEED.advance))break;
+  assert.ok(frames<15,'a 1.15 m step now takes under 750 ms');
+  assert.ok(Math.hypot(row.x,row.z)<.015);
+  row=make();
+  for(let i=0;i<24;i++)assert.equal(marketQueueAdvanceRow(row,spot,.1,MARKET_QUEUE_SPEED.advance,[spot]),false);
+  assert.ok(Math.hypot(row.x,row.z)>=MARKET_QUEUE_GAP);
+  assert.equal(row.moving,false);
+  assert.equal(marketQueueSafeTravel({x:0,z:0},{x:0,z:3},3,[{x:.10,z:1}])<.27,true);
+  assert.equal(marketQueueSafeTravel({x:0,z:0},{x:0,z:-2},1,[{x:0,z:.41}]),1);
+});
+test('brisk cadence and newly stocked drinks mirror to guests without moving waiting shoppers',()=>{
+  const s=newMarketQueue();const row={id:1,model:'barista',state:'to-line',x:0,z:1.15,yaw:0,
+    shopping:{picks:[{shelfId:'drink-shelf-0',slot:2,kind:'drink-soda'}],mode:'carrying',taken:1,settled:false}};
+  s.rows.push(row);
+  marketQueueAdvanceRow(row,{x:0,z:0},.05,MARKET_QUEUE_SPEED.arrive);
+  assert.ok(row.pace>1&&row.pace<=1.28);
+  assert.ok(MARKET_QUEUE_READY_DELAY<=250);
+  const packet=marketQueuePacket(s),guest=readMarketQueuePacket(packet,0).rows[0];
+  assert.equal(row.pace,guest.pace);
+  assert.equal(guest.shopping.picks[0].kind,'drink-soda');
+  assert.equal(guest.moving,true);
+  packet.rows[0].pace=50;
+  assert.equal(readMarketQueuePacket(packet,0).rows[0].pace,1.28);
 });

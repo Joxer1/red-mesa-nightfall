@@ -38,8 +38,11 @@ def bake(pack,clip):
   out.append(np.rint(np.array([*wd,*q])*10000).astype(int).tolist())
  return {"duration":round(float(duration),6),"samples":out}
 
+shop='--shop' in sys.argv[2:]
+name='SHOP_PICK' if shop else 'CAMP_LIBRARY'
+clips=[
+ ('crouchIn','Crouch_Enter'),('crouchOut','Crouch_Exit'),('table','PickUp_Table'),
+] if shop else [('walk','Walk_Loop'),('run','Jog_Fwd_Loop'),('sneak','Crouch_Fwd_Loop'),('pickup','PickUp_Kneeling')]
 print('// Existing CC0 Quaternius motions; see ./CREDITS.txt. Only format/rig basis have been converted.')
-print('export const CAMP_LIBRARY_BONES='+json.dumps([x[0] for x in keys],separators=(',',':'))+';')
-print('export const CAMP_LIBRARY='+json.dumps({key:bake(1,clip) for key,clip in [
- ('walk','Walk_Loop'),('run','Jog_Fwd_Loop'),('sneak','Crouch_Fwd_Loop'),('pickup','PickUp_Kneeling'),
-]},separators=(',',':'))+';')
+print('export const '+name+'_BONES='+json.dumps([x[0] for x in keys],separators=(',',':'))+';')
+print('export const '+name+'='+json.dumps({key:bake(1,clip) for key,clip in clips},separators=(',',':'))+';')

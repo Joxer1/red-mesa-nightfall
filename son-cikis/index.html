@@ -17,6 +17,7 @@
 })();
 </script>
 <link rel="stylesheet" href="./assets/station-scenery/room-chat.css?v=1">
+<link rel="stylesheet" href="./assets/station-scenery/pos-captions.css?v=1">
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08090b;color:#e8dfce;font-family:Consolas,monospace}canvas{display:block}#overlay{position:fixed;z-index:1;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 35%,#050607b8 100%)}#title{position:fixed;z-index:2;top:20px;left:24px;letter-spacing:4px;font-size:18px;color:#c6a16d;text-shadow:0 2px 8px #000}#prompt,#red-car-instruments{position:fixed;z-index:2;pointer-events:none;left:50%;transform:translateX(-50%);width:max-content;max-width:min(360px,70vw);color:#fff1db;text-align:center;text-shadow:0 1px 3px #000,0 1px 5px #000;font:600 12px/1.3 system-ui,sans-serif}#prompt{bottom:max(34px,calc(env(safe-area-inset-bottom) + 20px));overflow-wrap:anywhere}#red-car-instruments{bottom:max(12px,calc(env(safe-area-inset-bottom) + 8px));font-variant-numeric:tabular-nums;white-space:nowrap}#prompt[hidden],#red-car-instruments[hidden]{display:none}#cross,#title{pointer-events:none}#cross{position:fixed;z-index:2;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#e8dfceaa;box-shadow:0 0 4px #000;transform:translate(-50%,-50%)}#start{position:fixed;inset:0;background:linear-gradient(#07090bd9,#07090bf2),radial-gradient(ellipse at 50% 60%,#49331e,#08090b 65%);display:grid;place-items:center;pointer-events:auto;z-index:5}#panel{width:min(560px,90vw);border:1px solid #80613d;background:#0b0d0eeF;padding:34px;box-shadow:0 20px 80px #000;text-align:center}h1{font-size:clamp(30px,7vw,54px);letter-spacing:7px;color:#c18b55;margin:0 0 8px}#sub{letter-spacing:4px;color:#9b8a72;font-size:12px;margin-bottom:26px}p{color:#c6bba9;line-height:1.6;font-size:13px}button{pointer-events:auto;border:1px solid #a57a4c;background:#8b4d2d;color:#fff1df;padding:13px 26px;font:inherit;letter-spacing:2px;cursor:pointer;margin-top:15px}button:hover{background:#a65c35}#note{font-size:11px;color:#817766;margin-top:18px}
 
@@ -631,6 +632,7 @@ import {fuelDriverRoster} from './fuel-customer-car.mjs?v=npc-speech1';
 import {applyProductPackaging,productPackaging} from './product-packaging.mjs?v=1';
 import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MOUNT,sampleCheckoutScan,updateBarcodeScanner,disposeBarcodeRig} from './checkout-scanner.js?v=reader3';
 import {CHECKOUT_CONTACT,CHECKOUT_SPEECH_RANGE,checkoutApproachCandidates,checkoutStanceValid,checkoutHandReachable,checkoutPlacePose,checkoutVoiceCanHear} from './checkout-contact.mjs?v=1';
+import {SHOP_PICK_BONES,SHOP_PICK_CONTACT,SHOP_PICK_DURATION,shelfPickupApproachRadii,createShelfPickupRig,poseShelfPickup} from './shop-shelf-pickup.mjs?v=1';
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,SUPPLIER_SHIPPING,supplierMayOrderStock,supplierStockReserve,supplierOrderStatus,supplierQuantity,DRINK_PRODUCTS,specialtyProduct,specialtyLabelKind,specialtyCart,storeProductDetails,baseProductKind,isStoreProduct,premiumProduct,premiumLabelKind} from './store-economy.mjs?v=typed1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
@@ -659,7 +661,7 @@ import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './po
 import {ARREST_BONES,ARREST_MOTIONS} from './assets/police-open/staged-arrest-data.mjs';
 import {createFirstPersonHand,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashlight,advanceFlashlight} from './first-person-hand.mjs?v=reader-grasp1';
 import {READY_HANDS_URL,installReadyHandRig,createReadyHand,createCartoonLimbMaterial,createCartoonSleeveGeometry,setReadyHandPressure} from './ready-hand-rig.mjs?v=cartoon2';
-import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,checkoutScreenDistance,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=point2';
+import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,checkoutScreenDistance,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=pos-caption1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH} from './shop-shelves.mjs?v=setup1';
 import {MAX_MARKET_SHELVES,MAX_PALLET_BOXES,normalizeMarketFixtureLayout,marketFixtureAction,marketFixturePose,marketFixtureAim,marketFixtureBounds,marketPlacementValid,palletBoxPose,palletBoxCanTake,freePalletBoxSlots} from './market-fixture-placement.mjs?v=typed1';
@@ -694,7 +696,7 @@ import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/statio
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
 import {createNpcSpeechFace} from './npc-speech-face.mjs?v=1';
 import {currentNpcSpeechFace,playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=npc-speech1';
-import {newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,MARKET_QUEUE_CAST,marketQueueVoice,marketQueueStaging,marketCountsForLane,marketWaitAngry,marketNextQuiet,marketCanQueue} from './market-queue.mjs?v=shelf2';
+import {newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,MARKET_QUEUE_CAST,marketQueueVoice,marketQueueStaging,marketCountsForLane,marketWaitAngry,marketNextQuiet,marketCanQueue,marketQueueAdvanceRow,marketQueueSafeTravel,marketQueueWalkPace,MARKET_QUEUE_SPEED,MARKET_QUEUE_READY_DELAY} from './market-queue.mjs?v=queue-pace1';
 import {createGameMusic} from './cozy-music.mjs?v=1';
 const gameMusic=createGameMusic({getAudio:()=>punchAudioContext,
   storage:(()=>{try{return window.localStorage;}catch{return null;}})()});
@@ -2046,8 +2048,10 @@ function rotateLocalPoint(position,rotation,local) {
     position.z-local.x*s+local.z*c
   );
 }
+const shopperModelSources=new WeakMap();
 function cloneCharacter(gltf) {
   const instance=SkeletonUtils.clone(gltf.scene);
+  shopperModelSources.set(instance,gltf.scene);
   // Character GLBs include their original shoes, but some assets place the
   // sole vertices slightly below the shared world floor. Lift the model root
   // just enough to put the lowest point on the floor; keep the offset so
@@ -6575,7 +6579,7 @@ function placeProductOnShelfSlot(shelf,product,kind,slot){
   const margin=Math.min(0.10,width*0.10);
   const usableWidth=width-margin*2;
   const targetX=surface.minX+margin+usableWidth*(column+0.5)/3;
-  const targetZ=(surface.minZ+surface.maxZ)*0.5;
+  const targetZ=surface.maxZ-Math.min(.165,(surface.maxZ-surface.minZ)*.42);
   product.parent?.remove(product);
   product.userData.displayYaw=(slot%3-1)*0.10;
   product.userData.sharedShelfSlot=slot;
@@ -7407,7 +7411,9 @@ function drinkShelfTarget(shelf,slot){
       const node=shelf.instance.getObjectByName('socket_place_'+i);
       return ['place_'+i,node?shelf.instance.worldToLocal(node.getWorldPosition(new THREE.Vector3())).toArray():null];
     }));
-    shelf.drinkTargets=drinkShelfSupports(sockets);
+    // Use the outer half of each real ledge, still behind the retaining
+    // lip (the second ledge ends around .215 m, the third at .115 m).
+    shelf.drinkTargets=drinkShelfSupports(sockets).map((p,i)=>p&&({...p,z:i<3?.106:.035}));
   }
   return shelf.drinkTargets[slot];
 }
@@ -7423,7 +7429,7 @@ function getShelfProductWorldTarget(shelf,slot){
   const margin=Math.min(0.10,width*0.10);
   const usableWidth=width-margin*2;
   const targetX=surface.minX+margin+usableWidth*(column+0.5)/3;
-  const targetZ=(surface.minZ+surface.maxZ)*0.5;
+  const targetZ=surface.maxZ-Math.min(.165,(surface.maxZ-surface.minZ)*.42);
   return shelf.instance.localToWorld(new THREE.Vector3(targetX,surface.y+0.13,targetZ));
 }
 function restockShelf(shelf){
@@ -8067,7 +8073,7 @@ function enterPhysicalPosZoom(lockGranted=false){
   const outward=new THREE.Vector3(0,0,1).applyQuaternion(screenQuaternion).normalize();
   const fov=49;
   const {width,height}=screen.geometry.parameters;
-  const distance=checkoutScreenDistance(width,height,camera.aspect,fov);
+  const distance=checkoutScreenDistance(width,height,camera.aspect,fov,innerHeight);
   const zoomCameraPosition=screenCenter.clone().addScaledVector(outward,distance);
   zoomCameraPosition.y+=0.018;
   const direction=screenCenter.clone().sub(zoomCameraPosition).normalize();
@@ -8088,6 +8094,7 @@ function enterPhysicalPosZoom(lockGranted=false){
   };
   controls.unlock();
   posZoomActive=true;
+  document.documentElement.classList.add('pos-caption-dock');
   if(MOBILE_GPU_MODE)updateMobileMonitorUI();
   markPlayerNetworkAction('use-pos',0.42);
   playerBody.position.x=zoomCameraPosition.x;
@@ -8105,6 +8112,7 @@ function exitPhysicalPosZoom(relock=true){
   if(!posZoomActive || !posZoomReturnState)return;
   const saved=posZoomReturnState;
   posZoomActive=false;
+  document.documentElement.classList.remove('pos-caption-dock');
   if(MOBILE_GPU_MODE)updateMobileMonitorUI();
   markPlayerNetworkAction('leave-pos',0.34);
   posZoomReturnState=null;posZoomView=null;
@@ -10079,7 +10087,7 @@ function releaseThiefCarrier(id,position){
 }
 // Ordinary shelf units belong to exactly one player-visible location until paid for.
 let customerShopOpened=false;
-const SHOP_PICK_MS=670,SHOP_PLACE_MS=650;
+const SHOP_PICK_MS=SHOP_PICK_DURATION,SHOP_PLACE_MS=650;
 function customerShelfReserved(predicate){
   const uses=shop=>Boolean(shop&&!shop.settled&&shop.picks?.some(predicate));
   return uses(shiftState.customer?.shopping)||marketWaitState.rows.some(row=>uses(row.shopping));
@@ -10132,25 +10140,37 @@ function shoppingShelfPoint(pick,ownCollider,near=false){
   const shelf=shelfInteractionPoints.find(s=>s.id===pick.shelfId);
   const product=shelf?.generatedProducts?.find(p=>p.userData?.sharedShelfSlot===pick.slot&&p.userData?.sharedShelfKind===pick.kind);
   if(!product)return null;
+  product.updateWorldMatrix(true,false);
   const bounds=new THREE.Box3().setFromObject(product);
   const target=bounds.isEmpty()?getShelfProductWorldTarget(shelf,pick.slot):bounds.getCenter(new THREE.Vector3());
   if(!target)return null;
   const main=thiefWorld(.78,1.72);
   let best=null,bestCost=Infinity;
-  for(const r of near?[.49,.56,.63,.72,.82]:[.73,.87,1.01,1.17])for(let i=0;i<16;i++){
-    const a=i*Math.PI/8,x=target.x+Math.cos(a)*r,z=target.z+Math.sin(a)*r;
+  const front=new THREE.Vector3(0,0,1).applyQuaternion(shelf.instance.getWorldQuaternion(new THREE.Quaternion()));
+  for(const r of shelfPickupApproachRadii(near))for(let i=0;i<16;i++){
+    const a=i*Math.PI/8,dx=Math.cos(a),dz=Math.sin(a);
+    if(front&&front.x*dx+front.z*dz<.67)continue;
+    const x=target.x+dx*r,z=target.z+dz*r;
     const candidate=new THREE.Vector3(x,.15,z);
-    if(collisionBoxes.some(box=>box!==ownCollider&&Math.abs(x-box.x)<box.halfX+PLAYER_RADIUS&&Math.abs(z-box.z)<box.halfZ+PLAYER_RADIUS))continue;
+    if(collisionBoxes.some(box=>box!==ownCollider&&Math.abs(x-box.x)<box.halfX+.195&&Math.abs(z-box.z)<box.halfZ+.195))continue;
     const lane=thiefLaneFor(candidate);
     if(punchLineBlocked(x,z,lane.x,lane.z,collisionBoxes,ownCollider))continue;
     const cost=r*2+candidate.distanceTo(main)*.18;
     if(cost<bestCost){best={candidate,lane,target};bestCost=cost;}
   }
   if(!best){
-    if(near)return null;
-    const candidate=thiefShelfApproach(shelf);
-    if(Math.hypot(candidate.x-target.x,candidate.z-target.z)>1.53)return null;
-    best={candidate,lane:thiefLaneFor(candidate),target};
+    return null;
+  }
+  if(best&&!bounds.isEmpty()){
+    // Grasp the real upper/front face of a carton, or the middle of a
+    // bottle. The hand needn't reach an imaginary point inside the package.
+    const size=bounds.getSize(new THREE.Vector3());
+    const toward=best.candidate.clone().sub(target).setY(0).normalize();
+    const depth=Math.min(Math.abs(toward.x)>.001?size.x*.5/Math.abs(toward.x):Infinity,
+      Math.abs(toward.z)>.001?size.z*.5/Math.abs(toward.z):Infinity);
+    const bottle=baseProductKind(pick.kind)==='product-bottle';
+    best.target=target.clone().addScaledVector(toward,Math.min(.105,depth*.77));
+    best.target.y=bounds.min.y+size.y*(bottle?.57:.90);
   }
   return best;
 }
@@ -10300,7 +10320,7 @@ function tickCustomerHands(customer,now){
   const shop=customer.shopping;
   if(!shop||!['taking','placing'].includes(shop.mode))return false;
   const taking=shop.mode==='taking',t=customerPlaceMoment(shop,now);
-  if(t>=CHECKOUT_CONTACT&&!shop.transferred){
+  if(t>=(taking?SHOP_PICK_CONTACT:CHECKOUT_CONTACT)&&!shop.transferred){
     if(taking){
       const pick=shop.picks[shop.taken];
       const shelf=shelfInteractionPoints.find(s=>s.id===pick.shelfId);
@@ -10370,37 +10390,22 @@ function customerCarryProp(kind){
   return anchor;
 }
 const customerReachLegNames=['leftupleg','leftleg','leftfoot','rightupleg','rightleg','rightfoot'];
-function crouchCustomerToPackage(customer,bones,target,weight){
-  const {hips,rightarm:upper,rightforearm:fore,righthand:hand}=bones;
-  if(!hips?.parent||!upper||!fore||!hand)return;
-  const legs=[];
-  for(const side of ['left','right']){
-    const thigh=bones[side+'upleg'],shin=bones[side+'leg'],foot=bones[side+'foot'];
-    if(thigh&&shin&&foot?.parent)legs.push({thigh,shin,foot,plant:foot.getWorldPosition(new THREE.Vector3()),
-      rotation:foot.getWorldQuaternion(new THREE.Quaternion())});
+const shopperPickupRigs=new WeakMap();
+function shopperPickupReach(body,bones,target,t,shelf){
+  let rig=shopperPickupRigs.get(body);
+  if(rig===undefined){
+    const source=shopperModelSources.get(body);
+    rig=createShelfPickupRig(THREE,body,bones,source,contactBones(source));
+    shopperPickupRigs.set(body,rig);
   }
-  const forward=new THREE.Vector3().subVectors(target,hips.getWorldPosition(new THREE.Vector3())).setY(0).normalize();
-  bones.spine1?.rotateX(.30*weight);
-  const shoulder=upper.getWorldPosition(new THREE.Vector3()),elbow=fore.getWorldPosition(new THREE.Vector3());
-  const out=target.clone().sub(shoulder),distance=out.length();
-  const reach=shoulder.distanceTo(elbow)+elbow.distanceTo(hand.getWorldPosition(new THREE.Vector3()))-.022;
-  if(distance<=reach||distance<1e-5)return;
-  out.multiplyScalar(Math.min(.67,distance-reach)*weight/distance);
-  out.y=THREE.MathUtils.clamp(out.y,-.62,.13);
-  const planted=hips.getWorldPosition(new THREE.Vector3()).add(out);
-  hips.position.copy(hips.parent.worldToLocal(planted));
-  for(const {thigh,shin,foot,plant,rotation} of legs){
-    const start=thigh.getWorldPosition(new THREE.Vector3()),knee=shin.getWorldPosition(new THREE.Vector3());
-    const ray=plant.clone().sub(start),len=ray.length();
-    const triangle=contactTriangle(start.distanceTo(knee),knee.distanceTo(foot.getWorldPosition(new THREE.Vector3())),len);
-    if(!triangle||len<1e-5)continue;
-    ray.divideScalar(len);
-    const pole=forward.clone().addScaledVector(ray,-forward.dot(ray)).normalize();
-    if(pole.lengthSq()<1e-6)continue;
-    swingJointToWorld(thigh,shin,start.clone().addScaledVector(ray,triangle.along).addScaledVector(pole,triangle.bend),1);
-    swingJointToWorld(shin,foot,start.clone().addScaledVector(ray,triangle.distance),1);
-    foot.quaternion.copy(foot.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(rotation));
+  const rack=shelf?.instance;
+  let front=null;
+  if(rack){
+    const normal=new THREE.Vector3(0,0,1).applyQuaternion(rack.getWorldQuaternion(new THREE.Quaternion()));
+    front={normal,point:rack.localToWorld(new THREE.Vector3(0,0,.43)),
+      recessed:shelf.type==='drink',floor:rack.getWorldPosition(new THREE.Vector3()).y};
   }
+  return rig?poseShelfPickup(THREE,rig,target,t,swingJointToWorld,front):0;
 }
 function plantCheckoutLegs(customer,bones,target,t){
   const body=customer.instance,shop=customer.shopping;
@@ -10485,12 +10490,16 @@ function applyCustomerShoppingVisual(customer,now){
     shop.carryRoot=null;customer.contactPose=null;return;
   }
   const bones=contactBones(customer.instance);
-  takeContactPose(customer,bones,shop.target?customerReachLegNames:[]);
+  takeContactPose(customer,bones,shop.target?(shop.mode==='taking'?SHOP_PICK_BONES:customerReachLegNames):[]);
   const body=customer.instance, t=customerPlaceMoment(shop,now);
   let reach=customerStunned(customer,now)?0:t<.57?easeContact(t/.57):1-easeContact((t-.57)/.43);
   if(shop.target&&reach>0){
     if(shop.mode==='placing')reach=plantCheckoutLegs(customer,bones,shop.target,t);
-    else crouchCustomerToPackage(customer,bones,shop.target,reach);
+    else if(shop.mode==='taking'){
+      const pick=shop.picks[Math.max(0,shop.taken-(shop.transferred?1:0))];
+      const shelf=shelfInteractionPoints.find(s=>s.id===pick?.shelfId);
+      reach=shopperPickupReach(body,bones,shop.target,t,shelf);
+    }
     solveActorHand(customer,bones,'right',shop.target,reach);
   }
   const q=body.getWorldQuaternion(new THREE.Quaternion());
@@ -10644,6 +10653,7 @@ function marketWaitVisual(row,delta,guest){
   }
   const mode=row.moving?'walk':'idle';
   if(visual.mode!==mode){visual.mode=mode;setCharacterAnimation(body,mode);}
+  body.userData.animationController?.current?.setEffectiveTimeScale(mode==='walk'?(row.pace||1):1);
   return body;
 }
 function marketWaitSync(raw){
@@ -10759,7 +10769,7 @@ function marketWaitPlanItem(row,layout){
 }
 function marketWaitCollectItem(row,layout,spot){
   const shop=row.shopping,now=performance.now(),t=customerPlaceMoment(shop,now);
-  if(t>=.57&&!shop.transferred){
+  if(t>=SHOP_PICK_CONTACT&&!shop.transferred){
     const pick=shop.picks[0],shelf=shelfInteractionPoints.find(s=>s.id===pick.shelfId);
     const prop=shelf?.generatedProducts?.some(p=>p.userData?.sharedShelfSlot===pick.slot&&p.userData?.sharedShelfKind===pick.kind);
     if(!prop||!removeThiefShelfItem(shelf,pick.slot)){
@@ -10820,6 +10830,7 @@ function marketWaitTick(delta,guest){
   const laneRows=s.rows.filter(marketCountsForLane);
   for(const row of [...s.rows]){
     const spot=layout.spots[Math.max(0,laneRows.indexOf(row))]??layout.spots.at(-1);
+    const occupied=()=>[...s.rows.filter(person=>person!==row),customer?.instance?.position].filter(Boolean);
     if((businessClosed||!spot)&&marketCountsForLane(row)){
       marketWaitReturnAndLeave(row,layout);
     }
@@ -10836,7 +10847,10 @@ function marketWaitTick(delta,guest){
       marketWaitCollectItem(row,layout,spot);
     }else if(marketQueueStaging(row)||row.state==='leave'){
       const target=row.state==='to-line'&&row.index===row.route.length-1?spot:row.route[row.index];
-      if(target&&marketStep(row,target,delta,row.state==='leave'?1.57:1.15))row.index++;
+      if(row.state!=='to-line')row.pace=1;
+      if(target&&(row.state==='to-line'?
+        marketQueueAdvanceRow(row,target,delta,MARKET_QUEUE_SPEED.arrive,occupied()):
+        marketStep(row,target,delta,row.state==='leave'?1.57:1.15)))row.index++;
       if(row.index>=row.route.length){
         if(row.state==='leave'){
           const visual=marketWaitActors.get(row.id);
@@ -10861,11 +10875,8 @@ function marketWaitTick(delta,guest){
         }
       }
     }else if(row.state==='queue'){
-      const first=laneRows[0];
-      if(spot&&!s.rows.some(x=>x.state==='complain'&&Math.hypot(x.x-spot.x,x.z-spot.z)<.86)&&
-        (!first||first===row||Math.hypot(first.x-spot.x,first.z-spot.z)>.70))
-        marketStep(row,spot,delta,.88);
-      else row.moving=false;
+      if(spot)marketQueueAdvanceRow(row,spot,delta,MARKET_QUEUE_SPEED.advance,occupied());
+      else{row.moving=false;row.pace=1;}
       if(!row.moving){
         const stand=shiftState.customerStand;
         const goal=Math.atan2(stand.x-row.x,stand.z-row.z),d=goal-row.yaw;
@@ -10955,7 +10966,7 @@ function removeShiftCustomer(){
   if(!returnNeighborhoodCustomer(customer))marketWaitDisposeAvatar(customer.instance);
   if(!marketWaitState.rows.some(row=>row.moving)){storeDoor.open=false;storeDoor.target=0;}
   shiftState.customer=null;
-  shiftState.nextCustomerAt=performance.now()+2800;
+  shiftState.nextCustomerAt=performance.now()+(marketWaitState.rows.some(row=>row.state==='queue'&&marketCanQueue(row))?MARKET_QUEUE_READY_DELAY:2800);
   if(shiftState.stock<4)shiftState.stage='restock';
   else shiftState.stage='ready';
   updateShiftHud();
@@ -11107,8 +11118,12 @@ function updateShiftSimulation(delta){
     if(target){
       const dx=target.x-customer.instance.position.x,dz=target.z-customer.instance.position.z;
       const distance=Math.hypot(dx,dz);
-      const finalCounter=customer.state==='arriving'&&customer.shopping?.mode==='to-counter'&&customer.pathIndex===customer.path.length-1;
-      if(distance<(finalCounter?.07:.22)){
+      const toCounter=customer.state==='arriving'&&customer.shopping?.mode==='to-counter';
+      const finalCounter=toCounter&&customer.pathIndex===customer.path.length-1;
+      const people=toCounter?marketWaitState.rows:[];
+      const step=toCounter?marketQueueSafeTravel(customer.instance.position,target,
+        MARKET_QUEUE_SPEED.counter*Math.min(delta,.15),people):Math.min(distance,customer.speed*delta);
+      if(distance<(finalCounter?.025:.22)&&(!toCounter||distance<1e-6||step>=distance-.001)){
         if(finalCounter){
           customer.instance.position.x=target.x;customer.instance.position.z=target.z;
           if(customer.collider){customer.collider.x=target.x;customer.collider.z=target.z;}
@@ -11119,12 +11134,19 @@ function updateShiftSimulation(delta){
             customerFinishApproach(customer,now);
           }else removeShiftCustomer();
         }
-      }else{
-        const step=Math.min(distance,customer.speed*delta);
+      }else if(step>.0001){
+        if(toCounter){
+          customer.counterPace=marketQueueWalkPace(step,delta);
+          setCharacterAnimation(customer.instance,'walk');
+          customer.instance.userData.animationController?.current?.setEffectiveTimeScale(customer.counterPace);
+        }
         customer.instance.position.x+=dx/distance*step;
         customer.instance.position.z+=dz/distance*step;
         customer.instance.rotation.y=Math.atan2(dx,dz);
         if(customer.collider){customer.collider.x=customer.instance.position.x;customer.collider.z=customer.instance.position.z;}
+      }else if(toCounter){
+        customer.counterPace=0;
+        setCharacterAnimation(customer.instance,'idle');
       }
     }
   }
@@ -12032,6 +12054,7 @@ function snapshotSharedWorldState(){
       id:customer.instance?.userData?.sharedCustomerId||'shift-customer',
       characterId:customer.characterId,name:customer.name,
       state:customer.state,pathIndex:customer.pathIndex,stage:shiftState.stage,
+      ...(customer.shopping?.mode==='to-counter'?{counterPace:customer.counterPace??1}:{}),
       panic:customer.panic?{age:Math.max(0,performance.now()-customer.panic.started),returning:customer.panic.returning,moving:customer.panic.moving}:null,
       stunId:customer.stunId||0,stunMs:Math.max(0,(customer.stunUntil||0)-performance.now()),
       citationCallMs:Math.max(0,(customer.citationCallUntil||0)-performance.now()),
@@ -12200,7 +12223,12 @@ function applySharedWorldState(world){
         else if(wasPanicking)current.instance.userData.animationController?.current?.setEffectiveTimeScale(1);
         if(!current.panic){
         if(current.state==='waiting'||current.state==='checkout'||current.state==='complaining'||current.state==='paid-chat'||['taking','placing'].includes(current.shopping?.mode))setCharacterAnimation(current.instance,'idle');
-        else if(current.state==='arriving'||current.state==='leaving')setCharacterAnimation(current.instance,'walk');
+        else if(current.state==='arriving'||current.state==='leaving'){
+          const pace=current.shopping?.mode==='to-counter'?incoming.counterPace:null;
+          setCharacterAnimation(current.instance,pace===0?'idle':'walk');
+          current.instance.userData.animationController?.current?.setEffectiveTimeScale(
+            Number.isFinite(pace)&&pace>0?THREE.MathUtils.clamp(pace,.82,1.28):1);
+        }
         }
       }
     }
@@ -16155,7 +16183,7 @@ function resizeGameViewport(){
   if(posZoomView&&checkoutTerminal3D?.screen){
     const {center,outward,fov,position,quaternion}=posZoomView;
     const size=checkoutTerminal3D.screen.geometry.parameters;
-    position.copy(center).addScaledVector(outward,checkoutScreenDistance(size.width,size.height,camera.aspect,fov));
+    position.copy(center).addScaledVector(outward,checkoutScreenDistance(size.width,size.height,camera.aspect,fov,height));
     position.y+=.018;
     quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(position,center,camera.up));
   }
