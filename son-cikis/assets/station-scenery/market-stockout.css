@@ -1,0 +1,11 @@
+.market-stockout-caption{
+  position:fixed;z-index:6;left:50%;bottom:max(78px,calc(env(safe-area-inset-bottom) + 58px));
+  transform:translateX(-50%);max-width:min(85vw,420px);width:max-content;
+  padding:4px 8px;border-radius:4px;background:#14211de0;color:#fff0ce;
+  text-shadow:0 1px 2px #000;text-align:center;font:600 13px/1.35 system-ui,sans-serif;
+  pointer-events:none;
+}
+.market-stockout-caption[hidden],.monitor-open .market-stockout-caption{display:none}
+@media (max-width:680px),(pointer:coarse){
+  .market-stockout-caption{bottom:max(65px,calc(env(safe-area-inset-bottom) + 52px));font-size:11px}
+}

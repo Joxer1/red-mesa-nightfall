@@ -330,6 +330,7 @@
 }
 @media (prefers-reduced-motion:reduce){#start .menu-button{transition:none}}
 </style>
+<link rel="stylesheet" href="./assets/station-scenery/market-stockout.css?v=1">
 </head><body><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="prompt" role="status" hidden></div><output id="red-car-instruments" aria-label="Araç göstergeleri" aria-live="off" hidden></output><aside id="game-hud-dock" aria-label="Oyun bilgileri">
   <div id="net-hud" class="net-hud-collapsed">
     <button id="net-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="net-hud-content" aria-expanded="false" aria-label="Odayı göster" aria-keyshortcuts="J"><span class="hud-dock-icon" aria-hidden="true">▸</span> ODA</button>
@@ -696,7 +697,7 @@ import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/statio
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
 import {createNpcSpeechFace} from './npc-speech-face.mjs?v=1';
 import {currentNpcSpeechFace,playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=npc-speech1';
-import {newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,MARKET_QUEUE_CAST,marketQueueVoice,marketQueueStaging,marketCountsForLane,marketWaitAngry,marketNextQuiet,marketCanQueue,marketQueueAdvanceRow,marketQueueSafeTravel,marketQueueWalkPace,MARKET_QUEUE_SPEED,MARKET_QUEUE_READY_DELAY} from './market-queue.mjs?v=queue-pace1';
+import {newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,MARKET_QUEUE_CAST,marketQueueVoice,marketQueueStaging,marketCountsForLane,marketWaitAngry,marketNextQuiet,marketCanQueue,marketQueueAdvanceRow,marketQueueSafeTravel,marketQueueWalkPace,MARKET_QUEUE_SPEED,MARKET_QUEUE_READY_DELAY,STOCKOUT_DWELL,marketStockoutKind,marketRetryShelf,marketStockoutPose} from './market-queue.mjs?v=stockout1';
 import {createGameMusic} from './cozy-music.mjs?v=1';
 const gameMusic=createGameMusic({getAudio:()=>punchAudioContext,
   storage:(()=>{try{return window.localStorage;}catch{return null;}})()});
@@ -10098,12 +10099,12 @@ function customerShelfSlotReserved(shelf,slot){
 function customerShelfInUse(shelfId){
   return customerShelfReserved(p=>p.shelfId===shelfId);
 }
-function currentShoppingStock(){
+function currentShoppingStock({includeReserved=false}={}){
   const out=[];
   for(const shelf of shelfInteractionPoints){
     for(const product of shelf.generatedProducts||[]){
       const {sharedShelfSlot:slot,sharedShelfKind:kind}=product.userData||{};
-      if(Number.isInteger(slot)&&activeModels?.has(baseProductKind(kind))&&!thiefReservedSlot(shelf,slot)&&!customerShelfSlotReserved(shelf,slot))
+      if(Number.isInteger(slot)&&activeModels?.has(baseProductKind(kind))&&(includeReserved||!thiefReservedSlot(shelf,slot)&&!customerShelfSlotReserved(shelf,slot)))
         out.push({shelfId:shelf.id,slot,kind});
     }
   }
@@ -10136,7 +10137,7 @@ function planCustomerCart(stock,catalog,kindForLabel,random=Math.random){
   const picks=stock.filter(p=>p.kind===unit.kind).slice(0,Math.min(2,stock.length));
   return {catalog:{items:[picks.length+' × '+label[0]],itemPrices:[label[1]],total:label[1]*picks.length,units:picks.length},picks};
 }
-function shoppingShelfPoint(pick,ownCollider,near=false){
+function shoppingShelfPoint(pick,ownCollider,near=false,approve=null){
   const shelf=shelfInteractionPoints.find(s=>s.id===pick.shelfId);
   const product=shelf?.generatedProducts?.find(p=>p.userData?.sharedShelfSlot===pick.slot&&p.userData?.sharedShelfKind===pick.kind);
   if(!product)return null;
@@ -10145,7 +10146,7 @@ function shoppingShelfPoint(pick,ownCollider,near=false){
   const target=bounds.isEmpty()?getShelfProductWorldTarget(shelf,pick.slot):bounds.getCenter(new THREE.Vector3());
   if(!target)return null;
   const main=thiefWorld(.78,1.72);
-  let best=null,bestCost=Infinity;
+  let best=null;const candidates=[];
   const front=new THREE.Vector3(0,0,1).applyQuaternion(shelf.instance.getWorldQuaternion(new THREE.Quaternion()));
   for(const r of shelfPickupApproachRadii(near))for(let i=0;i<16;i++){
     const a=i*Math.PI/8,dx=Math.cos(a),dz=Math.sin(a);
@@ -10156,11 +10157,18 @@ function shoppingShelfPoint(pick,ownCollider,near=false){
     const lane=thiefLaneFor(candidate);
     if(punchLineBlocked(x,z,lane.x,lane.z,collisionBoxes,ownCollider))continue;
     const cost=r*2+candidate.distanceTo(main)*.18;
-    if(cost<bestCost){best={candidate,lane,target};bestCost=cost;}
+    candidates.push({candidate,lane,target,cost});
   }
-  if(!best){
-    return null;
+  candidates.sort((a,b)=>a.cost-b.cost);
+  const checked=[];
+  for(const choice of candidates){
+    if(checked.some(p=>p.candidate.distanceTo(choice.candidate)<.17))continue;
+    checked.push(choice);
+    const route=approve?approve(choice.candidate,choice.lane):true;
+    if(route){best={...choice,route};break;}
+    if(checked.length>=4)break;
   }
+  if(!best)return null;
   if(best&&!bounds.isEmpty()){
     // Grasp the real upper/front face of a carton, or the middle of a
     // bottle. The hand needn't reach an imaginary point inside the package.
@@ -10226,13 +10234,19 @@ function shoppingAim(customer,target){
 function shoppingRouteToShelf(customer){
   const shop=customer.shopping,index=shop.taken,pick=shop.picks[index];
   if(!pick)return false;
-  const where=shoppingShelfPoint(pick,customer.collider);
+  const actor=customer.instance.position;
+  const closeEnough=candidate=>Math.hypot(actor.x-candidate.x,actor.z-candidate.z)<.21;
+  const approve=candidate=>closeEnough(candidate)?[]:planMarketCustomerWalk(customer,candidate);
+  let where=shoppingShelfPoint(pick,customer.collider,false,approve);
+  if(!where){
+    for(const substitute of currentShoppingStock().filter(item=>item.kind===pick.kind).slice(0,3)){
+      where=shoppingShelfPoint(substitute,customer.collider,false,approve);
+      if(where){shop.picks[index]=substitute;break;}
+    }
+  }
   if(!where)return false;
   shop.target=where.target;
-  const actor=customer.instance.position;
-  const direct=new THREE.Vector3(actor.x,.15,actor.z).distanceTo(where.candidate)<.21;
-  const route=direct?[]:planMarketCustomerWalk(customer,where.candidate);
-  if(!route)return false;
+  const direct=closeEnough(where.candidate),route=where.route;
   shop.lastLane=where.lane;
   if(direct){
     shop.mode='taking';shop.actAt=performance.now();shoppingAim(customer,shop.target);
@@ -10297,11 +10311,20 @@ function abortCustomerShopping(customer){
   customer.state='leaving';customer.path=customer.exitPath;customer.pathIndex=0;
   setCharacterAnimation(customer.instance,'walk');
 }
+function routeCustomerOrRetry(customer,mode,now){
+  const shop=customer.shopping;
+  const move=mode==='shelf'?shoppingRouteToShelf:shoppingPlanCounterWalk;
+  if(move(customer)){shop.retryRoute=null;return true;}
+  const retry=shop.retryRoute?.mode===mode?shop.retryRoute:{mode,tries:0,at:now};
+  if(++retry.tries>=5){abortCustomerShopping(customer);return false;}
+  retry.at=now+720;shop.retryRoute=retry;shop.mode=mode+'-retry';shop.target=null;
+  customer.path=[];customer.pathIndex=0;setCharacterAnimation(customer.instance,'idle');return false;
+}
 function customerFinishApproach(customer,now){
   const shop=customer.shopping;
   if(!shop){customer.state='waiting';return;}
   if(shop.mode==='entry'){
-    if(!shoppingRouteToShelf(customer))abortCustomerShopping(customer);
+    routeCustomerOrRetry(customer,'shelf',now);
   }else if(shop.mode==='to-shelf'){
     shop.mode='taking';shop.actAt=now;shoppingAim(customer,shop.target);
     setCharacterAnimation(customer.instance,'idle');
@@ -10318,7 +10341,12 @@ function customerPlaceMoment(shop,now){
 }
 function tickCustomerHands(customer,now){
   const shop=customer.shopping;
-  if(!shop||!['taking','placing'].includes(shop.mode))return false;
+  if(!shop)return false;
+  if(shop.retryRoute&&['shelf-retry','counter-retry'].includes(shop.mode)){
+    if(now>=shop.retryRoute.at)routeCustomerOrRetry(customer,shop.retryRoute.mode,now);
+    return true;
+  }
+  if(!['taking','placing'].includes(shop.mode))return false;
   const taking=shop.mode==='taking',t=customerPlaceMoment(shop,now);
   if(t>=(taking?SHOP_PICK_CONTACT:CHECKOUT_CONTACT)&&!shop.transferred){
     if(taking){
@@ -10336,13 +10364,13 @@ function tickCustomerHands(customer,now){
   if(t>=1){
     shop.transferred=false;
     if(taking&&shop.taken<shop.picks.length){
-      if(!shoppingRouteToShelf(customer))abortCustomerShopping(customer);
+      routeCustomerOrRetry(customer,'shelf',now);
     }else if(taking){
-      if(!shoppingPlanCounterWalk(customer))abortCustomerShopping(customer);
+      routeCustomerOrRetry(customer,'counter',now);
     }else if(shop.placed<shop.picks.length){
       if(!shoppingAimCounter(customer,false)){abortCustomerShopping(customer);return true;}
       if(!checkoutHandReachable(customer.instance.position,shop.target,.94)){
-        if(!shoppingPlanCounterWalk(customer))abortCustomerShopping(customer);
+        routeCustomerOrRetry(customer,'counter',now);
       }else shop.actAt=now;
     }else{
       shop.mode='done';shop.target=null;
@@ -10678,8 +10706,13 @@ function marketWaitTimeline(listener){
   return {id:'market-wait-'+cue.id,elapsed:s.clock-cue.at,x:p.x,z:p.z,range:11,listener,
     lines:[{key:cue.key,voice:cue.voice,name:'Müşteri',at:.34,anchor:()=>storeCashierVoiceAnchor(instance),speaker:()=>instance,mood:'angry'}]};
 }
+const marketStockoutCaption=document.createElement('output');
+marketStockoutCaption.className='market-stockout-caption';marketStockoutCaption.hidden=true;
+marketStockoutCaption.setAttribute('aria-live','polite');document.body.append(marketStockoutCaption);
 function marketWaitRender(){
   const s=marketWaitState,now=s.clock;
+  let closest=null;
+  let distance=6.4;
   function react(npc,cue){
     if(!npc?.instance?.visible||!cue)return;
     const body=npc.instance,pose=marketComplaintPose(now-cue.at,cue.duration);
@@ -10703,6 +10736,19 @@ function marketWaitRender(){
     const view=marketWaitActors.get(row.id);
     if(view?.instance?.visible&&view.shopping)applyCustomerShoppingVisual(view,performance.now());
     if(row.state==='complain')react(view,row.cue);
+    if(row.state==='stockout'&&row.shortage&&view?.instance?.visible){
+      const body=view.instance,bones=contactBones(body),pose=marketStockoutPose(now-row.shortage.at);
+      takeContactPose(view,bones);
+      bones.head?.rotateX(.34*pose.headDrop);bones.head?.rotateY(pose.look);
+      bones.spine1?.rotateX(.15*pose.headDrop);
+      if(pose.shrug>.01)for(const [sign,key] of [[-1,'left'],[1,'right']]){
+        const joint=bones[key+'arm'];if(!joint)continue;
+        const palm=joint.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(sign*.27,-.32,.22).applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion())));
+        solveActorHand(view,bones,key,palm,pose.shrug*.75);
+      }
+      const r=Math.hypot(body.position.x-playerBody.position.x,body.position.z-playerBody.position.z);
+      if(r<distance&&pose.notice>.40){closest=row;distance=r;}
+    }
     if(view?.instance?.visible&&row.state==='queue'&&!row.moving&&marketWaitAngry(row)&&!view.shopping){
       const waited=now-row.since,turn=Math.sin(waited*1.24+row.id*.91);
       const weight=Math.min(.65,Math.max(0,(waited-6)/38));
@@ -10715,6 +10761,13 @@ function marketWaitRender(){
     }
   }
   if(shiftState.customer?.state==='complaining')react(shiftState.customer,s.frontCue);
+  const shown=Boolean(closest&&gameActive&&!posZoomActive&&!staffMonitorZoomActive&&!roomChat.isOpen()&&!npcTalkPanel.isOpen());
+  marketStockoutCaption.hidden=!shown;
+  if(shown){
+    const product=storeProductDetails(closest.shortage.kind)?.label||'aradığım ürün';
+    const line=['Ah, '+product+' kalmamış.','Aradığım ürün yokmuş: '+product+'.','Bugün de '+product+' bulamadım.'][closest.id%3];
+    if(marketStockoutCaption.textContent!==line)marketStockoutCaption.textContent=line;
+  }
 }
 function marketWaitStartFrontComplaint(customer,quiet=false){
   const s=marketWaitState,now=performance.now();
@@ -10754,18 +10807,42 @@ function marketWaitPlanItem(row,layout){
   const stock=currentShoppingStock();
   if(!stock.length)return false;
   const start=Math.floor(Math.random()*stock.length);
+  const customer={instance:{position:new THREE.Vector3(row.x,.15,row.z)},collider:shiftState.customer?.collider};
   for(let i=0;i<stock.length;i++){
-    const pick=stock[(start+i)%stock.length],where=shoppingShelfPoint(pick,shiftState.customer?.collider,true);
-    if(!where||!layout.clear(layout.aisle,where.lane)||!layout.clear(where.lane,where.candidate))continue;
+    const pick=stock[(start+i)%stock.length],where=shoppingShelfPoint(pick,shiftState.customer?.collider,true,
+      (candidate,lane)=>layout.clear(row,lane)&&layout.clear(lane,candidate)?[lane,candidate]:
+        planMarketCustomerWalk(customer,candidate));
+    if(!where)continue;
     const details=storeProductDetails(pick.kind);
     if(!details)continue;
     const {label,retail:price}=details;
     row.catalog={items:['1 × '+label],itemPrices:[price],total:price,units:1};
     row.shopping={picks:[pick],mode:'to-shelf',taken:0,placed:0,target:where.target,lastLane:where.lane};
-    marketWaitGoNext(row,'to-shelf',[where.lane,where.candidate]);
+    marketWaitGoNext(row,'to-shelf',where.route);
     return true;
   }
   return false;
+}
+function marketWaitStockout(row,kind){
+  row.shortage={kind,at:marketWaitState.clock};
+  row.state='stockout';row.moving=false;row.pace=1;
+  const shelf=shelfInteractionPoints.find(s=>s.type===productShelfType(kind))||shelfInteractionPoints[0];
+  if(shelf)row.yaw=Math.atan2(shelf.x-row.x,shelf.z-row.z);
+}
+function marketWaitFindOrLeave(row,layout){
+  const all=currentShoppingStock({includeReserved:true}).map(unit=>unit.kind);
+  const wanted=row.onlyMissing||marketStockoutKind(all,row.id);
+  if(wanted&&!all.includes(wanted)){marketWaitStockout(row,wanted);return;}
+  if(marketWaitPlanItem(row,layout))return;
+  row.retries=(row.retries||0)+1;
+  if(marketRetryShelf(currentShoppingStock().map(item=>item.kind),all,row.retries)){
+    row.state='browse-retry';row.moving=false;row.pace=1;row.retryAt=marketWaitState.clock+.82;return;
+  }
+  if(!all.length){
+    marketWaitStockout(row,marketStockoutKind(all,row.id,{empty:true}));
+    return;
+  }
+  marketWaitReturnAndLeave(row,layout);
 }
 function marketWaitCollectItem(row,layout,spot){
   const shop=row.shopping,now=performance.now(),t=customerPlaceMoment(shop,now);
@@ -10773,7 +10850,7 @@ function marketWaitCollectItem(row,layout,spot){
     const pick=shop.picks[0],shelf=shelfInteractionPoints.find(s=>s.id===pick.shelfId);
     const prop=shelf?.generatedProducts?.some(p=>p.userData?.sharedShelfSlot===pick.slot&&p.userData?.sharedShelfKind===pick.kind);
     if(!prop||!removeThiefShelfItem(shelf,pick.slot)){
-      marketWaitReturnAndLeave(row,layout);return;
+      row.shopping=null;marketWaitFindOrLeave(row,layout);return;
     }
     shop.taken=1;shop.transferred=true;shiftState.stock=Math.max(0,shiftState.stock-1);
     syncShelfCompletion();
@@ -10799,15 +10876,17 @@ function marketWaitTick(delta,guest){
   const progress=waiting?customer.state+':'+(shiftState.order?.scanned||0):'';
   if(marketFrontDue(s,customer?.order?.id,waiting,day,progress,customer?.quietQueue===true))marketWaitStartFrontComplaint(customer,customer?.quietQueue===true);
   const active=Boolean(customer&&['arriving','waiting','checkout','paid-chat'].includes(customer.state));
-  const admit=marketCanAdmit(s,{enabled:customerShopOpened&&!businessClosed&&shiftState.stock>0,
-    active,day,max:MOBILE_GPU_MODE?1:2});
+  const shopOpen=customerShopOpened&&!businessClosed;
+  const admit=marketCanAdmit(s,{enabled:shopOpen&&shiftState.stock>0,active,day,max:MOBILE_GPU_MODE?1:2});
+  const emptyVisit=shopOpen&&shiftState.stock<1&&!active&&!s.rows.length&&s.clock>=(s.nextEmptyAt??25);
+  if(emptyVisit)s.nextEmptyAt=s.clock+38;
   // Collision layout is needed only by a physical movement, not an idle frame.
-  if(!admit&&!s.rows.length)return;
+  if(!admit&&!emptyVisit&&!s.rows.length)return;
   const layout=marketWaitGeometry();
   if(!layout)return;
-  if(admit){
-    marketScheduleAdmission(s,day);
-    if(layout.spots.length>s.rows.length){
+  if(admit||emptyVisit){
+    if(admit)marketScheduleAdmission(s,day);
+    if(emptyVisit||layout.spots.length>s.rows.length){
       const available=marketWaitCast.filter(x=>(!online.peer||marketWaitAlwaysLoaded.has(x))&&x!==customer?.characterId&&!s.rows.some(row=>row.model===x)&&activeCharacters?.has(x));
       const visitor=neighborhoodShoppers?.peek();
       const body=visitor&&neighborhoodActors.get(visitor.id);
@@ -10816,7 +10895,7 @@ function marketWaitTick(delta,guest){
       if(model){
         const id=++s.serial,{outer,entry,aisle}=layout;
         const row={id,model,state:'enter',since:s.clock,x:outer.x,z:outer.z,yaw:Math.atan2(entry.x-outer.x,entry.z-outer.z),
-          route:[entry,aisle],index:0,moving:true};
+          route:[entry,aisle],index:0,moving:true,onlyMissing:emptyVisit?marketStockoutKind([],id,{empty:true}):null};
         if(attach&&neighborhoodShoppers.take(visitor.id)){
           row.x=body.position.x;row.z=body.position.z;row.neighborhoodId=visitor.id;
           const controller=body.userData.animationController;
@@ -10831,7 +10910,7 @@ function marketWaitTick(delta,guest){
   for(const row of [...s.rows]){
     const spot=layout.spots[Math.max(0,laneRows.indexOf(row))]??layout.spots.at(-1);
     const occupied=()=>[...s.rows.filter(person=>person!==row),customer?.instance?.position].filter(Boolean);
-    if((businessClosed||!spot)&&marketCountsForLane(row)){
+    if((businessClosed||!spot&&!row.onlyMissing)&&marketCountsForLane(row)){
       marketWaitReturnAndLeave(row,layout);
     }
     if(row.state==='queue'&&customer&&marketQueueDue(s,row,day)){
@@ -10843,7 +10922,11 @@ function marketWaitTick(delta,guest){
     if(row.state==='complain'&&s.clock>=row.cue.at+row.cue.duration){
       marketWaitReturnAndLeave(row,layout);
     }
-    if(row.state==='taking'){
+    if(row.state==='stockout'){
+      if(businessClosed||s.clock-row.shortage.at>=STOCKOUT_DWELL)marketWaitReturnAndLeave(row,layout);
+    }else if(row.state==='browse-retry'){
+      if(s.clock>=row.retryAt)marketWaitFindOrLeave(row,layout);
+    }else if(row.state==='taking'){
       marketWaitCollectItem(row,layout,spot);
     }else if(marketQueueStaging(row)||row.state==='leave'){
       const target=row.state==='to-line'&&row.index===row.route.length-1?spot:row.route[row.index];
@@ -10862,7 +10945,7 @@ function marketWaitTick(delta,guest){
           continue;
         }
         if(row.state==='enter'){
-          if(!marketWaitPlanItem(row,layout))marketWaitReturnAndLeave(row,layout);
+          marketWaitFindOrLeave(row,layout);
         }else if(row.state==='to-shelf'){
           const shop=row.shopping;
           shop.mode='taking';shop.actAt=performance.now();row.state='taking';row.moving=false;
@@ -10945,7 +11028,7 @@ function addCustomerCharacter(sharedCustomer=null,queued=null,neighbor=null){
     collider:person.userData.collider||null,queueYaw:Math.PI/2,
     stunId:0,stunUntil:0,stunBegan:0,stunVisualHeight:window.__polyManifest?.characters?.[characterId]?.size_m?.y
   };
-  if(queued&&!shoppingPlanCounterWalk(shiftState.customer))abortCustomerShopping(shiftState.customer);
+  if(queued)routeCustomerOrRetry(shiftState.customer,'counter',performance.now());
   if(sharedCustomer?.position){
     person.position.set(sharedCustomer.position.x,sharedCustomer.position.y,sharedCustomer.position.z);
     person.rotation.y=Number(sharedCustomer.yaw)||person.rotation.y;

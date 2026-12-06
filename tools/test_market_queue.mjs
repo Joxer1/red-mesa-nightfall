@@ -138,3 +138,22 @@ test('brisk cadence and newly stocked drinks mirror to guests without moving wai
   packet.rows[0].pace=50;
   assert.equal(readMarketQueuePacket(packet,0).rows[0].pace,1.28);
 });
+
+test('genuine shelf shortage is selective and survives room packets',async()=>{
+  const {marketStockoutKind,marketRetryShelf,marketStockoutPose,STOCKOUT_DWELL}=await import('../son-cikis/market-queue.mjs');
+  const inStock=['product-bottle','product-bag','product-box','drink-soda','drink-milk'];
+  for(let i=1;i<8;i++)assert.equal(marketStockoutKind(inStock,i),null);
+  assert.equal(marketStockoutKind(inStock,8),'drink-energy');
+  assert.equal(marketStockoutKind([...inStock,'drink-energy'],8),null);
+  assert.ok(marketStockoutKind([],1,{empty:true}));
+  assert.equal(marketRetryShelf([],['drink-soda'],1),true);
+  assert.equal(marketRetryShelf([],[],1),false);
+  assert.equal(marketRetryShelf([],['drink-soda'],5),false);
+  assert.ok(marketStockoutPose(1.4).headDrop>.25);
+  assert.equal(marketStockoutPose(STOCKOUT_DWELL).notice,0);
+  const host=newMarketQueue();host.clock=11;
+  host.rows=[{id:8,model:'barista',x:3,z:4,yaw:0,state:'stockout',shortage:{kind:'drink-energy',at:10}}];
+  const other=readMarketQueuePacket(marketQueuePacket(host),25).rows[0];
+  assert.equal(other.state,'stockout');assert.deepEqual(other.shortage,{kind:'drink-energy',at:24});
+  assert.equal(marketCountsForLane(other),false);assert.equal(marketCanQueue(other),false);
+});
