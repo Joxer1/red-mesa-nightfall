@@ -122,6 +122,7 @@ export function marketFixtureAction(previous,request={},geometry={}){
     const cap=geometry.max===undefined?MAX_MARKET_SHELVES:clampInt(geometry.max,MAX_MARKET_SHELVES);
     if(layout.installed.length+layout.available>=cap)return reject('limit');
     if(cash<SHOP_SHELF_BUY)return reject('funds');
+    if(cash-SHOP_SHELF_BUY<(request.stockReserve||0))return reject('stock-reserve');
     layout.available++;cash-=SHOP_SHELF_BUY;
   }else if(action==='sell'){
     if(!layout.available)return reject('no-shelf');
@@ -173,6 +174,10 @@ export function nextPalletBoxSlot(occupied){
   const used=new Set(Array.isArray(occupied)?occupied.filter(i=>Number.isInteger(i)&&i>=0&&i<MAX_PALLET_BOXES):[]);
   for(let i=0;i<MAX_PALLET_BOXES;i++)if(!used.has(i))return i;
   return -1;
+}
+export function freePalletBoxSlots(occupied){
+  const used=new Set(Array.isArray(occupied)?occupied:[]);
+  return Array.from({length:MAX_PALLET_BOXES},(_,i)=>i).filter(i=>!used.has(i));
 }
 export function palletBoxCanTake(index,occupied){
   if(!Number.isInteger(index)||index<0||index>=MAX_PALLET_BOXES||!Array.isArray(occupied)||!occupied.includes(index))return false;

@@ -120,11 +120,13 @@ function renderProducts(ctx,buttons,s,money){
   txt(ctx,(total.cartons||0)+' / '+s.maxCartons+' koli',75,617,{size:19,bold:true});
   txt(ctx,'Ara toplam '+money(total.subtotal||0)+'   ·   Nakliye '+money(total.shipping||0),283,617,{size:16,color:C.muted,width:480});
   txt(ctx,'TOPLAM  '+money(total.total||0),975,618,{align:'right',size:22,bold:true,color:C.price,width:210});
+  const freeSlots=s.freeSlots??s.maxCartons;
+  txt(ctx,'PALETTE '+freeSlots+' BOŞ YER',39,671,{size:16,color:C.muted});
   const label=s.pending?'SİPARİŞ ALINDI · TESLİMAT HAZIRLANIYOR':
-    !total.cartons?'SİPARİŞ İÇİN KOLİ SEÇ':s.boxCount>0?'ÖNCE DEPODAKİ KOLİLERİ BİTİR':
+    !total.cartons?'SİPARİŞ İÇİN KOLİ SEÇ':total.cartons>freeSlots?'PALETTE YETERLİ YER YOK':
     s.cash<total.total?'YETERSİZ BAKİYE':'SİPARİŞİ ONAYLA · '+money(total.total);
   btn(ctx,buttons,{x:24,y:692,w:976,h:57,action:'order'},label,{
-    active:!s.pending&&total.cartons>0&&!s.boxCount&&s.cash>=total.total,tone:'primary'});
+    active:!s.pending&&total.cartons>0&&total.cartons<=freeSlots&&s.cash>=total.total,tone:'primary'});
 }
 function grid(ctx,buttons,entries){
   entries.forEach((item,i)=>{
@@ -140,14 +142,15 @@ function grid(ctx,buttons,entries){
 }
 function renderSecondary(ctx,buttons,s,money){
   const available=s.available||0,installed=s.installed||0;
+  const reserve=s.stockReserve||0,afterShelf=s.cash-s.shelfBuy;
   const ownedPumps=s.stationProgress?.pumps||[];
   if(s.tab==='shelves'){
     heading(ctx,'Mağaza düzeni','Raf ekipmanı');
     renderHero(ctx,buttons,{icon:'warehouse',title:'Market rafı',price:money(s.shelfBuy),
-      info:['Her rafta 6 ürüne yer var.','Markette H / RAF, R / DÖNDÜR, E / KULLAN.','Boş rafı taşı veya depoya kaldırıp burada sat.'],
+      info:['Her rafta 6 ürüne yer var.','Markette H / RAF, R / DÖNDÜR, E / KULLAN.',reserve?'İlk koli ve nakliye için ayrılan para: '+money(reserve):'Boş rafı taşı veya depoya kaldırıp burada sat.'],
       extra:'Depoda '+available+'   ·   Kurulu '+installed+'   ·   En fazla '+s.maxShelves,
       actions:[
-        {action:'shelf-buy',label:available+installed>=s.maxShelves?'RAF SINIRINA ULAŞILDI':s.cash<s.shelfBuy?'YETERSİZ BAKİYE':'RAF AL · '+money(s.shelfBuy),tone:'primary',active:available+installed<s.maxShelves&&s.cash>=s.shelfBuy},
+        {action:'shelf-buy',label:available+installed>=s.maxShelves?'RAF SINIRINA ULAŞILDI':afterShelf<0?'YETERSİZ BAKİYE':afterShelf<reserve?'ÖNCE İLK KOLİYİ SİPARİŞ ET':'RAF AL · '+money(s.shelfBuy),tone:'primary',active:available+installed<s.maxShelves&&afterShelf>=reserve},
         {action:'shelf-sell',label:available?'DEPODAN SAT · '+money(s.shelfSell):'DEPODA SATILACAK RAF YOK',active:available>0}
       ]});
   }else if(s.tab==='security'){

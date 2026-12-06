@@ -64,3 +64,12 @@ test('the first-shelf gate keeps both catalogs locked, with a single reachable l
     assert.ok(!buttons.some(r=>r.action==='order'||r.action==='qty'));
   }
 });
+
+test('ordering stays enabled alongside older cartons and only runs out at pallet capacity',()=>{
+  assert.ok(render({tab:'products',boxCount:5,freeSlots:5}).buttons.some(b=>b.action==='order'));
+  assert.ok(!render({tab:'products',boxCount:10,freeSlots:0}).buttons.some(b=>b.action==='order'));
+  const before=render({tab:'shelves',stockReserve:85,cash:155,shelfBuy:115});
+  assert.ok(!before.buttons.some(b=>b.action==='shelf-buy'));
+  assert.ok(before.words.some(w=>String(w[0]).includes('ayrılan para')));
+  assert.ok(render({tab:'shelves',stockReserve:0,cash:120,shelfBuy:115}).buttons.some(b=>b.action==='shelf-buy'));
+});
