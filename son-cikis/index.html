@@ -666,7 +666,7 @@ import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSeg
 import {createCustomerPhoneSchedule,createCustomerPhoneView,customerPhonePacket,readCustomerPhone,phoneCallFrame} from './customer-phone.mjs?v=1';
 import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from './vehicle-garage.mjs?v=1';
 import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,DEALER_LINES} from './vehicle-dealership.mjs?v=1';
-import {createWorldMinimap} from './world-minimap.mjs?v=birdview2';
+import {createWorldMinimap} from './world-minimap.mjs?v=terrain-nav1';
 import {planFarMechanic,addFarMechanic} from './far-mechanic.mjs?v=1';
 import {createForecourt} from './forecourt.js?v=full-release1';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge2';
@@ -708,7 +708,7 @@ import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {createMarketCleanup,syncMarketCleanup,cleanupActionFrame} from './market-cleanup.mjs?v=bin2';
 import {paintDepotMonitor,depotMonitorButtonAt} from './depot-monitor-ui.mjs?v=mesa-cursor1';
 import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,MARKET_DELIVERY_UNLOCK_PRICE,normalizeStationProgression,restoreStationProgression,stationProgressionAction} from './station-progression.mjs?v=delivery1';
-import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=wide-road1';
+import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=terrain-nav1';
 import {worldDistanceProfile} from './world-distance.mjs?v=1';
 import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=wide-road1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
@@ -723,7 +723,7 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=delivery2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP} from './station-home.mjs?v=arrival-budget1';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=bus-smooth1';
 import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
@@ -786,7 +786,7 @@ let generatorWorldPosition = null;
 let shopDoorWorldPosition = null;
 let cashierWorldPosition = null;
 let vehicleGarage=normalizeGarage(null),vehicleDealership=null,dealerPlan=null,farMechanicPlan=null,worldMapRoad=null;
-let worldMapFootprints=[];
+let worldMapFootprints=[],worldMapTerrain=null,worldMapLandmarks=[];
 const garageReplies=new Map();
 let garageToken=0,garagePresentationAt=-Infinity;
 const remoteGaragePresentation=new Map();
@@ -2090,7 +2090,7 @@ function rotateLocalPoint(position,rotation,local) {
     position.z-local.x*s+local.z*c
   );
 }
-const shopperModelSources=new WeakMap();
+const shopperModelSources=new WeakMap(),characterGroundLifts=new WeakMap();
 function cloneCharacter(gltf) {
   const instance=SkeletonUtils.clone(gltf.scene);
   shopperModelSources.set(instance,gltf.scene);
@@ -2098,17 +2098,17 @@ function cloneCharacter(gltf) {
   // sole vertices slightly below the shared world floor. Lift the model root
   // just enough to put the lowest point on the floor; keep the offset so
   // placeModel can preserve it when positioning NPCs and delivery staff.
-  instance.updateMatrixWorld(true);
-  const bounds=new THREE.Box3().setFromObject(instance);
-  const size=bounds.getSize(new THREE.Vector3());
   const sourceY=Number(instance.position.y)||0;
-  let lift=0;
-  if(Number.isFinite(bounds.min.y) && size.y>0.5 && size.y<3.5){
-    // Lift only when the complete skinned character is just below the floor.
-    // A large corrective shift can hide feet/shoes inside trousers and distort
-    // every remote player's apparent ground contact.
-    const needed=0.012-bounds.min.y;
-    if(needed>0.008 && needed<0.12)lift=needed;
+  let lift=characterGroundLifts.get(gltf.scene);
+  if(lift===undefined){
+    instance.updateMatrixWorld(true);
+    const bounds=new THREE.Box3().setFromObject(instance),size=bounds.getSize(new THREE.Vector3());
+    lift=0;
+    if(Number.isFinite(bounds.min.y)&&size.y>0.5&&size.y<3.5){
+      const needed=0.012-bounds.min.y;
+      if(needed>0.008&&needed<0.12)lift=needed;
+    }
+    characterGroundLifts.set(gltf.scene,lift);
   }
   instance.userData.characterGroundOffsetY=sourceY+lift;
   instance.position.y=sourceY+lift;
@@ -6699,8 +6699,10 @@ function syncSharedShelfProducts(sharedShelves){
 let desertSurface=null;
 function createNightDesertHorizon(center,bounds,road,home){
   desertSurface=addDesertSurface({THREE,root:worldMapRoot,center,bounds,road,home,mobile:MOBILE_GPU_MODE});
+  const ridges=planDesertRidges(center,bounds,{mobile:MOBILE_GPU_MODE});
+  worldMapTerrain={bounds:desertSurface,heightAt:desertSurface?.heightAt,vegetation:[],ridges};
   const ridgeMaterials=CARTOON_MESAS.map(color=>new THREE.MeshStandardMaterial({color,roughness:1,flatShading:true}));
-  for(const [i,ridge] of planDesertRidges(center,bounds,{mobile:MOBILE_GPU_MODE}).entries()){
+  for(const [i,ridge] of ridges.entries()){
     const {x,z,width,height,yaw,scaleZ,material}=ridge;
     const geometry=new THREE.CylinderGeometry(width*.38,width,height,6,1,false);
     const mesa=new THREE.Mesh(geometry,ridgeMaterials[material]);
@@ -7127,6 +7129,22 @@ async function loadPolyMollyScene() {
     if(dealerPlan)worldMapFootprints.push({x:dealerPlan.x,z:dealerPlan.z-3,width:19.9,depth:12.9,height:5.7,tone:'dealer'});
     if(farMechanicPlan)worldMapFootprints.push({x:farMechanicPlan.x,z:farMechanicPlan.z,width:farMechanicPlan.width,
       depth:farMechanicPlan.depth,height:5.1,yaw:farMechanicPlan.yaw,tone:'mechanic'});
+    const mapRoadside=spot=>({x:spot.x,z:roadPlan.z+(spot.z>roadPlan.z?1:-1)*(roadPlan.width/2+.7)});
+    const accessFrom=spot=>spot&&roadPlan?[[{x:spot.x,z:spot.z},mapRoadside(spot)]]:[];
+    const stationAccess=(layout.items||[]).filter(item=>['arrow-in','arrow-out'].includes(item.id))
+      .map(item=>({x:item.position[0],z:item.position[2]})).flatMap(accessFrom);
+    const pump=layout.items?.find(i=>i.id==='pump-b1')?.position;
+    const homeOutside=desertHome?.exterior;
+    const homeParking=homeOutside&&{x:homeOutside.x+7.8,z:homeOutside.z+8.6};
+    worldMapLandmarks=[
+      storeDoor?.position&&{x:storeDoor.position.x,z:storeDoor.position.z,id:'fuel',label:'Benzinlik',access:stationAccess,
+        vehicle:pump?{x:pump[0],z:pump[2]+2.65,access:stationAccess}:null},
+      desertHome?.entry&&{...desertHome.entry,id:'home',label:'Ev',access:accessFrom(homeParking),
+        vehicle:homeParking&&{...homeParking,access:accessFrom(homeParking)}},
+      dealerPlan?.dealer&&{...dealerPlan.dealer,id:'dealer',label:'Araç galerisi',access:accessFrom(dealerPlan.pickup),
+        vehicle:{...dealerPlan.pickup,access:accessFrom(dealerPlan.pickup)}},
+      farMechanicPlan?.waypoint&&{...farMechanicPlan.waypoint,id:'repair',label:'Tamirci',access:accessFrom(farMechanicPlan.driveway)},
+    ].filter(Boolean);
     void addFarMechanic({THREE,root:worldMapRoot,loader:polyLoader,plan:farMechanicPlan,collisionBoxes});
     vehicleDealership?.dispose();
     vehicleDealership=createVehicleDealership({THREE,root:worldMapRoot,road:roadPlan,plan:dealerPlan,loader:polyLoader,collisionBoxes,
@@ -7213,7 +7231,9 @@ async function loadPolyMollyScene() {
       createActor:ids=>createLivingActor(ids,{localMixer:true}),setAnimation:setCharacterAnimation,groundAt,bonesOf:contactBones,
       solveArm:solveContactArm,swingBone:swingJointToWorld,perform:(actor,frame)=>livingStoryPerformance.pose(actor,frame),
       getAudio:()=>punchAudioContext,viewYaw:()=>getViewYaw()});
-    void addStationScenery({THREE,root:worldMapRoot,loader:polyLoader,layout,mobile:MOBILE_GPU_MODE,road:roadPlan,bounds:playBounds,home:desertHome,terrain:desertSurface,reserve:(x,z,pose)=>campSceneryClear(campMap,x,z)&&!nearbyHomes?.reserve(x,z,Math.min(3.2,(pose?.s||1)*.72))&&!dealershipContains(dealerPlan,x,z,1.75)&&!farMechanicPlan?.reserve(x,z,Math.min(3.2,(pose?.s||1)*.72))&&(!plaza||Math.abs(x-plaza.x)>3.3||Math.abs(z-plaza.z)>10)});
+    void addStationScenery({THREE,root:worldMapRoot,loader:polyLoader,layout,mobile:MOBILE_GPU_MODE,road:roadPlan,bounds:playBounds,home:desertHome,terrain:desertSurface,
+      onPlacements:items=>{if(worldMapTerrain)worldMapTerrain.vegetation=items.filter(p=>/^(tree_|cactus_|grass$|plant_bush)/.test(p.kind)).map(({x,z,kind,s})=>({x,z,kind,s}));},
+      reserve:(x,z,pose)=>campSceneryClear(campMap,x,z)&&!nearbyHomes?.reserve(x,z,Math.min(3.2,(pose?.s||1)*.72))&&!dealershipContains(dealerPlan,x,z,1.75)&&!farMechanicPlan?.reserve(x,z,Math.min(3.2,(pose?.s||1)*.72))&&(!plaza||Math.abs(x-plaza.x)>3.3||Math.abs(z-plaza.z)>10)});
     warm.position.set(mapCentre.x,5,mapCentre.z);
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
     note.textContent='Market ve kasa hazır · '+placed+' yerleşim · yol ve pompalar hazır · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
@@ -15070,7 +15090,7 @@ function createBusServiceActor(ids){
       if(!controller.animations.some(x=>x.name===clip.name))controller.animations=[...controller.animations,clip];
     }
   }
-  return actor;
+  return prepareBusActorCulling(actor);
 }
 const busServiceBones=new WeakMap();
 function poseBusServiceActor(actor,pose,delta){
@@ -15931,13 +15951,14 @@ function sampleWorldMinimap(){
   const vehicle=redCarSeat()>=0?forecourt?.redCar?.shown:null;
   const position=vehicle||playerBody.position;
   const heading=vehicle?vehicle.yaw+Math.PI:getViewYaw();
-  return {x:position.x,z:position.z,yaw:heading,heading,mode:vehicle||stationHome?.riding?'vehicle':'walk',
-    bounds:playBounds,road:worldMapRoad,footprints:worldMapFootprints,landmarks:[
-      storeDoor?.position&&{x:storeDoor.position.x,z:storeDoor.position.z,id:'fuel',label:'Benzinlik'},
-      stationHome?.points?.entry&&{...stationHome.points.entry,id:'home',label:'Ev'},
-      dealerPlan?.dealer&&{...dealerPlan.dealer,id:'dealer',label:'Araç galerisi'},
-      farMechanicPlan?.waypoint&&{...farMechanicPlan.waypoint,id:'repair',label:'Tamirci'},
-    ].filter(Boolean)};
+  const mode=vehicle||stationHome?.riding?'vehicle':'walk';
+  const nearby=worldMapLandmarks.find(pin=>{
+    const loc=mode==='vehicle'&&pin.vehicle?pin.vehicle:pin;
+    return Math.hypot(loc.x-position.x,loc.z-position.z)<15;
+  });
+  return {x:position.x,z:position.z,yaw:heading,heading,speed:Math.abs(vehicle?.speed||0),mode,
+    bounds:playBounds,road:worldMapRoad,terrain:worldMapTerrain,footprints:worldMapFootprints,landmarks:worldMapLandmarks,
+    originAccess:mode==='vehicle'&&nearby?.vehicle?.access?nearby.vehicle.access:nearby?.access};
 }
 const worldMinimap=createWorldMinimap({settingsMount:document.getElementById('menu-view-settings'),
   canOpen:()=>gameActive&&Boolean(forecourt?.parked)&&(!MOBILE_GPU_MODE||innerWidth>=innerHeight)&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()&&!shiftState.panelMode&&!staffMonitorZoomActive&&!posZoomActive&&!marketShelfPlacement&&!localEmergencyDown()&&!stationHome?.action&&!vehicleDealership?.isOpen(),

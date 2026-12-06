@@ -1,6 +1,6 @@
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
-import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin} from './bus-cabin.mjs?v=arrival-budget1';
+import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';
 import {BUS_SERVICE,BUS_NPCS,busRideSegment,busDoorAmount,busPassengerCue,busNpcCabinFrame,busMarketPassengerCue} from './bus-passengers.mjs?v=fleet1';
 export const HOME_ASSETS=Object.freeze({
   bus:'./assets/station-home/replacement-bus.glb',
@@ -318,6 +318,29 @@ function cabinPoint(raw,pose,scale){
   return {x:pose.x+x*c+z*s,y:raw.y*scale,z:pose.z+z*c-x*s};
 }
 
+// Three computes a SkinnedMesh's default sphere by transforming every
+// vertex on its first visible draw. Bus rigs are cloned throughout service;
+// cached bind geometry plus full limb slack bounds these human animations
+// without forcing that CPU skinning work into the player's first glance.
+const busActorSpheres=new WeakMap(),preparedBusActors=new WeakSet();
+export function prepareBusActorCulling(actor){
+  if(!actor||preparedBusActors.has(actor))return actor;
+  preparedBusActors.add(actor);
+  actor.traverse(mesh=>{
+    if(!mesh.isSkinnedMesh||!mesh.geometry)return;
+    const geometry=mesh.geometry;
+    let sphere=busActorSpheres.get(geometry);
+    if(!sphere){
+      if(!geometry.boundingSphere)geometry.computeBoundingSphere();
+      if(!geometry.boundingSphere)return;
+      sphere=geometry.boundingSphere.clone();
+      sphere.radius*=1.8;
+      busActorSpheres.set(geometry,sphere);
+    }
+    mesh.boundingSphere=sphere;
+  });
+  return actor;
+}
 export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mobile=false,
     notice=()=>{},teleport=()=>{},onSleep=()=>{},sound=()=>{},getPlayerView=()=>null,handRig=()=>null,
     getBusActor=()=>'solo',isBusAuthority=()=>true,sendBusAction=()=>false,onBusChange=()=>{},
@@ -611,14 +634,30 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     pivot.position.set(-center.x*k,-bounds.min.y*k,-center.z*k);
     source.traverse(o=>{
       if(!o.isMesh)return;
-      // Transparent glass must not draw an opaque shadow or request the
-      // receive-shadow shader permutation. Keep the bus shell photometric.
-      const opaque=!isBus||!o.material?.transparent;
-      o.receiveShadow=opaque;o.castShadow=opaque&&!mobile;
+      // Avoid moving bus meshes from pulling the full scene shadow path.
+      o.receiveShadow=!isBus;o.castShadow=!isBus&&!mobile;
     });
     return {halfZ:dimensions.z*k*.5,halfX:dimensions.x*k*.5,height:dimensions.y*k,k};
   }
+  // Prioritize one representative of each bus shader. Warming every
+  // wheel and every clothing mesh separately can leave the actual shader
+  // at the back of the queue until the player is already looking at it.
+  const warmedBusPrograms=new Set();
+  function warmBusPrograms(source){
+    source.traverse(mesh=>{
+      if(!mesh.isMesh||!mesh.material||Array.isArray(mesh.material))return;
+      const m=mesh.material,g=mesh.geometry;
+      const key=[m.type,m.side,!!m.transparent,!!m.forceSinglePass,!!m.map,!!m.normalMap,
+        !!m.alphaMap,m.alphaTest>0,!!m.roughnessMap,!!m.metalnessMap,!!m.emissiveMap,
+        !!m.vertexColors,g.getAttribute('color')?.itemSize||0,!!mesh.isSkinnedMesh,
+        !!mesh.isInstancedMesh,!!mesh.receiveShadow].join(':');
+      if(warmedBusPrograms.has(key))return;
+      warmedBusPrograms.add(key);
+      warmVisual(mesh,{urgent:true});
+    });
+  }
   loader?.load(HOME_ASSETS.bus,gltf=>{
+    makeBusRenderMaterials(THREE,gltf.scene);
     const cabin=installBusCabin(THREE,gltf.scene);
     if(!cabin){busFailed=true;return;}
     const returning=gltf.scene.clone(true);
@@ -631,7 +670,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       if(!sizes)continue;
       unit.cabin=unit.from==='station'?cabin:bindBusCabin(THREE,source);
       unit.scale=sizes.k;unit.halfWidth=sizes.halfX;unit.halfLength=sizes.halfZ;unit.ready=Boolean(unit.cabin);
-      warmVisual(unit.group,{urgent:true});
+      warmBusPrograms(unit.group);
     }
     busModel=fleet.every(unit=>unit.ready);
     if(!busModel)busFailed=true;
@@ -954,7 +993,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   }
   function travelFrame(unit,elapsed,result){
     const {state,from}=unit,{phase}=state;
-    const dock=busDocks(plan,from);
+    const dock=unit.docks;
     let route=null,t=0;
     if(phase==='approach'){
       const progress=clamp(elapsed/HOME_DURATIONS.approach,0,1);
@@ -1046,29 +1085,41 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     return true;
   }
   let nextBusClone=0;
+  // Use squared distances for rider visibility and a much smaller range
+  // for people behind translucent glass. Outdoor boarding actors keep
+  // their full range and all riders retain identical authoritative paths.
+  function crowdNear(viewer,x,z,radius){
+    if(!viewer)return true;
+    const dx=viewer.x-x,dz=viewer.z-z;
+    return dx*dx+dz*dz<radius*radius;
+  }
   function lateBusPose(now,dt,viewer){
+    const mounted=busForActor(getBusActor());
     for(const unit of fleet){
       if(unit.ready&&now>=nextBusClone&&now>=unit.loadAt&&unit.crowd.some(o=>!o)){
         nextBusClone=now+100;
         unit.loadAt=now+680;
         const i=unit.crowd.findIndex(o=>!o), actor=createBusActor(BUS_NPCS[i].ids);
-        if(actor){actor.name=BUS_NPCS[i].name+' · '+unit.from;actor.visible=false;unit.crowd[i]=actor;warmVisual(actor);}
+        if(actor){prepareBusActorCulling(actor);actor.name=BUS_NPCS[i].name+' · '+unit.from;actor.visible=false;unit.crowd[i]=actor;warmBusPrograms(actor);}
       }
-      for(const [i,actor] of unit.crowd.entries()){
+      for(let i=0;i<unit.crowd.length;i++){
+        const actor=unit.crowd[i];
         if(!actor)continue;
         const reserved=i>=2&&(unit.state.marketMask&(1<<(i-2)));
         const cue=unit.group.visible&&!reserved?busPassengerCue(unit.state,unit.elapsed,i):null;
         if(!cue){actor.visible=false;continue;}
-        const radius=mobile?34:65;
-        const docks=cue.mode==='seated'?null:unit.docks;
+        const seated=cue.mode==='seated';
+        const radius=seated?(mobile?15:25):(mobile?34:65);
+        const docks=seated?null:unit.docks;
         const anchor=docks?(docks[cue.dock]||docks.origin):unit.group.position;
         // All rider paths are within 20m of their dock/bus. Skip pose math
         // before terrain sampling or steering-wheel transforms when far away.
-        if(viewer&&(Math.abs(viewer.x-anchor.x)>radius+20||Math.abs(viewer.z-anchor.z)>radius+20)){
+        const localRider=mounted===unit;
+        if(!localRider&&!crowdNear(viewer,anchor.x,anchor.z,radius+(seated?3.5:20))){
           actor.visible=false;continue;
         }
         const frame=frameActor(unit,cue,i);
-        const near=!viewer||Math.hypot(viewer.x-frame.x,viewer.z-frame.z)<radius;
+        const near=localRider||crowdNear(viewer,frame.x,frame.z,radius);
         actor.visible=near;
         if(near)poseBusActor(actor,frame,dt);
       }
