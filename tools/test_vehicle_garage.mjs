@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {GARAGE_CATALOG,garageActiveId,garageFuelCheckpoint,garagePurchase,normalizeGarage} from '../son-cikis/vehicle-garage.mjs';
-test('all four vehicles are automatic, bought once, and cannot change shared cash on duplicate requests',()=>{
-  assert.equal(GARAGE_CATALOG.length,4);
-  assert.deepEqual(GARAGE_CATALOG.map(a=>a.tankLitres),[66,82,100,64]);
-  let garage=normalizeGarage({owned:['__proto__','station-sedan','station-sedan','fake']}),cash=60000;
+test('all three vehicles are automatic, bought once, and cannot change shared cash on duplicate requests',()=>{
+  assert.equal(GARAGE_CATALOG.length,3);
+  assert.deepEqual(GARAGE_CATALOG.map(a=>a.tankLitres),[66,82,100]);
+  let garage=normalizeGarage({owned:['__proto__','station-sedan','station-sedan','fake']}),cash=50000;
   assert.deepEqual(garage.owned,['station-sedan']);
   for(const {id,price} of GARAGE_CATALOG){
     const bought=garagePurchase(garage,id,cash);

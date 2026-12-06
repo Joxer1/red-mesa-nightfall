@@ -41,26 +41,6 @@ export function flashlightFingerRings(i,side='left'){
   }
   return rings;
 }
-// A real mop tube is about 32 mm across, half the old flashlight barrel.
-export const MOP_HAND_CENTER=Object.freeze([0,-.046,-.080]);
-const mopRadius=.016;
-function mopFingerRings(i,side){
-  const [x,z,w,t,angles,drift]=torchFingers[i],sign=side==='left'?1:-1;
-  const [,cy,cz]=MOP_HAND_CENTER;
-  const rings=[[x*sign,.007,z+.018,w*.92,t,.975]];
-  for(let j=0;j<angles.length;j++){
-    const a=angles[j]*1.10,scale=1-.09*j,r=mopRadius+t*.84*scale+.002;
-    rings.push([(x+drift*(j/6))*sign,cy+r*Math.cos(a),cz-r*Math.sin(a),w*scale,t*scale,.986]);
-  }
-  return rings;
-}
-function mopThumbRings(side){
-  const [,y,z]=MOP_HAND_CENTER,sign=side==='left'?1:-1;
-  return [[.028,-.003,.018,.024,.018,.96],[.062,-.015,.001,.020,.016,.97],
-    [.078,y-.016,z+.033,.017,.013,.99],[.063,y-.021,z+.011,.014,.012,.98],
-    [.043,y-.022,z+.004,.010,.01,.98],[.026,y-.019,z-.001,.006,.007,.96]]
-    .map(([x,...rest])=>[x*sign,...rest]);
-}
 export function flashlightSwitchContact(){
   const {center:[,cy,cz],radius,switchX,switchAngle:a}=FLASHLIGHT_GRIP;
   return [switchX,cy+(radius+.004)*Math.cos(a),cz+(radius+.004)*Math.sin(a)];
@@ -86,7 +66,7 @@ export function flashlightThumbRings(side='left',press=0){
 // A low-poly, anatomically tapered hand, with wrist bevel, metacarpal ridge,
 // unequal finger lengths, bent phalanges, and an opposed/mirrored thumb.
 export function firstPersonHandData(side='right',pose='open',press=0){
-  const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight',mop=pose==='mop',tap=pose==='tap',scanner=pose==='scanner';
+  const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight',tap=pose==='tap',scanner=pose==='scanner';
   const position=[], color=[], index=[], paths=[];
   function point(v,light){
     const id=position.length/3;position.push(...v);color.push(light,light*.993,light*.982);return id;
@@ -146,8 +126,8 @@ export function firstPersonHandData(side='right',pose='open',press=0){
     if(scanner){
       const mirror=side==='right'?1:-1;
       shell(scannerFingerRings(i,press).map(([x,...r])=>[x*mirror,...r]),8);
-    }else if(torch||mop){
-      shell(mop?mopFingerRings(i,side):flashlightFingerRings(i,side),8,right);
+    }else if(torch){
+      shell(flashlightFingerRings(i,side),8,right);
     }else if(closed){
       shell([
         [x,.017,z+.014,radius*.91,thick*.95,.93],
@@ -190,8 +170,8 @@ export function firstPersonHandData(side='right',pose='open',press=0){
       ],7);
     }
   }
-  if(torch||mop){
-    shell(mop?mopThumbRings(side):flashlightThumbRings(side,press),8);
+  if(torch){
+    shell(flashlightThumbRings(side,press),8);
     return {position,color,index,paths};
   }
   if(scanner){

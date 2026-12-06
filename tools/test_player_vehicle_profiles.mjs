@@ -46,7 +46,7 @@ test('each alternative automatic accelerates forward, brakes before reverse, and
 });
 
 test('new vehicles fill to distinct capacities and legacy save and wire data remain a 42L sedan',()=>{
-  assert.deepEqual(variants.map(p=>p.tank),[66,82,64,100]);
+  assert.deepEqual(variants.map(p=>p.tank),[66,82,100]);
   for(const profile of variants){
     const host=createRedCar(park,[],{vehicleId:profile.id,lockVehicle:true});
     host.activate();
@@ -98,7 +98,7 @@ test('profile audio has distinct ignition, timbre and engine loop rate while ret
   const take=(vehicleId,x=3)=>redCarSoundFrame({vehicleId,speed:9,gear:'D2',engineOn:true,engineLoad:.8},
     {x,z:0},{x:0,z:0},0);
   const sounds=Object.keys(PLAYER_VEHICLES).map(id=>take(id));
-  for(const key of ['driveRate','idleRate','ignitionRate','tone'])assert.equal(new Set(sounds.map(v=>v[key])).size,sounds.length,key);
+  for(const key of ['driveRate','idleRate','ignitionRate','tone'])assert.equal(new Set(sounds.map(v=>v[key])).size,4,key);
   assert.ok(take('rally-hatch').driveRate>take(DEFAULT_PLAYER_VEHICLE).driveRate);
   assert.ok(take('utility-pickup').tone<take('desert-suv').tone);
   assert.equal(take('rally-hatch',70).gain,0);

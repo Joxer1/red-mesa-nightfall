@@ -134,23 +134,23 @@ test('sleep lies down first, advances only at complete eye closure, then opens e
 
 test('house activity frames show a pickup before the bite and a separate return',()=>{
   assert.equal(homeActivityFrame('eat',0).mouth,0);
-  assert.equal(homeActivityFrame('eat',1.00).grip,1);
-  assert.ok(homeActivityFrame('eat',1.64).mouth>.95);
-  assert.ok(homeActivityFrame('eat',2.83).mouth>.95);
-  assert.equal(homeActivityFrame('eat',4.1).grip,0);
-  assert.equal(homeActivityFrame('drink',1.53).mouth,1);
-  assert.equal(homeActivityFrame('drink',3.66).focus,0);
+  assert.equal(homeActivityFrame('eat',.8).grip,1);
+  assert.ok(homeActivityFrame('eat',1.30).mouth>.95);
+  assert.ok(homeActivityFrame('eat',2.20).mouth>.95);
+  assert.equal(homeActivityFrame('eat',3.26).grip,0);
+  assert.equal(homeActivityFrame('drink',1.2).mouth,1);
+  assert.equal(homeActivityFrame('drink',2.4).focus,0);
 });
 test('house water and toilet effects happen in a readable authored order',()=>{
-  const scoop=homeActivityFrame('wash',1.52),rinse=homeActivityFrame('wash',2.78),spit=homeActivityFrame('wash',4.05);
+  const scoop=homeActivityFrame('wash',1.19),rinse=homeActivityFrame('wash',2.35),spit=homeActivityFrame('wash',3.20);
   assert.ok(scoop.stream&&scoop.scooping===1&&scoop.mouth<.01);
   assert.ok(rinse.mouth>.98&&rinse.spit===0);
   assert.ok(spit.spit>0&&spit.spit<1&&spit.mouth<.01);
   assert.equal(homeActivityFrame('toilet',1.2).waste,0);
-  assert.ok(homeActivityFrame('toilet',2.4).waste>0);
+  assert.ok(homeActivityFrame('toilet',1.8).waste>0);
   assert.equal(homeActivityFrame('toilet',2.30).flush,0);
-  assert.ok(homeActivityFrame('toilet',4.38).flush>0);
-  assert.equal(homeActivityFrame('toilet',5.1).flush,1);
+  assert.ok(homeActivityFrame('toilet',3.13).flush>0);
+  assert.equal(homeActivityFrame('toilet',4.15).flush,1);
 });
 
 test('each passenger and eye has a distinct measured authored bus seat anchor',()=>{
@@ -181,11 +181,11 @@ test('shared home actions accept only an active known activity at its own furnit
 test('remote observers sample bites, sips, seated toilet and lie/sleep/rise without restarts',async()=>{
   const {receiveHomeActivity,remoteHomeActivityFrame}=await import('../son-cikis/station-home.mjs');
   const receive=(key,elapsed,now=1000)=>receiveHomeActivity(null,{key,seq:4,elapsed},now);
-  assert.ok(remoteHomeActivityFrame(receive('eat',1.64),1000).mouth>.9);
-  assert.ok(remoteHomeActivityFrame(receive('drink',1.53),1000).mouth>.9);
-  const toilet=remoteHomeActivityFrame(receive('toilet',2.40),1000);
+  assert.ok(remoteHomeActivityFrame(receive('eat',1.25),1000).mouth>.9);
+  assert.ok(remoteHomeActivityFrame(receive('drink',1.10),1000).mouth>.9);
+  const toilet=remoteHomeActivityFrame(receive('toilet',1.9),1000);
   assert.ok(toilet.seat>.95&&toilet.waste>.6);
-  assert.ok(remoteHomeActivityFrame(receive('toilet',4.42),1000).flush>.25);
+  assert.ok(remoteHomeActivityFrame(receive('toilet',3),1000).flush>.25);
   assert.ok(remoteHomeActivityFrame(receive('sleep',.7),1000).lying<.6);
   const asleep=remoteHomeActivityFrame(receive('sleep',2.8),1000);
   assert.equal(asleep.lying,1);assert.equal(asleep.blink,1);
@@ -334,44 +334,4 @@ test('bus keeps its authored texture and single-pass window transparency without
   assert.equal(window.material.opacity,.265);
   assert.equal(window.material.depthWrite,false);
   assert.equal(window.material.forceSinglePass,true);
-});
-
-test('player transit stages use real rising stairs, the aisle, each bench and distinct exit paths',async()=>{
-  const {playerTransitFrame,playerTransitBones}=await import('../son-cikis/assets/station-home/player-transit-motion.mjs');
-  for(const [slot,seat] of HOME_BUS_SEATS.entries()){
-    const begin={x:-2.7,y:0,z:.7},duration=2.9;
-    const frame=p=>playerTransitFrame(seat,'boarding',p*duration,slot,begin);
-    assert.deepEqual(frame(0).at,begin);
-    assert.equal(frame(.41).at.y,.36);
-    assert.equal(frame(.49).at.y,.68);
-    assert.equal(frame(.65).at.x,0);
-    assert.ok(frame(.46).grip>.6&&frame(.52).duck>.6);
-    assert.deepEqual(frame(1).at,{x:seat.x,y:seat.floorY,z:seat.z});
-    assert.equal(frame(1).sit,1);
-    assert.notDeepEqual(playerTransitBones(frame(.51)),playerTransitBones(frame(1)));
-    const exit=playerTransitFrame(seat,'alighting',8.4,slot);
-    assert.ok(exit.complete&&exit.at.x< -2.65&&exit.at.y===0&&exit.sit===0);
-  }
-});
-
-test('second rider preserves the first countdown, snapshots each entry, then retains all exit slots through alight',()=>{
-  const s=homeTravelState(),r=homeTravelState();
-  startHomeBus(s,'station',{modelReady:true,automatic:true});
-  stepHomeBus(s,HOME_DURATIONS.approach);
-  assert.ok(boardHomeBus(s,true,'first',{x:-2.2,y:0,z:1.1}));
-  stepHomeBus(s,4.5);
-  assert.ok(boardHomeBus(s,true,'later',{x:-3.2,y:0,z:1.2}));
-  assert.equal(s.elapsed,4.5);
-  assert.ok(syncHomeBusSnapshot(r,JSON.parse(JSON.stringify(homeBusSnapshot(s)))));
-  assert.deepEqual(r.boardStarts.slice(0,2),[
-    {at:0,origin:{x:-2.2,y:0,z:1.1}},
-    {at:4.5,origin:{x:-3.2,y:0,z:1.2}},
-  ]);
-  assert.equal(stepHomeBus(s,5.5).event,'departed');
-  assert.equal(stepHomeBus(s,BUS_SERVICE.ride).event,'dock-arrived');
-  assert.ok(syncHomeBusSnapshot(r,JSON.parse(JSON.stringify(homeBusSnapshot(s)))));
-  assert.ok(r.seats.every(id=>id===null));
-  assert.deepEqual(r.exitSeats.slice(0,2),['first','later']);
-  assert.equal(stepHomeBus(s,BUS_SERVICE.alight).event,'final-departure');
-  assert.ok(s.exitSeats.every(id=>id===null));
 });

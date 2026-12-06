@@ -1,4 +1,4 @@
-import {DEFAULT_PLAYER_VEHICLE,PLAYER_VEHICLES,normalizeRedCarDurability} from './player-car.mjs?v=native-fitted1';
+import {DEFAULT_PLAYER_VEHICLE,PLAYER_VEHICLES,normalizeRedCarDurability} from './player-car.mjs?v=durability1';
 
 const listings = [
   {id:'rally-hatch',price:8500,name:'Mesa Rally',type:'Kompakt otomatik',
@@ -6,9 +6,7 @@ const listings = [
   {id:'utility-pickup',price:13500,name:'Mesa Utility',type:'Otomatik pikap',
     description:'Uzun yol ve kumlu dönüşler için ağır, dengeli bir pikap.'},
   {id:'desert-suv',price:20500,name:'Mesa Outrider',type:'Otomatik arazi aracı',
-    description:'Galerinin en büyük deposu; uzak tamirciye ve çöl gezilerine rahat gider.'},
-  {id:'mesa-comfort',price:9600,name:'Mesa Comfort',type:'Dört kapılı otomatik',
-    description:'Sürücüye yakın direksiyon, rahat oturuş ve dengeli fren. İki karakterin de erişimine göre ayarlandı.'}
+    description:'Galerinin en büyük deposu; uzak tamirciye ve çöl gezilerine rahat gider.'}
 ];
 export const GARAGE_CATALOG=Object.freeze(listings.map(item=>Object.freeze({
   ...item,tankLitres:PLAYER_VEHICLES[item.id].tank

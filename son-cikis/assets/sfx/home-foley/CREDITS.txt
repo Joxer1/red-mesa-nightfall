@@ -1,5 +1,0 @@
-CC0 1.0 recordings from Freesound:
-glass-sip.ogg — Water_Drink.wav by Q.K., https://freesound.org/people/Q.K./sounds/56270/
-toast-bite.ogg — Crunch by qubodup, https://freesound.org/people/qubodup/sounds/816237/
-toast-chew.ogg — Chew Sound by qubodup, https://freesound.org/people/qubodup/sounds/816236/
-Short excerpts converted to mono Ogg and leveled for in-game playback.

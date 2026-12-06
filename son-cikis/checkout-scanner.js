@@ -1,4 +1,3 @@
-import {barcodeActionScore} from './player-action-score.mjs?v=1';
 import {productBarcodeBars} from './product-packaging.mjs?v=1';
 // The physical POS lease and scanner share the same cashier. Remember the last
 // owner separately so stepping out of the monitor to aim does not drop the tool.
@@ -45,7 +44,8 @@ export function scannerFingerRings(index,press=0){
 }
 export function sampleCheckoutScan(progress){
   if(!Number.isFinite(progress)||progress<0||progress>=1)return {press:0,reach:0};
-  return barcodeActionScore(progress);
+  return {press:ease((progress-.08)/.24)*(1-ease((progress-.52)/.36)),
+    reach:ease(progress/.28)*(1-ease((progress-.57)/.43))};
 }
 const money=n=>Number.isFinite(n)?Math.max(0,Math.round(n*100)/100):0;
 export function barcodeDisplay(order){
@@ -197,9 +197,9 @@ export function disposeBarcodeRig(rig){
   rig.traverse(child=>{
     if(child.geometry)g.add(child.geometry);
     if(child.isSkinnedMesh)child.skeleton?.dispose();
-    if(child.material&&!child.geometry?.userData.avatarSharedLimb)for(const item of (Array.isArray(child.material)?child.material:[child.material]))m.add(item);
+    if(child.material)for(const item of (Array.isArray(child.material)?child.material:[child.material]))m.add(item);
   });
-  for(const geo of g)if(!geo.userData.wradSharedGeometry&&!geo.userData.avatarSharedLimb)geo.dispose();
+  for(const geo of g)if(!geo.userData.wradSharedGeometry)geo.dispose();
   for(const mat of m)if(mat!==rig.userData.scannerBorrowedMaterial&&!mat.userData.wradSharedMaterial)mat.dispose();
   const native=rig.userData.scannerNativeHand;
   if(native)native.visible=rig.userData.scannerNativeHandVisible;

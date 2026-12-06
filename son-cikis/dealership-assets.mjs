@@ -2,7 +2,6 @@ export const DEALERSHIP_MODELS=Object.freeze({
   'rally-hatch':'rally-hatch.glb',
   'utility-pickup':'utility-pickup.glb',
   'desert-suv':'desert-suv.glb',
-  'mesa-comfort':'mesa-comfort.glb',
   showroom:'showroom.glb',
 });
 const loads=new Map();

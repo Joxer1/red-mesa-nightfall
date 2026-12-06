@@ -1,7 +1,7 @@
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {DEALER_VOICE_CLIPS,dealerVoiceLevel} from './dealer-voice.mjs?v=showcase2';
-import {loadDealershipAsset} from './dealership-assets.mjs?v=native-fitted1';
+import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
 import {measureDealerCar,measureDealershipPlanters,dealerWalkRoute,dealerRouteLength,sampleDealerWalk,dealerViewerRoute,advanceDealerViewer,dealerActingFrame,dealerCameraFrame,DEALER_ACT_SPAN} from './dealership-performance.mjs?v=standing-brace1';
 export const DEALER_BARGAIN_STYLES=Object.freeze(['modest','firm','absurd']);
 function priceOf(entry,offer){
@@ -17,8 +17,8 @@ export function planVehicleDealership(road){
   const x=road.last+28,z=road.z-road.width*.5-12.0,y=road.y-.038;
   return {x,y,z,scale:.84,
     dealer:{x:x-3.05,y:y+.122,z:z+8.75},pickup:{x:x+16.8,y,z:z+8.6,yaw:Math.PI/2},
-    minX:x-11.65,maxX:x+10.16,minZ:z-10.16,maxZ:z+10.16,
-    display:[{x:x-5.85,z:z+6.53,yaw:.16},{x:x,z:z+6.25,yaw:0},{x:x+6.25,z:z+6.35,yaw:-.11},{x:x-9.12,z:z+6.86,yaw:-.035}]
+    minX:x-10.16,maxX:x+10.16,minZ:z-10.16,maxZ:z+10.16,
+    display:[{x:x-5.85,z:z+6.53,yaw:.16},{x:x,z:z+6.25,yaw:0},{x:x+6.25,z:z+6.35,yaw:-.11}]
   };
 }
 export function dealershipContains(p,x,z,padding=0){
@@ -49,11 +49,9 @@ export const DEALER_LINES=Object.freeze({
   'rally-hatch':'Bu küçük ralli dar yerde döner, seri kalkar. Kaputa vurunca tık sesi gelir; indirim sesi değil.',
   'utility-pickup':'Bu pikap yükünü çeker, nazımı bile çeker. Ben lastiğe yaslanınca yorgun olan yine ben oluyorum.',
   'desert-suv':'Yüz litre depo! Çölde kum bile yol sorar. Kaput da tok ses verir, benim espriler kadar değil.',
-  'mesa-comfort':'Bu Comfort’ta direksiyon elinin altında. Araba kullanmak için önce iki santim daha uzamayı beklemene gerek yok.',
   bought:'Hayırlı olsun! Hazır olunca aldığın aracı buradan çıkarabilirsin.'
 });
 const VEHICLE_DETAILS={
-  'mesa-comfort':{kind:'Otomatik sedan',color:'#b3d6da',note:'Kolay erişilen direksiyon'},
   'station-sedan':{kind:'Sedan',color:'#e57968',note:'Şu anki kırmızı araç'},
   'rally-hatch':{kind:'Ralli hatchback',color:'#62b9ff',note:'Çevik ve hafif'},
   'utility-pickup':{kind:'Pikap',color:'#a8c482',note:'Güçlü kalkış ve tok motor'},
@@ -63,7 +61,6 @@ const SHOWROOM_JOKES={
   'rally-hatch':'Dar yere sığar. Galericinin egosu hariç.',
   'utility-pickup':'Çok yük alır. Pazarlığı bagaja koymuyoruz.',
   'desert-suv':'Depo doluyken çöl bile kısa yol gibi.',
-  'mesa-comfort':'Koltuk rahat. Aracı sattıktan sonra ben de evime bir tane isterim.',
   'station-sedan':'Gedikli sedan: Marşına kadar bütün huyunu biliyorsun.'
 };
 const tankValue=entry=>entry.tankLitres??entry.tankCapacity??entry.tank??entry.capacity;
@@ -87,7 +84,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
   loadShowroom,loadPreview,createDealer,setAnimation,bonesOf,solveArm,poseFace=null,
   getState=()=>({}),onBuy,onSelect,onNegotiate,onOpen,onClose,onResume,onPresentation,onCinematic,onCinematicTap,voiceClips=DEALER_VOICE_CLIPS,voiceEnabled,warmVisual,
   collisionBoxes,canInteract=()=>true,showWorldPrompt=()=>true,document:doc=globalThis.document,wallNow=()=>globalThis.performance?.now?.()??Date.now()}={}){
-  const items=catalogueRows(catalog),offers=items.filter(item=>item.id!==BASE_ID).slice(0,plan?.display?.length??0);
+  const items=catalogueRows(catalog),offers=items.filter(item=>item.id!==BASE_ID).slice(0,3);
   if(!plan||!root||!THREE||!doc||!offers.length)return null;
   const group=new THREE.Group();group.name='Open-license vehicle showroom';root.add(group);
   const parking=plan.display, loadedColliders=[];

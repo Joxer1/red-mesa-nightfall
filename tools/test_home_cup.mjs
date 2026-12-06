@@ -14,8 +14,8 @@ test('glass starts upright then tilts its open end toward the drinker',()=>{
   assert.ok(dip.wrist.y<dip.center.y+.08);
 });
 test('drink timeline returns glass upright and retains a lip contact hold',()=>{
-  const duration=3.65;
+  const duration=2.32;
   assert.equal(homeActivityFrame('drink',duration*.18).mouth,0);
-  for(const t of [.418,.60,.63])assert.equal(homeActivityFrame('drink',duration*t).mouth,1);
+  for(const t of [.43,.5,.63])assert.equal(homeActivityFrame('drink',duration*t).mouth,1);
   assert.equal(homeActivityFrame('drink',duration*.84).mouth,0);
 });

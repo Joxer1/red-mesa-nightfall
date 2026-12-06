@@ -116,30 +116,3 @@ test('guest mirrors carry and throw at different clock phases, rejecting impossi
   a.equal(readMarketCleanup({...throwingRaw,actions:[{...throwingRaw.actions[0],bin:{...bin,x:Infinity}}]}).actions.length,0);
   a.equal(syncMarketCleanup(throwing,carryRaw,31.7),throwing);
 });
-
-test('one host-owned mop starts at the bucket, must be held, then returns manually or after 10 seconds',()=>{
-  const at={x:1,y:0,z:0},home={x:2,y:0,z:0},p={x:5,y:0,z:0};
-  const w=createMarketCleanup({fresh:true,spots,mopHome:home});
-  a.equal(w.snapshot(0).mop.state,'home');
-  a.equal(w.start('guest','stain',at,.1).reason,'mop');
-  a.equal(w.useMop('guest','take',p,.2),false);
-  a.equal(w.useMop('guest','take',home,.3),true);
-  a.equal(w.useMop('host','take',home,.31),false);
-  a.equal(w.start('host','stain',at,.32).reason,'mop');
-  a.equal(w.useMop('guest','return',p,.4),false);
-  a.equal(w.useMop('guest','return',home,.5),true);
-  a.equal(w.useMop('guest','take',home,.6),true);
-  a.equal(w.useMop('guest','drop',p,1),true);
-  const dropped=w.snapshot(1);
-  a.equal(dropped.mop.remaining,10);
-  a.equal(syncMarketCleanup(null,dropped,30).mop.state,'dropped');
-  w.tick(10.999,()=>p);
-  a.equal(w.snapshot(10.999).mop.state,'dropped');
-  w.tick(11,()=>p);
-  a.equal(w.snapshot(11).mop.state,'home');
-  a.equal(w.useMop('guest','take',home,11.2),true);
-  a.ok(w.cancel('guest',11.4));
-  a.equal(w.snapshot(11.4).mop.state,'home');
-  const roundTrip=createMarketCleanup({spots,mopHome:home,saved:w.save()});
-  a.equal(roundTrip.snapshot(0).mop.state,'home');
-});

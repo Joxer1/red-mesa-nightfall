@@ -251,26 +251,9 @@ export function sharedRescueFrame(packet,age){
     transferPhase=age<t.place+1180?'slide':age<t.grounded?'lower':age<t.getUp?'grounded':'get-up';
   }
   if(goingBack)position=destination;
-  // Reference surface for the skinned patient. While loading or lowering,
-  // move the virtual contact plane with the body so the authored lift,
-  // short drop and bounce are not flattened by contact correction.
-  const surfaceY=transferPhase==='get-up'||transferPhase==='grounded'?destination.y:
-    dropping?position.y-bed.patientRoot:
-    returning||intoMarket||lifting&&age>=t.settled?stretcher.y:
-    lifting?position.y-bed.patientRoot*ease(u(loading,0,.42)):position.y;
-  // Independent pose tracks use this clock, so host and every observer
-  // sample the same choreography without exchanging any bone packets.
-  const motionStage=age<t.first?'stagger':age<t.first+720?'fall':
-    age<t.lift?'floor':age<t.settled?'pickup':!dropping&&!goingBack?'stretcher':
-    transferPhase==='slide'?'slide':transferPhase==='lower'?'lower':
-    transferPhase==='grounded'?'floor':goingBack?'clear':'rise';
-  const motionProgress=motionStage==='stagger'?u(age,0,t.first):
-    motionStage==='fall'?u(age,t.first,t.first+720):motionStage==='pickup'?u(age,t.lift,t.settled):
-    motionStage==='slide'?slideProgress:motionStage==='lower'?u(age,t.place+1180,t.grounded):
-    motionStage==='rise'?standProgress:0;
   const doorOpen=age>=t.park&&age<t.crewExit&&
     (flat(center,plan.door)<7||dropping||flat(destination,plan.door)<7&&age<t.stand);
-  return {phase,position,surfaceY,yaw,blend,contact,motionStage,motionProgress,motionClock:age,motionIntro:packet.source==='dealer',hidden:onRoad,transport:onRoad,stretcher,medics,van,
+  return {phase,position,yaw,blend,contact,hidden:onRoad,transport:onRoad,stretcher,medics,van,
     destination,recoveryYaw,recovering:dropping,standProgress:dropping?standProgress:goingBack?1:0,transferPhase,treated:age>=t.reach,recovery:goingBack,doorOpen,sceneEnd:t.end,remaining:Math.max(0,t.stand-age)};
 }
 

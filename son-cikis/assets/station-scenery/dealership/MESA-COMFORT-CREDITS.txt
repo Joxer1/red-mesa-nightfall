@@ -1,7 +1,0 @@
-Mesa Comfort exterior: Four-door saloon (Car Park and Road Vehicle Fleet)
-Author: 3D Assets
-Source: https://3dassets.dev/assets/car-park-and-road-vehicle-fleet-saloon-ad831b1f
-Original GLB: https://cdn.3dassets.dev/assets/32490/v1/model.glb
-License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
-The raw file is preserved; the game attaches its four original hinged leaves,
-wheels and glazing to the measured Son Çıkış cabin and interaction rig.

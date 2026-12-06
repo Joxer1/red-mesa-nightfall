@@ -11,8 +11,3 @@
 - [Nokta Games: Supermarket Simulator](https://store.steampowered.com/app/2670630/Supermarket_Simulator/) for ordering stock at a computer, placing fixtures and opening an upgrade path.
 - [DRAGO entertainment: Gas Station Simulator](https://store.steampowered.com/app/1149620/Gas_Station_Simulator/) for renovation before fuel service.
 - Community-only price comparisons: [Supermarket Simulator, Furniture](https://supermarket-simulator.fandom.com/wiki/Furniture); [Supermarket Together, Product Shelf](https://supermarkettogether.wiki.gg/wiki/Product_Shelf). Prices can vary by version. The starter display shelf costs ₺115 (resale ₺80) in Son Çıkış. The first pump is ₺650, later pumps ₺1,250 / ₺2,200 / ₺3,500; neighborhood demand is ₺1,800. These are Son Çıkış balance choices, not official external game prices.
-
-## Updated sponge mop and wringer
-
-- [Mop Squeeze – Sponge Mop](https://www.innerscene.com/tools/library/3d-parts/mop-squeeze-sponge-mop-e07fedc4) and [Mop Bucket – Wringer Bucket](https://www.innerscene.com/tools/library/3d-parts/mop-bucket-wringer-bucket-75de0942), by Innerscene, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Original files, with separate sponge and shaft, widened contact pad, and two grip placements in game.
-- [Washington State Department of Labor & Industries: Tips for Safer Mopping](https://www.lni.wa.gov/safety-health/safety-research/files/2025/102_210_2025_Winter_Tipsheet_English.pdf) informed the compact figure-eight stroke and near-upright handling.

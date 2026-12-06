@@ -84,10 +84,7 @@ const steeringHost=extract(host,0).hand;
 assert.ok(steeringHost.distanceTo(before[0].hand)>.04,'driver no longer follows steering rim');
 update(host,none,wheels);
 assert.ok(extract(host,0).hand.distanceTo(steeringHost)<1e-6,'neutral head should not change rotating wheel grip');
-const neutralTurning=make();update(neutralTurning,none,wheels);
-assert.ok(extract(host,0).head.angleTo(extract(neutralTurning,0).head)<.00001,
-  'gaze returns to its neutral head orientation at the same steering load');
-assert.ok(extract(host,0).head.angleTo(before[0].head)<.25,'steering lean is small');
+assert.ok(extract(host,0).head.angleTo(before[0].head)<.00001,'recenter drift');
 host.view.setViewer(0);update(host,packet,wheels,1);
 assert.equal(extract(host,0).mesh.visible,false);
 assert.equal(extract(host,1).mesh.visible,true);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
-import {rescueRisePose,rescueVictimMotion} from '../son-cikis/rescue-rise.mjs';
+import {rescueRisePose} from '../son-cikis/rescue-rise.mjs';
 
 test('fall and ground transfer stay prone; get-up rolls, braces and then hands control back fully upright',()=>{
   for(const transferPhase of ['slide','lower'])assert.equal(rescueRisePose({transferPhase,standProgress:.8,blend:1}).pitch,1.51);
@@ -15,23 +15,6 @@ test('fall and ground transfer stay prone; get-up rolls, braces and then hands c
 test('cinematic patient has an idle animation before overrides, and spectators do not see an active walk or carry pose',()=>{
   const html=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
   assert.match(html,/const idle=mixer\.clipAction\(clip\);idle\.play\(\).*mixer\.update\(0\)/);
-  assert.match(html,/const desiredAnimation=activeRescue(?:\|\|busSeat)?\?'idle'/);
-  assert.match(html,/rescueRiseRig\.restore\(\);/);
-  assert.doesNotMatch(html,/rescuePatientPose\.apply/);
-});
-
-test('original key poses progress from asymmetrical recoil to mattress and loaded recovery without clip names',()=>{
-  const pose=(stage,p)=>rescueVictimMotion({motionStage:stage,motionProgress:p,standProgress:p,motionIntro:true});
-  const flinch=pose('stagger',.52).posture,recoil=pose('stagger',1).posture;
-  assert.deepEqual(recoil,pose('fall',0).posture,'cut into fall preserves hand and ankle contact');
-  assert.notDeepEqual(flinch[0],recoil[0]);
-  assert.deepEqual(pose('fall',1).posture,pose('floor',0).posture);
-  assert.deepEqual(pose('floor',0).posture,pose('pickup',0).posture);
-  assert.deepEqual(pose('pickup',1).posture,pose('stretcher',0).posture);
-  assert.deepEqual(pose('stretcher',0).posture,pose('slide',0).posture);
-  assert.deepEqual(pose('slide',1).posture,pose('lower',0).posture);
-  assert.deepEqual(pose('lower',1).posture,pose('rise',0).posture);
-  assert.notDeepEqual(pose('rise',.33).posture,pose('rise',.65).posture);
-  assert.equal(pose('rise',1).weight,0,'upright releases the authored rescue overlay');
-  assert.equal(rescueVictimMotion({motionStage:'fall',motionProgress:0,motionIntro:false}).weight,0);
+  assert.match(html,/const desiredAnimation=activeRescue\?'idle'/);
+  assert.match(html,/rescueRiseRig\.restore\(\);\s*rescuePatientPose\.restore\(\)/);
 });
