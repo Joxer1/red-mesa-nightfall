@@ -2,7 +2,7 @@ import {anatomicalPalm} from './native-arm-contact.mjs?v=1';
 
 // Choose a real side wall, never the interior of an open stock carton.
 // Angled boxes still use their own +X/-X or +Z/-Z face and flap clearance.
-export function cartonSideContact(T,carton,viewer,side,{halfX=.46,halfZ=.36,height=.27,clearance=.064}={}){
+export function cartonSideContact(T,carton,viewer,side,{halfX=.46,halfZ=.36,height=.27}={}){
   carton.updateWorldMatrix(true,false);
   const q=carton.getWorldQuaternion(new T.Quaternion());
   const local=viewer.clone().applyQuaternion(q.clone().invert());
@@ -15,7 +15,7 @@ export function cartonSideContact(T,carton,viewer,side,{halfX=.46,halfZ=.36,heig
   }
   const outward=normal.applyQuaternion(q).normalize();
   const surface=carton.localToWorld(p);
-  const point=surface.clone().addScaledVector(outward,clearance);
+  const point=surface.clone().addScaledVector(outward,.064);
   const t=new T.Vector3(0,.88,0);
   // Tilt the fingertips slightly away from the box, not through it.
   t.addScaledVector(outward,.13).normalize();
@@ -39,19 +39,6 @@ export function shaftPalmContact(T,center,shaft,elbow,side){
 // sandwich, and a tilted glass keeps the same grip below its rim.
 export function homeItemContact(T,prop,key,side){
   const sign=side==='left'?-1:1,drink=key==='drink';
-  const bounds=prop.userData.contactBounds;
-  if(!drink&&bounds){
-    // The sandwich is supported from below by the right palm. Aim the
-    // fingers across the bun, with the left hand free for the wipe gesture.
-    const center=bounds.getCenter(new T.Vector3());
-    const normal=new T.Vector3(0,-1,0).transformDirection(prop.matrixWorld);
-    const forward=new T.Vector3(-.55,0,-.83).transformDirection(prop.matrixWorld);
-    center.y=bounds.min.y;
-    center.z+=.014;
-    const surface=prop.localToWorld(center);
-    return {surface,normal,point:surface.clone().addScaledVector(normal,.046),
-      palm:anatomicalPalm(T,forward,normal.clone().negate())};
-  }
   const q=prop.getWorldQuaternion(new T.Quaternion());
   const outward=new T.Vector3(sign,0,0).applyQuaternion(q);
   const sideAt=prop.localToWorld(new T.Vector3(sign*(drink?.054:.09),drink?-.028:-.018,drink?.008:.026));

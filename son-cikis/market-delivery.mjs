@@ -78,9 +78,7 @@ export function marketVisitFrame(state,age=state.age){
   const t=state.phase==='handoff'?age:state.phase==='dropoff'?age-WALK:-1;
   if(t<0||t>=VISIT)return null;
   const step=t=>{t=clamp(t);return t*t*(3-2*t);};
-  const lever=step((t-.34)/.23)*(1-step((t-.72)/.29));
-  const swing=step((t-.63)/.54)*(1-step((t-4.13)/.48));
-  return {time:t,lever,swing,open:t>=.63&&t<4.13,steps:step((t-.82)/.95)*(1-step((t-3.05)/1.08)),
+  return {time:t,open:t>=.63&&t<4.13,steps:step((t-.82)/.95)*(1-step((t-3.05)/1.08)),
     reach:step((t-1.65)/.48)*(1-step((t-2.77)/.73)),transfer:step((t-GIVE)/(RECEIVED-GIVE))};
 }
 export function marketPhoneVolume(distance,kind){
@@ -297,9 +295,8 @@ export function createMarketDelivery(T,{root,phoneAt,yaw,inside,threshold,exit,r
     const call=stage==='call',ring=stage==='ringing',auto=state.answeredBy===COURIER;
     phoneAudio.update(state,age,phoneAt,listener,viewYaw(),audible);
     doorAudio.update(visit?stageKey:null,visit?.time,home.doorAt,listener,viewYaw(),audible);
-    let doorGrip=null;
     if(visit){
-      activeDoor=home.id;doorGrip=setDoor(home.id,visit.open,visit);
+      activeDoor=home.id;setDoor(home.id,visit.open);
     }else closeDoor();
 
     lamp.visible=call||stage==='answering'||stage==='hangup'||ring&&Math.sin(age*19)>0;
@@ -371,10 +368,7 @@ export function createMarketDelivery(T,{root,phoneAt,yaw,inside,threshold,exit,r
         placeActor(resident,step,home.heading+Math.PI);
         animateActor(resident,visit.time>.82&&visit.time<1.77||visit.time>3.05?'walk':'idle');
         const grip=resident.localToWorld(v(-.20,.94,.22)).lerp(give,visit.reach);
-        const leverReach=clamp((visit.time-.22)/.18)*(1-clamp((visit.time-.88)/.24));
-        const hand=doorGrip&&leverReach>.001
-          ?poseHand(resident,'right',doorGrip.palmPoint,leverReach)||grip
-          :poseHand(resident,'right',grip,Math.max(.35,visit.reach))||grip;
+        const hand=poseHand(resident,'right',grip,Math.max(.35,visit.reach))||grip;
         bag.position.copy(transferFrom).lerp(hand.clone().add(v(0,-.36,0)),visit.transfer);
         poseSpeech(resident,visit.time,visit.time>=2.36&&visit.time<4.40);
       }else bag.position.copy(transferFrom);

@@ -164,7 +164,7 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
     if(!handsBusy&&!moving)applyPlayerTurn(bones,turn,remember);
     return worldArms;
   }
-  return {restore,pose,remember,campWalk:()=>createCampWalkClip(THREE,bones)};
+  return {restore,pose,campWalk:()=>createCampWalkClip(THREE,bones)};
 }
 
 export function withLocalBodyView(camera,enabled,draw){

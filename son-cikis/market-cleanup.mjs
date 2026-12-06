@@ -6,7 +6,6 @@ const BIN_RANGE = 2.4;
 export const CLEANUP_THROW_SECONDS = .60;
 export const CLEANUP_MOP_RETURN_SECONDS=10;
 const MOP_REACH=1.3;
-const TRASH_REACH=.96;
 const ACTOR = /^[\w.-]{1,100}$/;
 const SPOT = /^[\w.-]{1,40}$/;
 const RULES = Object.freeze({ trash: 1.6, mop: 3 });
@@ -17,7 +16,7 @@ const isId = (value, pattern) => typeof value === 'string' && pattern.test(value
 const hasKind = (value) => typeof value === 'string' && Object.hasOwn(RULES, value);
 const validPoint = (p) => p && [p.x,p.y,p.z].every(n => finite(n) && Math.abs(n) <= 10000);
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
-const close = (a,b) => validPoint(a) && Math.abs(a.y-b.y)<=1 && dist(a,b)<=(b.kind==='trash'?TRASH_REACH:RANGE);
+const close = (a,b) => validPoint(a) && Math.abs(a.y-b.y)<=1 && dist(a,b)<=RANGE;
 
 export function marketCleanupPrompt(kind) {
   return kind === 'mop' ? 'Zemini paspasla' : 'Çöpü topla';

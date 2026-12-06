@@ -5,7 +5,6 @@ import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {RED_CAR_SHIFT} from '../son-cikis/player-car.mjs';
 import {buildPlayerCarCabin,redCarRimGrip} from '../son-cikis/assets/station-scenery/player-car-cabin.mjs';
-import {fitMesaComfort} from '../son-cikis/assets/station-scenery/mesa-comfort-rig.mjs';
 import {prepareQuaterniusPlayerRig} from '../son-cikis/quaternius-player-rig.mjs';
 import {prepareQuaterniusPlayerMesh} from '../son-cikis/quaternius-player-mesh.mjs';
 import {createPlayerFingerPose} from '../son-cikis/quaternius-finger-pose.mjs';
@@ -27,18 +26,15 @@ const clean=bytes=>{
   header.writeUInt32LE(json.length,12);header.writeUInt32LE(20+json.length+body.length,8);
   const b=Buffer.concat([header,json,body]);return b.buffer.slice(b.byteOffset,b.byteOffset+b.length);
 };
-const fitted=process.argv.includes('--fitted-starter');
-const carPath=resolve(fitted?'son-cikis/assets/station-scenery/dealership/mesa-comfort.glb':process.argv[2]||'son-cikis/assets/polymolly/models/passenger-car.glb');
+const carPath=resolve(process.argv[2]||'son-cikis/assets/polymolly/models/passenger-car.glb');
 const characterPath=resolve(new URL('../son-cikis/assets/station-scenery/player-avatars',import.meta.url).pathname);
 const load=async path=>new GLTFLoader().parseAsync(clean(await readFile(path)),'');
-const model=await load(carPath),starter=fitted?fitMesaComfort(THREE,model):null;
-if(fitted)assert.ok(starter);
-const scene=new THREE.Scene(),owner=starter?.root??new THREE.Group();
+const scene=new THREE.Scene(),owner=new THREE.Group();
 scene.add(owner);
 owner.position.set(4,0,-3);owner.rotation.y=.83;
-if(!starter)owner.add(model.scene);
-const view=buildPlayerCarCabin(THREE,owner,!starter,asset=>({object:clone(asset.scene)}),
-  starter?{externalShell:true,sidePanes:starter.sidePanes,comfort:true}:undefined);
+const model=await load(carPath);
+owner.add(model.scene);
+const view=buildPlayerCarCabin(THREE,owner,true,asset=>({object:clone(asset.scene)}));
 function gripContact(owner,side,want){
   const seat=owner.getObjectByName('Seated red car player 1'),hand=seat.getObjectByName('hand_'+side);
   assert.ok(hand?.isSkinnedMesh,'real avatar was not seated');
@@ -52,7 +48,7 @@ function gripContact(owner,side,want){
 }
 const knob=owner.getObjectByName('Gear shift knob'),rim=owner.getObjectByName('Red car turning steering wheel');
 const pick=(x,y,z)=>new THREE.Vector3(x,y,z);
-const rimContact=(side,steering)=>{const v=redCarRimGrip(side,steering,starter ? .152 : .159);return rim.localToWorld(pick(v.x,v.y,v.z));};
+const rimContact=(side,steering)=>{const v=redCarRimGrip(side,steering);return rim.localToWorld(pick(v.x,v.y,v.z));};
 const fingers=createPlayerFingerPose(THREE);
 for(const sex of ['female','male']){
   const raw=await load(join(characterPath,'quaternius-'+sex+'.glb'));

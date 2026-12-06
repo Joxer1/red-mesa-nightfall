@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {createHingedDoorLevers,hingedDoorCoordinates,hingedDoorReach,hingedDoorWrist,doorRetreatFit} from '../son-cikis/hinged-door-pose.mjs';
+import {hingedDoorCoordinates,hingedDoorReach,hingedDoorWrist,doorRetreatFit} from '../son-cikis/hinged-door-pose.mjs';
 import {manualDoorFrame,manualDoorRetreat,manualDoorSweepClear,manualDoorStanceFrame,makeManualDoorStance,readManualDoorMoves} from '../son-cikis/rig-contact.mjs';
 
 function sampleDoor(angle,dimensions={span:.90,grab:[.83,.10,.048]},yaw=0){
@@ -96,27 +96,4 @@ test('short walk and lean serialize before an inward close without crossing the 
   }
   assert.equal(planHingedDoorApproach({start,center,normal,side:-1,handle,blocked:()=>true,finish}),null);
   assert.equal(readManualDoorMoves({home:{...row,approach:{...approach,x1:80}}},null,3325).home.approach,undefined);
-});
-
-test('both real handles are pressed down before the hinge starts and stay aligned during the swing',()=>{
-  const {hinge,spec}=sampleDoor(-1.64,undefined,1.09);
-  const levers=createHingedDoorLevers(THREE,hinge,spec.grab);
-  const move={open:true,at:0};
-  const down=manualDoorFrame('home',231,move);
-  assert.equal(down.lever,1);
-  assert.equal(down.progress,0);
-  const released=hingedDoorCoordinates(THREE,hinge,spec,1,0);
-  assert.ok(hingedDoorCoordinates(THREE,hinge,spec,1,0,1).center.y<released.center.y-.03);
-  for(const now of [176,231,380,510,730,920,1050]){
-    const frame=manualDoorFrame('home',now,move);
-    levers.setPress(frame.lever);
-    hinge.rotation.y=spec.angle*frame.progress;
-    for(const [index,side] of [-1,1].entries()){
-      const grip=hingedDoorCoordinates(THREE,hinge,spec,side,frame.progress,frame.lever);
-      const lever=hinge.children.filter(o=>o.isGroup)[index];
-      const physicalCenter=lever.children[1].getWorldPosition(new THREE.Vector3());
-      assert.ok(grip.center.distanceTo(physicalCenter)<1e-8);
-      assert.ok(grip.palmPoint.distanceTo(physicalCenter)<.020);
-    }
-  }
 });

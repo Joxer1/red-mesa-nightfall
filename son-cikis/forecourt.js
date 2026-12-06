@@ -430,11 +430,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     return reserved?[reserved,...available.filter(p=>p.id!==reserved.id)]:available;
   }
 
-  const starter=fitMesaComfort(THREE,models.get('fitted-station-sedan'));
-  const owner=starter?.root??sedan(models.get('passenger-car'),0x814334);
+  const owner = sedan(models.get('passenger-car'),0x814334);
   const updateOwnerWheels=buildRedCarWheelRig(owner);
-  const cockpit=buildPlayerCarCabin(THREE,owner,!starter&&Boolean(models.get('passenger-car')),clonePlayerCarOccupant,
-    starter?{externalShell:true,sidePanes:starter.sidePanes,comfort:true}:undefined);
+  const cockpit=buildPlayerCarCabin(THREE,owner,Boolean(models.get('passenger-car')),clonePlayerCarOccupant);
   // One stable, shadowless projected beam serves both the intro and the
   // drivable sedan. Intensity 0 is the off state; adding/removing a SpotLight
   // would invalidate the already-warmed service-vehicle shaders.
