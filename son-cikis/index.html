@@ -74,7 +74,7 @@
 
 #shift-hud .shift-stat{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #ffffff18;padding-top:2px}
 #character-setup{display:grid;grid-template-columns:150px 1fr;gap:15px;align-items:center;margin:16px 0 18px;padding:13px;border:1px solid #6f583c;background:#101312;text-align:left}
-#character-preview{width:150px;height:178px;background:radial-gradient(ellipse at 50% 65%,#59452d,#101313 72%)}
+#character-preview{cursor:grab;touch-action:none;user-select:none;width:150px;height:178px;background:radial-gradient(ellipse at 50% 65%,#59452d,#101313 72%)}
 #character-options{display:grid;gap:10px;min-width:0}
 #character-options label{display:grid;gap:5px;color:#c8b89e;font-size:10px;letter-spacing:2px}
 #character-options select{width:100%;min-width:0;padding:10px;background:#15191a;color:#f0e4d0;border:1px solid #80613d;font:inherit;font-size:12px}
@@ -452,11 +452,11 @@
         <h2>Karakterini seç</h2>
         <p class="menu-help">Görünümün arkadaşlarının ekranında da görünür.</p>
         <div id="character-setup">
-          <canvas id="character-preview" aria-label="Karakter önizlemesi"></canvas>
+          <canvas id="character-preview" aria-label="Karakter önizlemesi; döndürmek için basılı tutup sürükle" tabindex="0"></canvas>
           <div id="character-options">
             <label>Karakter<select id="character-choice" disabled><option value="gas-attendant-f">Kasiyer</option></select></label>
             <label>Kıyafet rengi<input id="outfit-color" type="color" value="#a77b4d"></label>
-            <div id="character-help">Listeden bir karakter seçip rengini değiştir.</div>
+            <div id="character-help">Karakteri döndürmek için önizlemeyi basılı tutup sağa veya sola sürükle.</div>
           </div>
         </div>
       </section>
@@ -548,6 +548,7 @@
       tab.setAttribute('aria-selected',String(active));
       document.getElementById(tab.getAttribute('aria-controls')).hidden=!active;
     }
+    if(name==='character')document.getElementById('character-preview').dispatchEvent(new Event('preview-reset'));
     save.open=name==='save';
     if(focus)target.focus({preventScroll:true});
   }
@@ -659,6 +660,7 @@ import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware
 import {stockCartonFloorY} from './stock-carton-ground.mjs?v=1';
 import {mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from './local-player-body.mjs?v=turn-steps1';
 import {createTurnSteps} from './player-turn-steps.mjs?v=1';
+import {bindCharacterPreviewRotation} from './character-preview-rotation.mjs';
 import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing,viewSwayMode,viewSwayStrength} from './player-gait.mjs?v=sway1';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -1876,6 +1878,7 @@ let stockSupplyPosition=null;
 let stockSupplyGroup=null;
 let stockSupplyMeshes=[];
 let stockSupplyCrates=[];
+let characterPreviewRotation=null;
 let characterPreviewRenderer=null,characterPreviewScene=null,characterPreviewCamera=null,characterPreviewModel=null,characterPreviewMixer=null;
 let selectedCharacterId='gas-attendant-f';
 let selectedOutfitColor='#a77b4d';
@@ -3126,6 +3129,9 @@ function refreshCharacterPreview(){
   if(!characterPreviewRenderer){
     try{
       const canvas=document.getElementById('character-preview');
+      characterPreviewRotation ||= bindCharacterPreviewRotation(canvas,yaw=>{
+        if(characterPreviewModel)characterPreviewModel.rotation.y=yaw;
+      });
       characterPreviewRenderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:false,powerPreference:'low-power'});
       characterPreviewRenderer.setPixelRatio(MOBILE_GPU_MODE?1:Math.min(devicePixelRatio,1.5));
       const previewWidth=MOBILE_GPU_MODE?76:150,previewHeight=MOBILE_GPU_MODE?90:178;
@@ -3146,7 +3152,9 @@ function refreshCharacterPreview(){
   }
   if(characterPreviewMixer)characterPreviewMixer.stopAllAction();
   if(characterPreviewModel)characterPreviewScene.remove(characterPreviewModel);
-  characterPreviewModel=cloneCharacter(gltf);characterPreviewModel.rotation.y=Math.PI;
+  characterPreviewModel=cloneCharacter(gltf);
+  // These avatars face +Z, toward the preview camera.
+  characterPreviewRotation.reset();
   applyOutfitTint(characterPreviewModel,selectedOutfitColor);characterPreviewScene.add(characterPreviewModel);
   characterPreviewMixer=new THREE.AnimationMixer(characterPreviewModel);
   const idle=(gltf.animations||[]).find(a=>/idle/i.test(a.name))||(gltf.animations||[])[0];
@@ -16557,7 +16565,6 @@ function updateMobileRenderQuality(frameTime){
 function renderCharacterPreview(delta){
   if(document.getElementById('menu-view-character')?.hidden||!characterPreviewRenderer||!characterPreviewScene)return;
   if(characterPreviewMixer)characterPreviewMixer.update(delta);
-  if(characterPreviewModel)characterPreviewModel.rotation.y+=delta*.12;
   characterPreviewRenderer.render(characterPreviewScene,characterPreviewCamera);
 }
 // Supplied by resolved player displacement, not the incoming key state.
