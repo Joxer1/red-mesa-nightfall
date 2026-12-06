@@ -164,7 +164,7 @@ function furnishHouse(T,parent,home,floor,collisionBoxes,mobile){
   return light;
 }
 export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0,surfaceAt=groundAt,collisionBoxes=[],warmVisual=()=>{},mobile=false}={}){
-  if(!T||!root||!plan?.homes.length)return {get ready(){return false;},tick(){},floorAt(){}};
+  if(!T||!root||!plan?.homes.length)return {get ready(){return false;},tick(){},floorAt(){},setDeliveryDoor(){}};
   const group=new T.Group();group.name='Mahalle · evler ve kaldırımlar';root.add(group);
   const pave=[];
   function strip(a,b,width){
@@ -192,7 +192,7 @@ export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0
   pavement.setAttribute('position',new T.Float32BufferAttribute(pave,3));pavement.computeVertexNormals();
   const sidewalk=new T.Mesh(pavement,new T.MeshStandardMaterial({color:0xb8a190,roughness:1,side:T.DoubleSide}));
   sidewalk.name='Mahalle kaldırımı';sidewalk.receiveShadow=!mobile;group.add(sidewalk);
-  const rotations=[];let ready=false;
+  const rotations=[],deliveryDoors=new Map();let ready=false;
   loader?.load(URL_HOUSE,gltf=>{
     const source=gltf.scene.clone(true);
     const template=new T.Group();template.add(source);
@@ -239,6 +239,10 @@ export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0
     ready=true;warmVisual(group);
   },undefined,()=>{});
   return {get ready(){return ready;},
+    setDeliveryDoor(id,open){
+      if(open===null)deliveryDoors.delete(id);
+      else deliveryDoors.set(id,open);
+    },
     floorAt(x,z){
       for(const {h,floor} of rotations){
         const depth=z-h.z;
@@ -257,7 +261,7 @@ export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0
       const {h,hinge,light}=item;
       light.visible=people.some(p=>p&&gap(p,h)<10);
       const nearby=people.some(p=>Math.abs((p?.x??Infinity)-h.x)<1.33&&Math.abs((p?.z??Infinity)-h.z)<2.2);
-      item.open+=(Number(nearby)-item.open)*f;hinge.rotation.y=-1.68*item.open;
+      item.open+=(Number(deliveryDoors.get(h.id)??nearby)-item.open)*f;hinge.rotation.y=-1.68*item.open;
     }
   }};
 }
