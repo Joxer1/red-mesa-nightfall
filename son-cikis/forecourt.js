@@ -4,17 +4,16 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=arrival3';
 import {createTowTruckView} from './tow-truck-view.mjs?v=arrival2';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=station-zebra2';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=npc-speech1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=handling1';
 import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=hinge-boarding2';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
-import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=station-face1';
+import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=npc-speech1';
 
-import {selectNpcClip} from './assets/station-scenery/npc-dialogue.mjs?v=sale-farewell1';
-import {activeFuelSpeaker,compileFuelSpeech} from './station-speech.mjs?v=1';
-import {createCampFacialActing} from './camp-facial-acting.mjs?v=station-face1';
+import {selectNpcClip} from './assets/station-scenery/npc-dialogue.mjs?v=npc-speech1';
+import {compileFuelSpeech} from './station-speech.mjs?v=1';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
@@ -589,8 +588,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   // Fictional cast-specific voices. Match the same asset wherever it appears.
   function castVoice(id){return id==='gas-attendant-f'||id==='office-worker'?'f':'m';}
   const voiceSession=(Math.random().toString(36).slice(2,11)||'station');
-  let speechId=null,speechLines=[],driverFaceFrame=null;
-  const attendantFaces=createCampFacialActing(THREE);
+  let speechId=null,speechLines=[];
   function pumpWorkerVoice(pumpId=sale.pumpId){
     return castVoice(workerRoster[PUMP_WORKER_SLOTS.findIndex(slot=>slot.id===pumpId)]);
   }
@@ -620,7 +618,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
           anchorPoint.y+=.23;
           return anchorPoint;
         };
-        return {...line,anchor};
+        const speaker=()=>sale.id!==saleId?null:driver
+          ?(visitor.visible?customerCar.setDialogueFace:null):workerVisuals.get(pumpId)?.rig;
+        return {...line,anchor,speaker};
       });
       speechLines=compileFuelSpeech(lines,event.id,selectNpcClip);
     }
@@ -632,16 +632,6 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     const event=fuelSpeech();
     if(!event||!listener||Math.hypot(listener.x-windowPoint.x,listener.z-windowPoint.z)>=13)return null;
     return {id:event.id,lines:speechLines,x:windowPoint.x,z:windowPoint.z,listener,elapsed:event.elapsed};
-  }
-  function updateFuelDialogue(now){
-    const event=fuelSpeech(),frame=event&&activeFuelSpeaker(speechLines,event.elapsed);
-    driverFaceFrame=frame?.speaker==='Sürücü'?{...frame,action:event.kind==='thanks'?'rest':'notice'}:null;
-    for(const [id,unit] of workerVisuals){
-      if(!unit.rig.visible)continue;
-      const cue=id===sale.pumpId&&frame?.speaker==='Pompacı'?frame:null;
-      const look=cue?{x:windowPoint.x,y:1.38,z:windowPoint.z}:null;
-      attendantFaces.apply(unit.rig,{time:now/1000,role:id==='pump-b2'?1:0,action:'rest',look,...cue});
-    }
   }
   const workerGoal=new THREE.Vector3(),workerLook=new THREE.Vector3(),workerRight=new THREE.Vector3();
   const workerHandPose={position:new THREE.Vector3(),rotation:new THREE.Quaternion()};
@@ -734,9 +724,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       traffic.interpolate(Math.min(.1,Math.max(0,(now-(trafficFrameAt??now))/1000)));
       trafficFrameAt=now;
     }
-    updateFuelDialogue(now);
-    customerCar.update(docked(),sale.roadDriverId||sale.id,sale.windowAge,Boolean(driverFaceFrame),sale.driverIndex,
-      driverFaceFrame?{speech:driverFaceFrame,speechOnly:true}:undefined);
+    customerCar.update(docked(),sale.roadDriverId||sale.id,sale.windowAge,false,sale.driverIndex);
     if(sale.nozzle==='tank'){
       nozzle.position.copy(cap).addScaledVector(nozzleToTank,-.27);
       nozzle.rotation.set(-.08,capYaw,0);

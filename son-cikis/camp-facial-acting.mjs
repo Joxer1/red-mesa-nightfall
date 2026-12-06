@@ -37,7 +37,7 @@ function speechUnits(text){
   spokenText.set(text,units);return units;
 }
 export function sampleCampFace({time=0,role=0,action='',speaking=false,lineElapsed=0,
-    lineDuration=0,lineText='',speechLevel,lookX=0,lookY=0,expression,actionElapsed,anger=0,strictSpeech=false,liveSpeech=false}={}){
+    lineDuration=0,lineText='',speechLevel,lookX=0,lookY=0,expression,actionElapsed,anger=0,strictSpeech=false,liveSpeech=false,expressiveSpeech=false}={}){
   const t=Math.max(0,finite(time)),r=role===1?1:0;
   const blinkCell=Math.floor((t+r*.96)/3.12);
   let blink=0;
@@ -81,13 +81,15 @@ export function sampleCampFace({time=0,role=0,action='',speaking=false,lineElaps
     }else mouth*=.80+.20*Math.cos(speechTime*12.5);
     mouth*=envelope;round*=envelope;press*=envelope;
   }
+  const expressionVoice=expressiveSpeech&&speaking?clamp(finite(speechLevel)):0;
+  if(expressionVoice)mouth=Math.max(mouth,.37*expressionVoice*(1-press*.7)*envelope);
   const breath=(.5+.5*Math.sin(t*(strain?4.8:2.06)+r*2.1));
   const smile=clamp((warm?.33+r*.06:action==='hunt-end'?.16:.04)-anger*.27,-1,1);
   return {
-    shut:clamp(blink*Math.max(.82,1-.13*emph)+(.10*(strain?1:0)+.05*(scan?1:0))*(1-blink)-emph*.10+anger*.25*(1-blink)+spokenLevel*.09*(1-blink),0,.994),
+    shut:clamp(blink*Math.max(.82,1-.13*emph)+(.10*(strain?1:0)+.05*(scan?1:0))*(1-blink)-emph*.10+anger*.25*(1-blink)+(spokenLevel+expressionVoice)*.09*(1-blink),0,.994),
     gazeX:clamp(finite(lookX)*1.12+drift*(scan?.22:.12),-.95,.95),
     gazeY:clamp(finite(lookY)*.96+(noise(dwell,r+3)-.5)*.08,-.8,.8),
-    brow:clamp(curiosity+emph*.65+(mouth*.22)+spokenLevel*.24+(warm?-.12:0)-strain*.08,0,1),
+    brow:clamp(curiosity+emph*.65+(mouth*.22)+spokenLevel*.24+expressionVoice*.23+(warm?-.12:0)-strain*.08,0,1),
     browTilt:clamp((r===0?.18:-.12)+(scan?.28:0)+drift*.16+anger*.58,-1,1),anger,
     open:clamp(mouth+emph*.28+(strain?.08*breath:0)),round:clamp(round), press,smile,
     nose:.0003+(strain?.0015:.00048)*breath+.0008*mouth+.0016*emph+.0011*anger,

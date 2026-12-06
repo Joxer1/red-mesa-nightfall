@@ -624,13 +624,13 @@ import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware
 
 import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing} from './player-gait.mjs?v=2';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import {fuelDriverRoster} from './fuel-customer-car.mjs?v=station-face1';
+import {fuelDriverRoster} from './fuel-customer-car.mjs?v=npc-speech1';
 import {applyProductPackaging,productPackaging} from './product-packaging.mjs?v=1';
 import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MOUNT,sampleCheckoutScan,updateBarcodeScanner,disposeBarcodeRig} from './checkout-scanner.js?v=reader3';
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=sale-farewell1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=red-car-boarding2';
+import {createForecourt} from './forecourt.js?v=npc-speech1';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=1';
@@ -663,7 +663,7 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=paint1';
-import {stationRoadPlan} from './station-traffic.mjs?v=station-zebra2';
+import {stationRoadPlan} from './station-traffic.mjs?v=npc-speech1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=fire-water2';
 import {createDesertRoutineView} from './desert-routines-view.mjs?v=upright2';
@@ -676,8 +676,9 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
 import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP} from './station-home.mjs?v=neighborhood3';
 import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
-import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines1';
-import {playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=sale-farewell1';
+import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
+import {createNpcSpeechFace} from './npc-speech-face.mjs?v=1';
+import {currentNpcSpeechFace,playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=npc-speech1';
 import {newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,MARKET_QUEUE_CAST,marketQueueVoice,marketQueueStaging,marketCountsForLane,marketWaitAngry,marketNextQuiet,marketCanQueue} from './market-queue.mjs?v=shelf2';
 import {createGameMusic} from './cozy-music.mjs?v=1';
 const gameMusic=createGameMusic({getAudio:()=>punchAudioContext,
@@ -693,6 +694,7 @@ reflectGameMusicLevel(gameMusic.level());
 gameMusicVolume.addEventListener('input',()=>reflectGameMusicLevel(gameMusic.setLevel(Number(gameMusicVolume.value))));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)gameMusic.stop();});
 const npcTextPoint=new THREE.Vector3();
+const recordedNpcFaces=createNpcSpeechFace(THREE);
 configureNpcDialogue({
   getAudio:()=>punchAudioContext,getYaw:()=>getViewYaw(),isPlaying:()=>gameActive&&!forecourt?.driving,
   project(point){
@@ -3543,6 +3545,7 @@ function hearStoreCashierDialogue(event){
     const clip=selectNpcClip(line,event.id);
     if(!clip||shopperFarewell?.id===event.id)return;
     line.at=SHOPPER_FAREWELL_LEAD;
+    line.speaker=()=>shiftState.customer?.order?.id===event.orderId?shiftState.customer.instance:null;
     line.anchor=()=>shiftState.customer?.order?.id===event.orderId?storeCashierVoiceAnchor(shiftState.customer.instance):null;
     shopperFarewell={id:event.id,x:event.x,z:event.z,lines:[line],
       started:performance.now(),duration:line.at+clip.duration+.13};
@@ -3554,6 +3557,8 @@ function hearStoreCashierDialogue(event){
   const lines=event.phase==='smalltalk'
     ?checkoutConversationForTopic(event.topic,cast[1].voice,event.hired===true?cast[0].voice:null):cast;
   if(!lines.length)return;
+  for(const line of lines)line.speaker=()=>line.name==='Kasiyer'?(storeCashierStatus==='working'?storeCashierVisual?.instance:null):
+    (shiftState.customer?.order?.id===event.orderId?shiftState.customer.instance:null);
   for(const line of lines)line.anchor=()=>line.name==='Kasiyer'
     ?storeCashierVoiceAnchor(storeCashierVisual?.instance)
     :(shiftState.customer?.order?.id===event.orderId?storeCashierVoiceAnchor(shiftState.customer.instance):null);
@@ -4592,7 +4597,9 @@ function staffCourierTimeline(listener,now=performance.now()){
   const state=staffDeliveryState,rig=state.courier;
   if(!rig)return null;
   const anchor=()=>state.courierRig?.bones.head?.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,.22,0));
-  return courierTimeline(state.performance,now,rig.position,listener,anchor);
+  const timeline=courierTimeline(state.performance,now,rig.position,listener,anchor);
+  if(timeline)for(const line of timeline.lines)if(line.key!=='courier_request')line.speaker=()=>state.courier===rig?rig:null;
+  return timeline;
 }
 function updateStaffDeliveryTruckCollider(){
   const truck=staffDeliveryState.truck;
@@ -9695,7 +9702,7 @@ function marketWaitTimeline(listener){
   if(!active||active.r>11)return null;
   const {cue,instance}=active,p=instance.position;
   return {id:'market-wait-'+cue.id,elapsed:s.clock-cue.at,x:p.x,z:p.z,range:11,listener,
-    lines:[{key:cue.key,voice:cue.voice,name:'Müşteri',at:.34,anchor:()=>storeCashierVoiceAnchor(instance)}]};
+    lines:[{key:cue.key,voice:cue.voice,name:'Müşteri',at:.34,anchor:()=>storeCashierVoiceAnchor(instance),speaker:()=>instance,mood:'angry'}]};
 }
 function marketWaitRender(){
   const s=marketWaitState,now=s.clock;
@@ -10625,9 +10632,11 @@ function showNpcTalkReaction(event){
   const line=npcTalkLine(data.target,data.intent);
   const entry=npcTalkEntries().find(e=>e.key===data.target);
   if(!entry)return;
-  npcTalkLive.set(data.target,{id:event.id,mood:line.mood,at:performance.now(),entry});
-  playNpcDialogue({id:event.id,x:event.x,z:event.z,listener:playerBody.position,
-    lines:[{key:line.key,voice:event.voice,name:entry.label,anchor:()=>getNpcTalkFace(entry,new THREE.Vector3())?.add(new THREE.Vector3(0,.31,0))}]});
+  const own=event.actor===(online.peer?.id||'local');
+  const speaker=own?'Sen':online.remotePlayers.get(event.actor)?.name||'Oyuncu';
+  npcTalkLive.set(data.target,{id:event.id,mood:line.mood,at:performance.now()+Math.min(1100,560+line.label.length*8),entry});
+  playNpcDialogue({id:event.id,x:event.x,z:event.z,listener:playerBody.position,preface:{name:speaker,text:line.label},
+    lines:[{key:line.key,variant:line.variant,voice:event.voice,name:entry.label,mood:line.mood,speaker:()=>entry.rig||entry.vehicle?.setDialogueFace,anchor:()=>getNpcTalkFace(entry,new THREE.Vector3())?.add(new THREE.Vector3(0,.31,0))}]});
 }
 function authorizeNpcTalk(data,actor,position,now=performance.now()){
   if(!data||!actor||!position||now<(npcTalkByPlayer.get(actor)||0)||now<(npcTalkByTarget.get(data.target)||0))return false;
@@ -10650,7 +10659,7 @@ function authorizeNpcTalk(data,actor,position,now=performance.now()){
   npcTalkByPlayer.set(actor,now+1750);
   npcTalkByTarget.set(data.target,now+2700);
   if(npcTalkByTarget.size>56)for(const [id,end] of npcTalkByTarget){if(end<now)npcTalkByTarget.delete(id);}
-  const event={...data,id:'talk-'+(online.roomCode||'SOLO')+'-'+(++npcTalkSequence),x:face.x,z:face.z,voice:entry.voice};
+  const event={...data,actor,id:'talk-'+(online.roomCode||'SOLO')+'-'+(++npcTalkSequence),x:face.x,z:face.z,voice:entry.voice};
   showNpcTalkReaction(event);
   if(online.isHost&&online.ready)sendToAllGuests({type:'npc-talk-reaction',event});
   return true;
@@ -10730,7 +10739,7 @@ function publishRoomVoiceRoster(){
 function resetRoomChat(){
   localMonitorTouch=null;restoreLocalMonitorTouch();
   npcTalkPanel.close(false);npcTalkLive.clear();npcTalkByPlayer.clear();npcTalkByTarget.clear();
-  roomChat.reset();roomAvatarVoice.reset();roomChatThrottle.clear();roomLocalChatThrottle.clear();shopperFarewell=null;resetNpcDialogue();desertRoutine?.reset();marketWaitReset();
+  roomChat.reset();roomAvatarVoice.reset();roomChatThrottle.clear();roomLocalChatThrottle.clear();shopperFarewell=null;resetNpcDialogue();recordedNpcFaces.reset();desertRoutine?.reset();marketWaitReset();
 }
 window.addEventListener('pageshow',event=>{
   if(!event.persisted||!online.ready||!online.peer)return;
@@ -14768,6 +14777,7 @@ function tickDesertRoutine(delta,enabled,render=enabled){
   if(render&&staffDeliveryState.courier&&distanceTo(staffDeliveryState.courier.position)<14)
     warmNpcTimeline(courierVoicePreview());
   syncNpcTimeline(render?(checkoutFarewellTimeline(position)??staffCourierTimeline(position)??marketWaitTimeline(position)??forecourt?.dialogueTimeline?.(position)??desertRoutine?.timeline(position)):null);
+  recordedNpcFaces.pose(render?currentNpcSpeechFace():null,performance.now());
 }
 function animate(timestamp=performance.now()) {
   requestAnimationFrame(animate);

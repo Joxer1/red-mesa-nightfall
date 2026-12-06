@@ -1,6 +1,7 @@
 import {normalizeTrafficCheckpoint,trafficDayProfile} from './traffic-day.mjs?v=1';
 import {recordedDriverFace,trafficSpeechDuration} from './station-speech.mjs?v=1';
-import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=sale-farewell1';
+import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=npc-speech1';
+import {recordedNpcSpeechFrame} from './npc-speech-face.mjs?v=1';
 import {planStationCrossing,newCrossingSignal,stepCrossingSignal,crossingFrame,crossingRoadOccupied,
   crossingVehicleOccupies,crossingVehicleNose,crossingStopGap,createStationCrossingView} from './station-crossing.mjs?v=zebra1';
 // Lane geometry follows the authored road tiles and two sample lane offsets.
@@ -616,18 +617,23 @@ function playRant(audio,listener,event,activeVoices,offset=0){
   if(!rantAudioBuffers.has(audio))rantAudioBuffers.set(audio,new Map());
   const cache=rantAudioBuffers.get(audio);
   if(!cache.has(event.key))cache.set(event.key,bytes.then(data=>data?audio.decodeAudioData(data.slice(0)):null).catch(()=>null));
-  const start=audio.currentTime;
+  const start=audio.currentTime,epoch=activeVoices.epoch;
   void cache.get(event.key).then(buffer=>{
-    if(!buffer||audio.state!=='running'||!npcVoiceEnabled()||audio.currentTime-start>.75)return;
+    if(epoch!==activeVoices.epoch||!buffer||audio.state!=='running'||!npcVoiceEnabled()||audio.currentTime-start>.75)return;
     const player=audio.createBufferSource(),gain=audio.createGain();
     player.buffer=buffer;
     gain.gain.value=.46/(1+(distance/10)**2);
     player.connect(gain);gain.connect(audio.destination);
-    activeVoices.add(player);
-    player.onended=()=>{activeVoices.delete(player);player.disconnect();gain.disconnect();};
     const elapsed=Math.max(0,Math.min(2.75,offset))+Math.max(0,audio.currentTime-start);
-    if(elapsed>=buffer.duration){activeVoices.delete(player);player.disconnect();gain.disconnect();return;}
-    player.start(0,elapsed);
+    if(elapsed>=buffer.duration){player.disconnect();gain.disconnect();return;}
+    const timing={player,ctx:audio,buffer,start:audio.currentTime,offset:elapsed,text:trafficDriverLine(event.key),anger:.75};
+    activeVoices.set(event.id,timing);
+    const dispose=()=>{
+      if(activeVoices.get(event.id)===timing)activeVoices.delete(event.id);
+      player.disconnect();gain.disconnect();
+    };
+    player.onended=dispose;
+    try{player.start(timing.start,elapsed);}catch{dispose();}
   });
 }
 export function activeQueueDepartureVoice(packet){
@@ -670,7 +676,14 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
   const signals=createStationCrossingView({THREE,root,plan:plan.crossing});
   signals.update(state.signal);
   let data=highwaySnapshot(state),remote=false,remoteInitialized=false,lastHorn=0,lastShout=0,audioWarmed=false;
-  const rageCaptions=new Map(),activeVoices=new Set();
+  const rageCaptions=new Map(),activeVoices=new Map();
+  activeVoices.epoch=0;
+  let wasVoiceEnabled=npcVoiceEnabled();
+  function stopDriverSpeech(){
+    activeVoices.epoch++;
+    for(const {player} of activeVoices.values()){try{player.stop();}catch{}}
+    activeVoices.clear();
+  }
   const incident=createTrafficIncidentView({THREE,root,plan,getAudioContext,getListener,npcVoiceEnabled,
     makeCrashDriver,setCrashDriverAnimation,captionMaterial:text=>{
       if(!rageCaptions.has(text))rageCaptions.set(text,createRageCaption(THREE,text));
@@ -793,7 +806,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     }
     if(entry.caption)entry.caption.visible=false;
     const lineKey=target.reaction?.lineKey,text=trafficDriverLine(lineKey);
-    if(text&&frame.speech){
+    if(text&&frame.captionCue){
       const listener=getListener();
       const distance=listener?Math.hypot(target.x-listener.x,target.z-listener.z):Infinity;
       if(distance>TRAFFIC_VOICE_RANGE)return;
@@ -815,10 +828,9 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
   }
   function visual(dt=0){
     incident.beforePose();
-    if(!npcVoiceEnabled()&&activeVoices.size){
-      for(const player of activeVoices){try{player.stop();}catch{}}
-      activeVoices.clear();
-    }
+    const voiceEnabled=npcVoiceEnabled();
+    if(!voiceEnabled&&wasVoiceEnabled)stopDriverSpeech();
+    wasVoiceEnabled=voiceEnabled;
     const seen=new Set();
     waitingVisitors.length=0;
     for(const target of data.cars){
@@ -847,7 +859,9 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       const roadGesture=target.reaction?.kind==='road-warning'||target.reaction?.kind==='road-rage';
       const frame=queueDriverFrame(target.reaction);
       const key=target.reaction?.lineKey;
-      frame.speech=recordedDriverFace(key,trafficDriverLine(key),trafficSpeechOffset(target.reaction));
+      frame.captionCue=recordedDriverFace(key,trafficDriverLine(key),trafficSpeechOffset(target.reaction));
+      const voice=voiceEnabled&&activeVoices.get(target.reaction?.voiceId);
+      frame.speech=voice?recordedNpcSpeechFrame(voice):null;
       if(vis&&(waiting||roadGesture||entry.lastGesture||entry.lastPhase!==target.phase)){
         const appearance=target.appearance||target.id;
         vis.update(waiting||roadGesture,appearance,waiting?target.age+1:roadGesture?frame.elapsed:0,
@@ -881,6 +895,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     checkpoint(unpaid){return trafficCheckpoint(state,unpaid);},
     restore(checkpoint,day,actors){
       if(remote)return false;
+      stopDriverSpeech();
       restoreHighway(state,plan,checkpoint,day,actors,isBlocked);
       data=highwaySnapshot(state);visual();return true;
     },

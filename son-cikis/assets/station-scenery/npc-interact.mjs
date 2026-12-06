@@ -1,29 +1,29 @@
-const line=(intent,label,key,mood='happy')=>Object.freeze({intent,label,key,mood});
+const line=(intent,label,key,variant=0,mood='happy')=>Object.freeze({intent,label,key,variant,mood});
 const OPTIONS=Object.freeze({
   shop:Object.freeze([
-    line('welcome-shop','Hoş geldiniz!', 'shopper_greet'),
-    line('enjoy-shopping','İyi alışverişler!', 'npc_thanks'),
-    line('thanks-visit','Uğradığınız için teşekkürler.', 'npc_happy'),
+    line('welcome-shop','Hoş geldiniz, buyurun.', 'npc_greet',0),
+    line('enjoy-shopping','Rahatça bakın, acele yok.', 'npc_happy',0),
+    line('thanks-visit','Bir şeye ihtiyacınız olursa buradayım.', 'npc_happy',1),
   ]),
   cashier:Object.freeze([
-    line('cashier-shift','Kolay gelsin, iyi vardiyalar.', 'npc_pleasant'),
-    line('thanks-checkout','Müşterilerle ilgilendiğin için sağ ol.', 'npc_thanks'),
-    line('cashier-praise','Kasayı iyi toparladın!', 'npc_happy'),
+    line('cashier-shift','Kolay gelsin, iyi vardiyalar.', 'npc_happy',0),
+    line('thanks-checkout','Müşterilerle ilgilendiğin için sağ ol.', 'npc_happy',1),
+    line('cashier-praise','Kasayı iyi toparladın!', 'npc_happy',2),
   ]),
   'pump-worker':Object.freeze([
-    line('pump-shift','Pompada kolay gelsin.', 'npc_pleasant'),
-    line('thanks-fuel','Yakıt işi için eline sağlık.', 'npc_thanks'),
-    line('pump-praise','Pompaları iyi idare ediyorsun!', 'npc_happy'),
+    line('pump-shift','Pompada kolay gelsin.', 'npc_happy',0),
+    line('thanks-fuel','Yakıt işi için eline sağlık.', 'npc_happy',1),
+    line('pump-praise','Pompaları iyi idare ediyorsun!', 'npc_happy',2),
   ]),
   'fuel-driver':Object.freeze([
     line('welcome-driver','İstasyona hoş geldiniz!', 'npc_greet'),
     line('thanks','İstasyonumuzu seçtiğiniz için sağ olun.', 'fuel_thanks'),
-    line('safe-trip','İyi yolculuklar, dikkatli sürün.', 'npc_thanks'),
+    line('safe-trip','İyi yolculuklar, dikkatli sürün.', 'npc_bye',1),
   ]),
   courier:Object.freeze([
     line('delivery-welcome','Teslimat için hoş geldin.', 'npc_greet'),
     line('thanks-delivery','Kolileri getirdiğin için sağ ol.', 'npc_thanks'),
-    line('rude','Biraz daha hızlı olabilir misin?', 'courier_request', 'annoyed'),
+    line('rude','Biraz daha hızlı olabilir misin?', 'courier_request',0,'annoyed'),
   ]),
 });
 const EMPTY=Object.freeze([]);
@@ -83,7 +83,7 @@ export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{}}){
     const target=chooseTarget(),lines=npcTalkOptions(target?.key);
     if(!lines.length)return false;
     chosen=target;
-    label.textContent=chosen.label+' · Hazır replikler';status.textContent='';
+    label.textContent=chosen.label+' · Ne söylemek istersin?';status.textContent='';
     options.replaceChildren(...lines.map(line=>{
       const button=document.createElement('button');
       button.type='button';button.dataset.intent=line.intent;button.textContent=line.label;
