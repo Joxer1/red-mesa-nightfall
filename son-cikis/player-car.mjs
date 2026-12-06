@@ -62,6 +62,13 @@ export function redCarAutoGear(speed,previous='N'){
   return 'D'+n;
 }
 
+export const RED_CAR_AVATAR_LOOK=Object.freeze({yaw:1.13,pitchUp:.37,pitchDown:-.35});
+export function normalizeRedCarHeadLook(look,out={}){
+  out.yaw=clamp(number(look?.yaw),-RED_CAR_AVATAR_LOOK.yaw,RED_CAR_AVATAR_LOOK.yaw);
+  out.pitch=clamp(number(look?.pitch),RED_CAR_AVATAR_LOOK.pitchDown,RED_CAR_AVATAR_LOOK.pitchUp);
+  return out;
+}
+
 export function createRedCarLook(){
   let yaw=0,pitch=0,targetYaw=0,targetPitch=0;
   return {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createRedCarLook,redCarCockpitEye,redCarSeatPosition,redCarViewDirection,RED_CAR_CABIN_SEATS
 } from '../son-cikis/player-car.mjs';
-import {isCabinBeltCap,isCabinBodyCap} from '../son-cikis/assets/station-scenery/player-car-cabin.mjs';
+import {isCabinBeltCap,isCabinBodyCap,isCabinFrontWindowFiller} from '../son-cikis/assets/station-scenery/player-car-cabin.mjs';
 
 test('mouse and touch deltas raise and lower the eye direction, not the car',()=>{
   for(const sensitivity of [.0023,.005]){
@@ -50,4 +50,14 @@ test('open up painted chassis caps and internal seam without cutting bodywork',(
   assert.ok(isCabinBodyCap(face([.914,.77,-.95],[.914,.77,-1.0009],[-.906,.77,-1.0009]).map(v=>({...v,swatch:4}))));
   assert.equal(isCabinBodyCap(face([.83,.29,-.095],[.82,.968,-.095],[.82,.968,.9])),false);
   assert.equal(isCabinBodyCap(face([-.82,.968,.93],[-.82,.968,2.2],[.82,.968,2.2])),false);
+});
+
+test('window opening only removes the painted front-door filler, mirrored',()=>{
+  const f=(...rows)=>rows.map(([x,y,z])=>({x,y,z,swatch:4}));
+  const pane=f([.86,.96,.92],[.86,.96,-.08],[.74,1.39,-.08]);
+  assert.ok(isCabinFrontWindowFiller(pane));
+  assert.ok(isCabinFrontWindowFiller(pane.map(v=>({...v,x:-v.x}))));
+  assert.ok(!isCabinFrontWindowFiller(pane.map((v,i)=>i===0?{...v,swatch:10}:v)));
+  assert.ok(!isCabinFrontWindowFiller(pane.map((v,i)=>i===0?{...v,z:-1.45}:v)));
+  assert.ok(!isCabinFrontWindowFiller(pane.map((v,i)=>i===0?{...v,x:-v.x}:v)));
 });

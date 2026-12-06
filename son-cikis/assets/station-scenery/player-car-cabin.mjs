@@ -1,9 +1,20 @@
-import {RED_CAR_CABIN_SEATS,redCarShiftFrame} from '../../player-car.mjs?v=grip1';
+import {RED_CAR_CABIN_SEATS,redCarShiftFrame,normalizeRedCarHeadLook} from '../../player-car.mjs?v=headlook1';
 
 export function isCabinBeltCap(vertices){
   return vertices.length===3&&vertices.every(({x,y,z,swatch})=>
     Math.abs(x)<.865&&Math.abs(y-.96)<.0008&&z>=-1.451&&z<=.921&&swatch===4
   );
+}
+
+// The stock GLB has a second, body-colored filler behind each real
+// front-door pane. Its five triangles are not marked as glass in the
+// texture. Remove the filler, never the roof rail, pillar or sill.
+export function isCabinFrontWindowFiller(vertices){
+  if(vertices.length!==3)return false;
+  const side=Math.sign(vertices[0].x);
+  const on=(x,y,z,v)=>Math.abs(side*v.x-x)<.0008&&Math.abs(v.y-y)<.0008&&Math.abs(v.z-z)<.0008;
+  const aperture=[[.86,.96,-.08],[.86,.96,.92],[.83,1.0675,.72],[.74,1.39,.12],[.74,1.39,-.08]];
+  return side!==0&&vertices.every(v=>v.swatch===4&&aperture.some(([x,y,z])=>on(x,y,z,v)));
 }
 
 export function isCabinBodyCap(vertices){
@@ -48,9 +59,10 @@ function separateGlass(T,mesh,category,sides){
     if(!glazed){
       // The authored exterior-only sedan caps the entire cabin at belt height
       // with four triangles. Remove just that cap to open the real footwells.
-      if(category==='cabin'&&isCabinBeltCap(f.map(v=>({
-        x:p.getX(v),y:p.getY(v),z:p.getZ(v),swatch:Math.floor(uv.getX(v)*32)
-      }))))continue;
+      if(category==='cabin'){
+        const polygon=f.map(v=>({x:p.getX(v),y:p.getY(v),z:p.getZ(v),swatch:Math.floor(uv.getX(v)*32)}));
+        if(isCabinBeltCap(polygon)||isCabinFrontWindowFiller(polygon))continue;
+      }
       fixed.push(...f);continue;
     }
     if(category==='door'){roll.push(...f);continue;}
@@ -159,7 +171,7 @@ export function fitCarAvatar(T,asset,cloneResult,anchor,driver){
     if(node.isMesh&&/^(head|neck|hair|cap|hat|face|eye)/i.test(node.name||''))heads.push(node);
     if(node.isSkinnedMesh)skinMeshes.push(node);
   });
-  const {head,leftupleg,rightupleg}=bones;
+  const {head,neck,leftupleg,rightupleg}=bones;
   if(!head||!leftupleg||!rightupleg)return null;
   avatar.rotation.set(0,0,0);avatar.position.set(0,0,0);avatar.scale.setScalar(1);
   const mixer=new T.AnimationMixer(avatar);
@@ -207,9 +219,14 @@ export function fitCarAvatar(T,asset,cloneResult,anchor,driver){
     // Seat animation sweeps a hand from rim to console; let that remain
     // visible at the camera edge without disabling normal frustum culling.
     if(/arm|hand/i.test(mesh.name)&&mesh.boundingSphere)mesh.boundingSphere.radius+=.26;
+    if(/^(head|neck|hair|cap|hat|face|eye)/i.test(mesh.name)&&mesh.boundingSphere)mesh.boundingSphere.radius+=.075;
   }
   const torso=bones.spine??bones.spine1;
-  return {avatar,heads,arms,torso,baseTorso:torso?.quaternion.clone(),dispose(){
+  // Bind the native neck and head separately; leave shoulders/seat/arms in
+  // their measured rig. The seat frame, not a bone's artist-specific local
+  // axes, defines left/right and up/down for every shipped avatar.
+  const lookBones={head,neck,headRest:head.quaternion.clone(),neckRest:neck?.quaternion.clone()};
+  return {avatar,heads,arms,torso,lookBones,baseTorso:torso?.quaternion.clone(),dispose(){
     mixer.stopAllAction();mixer.uncacheRoot(avatar);avatar.removeFromParent();
     for(const skeleton of new Set(skinMeshes.map(mesh=>mesh.skeleton)))skeleton.dispose();
     cloneResult.dispose?.();
@@ -367,11 +384,15 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
       box(body,'Seated lower leg',[sx,.653,.248],[.112,.262,.099],pants).rotation.x=-.12;
       box(body,'Seated shoe',[sx,.550,.306],[.116,.060,.192],charcoal);
     }
+    const headTurn=new T.Group();headTurn.name='Fallback red car head pivot';
+    headTurn.position.set(0,eyeY-.104,-.017);face.add(headTurn);
     const head=new T.Mesh(new T.IcosahedronGeometry(.107,1),skin);
-    head.name='Seated head';head.scale.set(.88,1.18,.91);head.position.set(0,eyeY-.032,-.014);face.add(head);
+    head.name='Seated head';head.scale.set(.88,1.18,.91);head.position.set(0,.072,.003);headTurn.add(head);
     box(face,'Seated neck',[0,eyeY-.135,-.017],[.098,.089,.093],skin);
     const cap=new T.Mesh(new T.IcosahedronGeometry(.109,0),hair);
-    cap.name='Seated hair';cap.scale.set(.94,.48,.91);cap.position.set(0,eyeY+.042,-.039);face.add(cap);
+    cap.name='Seated hair';cap.scale.set(.94,.48,.91);cap.position.set(0,.146,-.022);headTurn.add(cap);
+    for(const sx of [-.034,.034])box(headTurn,'Seated eye',[sx,.089,.091],[.014,.018,.009],charcoal);
+    box(headTurn,'Seated nose',[0,.067,.096],[.021,.025,.023],skin);
     const arms=[];
     for(const side of [-1,1]){
       const upper=box(seatGroup,'Bent sleeve',[0,0,0],[.080,1,.076],shirt);
@@ -382,10 +403,33 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
       arms.push({side,upper,fore,palm,finger});
     }
     seatGroup.visible=false;
-    return {seatGroup,body,face,shirt,arms,id:null,model:null,color:null,rig:null};
+    return {seatGroup,body,face,headTurn,lookYaw:0,lookPitch:0,shirt,arms,id:null,model:null,color:null,rig:null};
   }
   const riders=RED_CAR_CABIN_SEATS.map((anchor,i)=>createOccupant(i,anchor));
   const up=new T.Vector3(0,1,0),line=new T.Vector3(),contact=new T.Vector3(),point=new T.Vector3();
+  const faceEuler=new T.Euler(0,0,0,'YXZ');
+  const seatWorldLook=new T.Quaternion(),worldAim=new T.Quaternion();
+  const seatFrameInverse=new T.Quaternion(),parentLook=new T.Quaternion(),localFace=new T.Quaternion();
+  const requestedLook={yaw:0,pitch:0};
+  function aimSeatHead(r,look,weight){
+    normalizeRedCarHeadLook(look,requestedLook);
+    r.lookYaw+=(requestedLook.yaw-r.lookYaw)*weight;
+    r.lookPitch+=(requestedLook.pitch-r.lookPitch)*weight;
+    const rig=r.rig?.lookBones;
+    if(!rig){r.headTurn.rotation.set(-r.lookPitch,r.lookYaw,0,'YXZ');return;}
+    r.seatGroup.getWorldQuaternion(seatWorldLook);
+    seatFrameInverse.copy(seatWorldLook).invert();
+    function rotate(bone,rest,share){
+      if(!bone||!rest||!bone.parent)return;
+      bone.parent.getWorldQuaternion(parentLook);
+      faceEuler.set(-r.lookPitch*share,r.lookYaw*share,0,'YXZ');
+      worldAim.copy(seatWorldLook).multiply(localFace.setFromEuler(faceEuler)).multiply(seatFrameInverse);
+      bone.quaternion.copy(parentLook).invert().multiply(worldAim).multiply(parentLook).multiply(rest);
+      bone.updateWorldMatrix(false,true);
+    }
+    rotate(rig.neck,rig.neckRest,.22);
+    rotate(rig.head,rig.headRest,rig.neck?.parent ? .78 : 1);
+  }
   function orientSegment(mesh,a,b){
     line.copy(b).sub(a);mesh.position.copy(a).lerp(b,.5);
     mesh.scale.y=Math.max(.001,line.length());mesh.quaternion.setFromUnitVectors(up,line.normalize());
@@ -405,6 +449,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
     update(dt,pose,seats,visualFor){
       if(pose.windowSerial!==prevWindow){prevWindow=pose.windowSerial;windowAge=0;}
       const step=Math.max(0,dt);windowAge+=step;
+      const gazeWeight=1-Math.exp(-Math.min(.25,step)*16);
       const shift=redCarShiftFrame(pose.gear,pose.shift,pose.turnGrip);
       const windowHand=shift.shifting||shift.grip>.04?0:pulse(windowAge,.30,.57);
       const gearHand=shift.grip;
@@ -421,9 +466,10 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
       for(const [i,r] of riders.entries()){
         const id=seatIds[i];
         if(!id){
-          r.seatGroup.visible=false;r.id=null;r.model=null;r.rig?.dispose();r.rig=null;continue;
+          r.seatGroup.visible=false;r.id=null;r.model=null;r.lookYaw=r.lookPitch=0;r.rig?.dispose();r.rig=null;continue;
         }
         r.seatGroup.visible=true;
+        if(id!==r.id)r.lookYaw=r.lookPitch=0;
         const visual=visualFor(id), color=visual?.outfitColor;
         const model=visual?.model??null;
         if(id!==r.id||model!==r.model||color!==r.color){
@@ -452,6 +498,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
           }
           t.updateWorldMatrix(true,true);
         }
+        aimSeatHead(r,visual?.look,gazeWeight);
         for(const a of r.arms){
           const side=a.side,driver=i===0;
           const outfitArm=r.rig?.arms.get(side);

@@ -630,12 +630,12 @@ import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MO
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=sale-farewell1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=neighborhood1';
+import {createForecourt} from './forecourt.js?v=neighborhood-glass2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=1';
 import {createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
-import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=recovery1';
+import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=headlook1';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
 import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,courierGaitScale,
   startCourierRest,tickCourierPerformance,requestCourierHurry,courierPerformancePacket,mirrorCourierPerformance,
@@ -734,6 +734,7 @@ let playBounds = {minX:-60,maxX:60,minZ:-60,maxZ:60};
 let mapReady = false;
 let forecourt = null;
 const redCarLook=createRedCarLook();
+let redCarFrameLook={yaw:0,pitch:0};
 const busHeadLook=createBusHeadLook();
 let lastRedCarSeat=-1, redCarRequestUntil=0, redCarSendAt=0, redCarHudUntil=0, redCarHudText='';
 playerBody.position.copy(SPAWN_POSITION);
@@ -6070,7 +6071,9 @@ async function loadPolyMollyScene() {
         const characterId=isLocal?selectedCharacterId:remote?.characterId;
         const outfitColor=isLocal?selectedOutfitColor:remote?.outfitColor||'#a77b4d';
         const model=activeCharacters?.get(characterId)||activeCharacters?.get('gas-attendant-f')||activeCharacters?.values().next().value;
-        return {model,outfitColor};
+        const look=isLocal?redCarFrameLook:remote?.activity==='red-car'
+          ?{yaw:remote.targetHeadYaw,pitch:remote.targetPitch}:null;
+        return {model,outfitColor,look};
       },
       clonePlayerCarOccupant:(gltf,color)=>{
         const object=SkeletonUtils.clone(gltf.scene);
@@ -11213,8 +11216,9 @@ function getLocalOnlineActivity(){
       headYaw:lookYawPivot.rotation.y,pitch:pitchPivot.rotation.x,seatPosition:{x:pose.x,y:pose.y,z:pose.z},seatYaw:playerBody.rotation.y};
   }
   if(redCarSeat()>=0){
+    const look=normalizeRedCarHeadLook(redCarFrameLook);
     return {activity:'red-car',seated:false,position:playerBody.position,
-      yaw:playerBody.rotation.y,headYaw:0,pitch:0,seatPosition:null,seatYaw:null};
+      yaw:playerBody.rotation.y,headYaw:look.yaw,pitch:look.pitch,seatPosition:null,seatYaw:null};
   }
   if(staffMonitorZoomActive && staffRoomMonitor?.chair){
     // The seated avatar must face the same direction as the seated camera.
@@ -13407,6 +13411,8 @@ function updateRedCarSession(delta,now){
     }
     lastRedCarSeat=seat;
   }
+  // Sample once; the identical frame supplies the avatar, packet and camera.
+  redCarFrameLook=seat>=0?redCarLook.step(delta):{yaw:0,pitch:0};
   if(seat===0){
     const input=readRedCarControls();
     if(!guest)car.input(redCarId(),input,now);
@@ -13426,9 +13432,9 @@ function updateRedCarSession(delta,now){
     playerBody.rotation.y=car.shown.yaw+Math.PI;
   }
 }
-function updateRedCarCamera(delta){
+function updateRedCarCamera(){
   const car=forecourt.redCar.shown;
-  const look=redCarLook.step(delta);
+  const look=redCarFrameLook;
   const inside=redCarCockpitView;
   const near=inside?.035:.10,fov=inside?76:72;
   if(camera.near!==near||camera.fov!==fov){camera.near=near;camera.fov=fov;camera.updateProjectionMatrix();}
@@ -14713,7 +14719,7 @@ function animate(timestamp=performance.now()) {
   if(useHomeCamera){
     // The bus eye/bed pose was applied in world space, not through the car chase rig.
   }else if(viewMode==='red-car'){
-    updateRedCarCamera(delta);
+    updateRedCarCamera();
   }else if(staffMonitorZoomActive && staffMonitorZoomView){
     if(staffMonitorSeatTransition){
       const transition=staffMonitorSeatTransition;
