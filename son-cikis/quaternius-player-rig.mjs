@@ -23,13 +23,12 @@ export function quaterniusMixamoName(name){
   return finger?'mixamorig'+side+'Hand'+DIGITS[finger[1]]+finger[2]:null;
 }
 
-function snapshotBones(T,scene,{library=false}={}){
+function snapshotBones(T,scene){
   const bones=new Map();
   scene.updateWorldMatrix(true,false);scene.updateMatrixWorld(true);
   scene.traverse(b=>{
-    const label=library?quaterniusMixamoName(b.name):b.name;
-    if(!label||(!library&&!b.isBone))return;
-    bones.set(KEY(label),{bone:b,rotation:b.getWorldQuaternion(new T.Quaternion()),
+    if(!b.isBone)return;
+    bones.set(KEY(b.name),{bone:b,rotation:b.getWorldQuaternion(new T.Quaternion()),
       parentRotation:b.parent.getWorldQuaternion(new T.Quaternion()),local:b.position.clone(),
       world:b.getWorldPosition(new T.Vector3())});
   });
@@ -48,7 +47,6 @@ function rebaseBindAxes(T,scene){
       desired.set(node,new T.Matrix4().compose(p,new T.Quaternion(),s));
       const name=quaterniusMixamoName(node.name);
       if(name)node.name=name;
-      else if(/^(hips|spine|neck|head|left|right)/i.test(node.name)&&!/^mixamorig/i.test(node.name))node.name='mixamorig'+node.name;
     }
   });
   scene.traverse(node=>{
@@ -88,8 +86,7 @@ export function retargetQuaterniusClip(T,clip,source,target){
   for(const track of clip.tracks){
     const dot=track.name.lastIndexOf('.');
     if(dot<=0)continue;
-    const node=track.name.slice(0,dot);
-    const key=KEY(quaterniusMixamoName(node)??node),property=track.name.slice(dot+1);
+    const key=KEY(track.name.slice(0,dot)), property=track.name.slice(dot+1);
     const from=source.get(key),to=target.get(key);
     if(!from||!to)continue;
     const name=to.bone.name+'.'+property;
@@ -118,12 +115,12 @@ const REQUIRED=['hips','spine','neck','head','leftarm','rightarm','leftforearm',
   'lefthand','righthand','leftupleg','rightupleg','leftleg','rightleg','leftfoot','rightfoot','lefttoebase','righttoebase'];
 
 const preparedPlayers=new WeakMap();
-export function prepareQuaterniusPlayerRig(THREE,gltf,{height=1.73,motions=null}={}){
+export function prepareQuaterniusPlayerRig(THREE,gltf,{height=1.73}={}){
   if(!gltf?.scene)return null;
   if(preparedPlayers.has(gltf))return preparedPlayers.get(gltf);
   const scene=gltf.scene;
   // Prepare only the loaded asset instance, then clone the prepared scene
-  // normally with SkeletonUtils for each player.
+  // normally with SkeletonUtils for each player. No donor clips are used.
   rebaseBindAxes(THREE,scene);
   const target=snapshotBones(THREE,scene);
   if(!REQUIRED.every(k=>target.has(k)))return null;
@@ -137,20 +134,10 @@ export function prepareQuaterniusPlayerRig(THREE,gltf,{height=1.73,motions=null}
   meter.scale.setScalar(scale);scene.position.y-=box.min.y;meter.add(scene);outer.add(meter);
   outer.updateMatrixWorld(true);
   outer.userData.genuineQuaterniusPlayer=true;
-  const locomotion=motions?Object.entries(motions).map(([mode,motion])=>{
-    const clip=retargetQuaterniusClip(THREE,motion.animations[0],snapshotBones(THREE,motion.scene,{library:true}),target);
-    if(!clip)return null;
-    clip.name='player-authored-'+mode;
-    const hip=clip.tracks.find(track=>track.name==='mixamorigHips.position');
-    if(hip)for(let i=0;i<hip.values.length;i+=3){
-      hip.values[i]=target.get('hips').local.x;
-      hip.values[i+2]=target.get('hips').local.z;
-    }
-    return clip;
-  }):buildPlayerLocomotion(THREE,outer);
+  const authored=buildPlayerLocomotion(THREE,outer);
   const work=buildPlayerWorkClips(THREE,outer);
-  if(locomotion.length!==3||locomotion.some(clip=>!clip)||work.length!==4)return null;
-  const prepared={...gltf,scene:outer,animations:[...locomotion,...work]};
+  if(authored.length!==3||work.length!==4)return null;
+  const prepared={...gltf,scene:outer,animations:[...authored,...work]};
   preparedPlayers.set(gltf,prepared);
   return prepared;
 }
