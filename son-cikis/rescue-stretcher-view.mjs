@@ -155,3 +155,60 @@ export function createRescuePatientPose(THREE){
   }
   return {apply,restore};
 }
+
+
+// Cache the extremal points of the actual skinned outfit by dominant bone
+// (including diagonal extrema, for the roll). Per rescue frame we evaluate
+// only these points, never all vertices or the static bind-pose bounding box.
+export function createRescuePatientSupport(THREE){
+  const actors=new WeakMap(),samples=new WeakMap(),p=new THREE.Vector3(),world=new THREE.Vector3();
+  const axes=[];
+  for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++)
+    if(x||y||z)axes.push([x,y,z]);
+  const readers=['getX','getY','getZ','getW'];
+  function sample(mesh){
+    const g=mesh.geometry;
+    if(samples.has(g))return samples.get(g);
+    const rows=new Map(),ids=g.getAttribute('skinIndex'),weights=g.getAttribute('skinWeight');
+    const vertices=g.getAttribute('position');
+    if(!vertices||!ids||!weights)return [];
+    for(let i=0;i<vertices.count;i++){
+      let main=0;
+      for(let k=1;k<4;k++)if(weights[readers[k]](i)>weights[readers[main]](i))main=k;
+      const key=ids[readers[main]](i);
+      let row=rows.get(key);
+      if(!row){row=axes.map(()=>[-Infinity,0]);rows.set(key,row);}
+      const x=vertices.getX(i),y=vertices.getY(i),z=vertices.getZ(i);
+      for(let j=0;j<axes.length;j++){
+        const a=axes[j],n=x*a[0]+y*a[1]+z*a[2];
+        if(n>row[j][0]){row[j][0]=n;row[j][1]=i;}
+      }
+    }
+    const result=[...new Set([...rows.values()].flatMap(row=>row.map(entry=>entry[1])))];
+    samples.set(g,result);return result;
+  }
+  function align(actor,root,frame){
+    if(!actor||!root||!Number.isFinite(frame?.surfaceY)||frame.hidden)return 0;
+    if(!actors.has(actor)){
+      const parts=[];
+      actor.traverse(m=>{if(m.isSkinnedMesh)parts.push([m,sample(m)]);});actors.set(actor,parts);
+    }
+    root.updateWorldMatrix(true,false);root.updateMatrixWorld(true);
+    let low=Infinity;
+    for(const [mesh,indices] of actors.get(actor)){
+      if(!mesh.visible)continue;
+      for(const i of indices){
+        mesh.getVertexPosition(i,p).applyMatrix4(mesh.matrixWorld);
+        low=Math.min(low,p.y);
+      }
+    }
+    if(!Number.isFinite(low))return 0;
+    const adjust=clamp(frame.surfaceY+.005-low,-.23,.28);
+    if(Math.abs(adjust)<=.0015)return 0;
+    root.getWorldPosition(world);world.y+=adjust;
+    if(root.parent)root.parent.worldToLocal(world);
+    root.position.copy(world);root.updateWorldMatrix(true,false);root.updateMatrixWorld(true);
+    return adjust;
+  }
+  return {align};
+}

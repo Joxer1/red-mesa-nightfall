@@ -40,8 +40,8 @@ async function load(sex){
 const source=await readFile(new URL('../son-cikis/index.html',import.meta.url),'utf8');
 test('the character switch replaces the interaction sleeves, all hand slots and the scanner without swapping props',()=>{
   assert.match(source,/switchCameraAvatarLimbs\(gltf.interactionLimbs\)/);
-  assert.match(source,/\['leftCleanupMopHand','left','flashlight'\],\['rightCleanupMopHand','right','flashlight'\]/);
-  assert.match(source,/wrap=hudPlayerHand\(side,'flashlight'\)/);
+  assert.match(source,/\['leftCleanupMopHand','left','mop'\],\['rightCleanupMopHand','right','mop'\]/);
+  assert.match(source,/wrap=hudPlayerHand\(side,'mop'\)/);
   assert.match(source,/limbs.sleeve\(side\)/);
   assert.match(source,/scanner.scannerHand=replace\(scanner.scannerHand,limbs.hand\('right','scanner'\)\)/);
   assert.doesNotMatch(source,/createReadyHand\(|firstPersonHands\.native|installReadyHandRig\(/);
@@ -58,7 +58,7 @@ for(const sex of ['female','male'])test(sex+' actual wardrobe and fingers provid
     const sleeveBounds=new T.Box3().setFromObject(sleeve,true);
     assert.ok(sleeveBounds.max.y>.24&&sleeveBounds.min.y<-.18);
     assert.equal(sleeve.material,scene.getObjectByName('arm_'+part).material);
-    for(const mode of ['grip','tap','open','fist','scanner','flashlight']){
+    for(const mode of ['grip','tap','open','fist','scanner','flashlight','mop']){
       const h=factory.hand(side,mode);
       assert.ok(h.userData.quaterniusHand);
       assert.equal(h.material,orig.material);

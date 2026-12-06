@@ -1,3 +1,4 @@
+import {MOP_RANGES,mopScrubFrame} from './mop-cleaning.mjs?v=1';
 const MAX_SPOTS = 32;
 const RANGE = 1.75;
 const MAX_DRIFT = .65;
@@ -38,7 +39,7 @@ export function cleanupActionFrame(action, elapsed) {
   }
   const work = clamp((p-.18)/.66);
   const contact = smooth((p-.1)/.13)*(1-smooth((p-.77)/.23));
-  return { progress:p, bend:.48*contact, contact, lift:0, carried:false,
+  return { ...mopScrubFrame(p), bend:.18*contact, contact, lift:0, carried:false,
     stroke:contact ? Math.sin(work*6*Math.PI)*contact : 0 };
 }
 
@@ -54,6 +55,7 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null, mopHome=
   const cleaned = new Set(activeWorld && Array.isArray(saved?.cleaned) ?
     saved.cleaned.slice(0, MAX_SPOTS).filter(id => known.has(id)) : []);
   const scrubHome=validPoint(mopHome)?{x:mopHome.x,y:mopHome.y,z:mopHome.z}:null;
+  let toolMotion=null;
   let mop=scrubHome?{at:scrubHome,state:'home',owner:null,backAt:0}:null;
   const actions = new Map(), reserved = new Map(), cooldowns = new Map();
   let revision = 0;
@@ -63,7 +65,8 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null, mopHome=
     priorTime = Math.max(priorTime,now);
     return priorTime;
   }
-  const mayAct = (pose,spot) => close(pose,spot) && !pose.busy &&
+  const mayAct = (pose,spot) => close(pose,spot) && (!mop||spot.kind!=='mop'||
+    dist(pose,spot)>=MOP_RANGES.near-.08&&dist(pose,spot)<=MOP_RANGES.far+.04) && !pose.busy &&
     !pose.airborne && (pose.speed == null || finite(pose.speed) && pose.speed>=0 && pose.speed<=.8);
   function start(actorId,spotId,pose,now) {
     const spot=known.get(spotId);
@@ -103,12 +106,19 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null, mopHome=
     now=time(now);if(now===null)return false;
     const near=target=>dist(pose,target)<MOP_REACH&&Math.abs(pose.y-target.y)<.65;
     if(verb==='take'&&!mop.owner&&near(mop.at)){
+      toolMotion={kind:'take',from:{...mop.at},fromState:mop.state,started:now,actorId};
       mop={at:mop.at,state:'held',owner:actorId,backAt:0};revision++;return true;
     }
     if(mop.owner!==actorId)return false;
-    if(verb==='return'&&near(scrubHome)){homeMop();return true;}
+    if(verb==='return'&&near(scrubHome)){
+      toolMotion={kind:'return',from:{x:pose.x,y:pose.y,z:pose.z},yaw:Number(pose.yaw)||0,started:now,actorId};
+      homeMop();return true;
+    }
     if(verb==='drop'){
-      mop={at:{x:pose.x,y:pose.y,z:pose.z},state:'dropped',owner:null,backAt:now+CLEANUP_MOP_RETURN_SECONDS};
+      toolMotion={kind:'drop',from:{x:pose.x,y:pose.y,z:pose.z},yaw:Number(pose.yaw)||0,started:now,actorId};
+      const drop=pose.dropTarget;
+      const at=validPoint(drop)&&dist(pose,drop)<.65&&Math.abs(pose.y-drop.y)<.5?drop:pose;
+      mop={at:{x:at.x,y:at.y,z:at.z},yaw:Number(pose.yaw)||0,state:'dropped',owner:null,backAt:now+CLEANUP_MOP_RETURN_SECONDS};
       revision++;return true;
     }
     return false;
@@ -124,6 +134,7 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null, mopHome=
   function tick(now,getActor) {
     now=time(now);
     if (now===null) return [];
+    if(toolMotion&&now-toolMotion.started>1.04)toolMotion=null;
     for (const [actor,expiry] of cooldowns) if (expiry<=now) cooldowns.delete(actor);
     const changes=[];
     if(mop&&(mop.state==='dropped'&&now>=mop.backAt||
@@ -143,7 +154,7 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null, mopHome=
         else if (now-action.started>=CLEANUP_THROW_SECONDS) changes.push(end(action,now,true));
         continue;
       }
-      if (!mayAct(pose,spot) || dist(pose,action.origin)>MAX_DRIFT ||
+      if (!mayAct(pose,spot) || dist(pose,action.origin)>(mop&&action.kind==='mop'?.28:MAX_DRIFT) ||
         Math.abs(pose.y-action.origin.y)>.4) {
         changes.push(end(action,now,false));
       } else if (now-action.started>=RULES[action.kind]) {
@@ -177,10 +188,13 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null, mopHome=
     now=finite(now)?Math.max(priorTime,now):priorTime;
     return {version:1,revision,enabled:activeWorld,
       ...(mop&&activeWorld?{mop:{x:mop.at.x,y:mop.at.y,z:mop.at.z,state:mop.state,owner:mop.owner,
-        remaining:mop.state==='dropped'?Math.max(0,mop.backAt-now):0}}:{}),
+        remaining:mop.state==='dropped'?Math.max(0,mop.backAt-now):0,
+        ...(mop.state==='dropped'?{yaw:mop.yaw}:{}),
+        ...(toolMotion&&now-toolMotion.started<=1.04?{motion:{kind:toolMotion.kind,from:toolMotion.from,
+          fromState:toolMotion.fromState,yaw:toolMotion.yaw,actorId:toolMotion.actorId,age:Math.max(0,now-toolMotion.started)}}:{})}}:{}),
       spots:activeWorld?[...known.values()].map(s=>({...s,clean:cleaned.has(s.id)})):[],
       actions:[...actions.values()].map(a=>({actorId:a.actorId,spotId:a.spotId,kind:a.kind,token:a.token,
-        ...(a.phase?{phase:a.phase}:{}),...(a.bin?{bin:{...a.bin}}:{}),
+        ...(a.kind==='mop'?{origin:a.origin}:{}),...(a.phase?{phase:a.phase}:{}),...(a.bin?{bin:{...a.bin}}:{}),
         elapsed:a.phase==='carry'?RULES.trash:Math.min(a.phase==='dispose'?CLEANUP_THROW_SECONDS:RULES[a.kind],Math.max(0,now-a.started))}))};
   }
   return {start,beginDispose,useMop,tick,cancel,nearest,save,snapshot};
@@ -207,15 +221,23 @@ export function readMarketCleanup(raw) {
     const phase=a.phase;
     if (phase!==undefined && (s.kind!=='trash' || (phase!=='carry' && phase!=='dispose'))) continue;
     if (phase==='dispose' && !validPoint(a.bin)) continue;
+    if(a.origin!==undefined&&(!validPoint(a.origin)||dist(a.origin,s)>RANGE||Math.abs(a.origin.y-s.y)>1))continue;
     if (a.elapsed>(phase==='dispose'?CLEANUP_THROW_SECONDS:RULES[s.kind])) continue;
     actors.add(a.actorId);reserved.add(a.spotId);
     actions.push({actorId:a.actorId,spotId:a.spotId,kind:s.kind,token:a.token,elapsed:a.elapsed,
-      ...(phase?{phase}:{}),...(phase==='dispose'?{bin:{x:a.bin.x,y:a.bin.y,z:a.bin.z}}:{})});
+      ...(a.origin?{origin:{...a.origin}}:{}),...(phase?{phase}:{}),...(phase==='dispose'?{bin:{x:a.bin.x,y:a.bin.y,z:a.bin.z}}:{})});
   }
   const m=raw.mop,kind=m?.state;
   const mop=validPoint(m)&&['home','held','dropped'].includes(kind)&&
     (kind!=='held'||isId(m.owner,ACTOR))?{x:m.x,y:m.y,z:m.z,state:kind,owner:kind==='held'?m.owner:null,
-      remaining:kind==='dropped'?Math.min(CLEANUP_MOP_RETURN_SECONDS,Math.max(0,Number(m.remaining)||0)):0}:null;
+      remaining:kind==='dropped'?Math.min(CLEANUP_MOP_RETURN_SECONDS,Math.max(0,Number(m.remaining)||0)):0,
+      ...(kind==='dropped'?{yaw:finite(m.yaw)?m.yaw:0}:{})}:null;
+  const motion=m?.motion;
+  if(mop&&motion&&['take','return','drop'].includes(motion.kind)&&validPoint(motion.from)&&
+      isId(motion.actorId,ACTOR)&&finite(motion.age)&&motion.age>=0&&motion.age<=1.04){
+    mop.motion={kind:motion.kind,from:{...motion.from},actorId:motion.actorId,age:motion.age,
+      fromState:motion.fromState==='dropped'?'dropped':'home',yaw:finite(motion.yaw)?motion.yaw:0};
+  }
   return {version:1,revision:raw.revision,enabled:true,spots:[...spots.values()],actions,...(mop?{mop}:{})};
 }
 
