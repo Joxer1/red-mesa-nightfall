@@ -1,18 +1,28 @@
 .world-map [hidden],.world-map[hidden]{display:none!important}
-.world-map{position:fixed;bottom:12px;right:12px;z-index:40;color:#f9f7ff;font:600 13px system-ui,sans-serif;touch-action:manipulation;display:grid;justify-items:end;gap:4px;pointer-events:none}
+.world-map{position:fixed;bottom:max(10px,env(safe-area-inset-bottom));right:max(10px,env(safe-area-inset-right));z-index:40;color:#fff2d9;font:650 12px system-ui,sans-serif;touch-action:manipulation;display:grid;grid-template-columns:auto auto;justify-items:end;align-items:center;justify-content:end;gap:4px;pointer-events:none}
 .world-map>*{pointer-events:auto}
-.world-map button{background:#343141;color:#fbf7ff;border:1px solid #797284;border-radius:7px;padding:6px 10px;cursor:pointer;font:inherit;min-height:32px}
+.world-map button{box-sizing:border-box;background:#2f2922;color:#fff2d9;border:1px solid #826c52;border-radius:7px;padding:5px 9px;cursor:pointer;font:inherit;min-height:28px}
+.world-map button:hover{background:#47382a}
 .world-map button:focus-visible{outline:2px solid #ffbd64;outline-offset:2px}
-.world-map-mini{display:block;width:144px;height:68px;border:1px solid #807586;border-radius:8px;pointer-events:none}
-.world-map[data-size=wide] .world-map-mini{width:192px;height:90px}
-.world-map-distance:not(:empty){padding:2px 6px;border-radius:4px;background:#24222a;color:#ffd188;pointer-events:none}
-.world-map[data-open=true] .world-map-toggle,.world-map[data-open=true] .world-map-mini,.world-map[data-open=true] .world-map-distance{display:none}
-.world-map[data-open=true]{inset:0;background:#17141dbb;z-index:2500;display:grid;place-items:center;pointer-events:auto}
-.world-map-panel{box-sizing:border-box;width:min(90vw,740px);max-height:94dvh;overflow:auto;overscroll-behavior:contain;background:#2c2835;border:1px solid #82788f;border-radius:14px;padding:12px;display:grid;gap:9px}
-.world-map-panel header,.world-map-panel footer{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:22px}
-.world-map-big{display:block;width:100%;height:min(57dvh,290px);border-radius:8px;cursor:crosshair}
+.world-map-toggle{grid-column:1}
+.world-map-minimize{grid-column:2;min-width:30px}
+.world-map-mini{box-sizing:border-box;display:block;grid-column:1/-1;width:clamp(90px,16vmin,150px);aspect-ratio:1;border:1px solid #715d43;border-radius:8px;pointer-events:none}
+.world-map[data-size=small] .world-map-mini{width:clamp(64px,12vmin,106px)}
+.world-map[data-size=wide] .world-map-mini{width:clamp(114px,20vmin,188px)}
+.world-map-distance{grid-column:1/-1;pointer-events:none}
+.world-map-distance:not(:empty){padding:2px 6px;border-radius:4px;background:#262119;color:#ffd188}
+.world-map[data-open=true]>:not(.world-map-panel){display:none}
+.world-map[data-open=true]{inset:0;background:#261e16;z-index:2500;display:block;pointer-events:auto}
+.world-map-panel{box-sizing:border-box;width:100%;height:100%;padding:max(9px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));display:grid;grid-template-rows:auto minmax(80px,1fr) auto auto;gap:6px;overflow:auto;overscroll-behavior:contain}
+.world-map-panel header,.world-map-panel footer{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:25px}
+.world-map-panel header strong{font-size:clamp(14px,4vmin,26px)}
+.world-map-big{display:block;width:100%;height:100%;border-radius:8px;cursor:crosshair}
 .world-map-legends{display:flex;flex-wrap:wrap;gap:5px}
 .world-map-status:not(:empty){color:#f3dbaa}
+.world-map-footer-tools{display:flex;flex-wrap:wrap;justify-content:end;gap:5px}
 .world-map-settings{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding-block:4px}
 .world-map-settings select{font:inherit}
-@media(pointer:coarse){.world-map:not([data-open=true]){top:calc(6px + env(safe-area-inset-top));left:calc(8px + env(safe-area-inset-left));bottom:auto;right:auto;justify-items:start}.world-map button{min-height:36px}.world-map-panel{padding:8px}.world-map-big{height:min(49dvh,280px)}}
+@media(pointer:coarse){
+  .world-map:not([data-open=true]){bottom:max(7px,env(safe-area-inset-bottom));right:calc(clamp(108px,28dvh,132px) + env(safe-area-inset-right))}
+  .world-map button{min-height:34px}
+}

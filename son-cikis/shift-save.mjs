@@ -8,6 +8,14 @@ import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {isStoreProduct,cashierStatus,SUPPLIER_IDS} from './store-economy.mjs?v=typed1';
 export const SHIFT_SAVE_KEY='red-mesa.shift-save.v1';
 export const SHIFT_SAVE_VERSION=1;
+export const SHIFT_SAVE_SLOT_PREFIX='red-mesa.shift-slot.v1.';
+export function isShiftSaveKey(key){
+  return key===SHIFT_SAVE_KEY||typeof key==='string'&&key.startsWith(SHIFT_SAVE_SLOT_PREFIX)&&
+    /^[a-f0-9-]{12,65}$/.test(key.slice(SHIFT_SAVE_SLOT_PREFIX.length));
+}
+export function cleanShiftSaveName(value){
+  return typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,40):'';
+}
 // Legacy v1 saves do not declare a mode. They remain readable and can be
 // opened explicitly as a room, without restoring a dead connection.
 export function shiftResumeMode(save,choice='saved'){
@@ -69,9 +77,9 @@ export function cleanShiftSave(raw){
         yaw:number(crate.yaw,-1e6,1e6),items:array(crate.items,6,product)};
     }),crate=>crate.id);
     if(raw.mode!==undefined&&raw.mode!=='host'&&raw.mode!=='solo')return null;
-    const traffic=normalizeTrafficCheckpoint(w.traffic);
+    const traffic=normalizeTrafficCheckpoint(w.traffic),slotName=cleanShiftSaveName(raw.slotName);
     return {
-      version:SHIFT_SAVE_VERSION,savedAt:number(raw.savedAt,0,9e15,true),
+      version:SHIFT_SAVE_VERSION,...(slotName?{slotName}:{}),savedAt:number(raw.savedAt,0,9e15,true),
       ...(raw.mode===undefined?{}:{mode:raw.mode}),
       player:{position:coords(p.position),yaw:number(p.yaw,-1e6,1e6),pitch:number(p.pitch,-Math.PI,Math.PI),
         character:id(p.character),color:p.color.toLowerCase()},
@@ -108,9 +116,10 @@ export function cleanShiftSave(raw){
     };
   }catch{return null;}
 }
-export function readShiftSave(storage){
+export function readShiftSave(storage,key=SHIFT_SAVE_KEY){
+  if(!isShiftSaveKey(key))return {status:'invalid',raw:null,data:null};
   try{
-    const raw=storage.getItem(SHIFT_SAVE_KEY);
+    const raw=storage.getItem(key);
     if(raw===null)return {status:'empty',raw:null,data:null};
     if(typeof raw!=='string'||raw.length>MAX_SAVE_CHARS)return {status:'corrupt',raw,data:null};
     let data;
@@ -118,15 +127,53 @@ export function readShiftSave(storage){
     return data?{status:'ok',raw,data}:{status:'corrupt',raw,data:null};
   }catch{return {status:'unavailable',raw:null,data:null};}
 }
-export function writeShiftSave(storage,data,expectedRaw){
+export function writeShiftSave(storage,data,expectedRaw,key=SHIFT_SAVE_KEY){
+  if(!isShiftSaveKey(key))return {status:'invalid'};
   const normalized=cleanShiftSave(data);
   if(!normalized)return {status:'invalid'};
   const raw=JSON.stringify(normalized);
   if(raw.length>MAX_SAVE_CHARS)return {status:'invalid'};
   try{
-    if(storage.getItem(SHIFT_SAVE_KEY)!==expectedRaw)return {status:'conflict'};
-    storage.setItem(SHIFT_SAVE_KEY,raw);
+    if(storage.getItem(key)!==expectedRaw)return {status:'conflict'};
+    storage.setItem(key,raw);
     return {status:'ok',raw,data:normalized};
+  }catch{return {status:'unavailable'};}
+}
+// One key per record. An existing single-slot save stays in place, so a new
+// save never depends on an index migration or overwrites the user's old shift.
+export function listShiftSaves(storage){
+  try{
+    const keys=new Set([SHIFT_SAVE_KEY]),count=storage.length;
+    if(!Number.isInteger(count)||count<0)return {status:'unavailable',slots:[]};
+    for(let i=0;i<count;i++){
+      const key=storage.key(i);
+      if(isShiftSaveKey(key))keys.add(key);
+    }
+    const slots=[];
+    for(const key of keys){
+      const record=readShiftSave(storage,key);
+      if(record.status==='unavailable')return {status:'unavailable',slots:[]};
+      if(record.status==='ok'||record.status==='corrupt')slots.push({key,...record});
+    }
+    return {status:'ok',slots:slots.sort((a,b)=>(b.data?.savedAt??-1)-(a.data?.savedAt??-1)||a.key.localeCompare(b.key))};
+  }catch{return {status:'unavailable',slots:[]};}
+}
+export function createShiftSave(storage,data,newId=()=>globalThis.crypto.randomUUID()){
+  try{
+    for(let attempt=0;attempt<4;attempt++){
+      const key=SHIFT_SAVE_SLOT_PREFIX+newId();
+      const result=writeShiftSave(storage,data,null,key);
+      if(result.status!=='conflict')return {key,...result};
+    }
+    return {status:'conflict'};
+  }catch{return {status:'unavailable'};}
+}
+export function deleteShiftSave(storage,key,expectedRaw){
+  if(!isShiftSaveKey(key)||typeof expectedRaw!=='string')return {status:'invalid'};
+  try{
+    if(storage.getItem(key)!==expectedRaw)return {status:'conflict'};
+    storage.removeItem(key);
+    return {status:'ok'};
   }catch{return {status:'unavailable'};}
 }
 export function shiftSaveBlocker(state){
