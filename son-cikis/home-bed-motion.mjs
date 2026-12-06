@@ -5,7 +5,8 @@ const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
 const between=(t,a,b)=>smooth((t-a)/(b-a));
 const mix=(a,b,t)=>a+(b-a)*t;
 const lerp=(a,b,t)=>({x:mix(a.x,b.x,t),y:mix(a.y,b.y,t),z:mix(a.z,b.z,t)});
-const yawTo=(a,b,t)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t;
+const yawDelta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+const yawTo=(a,b,t)=>a+yawDelta(a,b)*t;
 
 // Rising is not the entry played backwards: hold the brace, sweep the legs
 // down first, hover briefly over the edge, then transfer weight to the floor.
@@ -24,7 +25,7 @@ export function homeBedMotion(time,timing,bed,from,startYaw=0){
   const u=waking?clamp((seconds-timing.stand)/(timing.duration-timing.stand)):0;
   const t=waking?sampleKeys(u,WAKE_KEYS):seconds<timing.lying?seconds/timing.lying:1;
   const approach=between(t,0,.32),sit=between(t,.235,.554),turn=between(t,.55,.77),
-    recline=between(t,.49,.98)*between(t,.49,.91);
+    reclineBase=between(t,.49,.98)*between(t,.49,.91);
   const bracing=between(t,.234,.48)*(1-between(t,.73,.95));
   const breath=seconds>timing.lying&&seconds<timing.stand?
     .007*Math.sin((seconds-timing.lying)*Math.PI*1.42)*between(seconds,timing.lying,timing.lying+.38)*(1-between(seconds,timing.stand-.41,timing.stand)):0;
@@ -37,7 +38,17 @@ export function homeBedMotion(time,timing,bed,from,startYaw=0){
   const pivot=lerp({x:bed.edge-.105,y:bed.mattress+.219,z:bed.hipZ},
     {x:bed.x,y:bed.mattress+.168,z:bed.hipZ},between(t,.61,.85));
   pivot.y+=.044*between(t,.57,.68)*(1-between(t,.74,.89))+.014*wakePush+breath;
-  const yaw=yawTo(yawTo(fromYaw,-Math.PI/2,between(t,.055,.37)),-Math.PI,turn);
+  // Unwrap each stationary fixture heading once, not the moving heading on
+  // every frame. Re-selecting the shortest arc to that moving heading
+  // crosses the ±PI branch on approaches from the other side of the bed.
+  const seatYaw=-Math.PI/2;
+  const bedYaw=bed.pillowZ<bed.hipZ?-Math.PI:0;
+  const edgeTurn=yawDelta(fromYaw,seatYaw),pillowTurn=yawDelta(seatYaw,bedYaw);
+  const edgeAmount=waking?1-between(u,.50,1):between(t,.015,.46);
+  const yaw=fromYaw+edgeTurn*edgeAmount+pillowTurn*turn;
+  // Don't drop the shoulders across the side rail while still facing out.
+  const alignment=Math.cos((1-turn)*Math.PI*.5);
+  const recline=reclineBase*(.58+.42*alignment*alignment);
   const footSwing=[0,1].map(i=>clamp((t-(i===1?.50:.565))/(i===1?.44:.435)));
   const feet=footSwing.map((v,i)=>{
     const sign=i===0?1:-1,elevation=between(v,0,.52);
@@ -64,7 +75,7 @@ export function homeBedMotion(time,timing,bed,from,startYaw=0){
       weight:between(t,i?.235:.28,i?.47:.58),wrist:waking?bracing*wakePush:bracing};
   });
   return {t,root,pivot,near,yaw,approach,sit,turn,recline,feet,footSwing,step:approach<1&&t>.025&&t<.30,
-    bed,lean,asym,waking,wakePush,breath,hands};
+    bed,lean,asym,waking,wakePush,breath,hands,headingOffset:edgeTurn*edgeAmount+pillowTurn*turn};
 
 }
 
@@ -76,7 +87,7 @@ export function homeBedEye(frame,start,startYaw,startPitch=0){
   // Low, smooth arc, synchronized to sitting/lying rather than a linear
   // teleport from standing eyes to a separate pillow camera.
   const eye=lerp(lerp(prep,seated,sit),head,recline);
-  return {eye,yaw:yawTo(startYaw,frame.yaw,(approach+sit)*.5),pitch:mix(startPitch,1.34,recline)-sit*(1-recline)*.14,
+  return {eye,yaw:startYaw+frame.headingOffset,pitch:mix(startPitch,1.34,recline)-sit*(1-recline)*.14,
     roll:frame.asym*.43};
 }
 
@@ -143,11 +154,11 @@ export function createHomeBedRig(T,bonesOf){
       actor.traverse(n=>{
         if(n.isMesh&&/^(arm|hand|wrist|finger)/i.test(n.name))armMeshes.push(n);
       });
-      rig={b,armMeshes};rigs.set(actor,rig);
+      rig={b,armMeshes,head:b.head||actor.getObjectByName('mixamorigHead')};rigs.set(actor,rig);
     }
     const {b}=rig;
     if(!b.hips)return false;
-    const joints=[b.spine,b.spine1,'left','right'].flatMap(k=>typeof k==='string'?
+    const joints=[rig.head,b.spine,b.spine1,'left','right'].flatMap(k=>typeof k==='string'?
       ['UpLeg','Leg','Foot','Arm','ForeArm','Hand'].map(n=>b[k+n]):[k]).filter(Boolean);
     active.set(actor,{position:actor.position.clone(),rotation:actor.quaternion.clone(),
       bones:joints.map(j=>[j,j.quaternion.clone()]),armMeshes:local?rig.armMeshes.map(m=>[m,m.visible]):[]});
@@ -175,6 +186,12 @@ export function createHomeBedRig(T,bonesOf){
     actor.updateWorldMatrix(true,true);
     const base=w(actor).add(hip.sub(w(b.hips)));
     actor.position.copy(actor.parent.worldToLocal(base));actor.updateWorldMatrix(true,true);
+    const head=rig.head??=b.head||actor.getObjectByName('mixamorigHead');
+    if(head?.parent&&actor.userData.playableQuaternius){
+      const neckLocal=worldQ(head.parent).invert().multiply(worldRotation);
+      head.quaternion.slerp(neckLocal,between(f.recline,.18,.89));
+      head.updateWorldMatrix(true,true);
+    }
     const front=v(-Math.sin(f.yaw),0,-Math.cos(f.yaw));
     for(const [i,side] of ['left','right'].entries()){
       const a=b[side+'UpLeg'],k=b[side+'Leg'],foot=b[side+'Foot'];
@@ -230,7 +247,7 @@ export function createHomeBedRig(T,bonesOf){
     if(!actor?.parent||!f||!fixture?.chair||f.stance<.001)return false;
     let rig=rigs.get(actor);
     if(!rig){
-      rig={b:bonesOf(actor),armMeshes:[]};rigs.set(actor,rig);
+      rig={b:bonesOf(actor),armMeshes:[],head:actor.getObjectByName('mixamorigHead')};rigs.set(actor,rig);
     }
     const {b}=rig;
     if(!b.hips)return false;

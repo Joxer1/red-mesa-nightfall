@@ -46,7 +46,24 @@ test('local eye and observer sample the same shape through fade and a separately
   assert.equal(end.pitch,-.1);
 });
 
-test('actual Poly Molly rigs keep the face up and both resting legs straight in their own lanes', {skip:!process.env.SON_CIKIS_CHARACTER_ASSETS},async()=>{
+test('sleep and wake keep one continuous heading even when entering from behind the bed',()=>{
+  for(const yaw of [0,Math.PI/2,Math.PI*.59,Math.PI,.3-Math.PI,-Math.PI/2,Math.PI*8+.3]){
+    const start={...from,y:1.681};
+    let lastYaw=yaw;
+    for(let t=0;t<=HOME_SLEEP.duration;t+=.007){
+      const f=homeBedMotion(t,HOME_SLEEP,bed,from,yaw);
+      const look=homeBedEye(f,start,yaw,.11);
+      assert.ok(Math.abs(look.yaw-lastYaw)<.09,'no wrap or sudden backwards jump on the way up');
+      assert.ok(Math.abs(look.yaw-f.yaw)<1e-8,'camera and actor use the same heading');
+      lastYaw=look.yaw;
+    }
+    const finish=homeBedEye(homeBedMotion(HOME_SLEEP.duration,HOME_SLEEP,bed,from,yaw),start,yaw,.11);
+    assert.equal(finish.yaw,yaw);
+    assert.equal(finish.pitch,.11);
+  }
+});
+
+test('real playable and legacy rigs rest face up with straight legs in their own lanes', {skip:!process.env.SON_CIKIS_CHARACTER_ASSETS&&!process.env.QUATERNIUS_PLAYER_TEST_ASSETS},async()=>{
   const {createHomeBedRig}=await import('../son-cikis/home-bed-motion.mjs');
   const {readFile}=await import('node:fs/promises');
   const {resolve}=await import('node:path');
@@ -54,8 +71,11 @@ test('actual Poly Molly rigs keep the face up and both resting legs straight in 
   const dep=process.env.THREE_MODULE_DIR;
   const T=await import(dep?pathToFileURL(resolve(dep,'build/three.module.js')):'three');
   const {GLTFLoader}=await import(dep?pathToFileURL(resolve(dep,'examples/jsm/loaders/GLTFLoader.js')):'three/addons/loaders/GLTFLoader.js');
-  for(const character of ['gas-attendant-f','office-worker','trucker']){
-    const buf=await readFile(resolve(process.env.SON_CIKIS_CHARACTER_ASSETS,character+'.glb'));
+  const native=process.env.QUATERNIUS_PLAYER_TEST_ASSETS,legacy=process.env.SON_CIKIS_CHARACTER_ASSETS;
+  const characters=[...(legacy?['gas-attendant-f','office-worker','trucker'].map(id=>[id,legacy,false]):[]),
+    ...(native?['quaternius-female','quaternius-male'].map(id=>[id,native,true]):[])];
+  for(const [character,dir,playable] of characters){
+    const buf=await readFile(resolve(dir,character+'.glb'));
     const jsonEnd=20+buf.readUInt32LE(12);
     const gltf=JSON.parse(buf.subarray(20,jsonEnd));
     for(const p of ['images','textures','samplers'])delete gltf[p];
@@ -65,18 +85,27 @@ test('actual Poly Molly rigs keep the face up and both resting legs straight in 
     const header=Buffer.from(buf.subarray(0,20)),binary=buf.subarray(jsonEnd);
     header.writeUInt32LE(json.length+20+binary.length,8);header.writeUInt32LE(json.length,12);
     const glb=Buffer.concat([header,json,binary]);
-    const {scene:actor,animations}=await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.byteLength),'');
+    let asset=await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.byteLength),'');
+    if(playable){
+      const {prepareQuaterniusPlayerRig}=await import('../son-cikis/quaternius-player-rig.mjs');
+      asset=prepareQuaterniusPlayerRig(T,asset,{height:1.73});
+      asset.scene.userData.playableQuaternius=true;
+    }
+    const {scene:actor,animations}=asset;
     const group=new T.Group();group.add(actor);actor.rotation.y=Math.PI;
     group.position.set(from.x,from.y,from.z);
     const boneMap={};
     actor.traverse(b=>{if(b.isBone)boneMap[b.name.toLowerCase().replace('mixamorig','')]=b;});
-    const mapped={hips:boneMap.hips,spine:boneMap.spine,spine1:boneMap.spine1};
+    const mapped={hips:boneMap.hips,spine:boneMap.spine,spine1:boneMap.spine1,head:boneMap.head};
     for(const side of ['left','right'])for(const key of ['UpLeg','Leg','Foot','Arm','ForeArm','Hand'])mapped[side+key]=boneMap[(side+key).toLowerCase()];
-    const clip=animations.find(a=>a.name==='idle'),mixer=new T.AnimationMixer(actor);
+    const clip=animations.find(a=>/idle$/i.test(a.name)),mixer=new T.AnimationMixer(actor);
     mixer.clipAction(clip).play();mixer.setTime(.27);
     const driver=createHomeBedRig(T,()=>mapped), hips=()=>mapped.hips.getWorldPosition(new T.Vector3()),
       head=()=>boneMap.head.getWorldPosition(new T.Vector3());
-    const before=hips();
+    // Simulate a strong inherited avatar-head look; a sleeping playable
+    // head must still face up, then restore this mixer state on exit.
+    if(playable)boneMap.head.rotateY(.73);
+    const before=hips(),headBefore=boneMap.head.quaternion.clone();
     for(let i=0;i<=120;i++){
       const t=i*.057, f=local(t);
       driver.apply(actor,f);actor.updateMatrixWorld(true);
@@ -109,6 +138,7 @@ test('actual Poly Molly rigs keep the face up and both resting legs straight in 
       }
       driver.restore(actor);
       assert(hips().distanceTo(before)<1e-5);
+      assert(boneMap.head.quaternion.angleTo(headBefore)<1e-5);
     }
   }
 });

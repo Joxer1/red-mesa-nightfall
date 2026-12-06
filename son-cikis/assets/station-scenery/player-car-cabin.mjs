@@ -218,7 +218,7 @@ function carHandCenter(T,avatar,hand,side){
   return box.isEmpty()?new T.Vector3():box.getCenter(v);
 }
 
-export function fitCarAvatar(T,asset,cloneResult,anchor,driver){
+export function fitCarAvatar(T,asset,cloneResult,anchor,driver,{driverHipZ=.062}={}){
   const avatar=cloneResult?.object;
   const clip=asset?.animations?.find(a=>a.name.toLowerCase()==='sit');
   if(!avatar||!clip)return null;
@@ -245,7 +245,9 @@ export function fitCarAvatar(T,asset,cloneResult,anchor,driver){
     (1.353-baseY)/Math.max(.35,headTop-thighs.y)
   ),.43,.94);
   avatar.scale.setScalar(scale);
-  const hipZ=driver?.062:.010;
+  // Give the driver room for the elbows to travel between the rim and
+  // the console rather than folding the arms behind the shifter.
+  const hipZ=driver?driverHipZ:.010;
   avatar.position.set(-thighs.x*scale,baseY-thighs.y*scale,hipZ-thighs.z*scale);
   avatar.updateMatrixWorld(true);
   const arms=new Map();
@@ -388,10 +390,10 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
   for(const x of [-.072,0,.072])cylinder(cockpit,'Climate knob',[x,.869,.511],.018,.018,trim);
   box(cockpit,'Center tunnel',[0,.658,-.125],[.245,.275,1.09],dash);
   box(cockpit,'Console armrest',[0,.816,-.366],[.205,.058,.371],seat);
-  const gate=box(cockpit,'Console shift gate',[.116,.803,-.054],[.144,.024,.206],charcoal);
+  const gate=box(cockpit,'Console shift gate',[.125,.821,.085],[.144,.024,.206],charcoal);
   box(gate,'Selector slot',[0,.015,0],[.036,.006,.158],trim);
   box(gate,'Gear indicator backlight',[-.049,.014,0],[.008,.004,.122],ink);
-  const shifterPivot=new T.Group();shifterPivot.name='Moving automatic gear lever';shifterPivot.position.set(.116,.829,-.054);cockpit.add(shifterPivot);
+  const shifterPivot=new T.Group();shifterPivot.name='Moving automatic gear lever';shifterPivot.position.set(.125,.849,.085);cockpit.add(shifterPivot);
   cylinder(shifterPivot,'Shift lever',[0,.034,0],.011,.068,metal,false);
   const shifterGrip=box(shifterPivot,'Gear shift knob',[0,.073,0],[.050,.033,.038],charcoal);
   if(automatic){gate.visible=false;shifterPivot.visible=false;}
@@ -544,7 +546,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
           r.rig=null;r.model=model;r.color=color;
           if(model&&clonePlayerCarOccupant){
             const cloned=clonePlayerCarOccupant(model,color);
-            r.rig=fitCarAvatar(T,model,cloned,RED_CAR_CABIN_SEATS[i],i===0);
+            r.rig=fitCarAvatar(T,model,cloned,RED_CAR_CABIN_SEATS[i],i===0,{driverHipZ:automatic?.062:.026});
             if(r.rig)r.seatGroup.add(r.rig.avatar);
             else cloned?.dispose?.();
           }
@@ -612,6 +614,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
               const reach=side===1?windowHand:gearHand;
               const handWorld=hand.getWorldQuaternion(new T.Quaternion());
               let offset=hand.localToWorld(palmCenter.clone()).sub(hand.getWorldPosition(new T.Vector3()));
+              let aimDigits,aimPalm;
               if(anatomy){
                 // Use the rim's actual moving radial/tangent frame. On
                 // both sides the palm faces the rubber, the thumb lands
@@ -623,10 +626,11 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
                 const up=new T.Vector3(0,1,0).applyQuaternion(seatWorld);
                 const fingerDir=face.clone().addScaledVector(inward,.59).addScaledVector(up,.16);
                 const palmToward=inward.clone().addScaledVector(face,.30);
-                const shiftDir=new T.Vector3(side===1?.72:-.61,-.29,.64).applyQuaternion(seatWorld);
+                const shiftDir=new T.Vector3(side===1?.72:-.46,-.33,.78).applyQuaternion(seatWorld);
                 const shiftPalm=new T.Vector3(0,-1,0).applyQuaternion(seatWorld);
-                handWorld.copy(anatomicalPalm(T,fingerDir.lerp(shiftDir,reach),palmToward.lerp(shiftPalm,reach)))
-                  .multiply(anatomy.fromNative);
+                aimDigits=fingerDir.lerp(shiftDir,reach).normalize();
+                aimPalm=palmToward.lerp(shiftPalm,reach).normalize();
+                handWorld.copy(anatomicalPalm(T,aimDigits,aimPalm)).multiply(anatomy.fromNative);
                 offset=anatomy.grip.clone().multiply(hand.getWorldScale(new T.Vector3())).applyQuaternion(handWorld);
               }else if(offset.lengthSq()>1e-5){
                 const gripDir=new T.Vector3(side*.12,-.14,1).lerp(
@@ -634,10 +638,30 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
                 const rotate=new T.Quaternion().setFromUnitVectors(offset.clone().normalize(),gripDir);
                 handWorld.premultiply(rotate);offset.applyQuaternion(rotate);
               }
-              const bendWorld=new T.Vector3(side,-.85,.38).applyQuaternion(seatWorld);
-              const target=palmWorld.sub(offset);
-              if(anatomy)solveNativeArm(T,arm,fore,hand,target,bendWorld);
-              else solveCabinChain(T,arm,fore,hand,target,bendWorld);
+              const bendWorld=new T.Vector3(side,-.85,.38).lerp(
+                new T.Vector3(side===1?.46:.35,-.94,-.62),reach).applyQuaternion(seatWorld);
+              const target=palmWorld.clone().sub(offset);
+              if(anatomy){
+                solveNativeArm(T,arm,fore,hand,target,bendWorld);
+                if(side===-1){
+                  // A world-space palm target alone can bend the wrist
+                  // backwards when the forearm reaches sideways. Limit the
+                  // digit axis to the forearm's own reachable cone, then
+                  // replant the anatomical palm on the original control.
+                  const wanted=aimDigits;
+                  // Reuse the current solution so reach stays continuous
+                  // even when last frame selected a different point on rim.
+                  for(let pass=0;pass<2;pass++){
+                    const lower=hand.getWorldPosition(new T.Vector3()).sub(fore.getWorldPosition(new T.Vector3())).normalize();
+                    const angle=lower.angleTo(wanted),limit=.57;
+                    const turn=new T.Quaternion().setFromUnitVectors(lower,wanted);
+                    const axis=lower.clone().applyQuaternion(new T.Quaternion().slerp(turn,Math.min(1,limit/Math.max(.001,angle))));
+                    handWorld.copy(anatomicalPalm(T,axis,aimPalm)).multiply(anatomy.fromNative);
+                    const grip=anatomy.grip.clone().multiply(hand.getWorldScale(new T.Vector3())).applyQuaternion(handWorld);
+                    solveNativeArm(T,arm,fore,hand,palmWorld.clone().sub(grip),bendWorld);
+                  }
+                }
+              }else solveCabinChain(T,arm,fore,hand,target,bendWorld);
               hand.quaternion.copy(hand.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(handWorld));
               hand.updateWorldMatrix(true,true);
               const handSide=side===1?'left':'right';

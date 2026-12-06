@@ -214,7 +214,7 @@ export function readManualDoorMoves(packet,previous,now){
     const stance=readDoorStance(row.stance);
     if(stance&&(!retreat||Math.hypot(stance.x-retreat.x0,stance.z-retreat.z0)<.02))
       accepted[kind].stance=stance;
-    const approach=kind!=='garage'&&!row.open?readDoorRetreat(row.approach,.09):null;
+    const approach=kind!=='garage'?readDoorRetreat(row.approach,.09):null;
     if(approach&&stance&&Math.hypot(stance.x-approach.x1,stance.z-approach.z1)<.02){
       accepted[kind].approach=approach;
       if(Number.isFinite(row.approachYaw)&&Math.abs(row.approachYaw)<=Math.PI+.001)accepted[kind].approachYaw=row.approachYaw;
