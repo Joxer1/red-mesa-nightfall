@@ -634,6 +634,7 @@ import {CHECKOUT_CONTACT,CHECKOUT_SPEECH_RANGE,checkoutApproachCandidates,checko
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,SUPPLIER_SHIPPING,supplierMayOrderStock,supplierStockReserve,supplierOrderStatus,supplierQuantity,DRINK_PRODUCTS,specialtyProduct,specialtyLabelKind,specialtyCart,storeProductDetails,baseProductKind,isStoreProduct,premiumProduct,premiumLabelKind} from './store-economy.mjs?v=typed1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
+import {createCustomerPhoneSchedule,createCustomerPhoneView,customerPhonePacket,readCustomerPhone,phoneCallFrame} from './customer-phone.mjs?v=1';
 import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from './vehicle-garage.mjs?v=1';
 import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,DEALER_LINES} from './vehicle-dealership.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=1';
@@ -7668,6 +7669,9 @@ function updateFirstPersonInventoryAnimation(delta,gait){
   }
 }
 
+const customerPhoneSchedule=createCustomerPhoneSchedule();
+const customerPhoneView=createCustomerPhoneView(THREE,{root:worldMapRoot,getPhone:()=>npcCallerPhone,
+  bonesOf:contactBones,solveArm:solveContactArm,voiceEnabled:npcVoiceEnabled});
 const regularCustomerIds=['office-worker','student','barista','receptionist','schoolboy','schoolgirl','camper-f','gas-attendant'];
 const orderCatalog=[
   {items:['2 × Soğuk su','1 × Sandviç'],itemPrices:[15,38],total:68,units:3},
@@ -10951,6 +10955,7 @@ function addCustomerCharacter(sharedCustomer=null,queued=null,neighbor=null){
   shiftState.customer={
     instance:person,characterId,name:sharedCustomer?.name||nameMap[characterId]||'Müşteri',
     state:sharedCustomer?.state||'arriving',path:queued?[queue]:cart?[entry,aisle]:[entry,aisle,queue],exitPath:[queue,...exitPath],
+    phoneCall:!sharedCustomer&&!queued?customerPhoneSchedule.next(characterId,performance.now()):null,
     quietQueue:queued?.row.quiet===true,neighborhoodId:neighbor?.visitor?.id??queued?.row?.neighborhoodId??null,
     shopping:queued?{...queued.row.shopping,mode:'to-counter',actAt:0,target:null,transferred:false}
       :cart?{picks:cart.picks,mode:'entry',taken:0,placed:0}:null,
@@ -10970,6 +10975,7 @@ function addCustomerCharacter(sharedCustomer=null,queued=null,neighbor=null){
 function removeShiftCustomer(){
   const customer=shiftState.customer;
   if(!customer)return;
+  customerPhoneView.conceal();
   releaseCustomerCitationCall(customer);
   settleCustomerShopping(customer,true);
   if(customer.collider){
@@ -11109,6 +11115,9 @@ function updateShiftSimulation(delta){
     if(customer.collider){customer.collider.x=actor.position.x;customer.collider.z=actor.position.z;}
   }
   const panicking=!guestMirror&&tickCustomerPanic(customer,performance.now(),delta);
+  const phonePlaying=customer?.phoneCall&&phoneCallFrame(customer.characterId,customer.phoneCall.index,performance.now()-customer.phoneCall.at);
+  if(!guestMirror&&customer?.phoneCall&&(!phonePlaying||panicking||customerStunned(customer)||customer.state!=='arriving'||
+     customer.citationCallUntil>performance.now()))customer.phoneCall=null;
   if(!guestMirror&&!panicking&&customer&&['waiting','checkout'].includes(customer.state)&&
      !customer.quietQueue&&!checkoutSmallTalkByOrder.has(customer.order)&&!customerStunned(customer)){
     const clock=performance.now();
@@ -11132,7 +11141,11 @@ function updateShiftSimulation(delta){
       const dx=target.x-customer.instance.position.x,dz=target.z-customer.instance.position.z;
       const distance=Math.hypot(dx,dz);
       const finalCounter=customer.state==='arriving'&&customer.shopping?.mode==='to-counter'&&customer.pathIndex===customer.path.length-1;
-      if(distance<(finalCounter?.07:.22)){
+      // A caller takes the last part of the call off the threshold, then
+      // resumes ordinary movement. This never pauses someone already in line.
+      const pausePhone=customer.phoneCall&&customer.pathIndex===0&&distance<.96;
+      if(pausePhone){if(!customer.phonePause){customer.phonePause=true;setCharacterAnimation(customer.instance,'idle');}}
+      else if(distance<(finalCounter?.07:.22)){
         if(finalCounter){
           customer.instance.position.x=target.x;customer.instance.position.z=target.z;
           if(customer.collider){customer.collider.x=target.x;customer.collider.z=target.z;}
@@ -11144,6 +11157,7 @@ function updateShiftSimulation(delta){
           }else removeShiftCustomer();
         }
       }else{
+        if(customer.phonePause){customer.phonePause=false;setCharacterAnimation(customer.instance,'walk');}
         const step=Math.min(distance,customer.speed*delta);
         customer.instance.position.x+=dx/distance*step;
         customer.instance.position.z+=dz/distance*step;
@@ -12059,6 +12073,8 @@ function snapshotSharedWorldState(){
       panic:customer.panic?{age:Math.max(0,performance.now()-customer.panic.started),returning:customer.panic.returning,moving:customer.panic.moving}:null,
       stunId:customer.stunId||0,stunMs:Math.max(0,(customer.stunUntil||0)-performance.now()),
       citationCallMs:Math.max(0,(customer.citationCallUntil||0)-performance.now()),
+      phoneCall:customerPhonePacket(customer.phoneCall,customer.characterId,performance.now()),
+      phonePause:customer.phonePause===true,
       position:customerPosition?{x:customerPosition.x,y:customerPosition.y,z:customerPosition.z}:null,
       yaw:customer.instance?.rotation.y||0,
       shopping:snapshotCustomerShopping(customer),
@@ -12089,6 +12105,7 @@ function syncSharedCourierDropProps(state,sharedProps){
   }
 }
 function removeSharedCustomer(){
+  customerPhoneView.conceal();
   const customer=shiftState.customer;
   if(!customer)return;
   releaseCustomerCitationCall(customer);
@@ -12209,6 +12226,8 @@ function applySharedWorldState(world){
       }
       syncCustomerShopping(current,incoming.shopping);
       current.citationCallUntil=performance.now()+Math.max(0,Number(incoming.citationCallMs)||0);
+      current.phoneCall=readCustomerPhone(incoming.phoneCall,current.characterId,performance.now(),current.phoneCall);
+      current.phonePause=Boolean(current.phoneCall&&incoming.phonePause);
       const remaining=THREE.MathUtils.clamp(Number(incoming.stunMs)||0,0,CUSTOMER_STUN_MS);
       const stunId=Number(incoming.stunId)||0;
       if(stunId>current.stunId){
@@ -12225,7 +12244,7 @@ function applySharedWorldState(world){
         if(current.panic)customerPanicMoveAnimation(current,current.panic.moving);
         else if(wasPanicking)current.instance.userData.animationController?.current?.setEffectiveTimeScale(1);
         if(!current.panic){
-        if(current.state==='waiting'||current.state==='checkout'||current.state==='complaining'||current.state==='paid-chat'||['taking','placing'].includes(current.shopping?.mode))setCharacterAnimation(current.instance,'idle');
+        if(current.state==='waiting'||current.state==='checkout'||current.state==='complaining'||current.state==='paid-chat'||current.phonePause||['taking','placing'].includes(current.shopping?.mode))setCharacterAnimation(current.instance,'idle');
         else if(current.state==='arriving'||current.state==='leaving')setCharacterAnimation(current.instance,'walk');
         }
       }
@@ -16236,6 +16255,7 @@ function animate(timestamp=performance.now()) {
   for(const visual of marketWaitActors.values())restoreActorContact(visual);
   staffCourierActing.restore();
   restoreMarketDeliveryHands();
+  customerPhoneView.restore();
   restoreActorContact(marketOfficer);
   restoreActorContact(shiftState.customer);
   for(const entry of animatedMixers)entry.mixer.update(delta);
@@ -16250,6 +16270,7 @@ function animate(timestamp=performance.now()) {
   renderCustomerCitationCall(shiftState.customer,now);
   if(customerPanicking(shiftState.customer))applyCustomerPanicPose(shiftState.customer,now);
   else applyCustomerShoppingVisual(shiftState.customer,now);
+  customerPhoneView.draw(gameActive&&!customerPanicking(shiftState.customer)&&!customerStunned(shiftState.customer)?shiftState.customer:null,playerBody.position,now);
   marketWaitRender();
   applyStaffCourierPose();
   renderStaffCourierActing(now);
