@@ -21,7 +21,7 @@ export function stepViewGait(state,{delta,travel=0,sprinting=false,crouch=0,mobi
   // Use a fraction of the full bob when brushing a wall/crouch-walking,
   // and let the eyes settle without freezing a large offset on release.
   const moving=go?clamp(speed/pace)**.68:0;
-  state.weight=smooth(state.weight,moving,go?7.9:12.5,dt);
+  state.weight=smooth(state.weight,moving,go?8.8:15.4,dt);
   let footfall=false;
   if(go){
     if(state.quiet>.27)state.steps=.09;
@@ -34,14 +34,14 @@ export function stepViewGait(state,{delta,travel=0,sprinting=false,crouch=0,mobi
     // without ever cutting a half-stride or changing left-right parity.
     if(state.steps>=256)state.steps-=256;
   }else state.quiet+=dt;
-  const force=reduceMotion?0:state.weight*(mobile?.59:1)*(1-.42*state.crouch);
+  const force=reduceMotion?0:state.weight*(mobile?.68:1)*(1-.42*state.crouch);
   const step=state.steps*TAU,stride=step*.5;
   // Rounded heel plant and rise on pass-through. Walk rocks gently from
   // foot to foot; run has more vertical lift and a longer fore/aft rebound.
-  const vertical=(-.86*Math.cos(step)-.14*Math.sin(2*step+.18))*blend(.026,.047,state.run)*force;
-  const side=Math.sin(stride+.20)*blend(.014,.023,state.run)*force;
-  const fore=Math.sin(step-.40)*blend(.006,.014,state.run)*force;
-  const roll=Math.sin(stride-.35)*blend(.005,.010,state.run)*force;
+  const vertical=(-.86*Math.cos(step)-.14*Math.sin(2*step+.18))*blend(.048,.074,state.run)*force;
+  const side=Math.sin(stride+.20)*blend(.030,.034,state.run)*force;
+  const fore=Math.sin(step-.40)*blend(.010,.018,state.run)*force;
+  const roll=Math.sin(stride-.35)*blend(.016,.023,state.run)*force;
   const swing=Math.sin(stride+.52)*force, lift=Math.cos(stride+.52)*force;
   return {x:side,y:vertical,z:fore,roll,footfall,run:state.run,
     freeArmDepth:swing*blend(.041,.098,state.run),

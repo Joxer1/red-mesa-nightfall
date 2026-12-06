@@ -1,4 +1,4 @@
-import {CAMPERS,campFrame,createCampRoutine,campDiscoveryPoint,campStashPoint,campRabbitStash} from './desert-routines.mjs?v=fire-water2';
+import {CAMPERS,campFrame,createCampRoutine,campDiscoveryPoint,campStashPoint,campRabbitStash} from './desert-routines.mjs?v=camp-episodes3';
 import {campRabbitPoints,ease,preferAnimalClip} from './camp-motion.mjs?v=1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
 import {campDialogueSpeechLevel} from './camp-dialogue.mjs?v=2';
@@ -13,6 +13,7 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
   const face=createCampFacialActing(THREE),foley=createCampFoley({getAudio,viewYaw});
   const boots=createCampBootGrounding(THREE,groundAt);
   let activeGaitRoute=null,gaitRoutes=null;
+  const storyProps=new Map();
   const basePose=new Map(), quat=new THREE.Quaternion(), tmp=new THREE.Vector3(), tmp2=new THREE.Vector3(), world=new THREE.Vector3();
   const down=new THREE.Vector3(0,-1,0),forward=new THREE.Vector3(0,0,1);
   let listenerPosition=null,stage=null,current=null,viewReady=false,nextLoad=0,loaded=false,savedHare=null;
@@ -209,14 +210,13 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
         gaitRoutes=[campFrame(map,current.phase,0).actors,campFrame(map,current.phase,current.phase.duration).actors];
       }
       const [from,to]=gaitRoutes.map(frame=>frame[actorIndex].pos);
-      const length=Math.max(.001,Math.hypot(current.phase.point.x-current.phase.from.x,current.phase.point.z-current.phase.from.z));
       const mode=pose.run?'run':pose.sneak?'sneak':'walk';
-      track=['left','right'].map(side=>campBootTrack(from,to,pose.walkMeters/length,side,mode));
+      track=['left','right'].map(side=>campBootTrack(from,to,pose.gaitProgress,side,mode));
       const stanceY=boots.ankleHeight(body);
       bootTargets=track.map(p=>p?new THREE.Vector3(p.x,terrain(p)+stanceY+p.height,p.z):null);
       // Blend over a brief physical contact transition, not a percentage of
       // a long route that can leave the first several steps in a crouch.
-      weight=Math.max(ease(Math.min(current.t,current.phase.duration-current.t)/.38),Math.min(1,pose.plantWeight*1.80));
+      weight=pose.plantWeight;
       boots.settleHips(b,bootTargets,weight,remember,mode,t?.hit,track);
       for(const [i,side] of ['left','right'].entries())if(track[i]&&!track[i].plant)track[i].clearance=boots.guideSwing(b,side,bootTargets[i],track[i].height,mode);
     }
@@ -258,6 +258,70 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
   function put(obj,worldPos,yaw=0,roll=0,pitch=0){
     if(!obj||!worldPos)return;
     obj.position.copy(stage.worldToLocal(worldPos.clone()));obj.rotation.set(pitch,yaw,roll,'YXZ');obj.visible=true;
+  }
+  const storyMat=new Map();
+  function storyItem(kind,actor){
+    const key=kind+'-'+actor;
+    if(storyProps.has(key))return storyProps.get(key);
+    const prop=new THREE.Group();prop.name='Kamp eşyası · '+kind;stage.add(prop);
+    function piece(geometry,color,x=0,y=0,z=0,glow=false){
+      if(!storyMat.has(color))storyMat.set(color,glow?new THREE.MeshBasicMaterial({color}):
+        new THREE.MeshStandardMaterial({color,roughness:.87}));
+      const mesh=new THREE.Mesh(geometry,storyMat.get(color));mesh.position.set(x,y,z);prop.add(mesh);return mesh;
+    }
+    const box=(w,h,d,c,x,y,z)=>piece(new THREE.BoxGeometry(w,h,d),c,x,y,z);
+    const drum=(top,bottom,h,c,y)=>{
+      return piece(new THREE.CylinderGeometry(top,bottom,h,10),c,0,y,0);
+    };
+    const metal=0x8e9a97,leather=0x655749,canvas=0xe1c596;
+    if(kind==='map'){
+      box(.32,.022,.24,canvas,0,0,.07);
+      for(let i=0;i<4;i++){
+        const ink=box(.085,.002,.012,0x815c44,-.09+i*.055,.012,.032+i*.022);
+        ink.rotation.y=i%2?.60:-.44;
+      }
+      box(.028,.003,.026,0xa8523c,.10,.013,.119);
+    }else if(kind==='compass'){
+      drum(.084,.084,.031,metal,.005);
+      drum(.071,.071,.006,canvas,.024);
+      box(.09,.007,.022,0xb74f39,0,.028,0).rotation.y=.74;
+    }else if(kind==='cup'){
+      const rim=drum(.060,.049,.11,0xd2ba85,.054);
+      rim.name='Kamp kupası';
+      drum(.051,.051,.006,0x493d35,.113);
+      piece(new THREE.TorusGeometry(.029,.008,5,10),metal,.063,.067,0);
+    }else if(kind==='flask'){
+      drum(.057,.057,.22,0x697d6e,.045);
+      drum(.041,.043,.065,metal,.179);
+    }else if(kind==='rope'){
+      for(let i=0;i<3;i++)piece(new THREE.TorusGeometry(.064+i*.009,.014,6,13),canvas,0,i*.017,0);
+    }else if(kind==='lamp'){
+      drum(.077,.077,.040,leather,-.035);
+      piece(new THREE.CylinderGeometry(.056,.069,.13,8),0xffda86,0,.048,0,true);
+      drum(.074,.071,.029,leather,.125);
+      piece(new THREE.TorusGeometry(.054,.007,5,12,Math.PI),metal,0,.129,0);
+    }else{
+      box(.055,.16,.051,leather,0,0,0);
+      box(.104,.041,.033,metal,0,.097,0);
+    }
+    storyProps.set(key,prop);
+    return prop;
+  }
+  function moveEpisodeItem(body,b,pose,index,t){
+    const {item,motion,target,weight}=pose.scene;
+    if(weight<.015)return;
+    const arm=target[0]<0?'left':'right';
+    const joint=[...target];
+    if(motion==='repair')joint[1]+=.075*Math.sin(t*7);
+    if(motion==='pull')joint[2]+=.07*Math.sin(t*4);
+    if(motion==='drink')joint[1]+=.09*ease((weight-.7)/.3);
+    const palm=holdPosition(body,b,arm,joint,weight);
+    if(motion==='read')holdPosition(body,b,'left',[-.19,.91,.44],weight*.87);
+    if(!item||!palm)return;
+    const tilt=motion==='pour'?-.84*weight:motion==='drink'?-.36*weight:0;
+    const prop=storyItem(item,index);
+    palm.y+=item==='map'?.035:.016;
+    put(prop,palm,body.rotation.y,tilt,0);
   }
   function moveFound(body,b,pose,action){
     const item=props['carry-'+pose.carrying];
@@ -398,6 +462,10 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
         }
       }
     },
+    episodeCaption(listener){
+      if(!stage.visible||!current?.frame.episode||current.t<.9||current.t>5||!listener)return null;
+      return current.frame.actors.some(p=>Math.hypot(p.pos.x-listener.x,p.pos.z-listener.z)<9)?current.frame.episode:null;
+    },
     upcoming(listener){
       if(!current?.next||!stage.visible||!listener||current.phase.duration-current.t>4.5)return [];
       if(!current.next.lines.length||!current.frame.actors.some(p=>Math.hypot(p.pos.x-listener.x,p.pos.z-listener.z)<20))return [];
@@ -416,6 +484,7 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
     applyPoses(){
       if(!stage.visible||!current)return;
       const {frame,t}=current;
+      for(const item of storyProps.values())item.visible=false;
       water.visible=steam.visible=false;
       if(props.waterCup){
         props.waterCup.position.set(cupSite.x,terrain(cupSite),cupSite.z);
@@ -459,6 +528,7 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
           const q=pick?frame.rabbit.pos:shown?campDiscoveryPoint(shown.point):at(map.camp,-.14,.49);
           handAt(body,b,pick?'left':'right',grounded(q,pick?.19:shown?.095:.22),p.reach);
         }
+        if(p.scene)moveEpisodeItem(body,b,p,i,t);
         if(p.carrying)moveFound(body,b,p,frame.activity);
         if(p.gameBag)moveGame(body,b,p,frame);
         if(i===0){
@@ -476,6 +546,6 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
       }
     },
     restore,snapshot:clock.snapshot,sync:clock.sync,
-    reset(){restore();clock.reset();foley.reset();current=null;stage.visible=false;beam.intensity=0;light.intensity=0;for(const a of actors)if(a){a.instance.visible=false;a.facing=null;a.lamp=0;a.faceAt=null;}}
+    reset(){restore();clock.reset();foley.reset();current=null;activeGaitRoute=null;stage.visible=false;beam.intensity=0;light.intensity=0;for(const a of actors)if(a){a.instance.visible=false;a.facing=null;a.lamp=0;a.faceAt=null;}}
   };
 }

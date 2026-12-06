@@ -82,11 +82,48 @@ const contextIndex=new Map(CONTEXTS.map((key,i)=>[key,i]));
 const blankUses=()=>CONTEXTS.map(()=>0);
 const normalizedUses=val=>Array.isArray(val)&&val.length===CONTEXTS.length&&val.every(x=>Number.isSafeInteger(x)&&x>=0&&x<=127)?[...val]:null;
 export const campProfile=hour=>!Number.isFinite(hour)||hour>=6&&hour<17.25?1:hour>=17.25&&hour<20?2:3;
+const CAMP_EPISODES={
+  1:[
+    {key:'map-mark',items:['map','compass'],motions:['read','point'],time:9,notice:'Selin ve Mert haritada yeni bir rota işaretliyor.'},
+    {key:'trail-repair',items:[null,'tool'],motions:['wait','repair'],time:8,notice:'Mert, Selin’in gevşeyen çanta tokasını onarıyor.'},
+    {key:'water-stop',items:['cup','cup'],motions:['drink','drink'],time:8,notice:'Selin ve Mert patikada su molası veriyor.'}
+  ],
+  2:[
+    {key:'tent-check',items:['tool','rope'],motions:['repair','pull'],time:8,notice:'Rüzgâr çıkınca Selin ve Mert çadırın ipini geriyor.'},
+    {key:'supply-share',items:['cup','flask'],motions:['drink','pour'],time:9,notice:'Mert termosunu açıp Selin’le sıcak içecek paylaşıyor.'},
+    {key:'lamp-check',items:['lamp','tool'],motions:['inspect','repair'],time:9,notice:'Karanlık basmadan kamp fenerinin temasını düzeltiyorlar.'}
+  ],
+  3:[
+    {key:'night-signal',items:['lamp',null],motions:['signal','look'],time:9,notice:'Selin uzaktaki ışığa karşılık vermek için feneri kaldırıyor.'},
+    {key:'star-map',items:['map','compass'],motions:['read','sky'],time:10,notice:'Mert pusulayla yönü bulurken Selin yıldızları haritaya işaretliyor.'},
+    {key:'night-watch',items:[null,'lamp'],motions:['look','signal'],time:9,notice:'Kamptan gelen sese bu kez Mert fenerle bakıyor.'}
+  ]
+};
+function episodePose(episode,index,t){
+  if(!episode)return null;
+  const motion=episode.motions[index],item=episode.items[index];
+  const lag=motion==='drink'&&index===1?1.05:index*.36;
+  const beat=ease((t-.42-lag)/.92)*ease((episode.time-t)/1.15);
+  const wave=Math.sin(t*4.3+index*.7);
+  const poses={
+    read:[.22,.95,.42],point:[-.28,1.18,.54],repair:[.27,.67,.49],
+    wait:[-.18,.96,.38],drink:[.09,1.40,.28],pull:[-.25,.79,.58],
+    pour:[-.22,1.12,.44],inspect:[.23,1.17,.45],
+    signal:[.38,1.45+wave*.10,.39],look:[-.22,1.47,.13],sky:[-.23,1.57,.30]
+  };
+  return {item,motion,target:poses[motion],weight:beat};
+}
 export function createCampDay(map,seed,day,{surveyMode=0,profile=1,used=blankUses()}={}){
   const b=phaseBuilder((context,lead)=>campDialogueLines(context,{seed,lead,occurrence:used[contextIndex.get(context)]??0})),{add,walk}=b;
   const {branch,found,hunt,caught,trip,torch}=traits(seed,day),site=map.finds[branch];
   const packStow=found&&hunt;
   const waypoint=branch===0?map.east:map.west;
+  const pool=CAMP_EPISODES[profile]??CAMP_EPISODES[1];
+  const select=(day+Math.floor(random(seed,0,777)*pool.length))%pool.length;
+  function episode(point,offset,extra={}){
+    const story=pool[(select+offset)%pool.length];
+    add(story.key,point,story.time,{...extra,episode:story});
+  }
   const survey=(point,here=waypoint)=>add('survey',here,17,{target:point,fixed:true,dialogue:surveyMode===2?'dark_torch':surveyMode===1?'dark_no_torch':null,lead:1.02});
   const finish=()=>{
     const detach=b.phases.findIndex(p=>p.activity==='tracks');
@@ -97,12 +134,14 @@ export function createCampDay(map,seed,day,{surveyMode=0,profile=1,used=blankUse
     // set it down and tend the fire. No rabbit chase, no reused daytime scene.
     const homeward=branch===0?map.east:map.west;
     add('dusk-prep',map.camp,4,{target:map.junction});
+    episode(map.camp,0);
     walk(map.camp,map.junction,1.11);walk(map.junction,homeward,1.11);
     survey(site);walk(homeward,site,1.04);
     add('gather',site,7,{target:site,found:true,branch,wood:true,dialogue:'dusk_gather',lead:1.5});
     const bundled={found:true,branch,wood:true};
     walk(site,homeward,1.11,'walk',bundled);walk(homeward,map.junction,1.12,'walk',bundled);
     walk(map.junction,map.camp,1.0,'walk',bundled);
+    episode(map.camp,1,bundled);
     add('light',map.camp,7,{...bundled});
     add('rest',map.camp,40+random(seed,day,602)*29,{...bundled,dialogue:'rest_find'});
     add('bank-fire',map.camp,5,bundled);
@@ -118,8 +157,10 @@ export function createCampDay(map,seed,day,{surveyMode=0,profile=1,used=blankUse
     const point=b.phases.at(-1).point;
     survey(point===map.junction?map.camp:site,point);
     add('night-listen',point,12,{target:point===map.junction?map.camp:site,dialogue:'night_listen',lead:1.7});
+    episode(point,0);
     if(point!==map.junction)walk(point,map.junction,.95);
     walk(map.junction,map.camp,.95);
+    episode(map.camp,1);
     add('light',map.camp,7);
     add('stargaze',map.camp,48+random(seed,day,604)*27,{dialogue:'night_stars',lead:3.25});
     add('bank-fire',map.camp,5);
@@ -127,6 +168,7 @@ export function createCampDay(map,seed,day,{surveyMode=0,profile=1,used=blankUse
   }
   add('pack',map.camp,5,{target:map.junction,dialogue:day%2?'plan_b':'plan_a'});
   walk(map.camp,map.junction);
+  episode(map.junction,0);
   if(random(seed,day,565)>.35)add('chart',map.junction,5,{target:branch===0?map.east:map.west,dialogue:'day_map',lead:.95});
   walk(map.junction,waypoint,1.35,'walk',{dialogue:'walk_out'});
   add('notice',waypoint,4,{target:site,dialogue:branch===0?'notice_a':'notice_b'});
@@ -134,6 +176,7 @@ export function createCampDay(map,seed,day,{surveyMode=0,profile=1,used=blankUse
   walk(waypoint,site,1.13);
   add('search',site,5,{dialogue:found?(branch===0?'find_a':'find_b'):'empty',found,branch,lead:1.00});
   walk(site,waypoint,1.28,'walk',{found,branch});
+  episode(waypoint,1,{found,branch});
   if(hunt){
     if(waypoint!==map.west){
       walk(waypoint,map.junction,1.35,'walk',{found,branch});walk(map.junction,map.west,1.35,'walk',{found,branch});
@@ -183,10 +226,13 @@ export function campFrame(map,phase,t,{dark=false}={}){
   const pitchSpot=at(map.camp,-.14,.65);
   const actors=CAMPERS.map((_,i)=>{
     const campFactor=gait?lerp(phase.from===map.camp?1:0,p===map.camp?1:0,d):p===map.camp?1:0;
-    const sep=moving?Math.sin(d*Math.PI)*(i===0?.17:-.16):0;
     const startOff=phase.from===map.camp?campSeats[i]:wideFeet[i],endOff=p===map.camp?campSeats[i]:wideFeet[i];
-    const pos=at(a,lerp(wideFeet[i][0],campSeats[i][0],campFactor)+Math.cos(heading)*sep,
-      lerp(wideFeet[i][1],campSeats[i][1],campFactor)-Math.sin(heading)*sep);
+    // Root and planted feet use the same per-actor lane, including the
+    // flare out from the trail to the two logs.
+    const from=gait?at(phase.from,...startOff):null,to=at(p,...endOff);
+    const pos=gait?mix(from,to,d):to;
+    const travelYaw=gait?bearing(from,to):heading;
+    const scene=episodePose(phase.episode,i,t);
     const other=at(a,lerp(wideFeet[1-i][0],campSeats[1-i][0],campFactor),lerp(wideFeet[1-i][1],campSeats[1-i][1],campFactor));
     const speaking=line?.who===i;
     let resting=0;
@@ -200,7 +246,8 @@ export function campFrame(map,phase,t,{dark=false}={}){
       i===0&&douse?douse.grab*(1-douse.lift)*.60:0;
     const lit=dark&&phase.torch&&!camp&&!['pack','tracks','sneak','chase','hunt-end','trip'].includes(action)&&i===0;
     const darkSearch=dark&&!phase.torch&&['notice','survey','search','gather','night-listen','recover'].includes(action);
-    let look=gait?at(pos,Math.sin(heading)*2.3,Math.cos(heading)*2.3):other, lookHeight=1.43;
+    let look=gait?at(pos,Math.sin(travelYaw)*2.3,Math.cos(travelYaw)*2.3):other, lookHeight=1.43;
+    if(scene){lookHeight=['sky','signal','look'].includes(scene.motion)?2.35:1.05;}
     if(!gait&&phase.target&&!['pack'].includes(action)){look=phase.target;lookHeight=1.04;}
     if(searching){look=campDiscoveryPoint(p);lookHeight=.11;}
     if(rabbit&&['tracks','sneak','chase','hunt-end'].includes(action)){look=rabbit.pos;lookHeight=.20;}
@@ -214,20 +261,21 @@ export function campFrame(map,phase,t,{dark=false}={}){
     }
     if(darkSearch&&action==='survey'&&i===1){look=phase.target;lookHeight=1.8;}
     if(trip?.hit&&i===0){look=map.obstacle;lookHeight=.12;}
-    const face=gait?heading:bearing(pos,armReach>.1?look:camp?map.camp:look);
-    const feet=gait?[-1,1].map(side=>groundTrack(at(phase.from,...startOff),at(p,...endOff),d,side,{run:action==='chase',slow:action==='sneak'})):null;
+    const face=gait?travelYaw:bearing(pos,armReach>.1?look:camp?map.camp:look);
+    const feet=gait?[-1,1].map(side=>groundTrack(from,to,d,side,{run:action==='chase',slow:action==='sneak'})):null;
     return {pos,look,lookHeight,yaw:face,moving,run:action==='chase',sneak:action==='sneak'||action==='tracks',resting,
       reach:armReach,crouch:Math.max(armReach*.89,i===0?stance:0),stance,trip:i===0?trip:null,companionTrip:i===1?trip:null,
-      feet,walkMeters:gait?near(phase.from,p)*d:0,plantWeight:gait?ease(u/.14)*ease((1-u)/.14):0,speaking,
+      feet,gaitProgress:gait?d:0,walkMeters:gait?near(from,to)*d:0,
+      plantWeight:gait?ease(t/.28)*ease((phase.duration-t)/.26):0,speaking,scene,
       gesture:trip?'startle':lit?'listen':speaking?(['notice','tracks','chart','stargaze'].includes(action)?'point':'talk'):armReach?'reach':searching?'inspect':'listen',
-      lamp:lit?1:0,darkSearch,catchLift,
-      carrying:i===0&&phase.found&&(!searching||t>=1.30)&&deposit<1?(phase.wood?'wood':phase.branch===0?'find-east':'find-west'):null,
+      lamp:lit&&!scene?1:0,darkSearch,catchLift,
+      carrying:i===0&&phase.found&&!scene&&(!searching||t>=1.30)&&deposit<1?(phase.wood?'wood':phase.branch===0?'find-east':'find-west'):null,
       carryProgress:searching?grab:1-deposit,stowed:action==='stow'?ease((t-.18)/1.46):phase.packStow?(action==='light'?1-ease(t/1.43):1):0,
       gameBag:i===0&&phase.caught&&action!=='chase'&&(hunt?t>=1.02:!camp||action==='light'&&t<3.55),
       gameCarry:action==='light'?1-ease((t-2.35)/1.2):catchLift};
   });
   const fire=action==='light'?ease((t-2.86)/.94):(action==='rest'||action==='stargaze')?1:douse?.fire||0;
-  return {actors,fire,douse,rabbit,deposit:camp&&phase.found&&deposit>=1?phase.wood?'wood':phase.branch:null,line,activity:action,
+  return {actors,fire,douse,rabbit,episode:phase.episode?.notice??null,deposit:camp&&phase.found&&deposit>=1?phase.wood?'wood':phase.branch:null,line,activity:action,
     gameAtCamp:camp&&phase.caught&&action!=='bank-fire'&&(action!=='light'||t>=3.55),
     discovery:searching&&phase.found&&grab<1?{branch:phase.branch,wood:phase.wood,point:p,mix:grab}:null};
 }

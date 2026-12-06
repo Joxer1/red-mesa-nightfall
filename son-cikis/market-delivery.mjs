@@ -3,14 +3,17 @@ import {createFuelCustomerCar} from './fuel-customer-car.mjs';
 export const MARKET_COURIER_PRICE=3700;
 export const MARKET_DELIVERY_PAY=280;
 const WALK=4, COLLECT=11, DRIVE=21;
+const ANSWER=1.65, CALL=5.6, HANGUP=1.25, VISIT=4.65;
+const GIVE=2.05, RECEIVED=2.48;
+const COURIER='market-courier';
 const clamp=t=>Math.max(0,Math.min(1,t));
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export function newMarketDelivery(hired=false){
-  return {phase:'idle',age:0,wait:20,id:0,carrier:null,drove:false,hired};
+  return {phase:'idle',age:0,wait:20,id:0,carrier:null,drove:false,answeredBy:null,received:false,hired};
 }
 function phase(s,next){s.phase=next;s.age=0;}
 function finish(s,wait){
-  phase(s,'idle');Object.assign(s,{wait,carrier:null,drove:false});
+  phase(s,'idle');Object.assign(s,{wait,carrier:null,drove:false,answeredBy:null,received:false});
 }
 export function marketDeliveryAction(s,action,{actor,cash=0,phone,bag,porch}){
   if(action==='hire'&&phone){
@@ -19,19 +22,19 @@ export function marketDeliveryAction(s,action,{actor,cash=0,phone,bag,porch}){
     s.hired=true;return 'bought';
   }
   if(action==='answer'&&phone&&s.phase==='ringing'){
-    phase(s,'call');return 'answered';
+    s.answeredBy=actor;phase(s,'call');return 'answered';
   }
   if(action==='take'&&bag&&s.phase==='ready'&&actor){
     s.carrier=actor;s.drove=false;phase(s,'carried');return 'taken';
   }
   if(s.phase==='carried'&&s.carrier===actor){
     if(action==='return'&&bag){releaseMarketDelivery(s,actor);return 'returned';}
-    if(action==='deliver'&&porch&&s.drove){finish(s,45);phase(s,'delivered');return 'delivered';}
+    if(action==='deliver'&&porch&&s.drove){s.received=false;phase(s,'handoff');return 'knocked';}
   }
   return 'invalid';
 }
 export function releaseMarketDelivery(s,actor){
-  if(s.phase!=='carried'||s.carrier!==actor)return;
+  if(s.carrier!==actor||!['carried','handoff'].includes(s.phase)||s.phase==='handoff'&&s.received)return;
   s.carrier=null;s.drove=false;phase(s,'ready');
 }
 export function tickMarketDelivery(s,dt,{open,driver}){
@@ -43,41 +46,62 @@ export function tickMarketDelivery(s,dt,{open,driver}){
       if(!open)s.age=0;
       else if(age>=s.wait){s.id++;phase(s,'ringing');}
       break;
-    case 'ringing':if(age>=25)finish(s,20);break;
-    case 'call':if(age>=4.5)phase(s,'ready');break;
+    case 'ringing':
+      if(open&&s.hired&&age>=3.2){s.answeredBy=COURIER;phase(s,'answering');}
+      else if(age>=25)finish(s,20);
+      break;
+    case 'answering':if(age>=ANSWER)phase(s,'call');break;
+    case 'call':if(age>=(s.answeredBy===COURIER?CALL:4.5))phase(s,s.answeredBy===COURIER?'hangup':'ready');break;
+    case 'hangup':if(age>=HANGUP)phase(s,'ready');break;
     case 'ready':if(s.hired&&age>=10)phase(s,'collecting');break;
     case 'carried':if(driver===s.carrier)s.drove=true;break;
     case 'collecting':if(age>=COLLECT)phase(s,'outbound');break;
     case 'outbound':if(age>=DRIVE)phase(s,'dropoff');break;
     case 'dropoff':
-      if(age>=WALK*2+1){phase(s,'inbound');return true;}
-      break;
+    case 'handoff':{
+      const walking=s.phase==='dropoff',visitAge=age-(walking?WALK:0);
+      const received=!s.received&&visitAge>=RECEIVED;
+      if(received)s.received=true;
+      if(walking&&visitAge>=VISIT+WALK)phase(s,'inbound');
+      if(!walking&&visitAge>=VISIT)finish(s,45);
+      return received;
+    }
     case 'inbound':if(age>=DRIVE)finish(s,45);break;
-    case 'delivered':if(age>=3.5)finish(s,45);break;
   }
   return false;
 }
 
-function sound(ctx,call){
+export function marketVisitFrame(state,age=state.age){
+  const t=state.phase==='handoff'?age:state.phase==='dropoff'?age-WALK:-1;
+  if(t<0||t>=VISIT)return null;
+  const step=t=>{t=clamp(t);return t*t*(3-2*t);};
+  return {time:t,open:t>=.63&&t<4.13,steps:step((t-.82)/.95)*(1-step((t-3.05)/1.08)),
+    reach:step((t-1.65)/.48)*(1-step((t-2.77)/.73)),transfer:step((t-GIVE)/(RECEIVED-GIVE))};
+}
+function sound(ctx,kind,respond){
+  const call=kind==='call',knock=kind==='knock';
   if(ctx?.state!=='running')return;
   const filter=ctx.createBiquadFilter();
-  filter.type='bandpass';filter.frequency.value=call?910:1240;filter.Q.value=1.05;
+  filter.type='bandpass';filter.frequency.value=call?910:knock?254:1240;filter.Q.value=1.05;
   filter.connect(ctx.destination);
-  const times=call?[0,.14,.38,.57,.92,1.23,1.42,1.63,1.99,2.16,2.37,2.66,2.94,3.12,3.4,3.71,3.89,4.11]:[0,.12,.24,.36,.51];
+  const times=call?[.12,.26,.50,.72,.94,1.12,1.49,1.66,1.92,2.16,2.37,2.78,2.95,3.14,3.42,3.61,3.84,4.16,4.38,4.65]:
+    knock?[0,.19,.38]:[0,.12,.24,.36,.51];
+  if(call&&!respond)times.splice(-3);
   for(const [i,delay] of times.entries()){
     const oscillator=ctx.createOscillator(),gain=ctx.createGain(),at=ctx.currentTime+delay;
-    const start=call?[180,290,225,178,332,244][i%6]:i%2?1260:1050;
-    oscillator.type=call?'sawtooth':'triangle';
+    const reply=respond&&call&&(delay>=1.45&&delay<2.57||delay>4.12);
+    const start=reply?[129,165,213,139][i%4]:call?[180,290,225,178,332,244][i%6]:knock?154+i*21:i%2?1260:1050;
+    oscillator.type=call&&!reply?'sawtooth':'triangle';
     oscillator.frequency.setValueAtTime(start,at);
     oscillator.frequency.exponentialRampToValueAtTime(start*(call?(i%3?.62:1.48):.96),at+.12);
-    gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(call?.14:.085,at+.015);
+    gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(call?reply?.195:.133:.085,at+.015);
     gain.gain.exponentialRampToValueAtTime(.0001,at+.128);
     oscillator.connect(gain);gain.connect(filter);oscillator.start(at);oscillator.stop(at+.135);
     oscillator.onended=()=>{oscillator.disconnect();gain.disconnect();if(i===times.length-1)filter.disconnect();};
   }
 }
 
-export function createMarketDelivery(T,{root,phoneAt,yaw,inside,threshold,exit,road,home,ground,getAudio,carrierPose,createActor,animateActor,getCharacters}){
+export function createMarketDelivery(T,{root,phoneAt,yaw,inside,threshold,exit,road,homes,ground,getAudio,carrierPose,createActor,animateActor,poseHand,poseSpeech,setDoor,getCharacters}){
   const state=newMarketDelivery();
   const phone=new T.Group();phone.position.copy(phoneAt);phone.rotation.y=yaw;root.add(phone);
   const mat=color=>new T.MeshStandardMaterial({color,roughness:.82});
@@ -109,7 +133,6 @@ export function createMarketDelivery(T,{root,phoneAt,yaw,inside,threshold,exit,r
   handle.position.y=.369;bag.add(handle);
   box(bag,0,.20,.113,.17,.107,.008,teal);
   box(bag,0,.20,.119,.086,.017,.004,amber);
-  const homeAt=v(home.x,ground(home.x,home.z),home.z);
   if(typeof document!=='undefined'){
     const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;
     const ctx=canvas.getContext('2d');
@@ -120,70 +143,165 @@ export function createMarketDelivery(T,{root,phoneAt,yaw,inside,threshold,exit,r
     sign.position.set(0,.473,.1);phone.add(sign);
   }
   const marker=new T.Mesh(new T.TorusGeometry(.77,.043,6,24),amber);
-  marker.rotation.x=-Math.PI/2;marker.position.copy(homeAt);marker.position.y+=.075;root.add(marker);
+  marker.rotation.x=-Math.PI/2;marker.visible=false;root.add(marker);
   const marketPark=v(road.approach-9,0,road.z-road.width/2-2.25);
-  const homeSide=Math.sign(home.z-road.z)||1;
-  const homePark=v(home.x+4.8,0,road.z+homeSide*(road.width/2+1.65));
   function carRoute(a,b,lane){
     const dir=Math.sign(b.x-a.x)||1;
     return new T.CatmullRomCurve3([a,v(a.x+dir*9,0,lane),v(b.x-dir*13,0,lane),v(b.x-dir*6,0,b.z),b]);
   }
-  const outbound=carRoute(marketPark,homePark,road.near??road.z-2);
-  const inbound=carRoute(homePark,marketPark,road.far??road.z+2);
-  const collect=new T.CatmullRomCurve3([bagAt,inside,threshold,exit,marketPark],false,'centripetal');
-  const doorstep=new T.CatmullRomCurve3([homePark,v(home.x,0,homePark.z),homeAt]);
+  const destinations=homes.map(home=>{
+    const {threshold,inside,porch}=home;
+    const toward=v(inside.x-threshold.x,0,inside.z-threshold.z).normalize();
+    const outside=v(threshold.x,0,threshold.z).addScaledVector(toward,-1.03);
+    const residentAt=v(threshold.x,0,threshold.z).addScaledVector(toward,-.24);
+    const side=Math.sign(porch.z-road.z)||1;
+    const park=v(porch.x+4.8,0,road.z+side*(road.width/2+1.65));
+    return {id:home.id,outside,residentAt,inside:v(inside.x,0,inside.z),toward,heading:Math.atan2(toward.x,toward.z),
+      outbound:carRoute(marketPark,park,road.near??road.z-2),
+      inbound:carRoute(park,marketPark,road.far??road.z+2),
+      doorstep:new T.CatmullRomCurve3([park,v(porch.x,0,park.z),v(porch.x,0,porch.z),outside])};
+  });
+  const destination=()=>destinations[Math.max(0,state.id-1)%destinations.length];
+  const phoneFace=v(Math.sin(yaw),0,Math.cos(yaw)),receiverBase=handset.position.clone();
+  const desk=v(phoneAt.x,0,phoneAt.z).addScaledVector(phoneFace,.58);
+  const bench=desk.clone().lerp(inside,.31);
+  const phoneYaw=Math.atan2(desk.x-bench.x,desk.z-bench.z);
+  const shelf=phone.localToWorld(v(.63,-1.51,.76));
+  const collect=new T.CatmullRomCurve3([desk,shelf,inside,threshold,exit,marketPark],false,'centripetal');
   const car=createFuelCustomerCar(T,{getCharacters});root.add(car.root);
   box(car.root,0,1.71,-.24,.71,.18,.29,teal);
   for(const z of [-.389,-.091])box(car.root,0,1.71,z,.43,.062,.013,amber);
-  let courier=null,lastSound='';
+  const residents=new Map();
+  let courier=null,resident=null,lastSound='',lastKnock=-1,activeDoor=null,transferFrom=null,visitKey='',renderAge=0,renderPhase='';
+  function closeDoor(){if(activeDoor){setDoor(activeDoor,null);activeDoor=null;}}
   const pos=v(),dir=v();
   function place(object,curve,t,reverse=false){
     curve.getPointAt(clamp(t),pos);curve.getTangentAt(Math.max(.001,Math.min(.999,t)),dir);
-    object.position.set(pos.x,ground(pos.x,pos.z),pos.z);
+    object.position.set(pos.x,ground(pos.x,pos.z)+(object.userData.characterGroundOffsetY||0),pos.z);
     object.rotation.y=Math.atan2(dir.x,dir.z)+(reverse?Math.PI:0);
   }
-  function draw(listener,actor,audible){
-    const {phase:stage,age}=state;
-    const call=stage==='call',ring=stage==='ringing';
+  function placeActor(model,point,yaw){
+    model.position.set(point.x,ground(point.x,point.z)+(model.userData.characterGroundOffsetY||0),point.z);
+    model.rotation.y=yaw;
+  }
+  function draw(listener,actor,audible,dt=0,guest=false){
+    const {phase:stage}=state,home=destination();
+    const stageKey=state.id+':'+stage;
+    if(!guest||stageKey!==renderPhase)renderAge=state.age;
+    else renderAge=Math.min(state.age+.16,Math.max(state.age,renderAge+dt));
+    renderPhase=stageKey;
+    const age=renderAge,visit=marketVisitFrame(state,age);
+    const call=stage==='call',ring=stage==='ringing',auto=state.answeredBy===COURIER;
     const key=call?state.id+':call':ring?state.id+':ring:'+Math.floor(age/3.2):'';
     if(audible&&key&&gap(listener,phoneAt)<(call?9:30)&&key!==lastSound){
       lastSound=key;
-      if(!call||age<.8)sound(getAudio(),call);
+      if(!call||age<.85)sound(getAudio(),call?'call':'ring',auto);
     }
-    lamp.visible=call||ring&&Math.sin(age*19)>0;
-    handset.rotation.z=ring?Math.sin(age*59)*.048:call?-.24:0;
-    handset.position.z=call?.24:.178;
+    if(audible&&visit&&visit.time<.58&&lastKnock!==state.id&&gap(listener,home.outside)<13){
+      lastKnock=state.id;sound(getAudio(),'knock');
+    }
+    if(visit){
+      activeDoor=home.id;setDoor(home.id,visit.open);
+    }else closeDoor();
+
+    lamp.visible=call||stage==='answering'||stage==='hangup'||ring&&Math.sin(age*19)>0;
+    handset.position.copy(receiverBase);
+    handset.rotation.set(0,0,ring?Math.sin(age*59)*.048:0);
+    marker.position.set(home.outside.x,ground(home.outside.x,home.outside.z)+.07,home.outside.z);
     marker.visible=stage==='carried'&&actor===state.carrier;
-    bag.visible=stage==='ready'||stage==='carried'||stage==='collecting'||stage==='delivered'||stage==='dropoff'&&age<WALK+1;
+    bag.visible=['ready','carried','collecting','handoff'].includes(stage)||stage==='dropoff'&&age<WALK+VISIT;
     if(stage==='ready')bag.position.copy(bagAt);
-    if(stage==='delivered'||stage==='dropoff'&&age>=WALK)bag.position.copy(homeAt);
     if(stage==='carried'){
       const pose=carrierPose(state.carrier);
       bag.visible=Boolean(pose);
       if(pose)bag.position.copy(pose);
     }
-    car.root.visible=state.hired;
-    if(!state.hired){if(courier)courier.visible=false;return;}
-    const working=stage==='collecting'||stage==='dropoff';
-    if(working&&!courier)courier=createActor();
-    if(courier){
-      courier.visible=working;
-      if(working){
-        const returning=stage==='dropoff'&&age>WALK+1;
-        const t=stage==='collecting'?age/COLLECT:returning?1-(age-WALK-1)/WALK:age/WALK;
-        place(courier,stage==='collecting'?collect:doorstep,t,returning);
-        animateActor(courier,stage==='dropoff'&&!returning&&age>=WALK?'idle':'walk');
-        if(bag.visible&&(stage==='collecting'||age<WALK))bag.position.copy(courier.position).add(v(.27,.76,.22).applyAxisAngle(T.Object3D.DEFAULT_UP,courier.rotation.y));
+
+    const atMarket=['idle','ringing','answering','call','hangup','ready'].includes(stage);
+    const walking=stage==='collecting'||stage==='dropoff';
+    if(state.hired&&!courier)courier=createActor('courier');
+    if(courier)courier.visible=state.hired&&(atMarket||walking);
+    if(courier?.visible&&atMarket){
+      const t=stage==='answering'?clamp(age/.99):ring||stage==='idle'||call&&!auto?0:1;
+      placeActor(courier,bench.clone().lerp(desk,t),t>0&&t<1?phoneYaw: yaw+Math.PI);
+      animateActor(courier,stage==='answering'&&t<1?'walk':'idle');
+      const raised=stage==='answering'?clamp((age-.88)/.68):auto&&call?1:stage==='hangup'?1-clamp(age/1.05):0;
+      if(raised>.001){
+        const rest=phone.localToWorld(receiverBase.clone());
+        const ear=courier.localToWorld(v(-.16,1.49,.065));
+        const grip=rest.clone().lerp(ear,raised);
+        const palm=poseHand(courier,'right',grip,Math.min(1,raised*3.2));
+        handset.position.copy(phone.worldToLocal((palm??grip).clone().lerp(grip,.32)));
+        handset.rotation.set(.21*raised,0,-.54*raised);
+      }
+      const reply=call&&auto&&(age>1.39&&age<2.57||age>4.08&&age<5.17);
+      poseSpeech(courier,age,reply);
+    }
+    if(courier?.visible&&walking){
+      const returning=stage==='dropoff'&&age>=WALK+VISIT;
+      const waiting=stage==='dropoff'&&age>=WALK&&!returning;
+      const t=stage==='collecting'?clamp((age-.9)/(COLLECT-.9)):returning?1-(age-WALK-VISIT)/WALK:age/WALK;
+      place(courier,stage==='collecting'?collect:home.doorstep,t,returning);
+      if(waiting)placeActor(courier,home.outside,home.heading);
+      animateActor(courier,waiting||stage==='collecting'&&age<.9?'idle':'walk');
+      if(bag.visible&&!visit){
+        const palm=courier.localToWorld(v(-.22,.94,.22));
+        const reach=stage==='collecting'?clamp(age/.88):1;
+        const point=stage==='collecting'?bagAt.clone().add(v(0,.36,0)).lerp(palm,reach):palm;
+        bag.position.copy(poseHand(courier,'right',point,Math.min(1,reach*2.5))||point).y-=.36;
       }
     }
-    const toHome=stage==='outbound'||stage==='dropoff';
-    const progress=stage==='outbound'||stage==='inbound'?age/DRIVE:1;
-    place(car.root,toHome?outbound:inbound,progress);
-    car.update(false,5,age,false,0);
+    if(visit){
+      if(visitKey!==stageKey){
+        visitKey=stageKey;transferFrom=null;
+        if(resident)resident.visible=false;
+        resident=residents.get(home.id);
+        if(!resident){
+          resident=createActor('resident',state.id);
+          if(resident)residents.set(home.id,resident);
+        }
+      }
+      if(!resident){resident=createActor('resident',state.id);if(resident)residents.set(home.id,resident);}
+      const step=home.inside.clone().lerp(home.residentAt,visit.steps);
+      const give=home.outside.clone().addScaledVector(home.toward,.28);
+      give.y=ground(home.outside.x,home.outside.z)+1.08;
+      const courierPalm=stage==='dropoff'&&courier?poseHand(courier,'right',give,visit.reach):null;
+      const start=stage==='handoff'?carrierPose(state.carrier):courierPalm?.clone().add(v(0,-.36,0));
+      if(!transferFrom||visit.transfer<=0)transferFrom=start?.clone()||give.clone().add(v(0,-.36,0));
+      if(resident){
+        resident.visible=true;
+        placeActor(resident,step,home.heading+Math.PI);
+        animateActor(resident,visit.time>.82&&visit.time<1.77||visit.time>3.05?'walk':'idle');
+        const grip=resident.localToWorld(v(-.20,.94,.22)).lerp(give,visit.reach);
+        const hand=poseHand(resident,'right',grip,Math.max(.35,visit.reach))||grip;
+        bag.position.copy(transferFrom).lerp(hand.clone().add(v(0,-.36,0)),visit.transfer);
+        poseSpeech(resident,visit.time,visit.time>2.49&&visit.time<3.03);
+      }else bag.position.copy(transferFrom);
+    }else if(resident)resident.visible=false;
+
+    car.root.visible=state.hired;
+    if(state.hired){
+      const toHome=stage==='outbound'||stage==='dropoff';
+      const progress=stage==='outbound'||stage==='inbound'?age/DRIVE:1;
+      place(car.root,toHome?home.outbound:home.inbound,progress);
+      car.update(false,5,age,false,0);
+    }
   }
   function zones(position){
-    return {phone:gap(position,phoneAt)<1.5,bag:gap(position,bagAt)<1.18,porch:gap(position,homeAt)<1.55};
+    return {phone:gap(position,phoneAt)<1.5,bag:gap(position,bagAt)<1.18,porch:gap(position,destination().outside)<1.55};
   }
-  function reset(hired){Object.assign(state,newMarketDelivery(hired));lastSound='';}
-  return {state,draw,zones,reset,homeAt};
+  function reset(hired){
+    closeDoor();
+    Object.assign(state,newMarketDelivery(hired));lastSound='';lastKnock=-1;renderPhase='';visitKey='';transferFrom=null;
+  }
+  return {state,draw,zones,reset,get homeAt(){return destination().outside;},
+    caption(position){
+      if(state.phase!=='call'||state.answeredBy!==COURIER||gap(position,phoneAt)>7)return null;
+      const age=state.age;
+      if(age>=1.39&&age<2.57)return 'Kurye: Alo, Red Mesa Market. Buyurun.';
+      if(age>=4.08&&age<5.17)return 'Kurye: Tamamdır, siparişinizi getiriyorum.';
+      return null;
+    }};
+
+
 }

@@ -13,9 +13,9 @@ test('camera and ground-footfall share natural walk and run cadence at 30, 60 an
     assert.ok(stepCount(walk)>=9&&stepCount(walk)<=10);
     assert.ok(stepCount(run)>=13&&stepCount(run)<=15);
     const peak=(frames,k)=>Math.max(...frames.map(f=>Math.abs(f[k])));
-    assert.ok(peak(walk,'y')>.020&&peak(walk,'y')<.029);
-    assert.ok(peak(run,'y')>peak(walk,'y')*1.60&&peak(run,'y')<.050);
-    assert.ok(peak(run,'roll')>peak(walk,'roll')*1.7&&peak(run,'roll')<.011);
+    assert.ok(peak(walk,'y')>.040&&peak(walk,'y')<.050);
+    assert.ok(peak(run,'y')>peak(walk,'y')*1.45&&peak(run,'y')<.078);
+    assert.ok(peak(walk,'roll')>.012&&peak(run,'roll')>peak(walk,'roll')*1.26&&peak(run,'roll')<.025);
     assert.ok(peak(run,'freeArmDepth')>peak(walk,'freeArmDepth')*2&&peak(run,'freeArmDepth')<.10);
   }
 });
@@ -37,7 +37,7 @@ test('mobile/reduced-motion tuning changes only local camera offsets, not footst
   const touch=sequence(60,2,8,{sprinting:true,mobile:true});
   const reduced=sequence(60,2,8,{sprinting:true,reduceMotion:true});
   main.forEach((f,i)=>{
-    assert.ok(Math.abs(touch[i].y-f.y*.59)<1e-8);
+    assert.ok(Math.abs(touch[i].y-f.y*.68)<1e-8);
     assert.equal(Math.abs(reduced[i].x)+Math.abs(reduced[i].y)+Math.abs(reduced[i].z)+Math.abs(reduced[i].roll),0);
     assert.equal(Math.abs(reduced[i].freeArmDepth)+Math.abs(reduced[i].freeArmLift)+Math.abs(reduced[i].freeArmRoll),0);
     assert.equal(f.footfall,reduced[i].footfall);assert.equal(f.footfall,touch[i].footfall);
