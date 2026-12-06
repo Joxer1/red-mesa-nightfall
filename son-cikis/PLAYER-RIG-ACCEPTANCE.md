@@ -5,6 +5,15 @@ just on a model preview. Independently good clips can still pop when blended.
 
 ## References
 
+- [Godot's TPS player code](https://github.com/godotengine/tps-demo/blob/master/player/player.gd)
+  drives continuous animation blend parameters rather than flipping between
+  poses for each input. Apply that principle to finger closure from the
+  wheel to a gear lever or window switch, and when taking/releasing a door.
+- [Three.js CCD IK implementation](https://github.com/mrdoob/three.js/blob/dev/examples/jsm/animation/CCDIKSolver.js)
+  separates joint constraints from blending the solved rotations. A bounded
+  two-joint solution is sufficient for these arms and avoids per-frame
+  multi-pass IK.
+
 - [Blender IK: joint constraints and pole targets](https://docs.blender.org/manual/en/5.0/animation/constraints/ik_solver.html).
   Pick a stable outward/downward elbow plane and rotate existing joints.
 - [Unity Animation Rigging: Two Bone IK](https://docs.unity3d.com/Packages/com.unity.animation.rigging@1.2/manual/constraints/TwoBoneIKConstraint.html).

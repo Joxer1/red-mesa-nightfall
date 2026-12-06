@@ -12054,9 +12054,10 @@ function poseNativeFirstPersonArms(){
       const {point,weight}=h.nativeTap;
       // The visual pointer carries a correct native joint orientation, but
       // the hit is still the same server-approved pixel on the monitor.
-      specs.push(row(side,'point',{palm:anchor.quaternion.clone(),contact:point,weight}));
+      specs.push(row(side,'point',{palm:anchor.quaternion.clone(),contact:point,weight,fingerWeight:THREE.MathUtils.smoothstep(weight,.05,.86)}));
     }else if(h.nativeGrip?.side===side){
-      specs.push(row(side,'grip',{palm:anchor.quaternion.clone(),contact:h.nativeGrip.point,weight:h.nativeGrip.weight}));
+      specs.push(row(side,'grip',{palm:anchor.quaternion.clone(),contact:h.nativeGrip.point,weight:h.nativeGrip.weight,
+        fingerWeight:THREE.MathUtils.smoothstep(h.nativeGrip.weight,.12,.85)}));
     }else if(h.nativeHome){
       const {key,scoop,held,prop}=h.nativeHome;
       const sign=side==='left'?-1:1;

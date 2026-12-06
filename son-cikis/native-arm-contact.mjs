@@ -117,7 +117,7 @@ export function createNativeCameraArms(T,camera,avatar,{poseFingers,clearFingers
       const target=anchor.position.clone();
       const wristQ=cameraQ.clone().multiply(palm).multiply(anatomy.fromNative);
       const elbow=new T.Vector3(a.side==='left'?-1:1,-1,.19).applyQuaternion(cameraQ);
-      poseFingers?.(avatar,a.side,shape,1,row.fingerBlend);
+      poseFingers?.(avatar,a.side,shape,row.fingerWeight??1,row.fingerBlend);
       // Use the actual distal index or inner palm, never the wrist,
       // as the anchor to a screen, door lever or cabin grab handle.
       if(row.contact){

@@ -640,7 +640,12 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
               else solveCabinChain(T,arm,fore,hand,target,bendWorld);
               hand.quaternion.copy(hand.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(handWorld));
               hand.updateWorldMatrix(true,true);
-              visual?.poseFingers?.(r.rig.avatar,side===1?'left':'right',finger>.58?'point':anatomy&&reach<.46?'wheel':'grip',1);
+              const handSide=side===1?'left':'right';
+              if(anatomy){
+                const blend=T.MathUtils.smoothstep(reach,.18,.92);
+                visual?.poseFingers?.(r.rig.avatar,handSide,'wheel',1,
+                  {mode:side===1?'point':'grip',weight:blend});
+              }else visual?.poseFingers?.(r.rig.avatar,handSide,finger>.58?'point':'grip',1);
             }
             continue;
           }
