@@ -400,6 +400,10 @@ jobs:
           cp -r son-cikis/assets/police web/son-cikis/assets/
           cp -r son-cikis/assets/dog web/son-cikis/assets/
           cp -r son-cikis/assets/station-home web/son-cikis/assets/
+          cp -r son-cikis/assets/sfx/home-foley web/son-cikis/assets/sfx/
+          for sound in glass-sip toast-bite toast-chew; do
+            cmp "son-cikis/assets/sfx/home-foley/$sound.ogg" "web/son-cikis/assets/sfx/home-foley/$sound.ogg"
+          done
           cp -r son-cikis/assets/station-scenery web/son-cikis/assets/
           cp -r son-cikis/assets/fuel-visitors web/son-cikis/assets/
           cp -r son-cikis/assets/flashlight-social web/son-cikis/assets/
