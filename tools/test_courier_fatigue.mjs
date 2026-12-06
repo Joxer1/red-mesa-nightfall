@@ -8,7 +8,7 @@ import {
 } from '../son-cikis/courier-fatigue.mjs';
 import {truckBedCanUnload} from '../son-cikis/truck-cargo.mjs';
 import {selectNpcClip} from '../son-cikis/assets/station-scenery/npc-dialogue.mjs';
-import {npcTalkRequest,classifyNpcPhrase} from '../son-cikis/assets/station-scenery/npc-interact.mjs';
+import {npcTalkRequest,npcTalkLine} from '../son-cikis/assets/station-scenery/npc-interact.mjs';
 const close={x:1,y:0,z:1}, courier={x:2,y:0,z:2};
 const request={position:close,name:'Diyar',voice:'m'};
 
@@ -80,10 +80,10 @@ test('accepted request has priority during recovery and never replays stale earl
   assert.equal(courierTimeline(late,80000,courier,close,()=>courier),null);
 });
 
-test('many recorded replies, both caller voices, and exact select-or-write text',()=>{
+test('many recorded replies, both caller voices, and exact courier quick-button text',()=>{
   assert.deepEqual(npcTalkRequest('courier','rude'),{target:'courier',intent:'rude'});
-  assert.equal(classifyNpcPhrase(COURIER_REQUEST_TEXT),'rude');
-  assert.equal(classifyNpcPhrase('biraz daha hizli olabilir misin'),'rude');
+  assert.equal(npcTalkLine('courier','rude').label,COURIER_REQUEST_TEXT);
+  assert.equal(npcTalkRequest('courier',COURIER_REQUEST_TEXT),null);
   const p=createCourierPerformance('seeded');
   const texts=new Set();
   for(let i=0;i<12;i++){

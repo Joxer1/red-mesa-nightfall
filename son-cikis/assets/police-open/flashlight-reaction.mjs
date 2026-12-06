@@ -11,7 +11,7 @@ export function createFlashlightReactions(){
   const rooms=new Map(),events=new Map();
   let token=0;
   return {
-    tick(now,hits,inReach){
+    tick(now,hits,inReach,isDriver=()=>false){
       for(const [key,entry] of rooms){
         if(entry.swingAt!==null && !entry.impacted && now>=entry.swingAt+FLASHLIGHT_WINDUP_MS*.56){
           entry.impacted=true;
@@ -31,7 +31,7 @@ export function createFlashlightReactions(){
           entry.target=pid;entry.first=now;
         }
         entry.last=now;
-        if(now-entry.first>=FLASHLIGHT_FACE_MS&&now>=entry.cooldownAt&&inReach(key,pid)){
+        if(now-entry.first>=(isDriver(key)?1100:FLASHLIGHT_FACE_MS)&&now>=entry.cooldownAt&&inReach(key,pid)){
           entry.swingAt=now;entry.cooldownAt=now+cooldownMs;entry.impacted=false;
         }
       }

@@ -1,4 +1,4 @@
-// Scene-driven facial acting for the two licensed Poly Molly camper assets.
+// Scene-driven facial acting for the licensed Poly Molly cast.
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const finite=(x,f=0)=>Number.isFinite(x)?x:f;
 const smooth=x=>{x=clamp(x);return x*x*(3-2*x);};
@@ -8,9 +8,18 @@ const noise=(k,s)=>{const n=Math.sin(k*91.139+s*38.017)*43758.5453;return n-Math
 // duplicated from the same skin-weighted source, not separately animated models.
 const HEADS=Object.freeze([
   Object.freeze({vertices:1737,index:2550,skin:156,lip:[762,771],eye:[771,781],brow:[781,791],glint:[791,845],
-    nose:[373,378,695],plane:.140197,mouthY:1.52215,mouthX:.034692,eyeY:1.60110,eyeX:.05593}),
+    nose:[373,378,695],plane:.140197,mouthFloor:1.51259,mouthY:1.52215,mouthX:.034692,eyeY:1.60110,eyeX:.05593}),
   Object.freeze({vertices:1511,index:2304,skin:184,lip:[856,865],eye:[865,881],brow:[881,899],glint:[899,953],
-    nose:[421,426,789],plane:.131472,mouthY:1.43566,mouthX:.032351,eyeY:1.51013,eyeX:.05216})
+    nose:[421,426,789],plane:.131472,mouthFloor:1.426651,mouthY:1.43566,mouthX:.032351,eyeY:1.51013,eyeX:.05216}),
+  // Same authored mesh structure with outfit-specific base scales and vertex offsets.
+  Object.freeze({vertices:1217,index:1878,skin:159,lip:[774,783],eye:[783,793],brow:[793,803],glint:[803,857],
+    nose:[385,390,707],plane:.140197,mouthFloor:1.512594,mouthY:1.522149,mouthX:.034692,eyeY:1.60311,eyeX:.05593}),
+  Object.freeze({vertices:2230,index:3216,skin:184,lip:[856,865],eye:[865,881],brow:[881,899],glint:[899,953],
+    nose:[421,426,789],plane:.132231,mouthFloor:1.426651,mouthY:1.435663,mouthX:.03272,eyeY:1.51013,eyeX:.052755}),
+  Object.freeze({vertices:1479,index:2226,skin:184,lip:[794,803],eye:[803,819],brow:[819,837],glint:[837,891],
+    nose:[421,426,789],plane:.135806,mouthFloor:1.461029,mouthY:1.470257,mouthX:.03370,eyeY:1.546515,eyeX:.054335}),
+  Object.freeze({vertices:1905,index:2790,skin:156,lip:[762,771],eye:[771,781],brow:[781,791],glint:[791,845],
+    nose:[373,378,695],plane:.143794,mouthFloor:1.546971,mouthY:1.556743,mouthX:.03568,eyeY:1.637485,eyeX:.057525})
 ]);
 const spokenText=new Map();
 function speechUnits(text){
@@ -28,7 +37,7 @@ function speechUnits(text){
   spokenText.set(text,units);return units;
 }
 export function sampleCampFace({time=0,role=0,action='',speaking=false,lineElapsed=0,
-    lineDuration=0,lineText='',speechLevel,lookX=0,lookY=0,expression,actionElapsed}={}){
+    lineDuration=0,lineText='',speechLevel,lookX=0,lookY=0,expression,actionElapsed,anger=0,strictSpeech=false}={}){
   const t=Math.max(0,finite(time)),r=role===1?1:0;
   const blinkCell=Math.floor((t+r*.96)/3.12);
   let blink=0;
@@ -62,21 +71,22 @@ export function sampleCampFace({time=0,role=0,action='',speaking=false,lineElaps
       round=.22+.13*Math.sin(speechTime*11);
     }
     if(actualLevel!==null){
-      mouth=clamp(mouth*(.24+.91*actualLevel));
+      mouth=clamp(mouth*((strictSpeech?0:.24)+.91*actualLevel));
+      if(anger)mouth=clamp(mouth+.30*actualLevel*anger*(1-.75*press));
       round*=Math.sqrt(actualLevel);
     }else mouth*=.80+.20*Math.cos(speechTime*12.5);
     mouth*=envelope;round*=envelope;press*=envelope;
   }
   const breath=(.5+.5*Math.sin(t*(strain?4.8:2.06)+r*2.1));
-  const smile=warm?.33+r*.06:action==='hunt-end'?.16:.04;
+  const smile=clamp((warm?.33+r*.06:action==='hunt-end'?.16:.04)-anger*.27,-1,1);
   return {
-    shut:clamp(blink*Math.max(.82,1-.13*emph)+(.10*(strain?1:0)+.05*(scan?1:0))*(1-blink)-emph*.10,0,.994),
+    shut:clamp(blink*Math.max(.82,1-.13*emph)+(.10*(strain?1:0)+.05*(scan?1:0))*(1-blink)-emph*.10+anger*.25*(1-blink),0,.994),
     gazeX:clamp(finite(lookX)*1.12+drift*(scan?.22:.12),-.95,.95),
     gazeY:clamp(finite(lookY)*.96+(noise(dwell,r+3)-.5)*.08,-.8,.8),
     brow:clamp(curiosity+emph*.65+(mouth*.22)+(warm?-.12:0)-strain*.08,0,1),
-    browTilt:clamp((r===0?.18:-.12)+(scan?.28:0)+drift*.16,-1,1),
+    browTilt:clamp((r===0?.18:-.12)+(scan?.28:0)+drift*.16+anger*.58,-1,1),anger,
     open:clamp(mouth+emph*.28+(strain?.08*breath:0)),round:clamp(round), press,smile,
-    nose:.0003+(strain?.0015:.00048)*breath+.0008*mouth+.0016*emph,
+    nose:.0003+(strain?.0015:.00048)*breath+.0008*mouth+.0016*emph+.0011*anger,
     noseLift:.00024*breath+.0012*emph+.00055*mouth,
     // Stable, slight unevenness reads as expression rather than symmetry noise.
     balance:(r===0?.35:-.25)+drift*.15
@@ -88,7 +98,7 @@ const meshProfile=(mesh)=>{
   if(!mesh?.isSkinnedMesh||!p||!uv||!g.index)return null;
   return HEADS.find(h=>p.count===h.vertices&&g.index.count===h.index&&
     Math.abs(p.getZ(h.eye[0])-h.plane)<.000008&&Math.abs(p.getX(h.lip[0]))<.000002&&
-    Math.abs(p.getY(h.lip[0])-(h.mouthY-(h.vertices===1737?.009556:.009009)))<.00002)??null;
+    Math.abs(p.getY(h.lip[0])-h.mouthFloor)<.00002)??null;
 };
 function makeGeometry(THREE,source,profile){
   if(Object.values(source.attributes).some(a=>a.isInterleavedBufferAttribute))return null;
@@ -177,7 +187,8 @@ export function createCampFacialActing(THREE){
         }else if(f.name==='brow'){
           const lateral=clamp((Math.abs(x)-h.eyeX)/.022,-1,1);
           ox=x-.0020*side*a.brow;
-          oy=y+.011*a.brow-.010*a.shut+.0076*a.browTilt*(-lateral)+side*a.balance*.0025;
+          oy=y+.011*a.brow-.010*a.shut+.0076*a.browTilt*(-lateral)+side*a.balance*.0025
+            -.013*a.anger*(1-lateral*.76);
         }else if(f.name==='lip'||f.name==='inner'){
           const outer=clamp(Math.abs(x)/h.mouthX);
           const lower=y<h.mouthY;

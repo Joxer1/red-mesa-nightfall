@@ -69,3 +69,12 @@ test('ready-made prop GLBs are bundled unchanged with source credit',()=>{
   const credit=readFileSync(new URL('CREDITS.txt',dir),'utf8');
   assert.match(credit,/Quaternius.*CC0/s);
 });
+test('vehicle reactions can start sooner while pedestrians retain their normal window',()=>{
+  const p=createFlashlightSocial({random:()=>.3,chooseMode:()=> 'counter'});
+  const flags=new Map([['queued-driver:7',host],['customer:3',host]]);
+  const paceFor=key=>key.startsWith('queued-driver:') ? .57 : 1;
+  for(let t=0;t<500;t+=100)p.tick(t,flags,{paceFor});
+  assert.deepEqual(p.tick(500,flags,{paceFor}).counters,[{key:'queued-driver:7',target:host}]);
+  for(const t of [600,700,800])p.tick(t,flags,{paceFor});
+  assert.deepEqual(p.tick(850,flags,{paceFor}).counters,[{key:'customer:3',target:host}]);
+});

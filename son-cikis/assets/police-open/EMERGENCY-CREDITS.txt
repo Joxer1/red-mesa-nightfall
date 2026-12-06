@@ -34,3 +34,8 @@ Quaternius Universal Animation Library (CC0) researched as a ground-level postur
 https://quaternius.com/packs/universalanimationlibrary.html
 Grounded knee/boot contacts, in-game arm poses and transitions are authored against
 the existing character bones; no external treatment procedure or new model is included.
+
+Road chase visuals: same bundled Kenney CC0 Car Kit sedan and patrol car; see
+assets/fuel-visitors and assets/police licenses. The animated gold streak and
+smoke are storyboard-only art and do not represent a real system. New
+roadside-comic-pop/swish/burst are original synthesized entertainment cues.

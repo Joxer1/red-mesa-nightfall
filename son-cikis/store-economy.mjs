@@ -34,6 +34,17 @@ export function cashierDialogueLines(phase,cashierModel,customerModel){
   ];
 }
 
+export const SHOPPER_FAREWELL_VARIANTS=3;
+// Incremented only after the sale commits on the host; left adjacent lines
+// distinct even when both shoppers are played by the same voice actor.
+export function shopperFarewellVariant(successfulSales){
+  return Number.isSafeInteger(successfulSales)&&successfulSales>0?(successfulSales-1)%SHOPPER_FAREWELL_VARIANTS:0;
+}
+export function shopperFarewellLine(model,variant){
+  if(!Number.isInteger(variant)||variant<0||variant>=SHOPPER_FAREWELL_VARIANTS)return null;
+  return {key:'shopper_done',voice:FEMALE_COUNTER_VOICES.has(model)?'f':'m',name:'Müşteri',variant};
+}
+
 export const PREMIUM_PRODUCTS=Object.freeze([
   Object.freeze({id:'premium-bottle',kind:'premium-bottle',base:'product-bottle',name:'PREMIUM İÇECEK',label:'Özel soğuk kahve',price:360,retail:85,color:'#665293'}),
   Object.freeze({id:'premium-bag',kind:'premium-bag',base:'product-bag',name:'PREMIUM ATIŞTIRMALIK',label:'Özel çikolata',price:420,retail:105,color:'#7d5486'}),

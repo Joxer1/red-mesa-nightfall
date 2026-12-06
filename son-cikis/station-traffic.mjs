@@ -1,5 +1,6 @@
 import {normalizeTrafficCheckpoint,trafficDayProfile} from './traffic-day.mjs?v=1';
-import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=courier1';
+import {recordedDriverFace,trafficSpeechDuration} from './station-speech.mjs?v=1';
+import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=sale-farewell1';
 // Lane geometry follows the authored road tiles and two sample lane offsets.
 import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=1";
 export function stationRoadPlan(layout) {
@@ -71,7 +72,7 @@ function driverShout(state,car,reaction,context){
   const key=context+'-'+(1+cycle%DRIVER_LINES[context].length);
   reaction.lineKey=key;
   state.shout={id:++state.sequence,x:car.x,z:car.z,key};
-  if(reaction.kind==='queue-exit')reaction.voiceId=state.shout.id;
+  reaction.voiceId=state.shout.id;
 }
 export function frontBlockingPlayer(car,actors,distance=4.6){
   const dx=Math.sin(car.yaw),dz=Math.cos(car.yaw);
@@ -588,6 +589,17 @@ export function activeQueueDepartureVoice(packet){
     .map(c=>({id:c.reaction.voiceId,x:c.x,z:c.z,key:c.reaction.lineKey,offset:c.reaction.elapsed-QUEUE_DEPARTURE.yell}))
     .sort((a,b)=>b.id-a.id)[0]??null;
 }
+export function trafficSpeechOffset(reaction){
+  if(!reaction?.lineKey||!Number.isFinite(reaction.elapsed))return -1;
+  const start=reaction.kind==='queue-exit'?QUEUE_DEPARTURE.yell:reaction.kind==='meltdown'?QUEUE_MELTDOWN.yell:
+    reaction.kind==='road-rage'?ROAD_RAGE.shout:Infinity;
+  return reaction.elapsed-start;
+}
+function currentTrafficVoice(car){
+  const r=car?.reaction,offset=trafficSpeechOffset(r);
+  if(!r||!r.voiceId||offset<0||offset>=trafficSpeechDuration(r.lineKey))return null;
+  return {id:r.voiceId,x:car.x,z:car.z,key:r.lineKey,offset};
+}
 function createRageCaption(T,text){
   if(typeof document==='undefined')return null;
   const canvas=document.createElement('canvas');
@@ -605,7 +617,7 @@ function createRageCaption(T,text){
 // Deterministic lane roles + shared host positions. Customer cars keep their
 // seated rig; ordinary models stay light and only display a driver on reaction.
 export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
-    makeVisitor,makeCrashDriver,setCrashDriverAnimation,getAudioContext=()=>null,getListener=()=>null,isBlocked=()=>false}) {
+    makeVisitor,makeRoadDriver,makeCrashDriver,setCrashDriverAnimation,getAudioContext=()=>null,getListener=()=>null,isBlocked=()=>false}) {
   const state=newHighwayState(), pool=new Map(), slots=new Map();
   let currentActors=[];
   let data=highwaySnapshot(state),remote=false,remoteInitialized=false,lastHorn=0,lastShout=0,audioWarmed=false;
@@ -674,8 +686,8 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
   function playNewShout(event){
     if(!event||event.id<=lastShout)return;
     lastShout=event.id;
-    const exit=activeQueueDepartureVoice(data);
-    playRant(getAudioContext(),getListener(),event,activeVoices,exit?.id===event.id?exit.offset:0);
+    const cue=data.cars.map(currentTrafficVoice).find(c=>c?.id===event.id);
+    playRant(getAudioContext(),getListener(),event,activeVoices,cue?.offset||0);
   }
   function drawRoadRage(entry,target,frame){
     const rage=target.reaction?.kind==='road-rage';
@@ -683,29 +695,56 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     if(entry.driver)entry.driver.visible=gesture;
     const {object,vis}=entry;
     if(gesture&&!vis){
-      // A low-poly upper body on the normally unoccupied pickup cabin,
-      // progressively leans at the driver's window for the comic gesture.
+      const appearance=target.appearance||target.id;
+      if(entry.driver&&entry.driverAppearance!==appearance){
+        if(entry.roadRig)entry.roadRig.dispose();
+        else entry.driver.traverse(mesh=>{if(mesh.isMesh){mesh.geometry.dispose();mesh.material.dispose();}});
+        entry.roadRig=null;
+        object.remove(entry.driver);entry.driver=null;
+      }
       if(!entry.driver){
         const body=entry.driver=new THREE.Group();
+        entry.driverAppearance=appearance;
         body.name='Animated through-traffic driver';
-        const cloth=new THREE.MeshStandardMaterial({color:0x79513e,roughness:.91});
-        const skin=new THREE.MeshStandardMaterial({color:0xb98159,roughness:.89});
-        const piece=(geometry,material,x,y,z)=>{
-          const m=new THREE.Mesh(geometry,material);m.position.set(x,y,z);body.add(m);return m;
-        };
-        piece(new THREE.BoxGeometry(.28,.30,.22),cloth,0,-.14,0);
-        piece(new THREE.IcosahedronGeometry(.145,0),skin,0,.07,0);
-        body.userData.arm=piece(new THREE.BoxGeometry(.079,.27,.076),cloth,-.18,-.04,.06);
         object.add(body);
       }
-      const body=entry.driver,amount=frame.rage||0;
-      body.position.set(-.66-.18*amount,target.style==='truck'?1.38:1.18,.25);
-      body.rotation.set(.18*Math.sin(frame.elapsed*17)*amount,-.74*amount,.32*amount);
-      body.userData.arm.rotation.set(-.52*frame.hornArm,0,-1.58*frame.flip);
+      const body=entry.driver;
+      if(!entry.roadRig){
+        const roadDriver=makeRoadDriver?.(appearance);
+        if(roadDriver){
+          body.traverse(mesh=>{if(mesh.isMesh){mesh.geometry.dispose();mesh.material.dispose();}});
+          body.clear();body.add(roadDriver.rig);entry.roadRig=roadDriver;
+        }else if(!body.children.length){
+          // Small fallback until the station character meshes load.
+          const cloth=new THREE.MeshStandardMaterial({color:0x79513e,roughness:.91});
+          const skin=new THREE.MeshStandardMaterial({color:0xb98159,roughness:.89});
+          const piece=(geometry,material,x,y,z)=>{
+            const m=new THREE.Mesh(geometry,material);m.position.set(x,y,z);body.add(m);return m;
+          };
+          piece(new THREE.BoxGeometry(.28,.30,.22),cloth,0,-.14,0);
+          piece(new THREE.IcosahedronGeometry(.145,0),skin,0,.07,0);
+          body.userData.arm=piece(new THREE.BoxGeometry(.079,.27,.076),cloth,-.18,-.04,.06);
+          body.userData.mouth=piece(new THREE.SphereGeometry(1,8,6),
+            new THREE.MeshBasicMaterial({color:0x2c171c}),0,.03,.135);
+          body.userData.mouth.visible=false;
+        }
+      }
+      const amount=frame.rage||0;
+      body.position.set(-.57-.10*amount,target.style==='truck'?1.37:1.16,.25);
+      body.rotation.set(.08*Math.sin(frame.elapsed*17)*amount,-.74*amount,.16*amount);
+      if(entry.roadRig){
+        body.rotation.y+=(frame.look||0)*-.18;
+        const eyes=frame.target&&{x:frame.target.x,y:1.58,z:frame.target.z};
+        entry.roadRig.apply({time:frame.elapsed||0,role:appearance%2,anger:amount*.85,look:eyes,...frame.speech});
+      }else{
+        body.userData.arm?.rotation.set(-.52*frame.hornArm,0,-1.58*frame.flip);
+        const mouth=body.userData.mouth,level=frame.speech?.speechLevel||0;
+        if(mouth){mouth.visible=level>.075;mouth.scale.set(.021+.010*level,.010+.028*level,.006);}
+      }
     }
     if(entry.caption)entry.caption.visible=false;
     const lineKey=target.reaction?.lineKey,text=trafficDriverLine(lineKey);
-    if(text){
+    if(text&&frame.speech){
       const listener=getListener();
       const distance=listener?Math.hypot(target.x-listener.x,target.z-listener.z):Infinity;
       if(distance>TRAFFIC_VOICE_RANGE)return;
@@ -758,10 +797,12 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       object.visible=true;
       const roadGesture=target.reaction?.kind==='road-warning'||target.reaction?.kind==='road-rage';
       const frame=queueDriverFrame(target.reaction);
+      const key=target.reaction?.lineKey;
+      frame.speech=recordedDriverFace(key,trafficDriverLine(key),trafficSpeechOffset(target.reaction));
       if(vis&&(waiting||roadGesture||entry.lastGesture||entry.lastPhase!==target.phase)){
         const appearance=target.appearance||target.id;
         vis.update(waiting||roadGesture,appearance,waiting?target.age+1:roadGesture?frame.elapsed:0,
-          frame.yell>.05,(appearance-1)%4,frame);
+          Boolean(frame.speech),(appearance-1)%4,frame);
       }
       drawRoadRage(entry,target,frame);
       entry.lastGesture=roadGesture;
@@ -802,8 +843,11 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       else {
         if(packet.horn)lastHorn=packet.horn.id;
         if(packet.shout)lastShout=packet.shout.id;
-        const exit=activeQueueDepartureVoice(packet);
-        if(exit){lastShout=Math.max(lastShout,exit.id);playRant(getAudioContext(),getListener(),exit,activeVoices,exit.offset);}
+        const cues=packet.cars.map(currentTrafficVoice).filter(Boolean);
+        for(const cue of cues){
+          lastShout=Math.max(lastShout,cue.id);
+          playRant(getAudioContext(),getListener(),cue,activeVoices,cue.offset);
+        }
       }
       remoteInitialized=true;
       visual();
@@ -816,6 +860,13 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     claim(){
       const claimed=claimHighwayDriver(state,plan);
       data=highwaySnapshot(state);visual();return claimed;
+    },
+    retireEmergencyDriver(id){
+      if(remote)return false;
+      const car=state.cars.find(c=>String(c.id)===String(id)&&c.style==='visitor'&&c.phase==='waiting');
+      if(!car)return false;
+      state.cars=state.cars.filter(c=>c!==car);state.queue=state.queue.filter(key=>key!==car.id);
+      data=highwaySnapshot(state);visual();return true;
     },
     release(x,z,appearance){
       const car={...laneVehicle(plan,-1,'visitor',x,13.2),z,appearance};

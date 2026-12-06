@@ -18,7 +18,7 @@ test('choose only actual labels, keep same match for a given order regardless of
 });
 test('only fiction speaks when the player is at checkout, and hired cashier gets alternating voiced turns',()=>{
   const manual=checkoutConversation(['Süt'],'order','f',null);
-  assert.deepEqual(manual.map(l=>[l.name,l.voice]),Array(3).fill(['Müşteri','f']));
+  assert.deepEqual(manual.map(l=>[l.name,l.voice]),Array(2).fill(['Müşteri','f']));
   const auto=checkoutConversation(['Süt'],'order','f','m');
   assert.deepEqual(auto.map(l=>[l.name,l.voice]),[['Müşteri','f'],['Kasiyer','m'],['Müşteri','f'],['Kasiyer','m']]);
   assert.match(CHECKOUT_SCRIPTED_CLIPS[auto[0].key].f[0].text,/Sütü/);
@@ -38,7 +38,7 @@ test('all authored topics have usable Turkish text, timing and variant audio for
         assert.ok(statSync(new URL(clip.bank+'.mp3',root)).size>10000);
         total+=clip.duration;
       }
-      assert.ok(total>=12,'conversation too short: '+topic);
+      assert.ok(total>=10,'conversation too short: '+topic);
     }
   }
 });

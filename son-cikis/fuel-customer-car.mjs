@@ -1,3 +1,4 @@
+import {createCampFacialActing} from './camp-facial-acting.mjs?v=station-face1';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
@@ -75,6 +76,36 @@ function buildFallbackCar(T){
 
 // Fixed roster order guarantees a late-joining peer gets the same driver even
 // if its character downloads finished in a different order. No extra rigs.
+// Use the authored seated clip for through-traffic drivers only when their
+// reaction becomes visible. The pooled car carries at most one driver rig.
+export function createTrafficDriverRig(THREE,gltf,id){
+  if(!gltf?.scene)return null;
+  const rig=cloneSkinned(gltf.scene);
+  const clip=gltf.animations?.find(o=>o.name.toLowerCase().replace(/[^a-z]/g,'')==='sitdesk')||
+    gltf.animations?.find(o=>o.name.toLowerCase()==='sit');
+  let head;
+  rig.traverse(node=>{
+    if(node.isBone&&/^mixamorig[:_]?head$/i.test(node.name))head=node;
+    if(node.isMesh){node.castShadow=false;node.receiveShadow=false;}
+  });
+  if(!clip||!head)return null;
+  const mixer=new THREE.AnimationMixer(rig);
+  mixer.clipAction(clip).play();mixer.setTime(Math.min(.75,clip.duration*.25));
+  rig.name='Licensed seated road driver: '+id;
+  rig.updateWorldMatrix(true,true);
+  const scale=.68;
+  const eye=head.getWorldPosition(new THREE.Vector3());
+  rig.scale.multiplyScalar(scale);
+  rig.position.set(-eye.x*scale,.075-eye.y*scale,-eye.z*scale);
+  const faces=createCampFacialActing(THREE);
+  const rest=head.quaternion.clone();
+  return {rig,dispose(){faces.dispose(rig);},apply(frame){
+    const anger=frame?.anger||0;
+    head.quaternion.copy(rest);
+    if(frame?.speaking)head.rotateZ(.037*Math.sin(frame.time*8.2)*anger);
+    return faces.apply(rig,frame);
+  }};
+}
 export const fuelDriverRoster=Object.freeze(['gas-attendant-f','cashier','yard-worker','office-worker']);
 export function fuelDriverForSale(id){
   let seed=Number(id)>>>0;
@@ -131,6 +162,7 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
   wheel.position.set(-.40,1.02,.36);wheel.rotation.x=-.42;interior.add(wheel);
   box(-.40,1.018,.365,.24,.035,.028,.16);
   let asset,pane,paneY=0,driver,lastId=-1,lastModel=null,lastChoice=null,paintSource=null,paintMaterial=null,lastPaint=-1;
+  const driverFaces=createCampFacialActing(T);
   let previous={parked:false,id:0,time:0,talking:false,driverIndex:undefined,frame:null};
   const turn=new T.Quaternion(),basis=new T.Quaternion(),axis=new T.Vector3();
   const carRotation=new T.Quaternion(),parentRotation=new T.Quaternion();
@@ -177,7 +209,7 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
   const hue=[0xc59a80,0xbc8d70,0xa06a4d,0xd0a98c];
   const bonkHead=new T.Vector3(),facePoint=new T.Vector3(),pitchAxis=new T.Vector3(1,0,0);
   const faceDirection=new T.Vector3(),faceForward=new T.Vector3(0,0,1);
-  function removeDriver(){if(driver){cabin.remove(driver.rig);driver=null;}}
+  function removeDriver(){if(driver){driverFaces.dispose(driver.rig);cabin.remove(driver.rig);driver=null;}}
   function aimBone(joint,child,location,weight=1){
     const pivot=joint.getWorldPosition(a),vectorA=child.getWorldPosition(b).sub(pivot);
     const vectorB=c.copy(location).sub(pivot);
@@ -239,7 +271,7 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
   }
   function update(parked,id,time,talking,driverIndex,frame){
     previous={parked,id,time,talking,driverIndex,frame};
-    let lookYaw=frame?0:undefined;
+    let lookYaw=frame&&!frame.speechOnly?0:undefined;
     if(parked&&frame?.target&&Number.isFinite(frame.target.x)&&Number.isFinite(frame.target.z)){
       root.worldToLocal(viewPoint.set(frame.target.x,1.3,frame.target.z));
       const dx=viewPoint.x+.40,dz=viewPoint.z-.016;
@@ -319,7 +351,12 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
         star.scale.setScalar(.45+.58*stars);
       }
     }
-    comicMouth.visible=yell>.055;
+    const speech=parked?frame?.speech:null;
+    const acting=driver&&driverFaces.apply(driver.rig,{time:(frame?.elapsed??time)+(id%7)*.41,
+      role:id%2,lookX:lookYaw===undefined?0:Math.max(-.5,Math.min(.5,lookYaw*.36)),
+      anger:frame?.rage||yell*.82,...speech});
+    const mouthAmount=speech?speech.speechLevel:yell;
+    comicMouth.visible=!acting&&mouthAmount>.055;
     if(comicMouth.visible){
       const head=driver?.head||fallback.head;
       root.worldToLocal(head.getWorldPosition(facePoint));
@@ -328,7 +365,7 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
       comicMouth.position.copy(facePoint).addScaledVector(faceDirection,driver?.094:.150);
       comicMouth.position.y-=driver?.037:.047;
       comicMouth.rotation.y=mouthYaw;
-      comicMouth.scale.set(.026+.018*yell,.017+.036*yell,.009);
+      comicMouth.scale.set(.026+.018*mouthAmount,.010+.043*mouthAmount,.009);
     }
     gestureColor.color.setHex(hue[Math.max(0,id-1)%hue.length]);
     // Upper wrist is slightly inside the open pane so the knuckles remain

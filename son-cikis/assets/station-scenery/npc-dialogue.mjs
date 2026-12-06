@@ -31,6 +31,8 @@ export function selectNpcClip(line,seed=''){
     return bank[line.litres]||null;
   }
   if(!Array.isArray(bank)||!bank.length)return null;
+  if(key==='shopper_done'&&line.variant!==undefined)
+    return Number.isInteger(line.variant)&&line.variant>=0&&line.variant<bank.length?bank[line.variant]:null;
   return bank[hash(seed+key)%bank.length];
 }
 export function npcDialogueVolume(distance){

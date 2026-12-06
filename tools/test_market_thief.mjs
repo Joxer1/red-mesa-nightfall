@@ -64,3 +64,34 @@ test('guest shelf snapshot removes the stolen item instead of displaying a dupli
   assert.equal(detached,1);
   assert.deepEqual(shelf.generatedProducts.map(p=>p.userData.sharedShelfSlot),[1]);
 });
+
+import {advanceThiefEscape,planThiefEscape,THIEF_ESCAPE_SPEED} from '../son-cikis/thief-escape.mjs';
+
+test('outside escape bypasses a central obstacle and ends a full station away',()=>{
+  const exit={x:0,z:7},normal={x:0,z:1};
+  const blocked=(x,z)=>Math.abs(x)>42||z>70||(Math.abs(x)<5&&z>14&&z<25);
+  const path=planThiefEscape(exit,normal,blocked);
+  assert.ok(path.length>=1);
+  assert.ok(Math.hypot(path.at(-1).x-exit.x,path.at(-1).z-exit.z)>=30);
+  let position={...exit},step=0,distance=0;
+  for(let frame=0;frame<800&&step<path.length;frame++){
+    const prev={...position};
+    const next=advanceThiefEscape(position,path,step,.02);
+    step=next.step;
+    assert.equal(blocked(position.x,position.z),false);
+    const moved=Math.hypot(position.x-prev.x,position.z-prev.z);
+    assert.ok(moved<=THIEF_ESCAPE_SPEED*.02+1e-9);
+    distance+=moved;
+  }
+  assert.equal(step,path.length);
+  assert.ok(distance>=30);
+});
+
+test('escape movement spends frame travel crossing a bend and ends exactly at the final mark',()=>{
+  const position={x:0,z:0},waypoints=[{x:1,z:0},{x:1,z:2}];
+  const next=advanceThiefEscape(position,waypoints,0,.3,5);
+  assert.equal(next.step,1);assert.equal(next.done,false);
+  assert.deepEqual(position,{x:1,z:.5});
+  assert.equal(advanceThiefEscape(position,waypoints,next.step,1,5).done,true);
+  assert.deepEqual(position,{x:1,z:2});
+});

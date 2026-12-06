@@ -36,13 +36,17 @@ export function stepViewGait(state,{delta,travel=0,sprinting=false,crouch=0,mobi
   }else state.quiet+=dt;
   const force=reduceMotion?0:state.weight*(mobile?.59:1)*(1-.42*state.crouch);
   const step=state.steps*TAU,stride=step*.5;
-  // Rounded dip on plant, smooth rise on pass-through; very small harmonics
-  // keep the waveform from looking mechanical without a cusp or hard shake.
-  const vertical=(-.86*Math.cos(step)-.14*Math.sin(2*step+.18))*blend(.010,.016,state.run)*force;
-  const side=Math.sin(stride+.20)*blend(.008,.009,state.run)*force;
-  const fore=Math.sin(step-.40)*blend(.0035,.0060,state.run)*force;
-  const roll=Math.sin(stride-.35)*blend(.00125,.00185,state.run)*force;
-  return {x:side,y:vertical,z:fore,roll,footfall,run:state.run};
+  // Rounded heel plant and rise on pass-through. Walk rocks gently from
+  // foot to foot; run has more vertical lift and a longer fore/aft rebound.
+  const vertical=(-.86*Math.cos(step)-.14*Math.sin(2*step+.18))*blend(.026,.047,state.run)*force;
+  const side=Math.sin(stride+.20)*blend(.014,.023,state.run)*force;
+  const fore=Math.sin(step-.40)*blend(.006,.014,state.run)*force;
+  const roll=Math.sin(stride-.35)*blend(.005,.010,state.run)*force;
+  const swing=Math.sin(stride+.52)*force, lift=Math.cos(stride+.52)*force;
+  return {x:side,y:vertical,z:fore,roll,footfall,run:state.run,
+    freeArmDepth:swing*blend(.041,.098,state.run),
+    freeArmLift:lift*blend(.024,.055,state.run),
+    freeArmRoll:swing*blend(.029,.068,state.run)};
 }
 export function gaitActivityRate(previous,delta,travel){
   const dt=clamp(Number(delta)||0,0,.1);
@@ -67,4 +71,13 @@ export function sampleRunActing(phase,strength){
     elbowOut:(.069+.020*Math.sin(t*2+.25))*w,
     headCounter:-.038*w
   };
+}
+
+// An upper-body accent only: authored walk legs keep their original plant.
+export function sampleWalkActing(phase,strength){
+  const t=(Number(phase)||0)*TAU,w=clamp(Number(strength)||0),counter=Math.sin(t);
+  return {lean:(.024-.008*Math.cos(t*2))*w,upperLean:.015*w,
+    counterRoll:counter*.024*w,twist:Math.sin(t+.23)*.036*w,
+    leftPump:counter*.042*w,rightPump:-counter*.042*w,
+    elbowOut:.018*w,headCounter:-.014*w};
 }
