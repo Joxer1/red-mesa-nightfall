@@ -1006,7 +1006,7 @@ function updateHomeView(mode,delta){
   return true;
 }
 let marketCleanup=null,marketCleanupGuest=null,marketCleanupSpots=[],marketCleanupAssets=null;
-let marketPalletRoot=null;
+let marketPalletRoot=null,marketDirtTexture=null;
 const marketPalletLocalZ=()=>staffRoomDepth*.68;
 function marketPalletPoint(index){
   const slot=palletBoxPose(index,{deckY:.165,cartonHeight:.49});
@@ -1126,15 +1126,14 @@ function fitMarketProp(src,width,floor=0){
   return root;
 }
 function marketDirtProp(){
-  const canvas=document.createElement('canvas');canvas.width=128;canvas.height=128;
-  const c=canvas.getContext('2d');
-  for(let i=0;i<22;i++){
-    const x=20+(i*47%90),y=19+(i*31%93),r=9+i%5*3;
-    const g=c.createRadialGradient(x,y,1,x,y,r);g.addColorStop(0,i%2?'rgba(60,43,26,.39)':'rgba(95,71,35,.32)');
-    g.addColorStop(1,'rgba(60,43,26,0)');c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);
+  if(!marketDirtTexture){
+    marketDirtTexture=new THREE.TextureLoader().load(
+      new URL('./assets/station-scenery/market-setup/dried-puddle.png',location.href).href);
+    marketDirtTexture.colorSpace=THREE.SRGBColorSpace;
   }
-  const t=new THREE.CanvasTexture(canvas),m=new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
-  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(1.22,1.05),m);
+  const mat=new THREE.MeshBasicMaterial({map:marketDirtTexture,color:0xb19573,
+    transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(1.42,1.23),mat);
   mesh.rotation.x=-Math.PI/2;return mesh;
 }
 function setupMarketCleanup(loader){
