@@ -105,14 +105,14 @@ function buildPart(T,source,faces,name){
   return mesh;
 }
 
-export function prepareQuaterniusPlayerMesh(T,scene){
+export function prepareQuaterniusPlayerMesh(T,scene,{weighted=false}={}){
   if(!scene?.traverse)return null;
   if(scene.userData?.quaterniusPlayerMesh?.version===1)return scene.userData.quaterniusPlayerMesh;
   const sources=[];
   scene.traverse(o=>{
-    if(o.isSkinnedMesh&&o.parent&&o.skeleton?.bones.length>40&&(BODY.test(o.name)||CLOTH.test(o.name)))sources.push(o);
+    if(o.isSkinnedMesh&&o.parent&&o.skeleton?.bones.length>40&&(weighted||BODY.test(o.name)||CLOTH.test(o.name)))sources.push(o);
   });
-  if(sources.filter(o=>BODY.test(o.name)).length!==1)return null;
+  if(!sources.length||(!weighted&&sources.filter(o=>BODY.test(o.name)).length!==1))return null;
   const report={version:1,triangles:0,parts:Object.fromEntries(PARTS.map(p=>[p,0]))},replacements=[];
   for(const source of sources){
     const g=source.geometry,{skinIndex,skinWeight}=g?.attributes??{};

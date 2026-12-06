@@ -739,10 +739,10 @@ import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v
 import {createFlashlightSocial,readFlashlightSocialPacket} from './flashlight-social.mjs?v=driver2';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=stable-lights1';
-import {PLAYABLE_AVATARS,DEFAULT_PLAYABLE_AVATAR,PLAYER_VIEW_HEIGHT,PLAYER_RIG_HEIGHT,playableAvatarId} from './player-avatar-selection.mjs?v=1';
-import {prepareQuaterniusPlayerRig} from './quaternius-player-rig.mjs?v=all-authored2';
+import {PLAYABLE_AVATARS,DEFAULT_PLAYABLE_AVATAR,PLAYER_VIEW_HEIGHT,PLAYER_RIG_HEIGHT,playableAvatarId} from './player-avatar-selection.mjs?v=ready-assets1';
+import {prepareQuaterniusPlayerRig} from './quaternius-player-rig.mjs?v=ready-assets1';
 import {isAuthoredPlayerLocomotion,stepPlayerLocomotion,stepPlayerTurn,applyPlayerTurn} from './player-authored-locomotion.mjs?v=1';
-import {prepareQuaterniusPlayerMesh} from './quaternius-player-mesh.mjs?v=1';
+import {prepareQuaterniusPlayerMesh} from './quaternius-player-mesh.mjs?v=ready-assets1';
 import {createPlayerFingerPose} from './quaternius-finger-pose.mjs?v=lever2';
 import {createQuaterniusInteractionLimbs} from './quaternius-interaction-limbs.mjs?v=native-arms1';
 import {anatomicalPalm,createNativeCameraArms,handAnatomy,solveNativeArm} from './native-arm-contact.mjs?v=cmu1';
@@ -755,7 +755,7 @@ function posePlayableFingers(actor,side,shape,weight,blend){
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=lever2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=carry-foley2';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=ready-bed1';
 import {playerTransitBones} from './assets/station-home/player-transit-motion.mjs?v=1';
 import {HOME_LEADING_LIPS,homeContactBeat,homeHandheldPose,homeWashTargets} from './home-contact.mjs?v=acting1';
 import {homeBedMotion,createHomeBedRig,depotChairMotion,DEPOT_CHAIR_SECONDS} from './home-bed-motion.mjs?v=bed-heading2';
@@ -4487,7 +4487,7 @@ function createStaffRoom(models){
   staffRoomWidth=width;
   staffRoomDepth=depth;
   staffRoomHeight=height;
-  createStaffStockMonitor();
+  createStaffStockMonitor(models.get('rebuild-depot-chair').scene);
   window.__RED_MESA_DEPOT__={
     created:true,width,depth,height,doorCount:1,
     position:staffRoomPosition.toArray()
@@ -4618,7 +4618,7 @@ function staffFirstStockReserve(extraType){
       stockSupplyCrates.some(crate=>crate.items?.length>0)||Boolean(playerRig.carriedCrateData?.items?.length)||
       [...online.remotePlayers.values()].some(peer=>peer.shiftCrate?.items?.length)});
 }
-function createStaffStockMonitor(){
+function createStaffStockMonitor(chairModel){
   if(staffRoomMonitor || !staffRoomPosition)return;
   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=768;
   const ctx=canvas.getContext('2d');if(!ctx)return;
@@ -4665,27 +4665,10 @@ function createStaffStockMonitor(){
 
   const chair=new THREE.Group();chair.name='Supplier workstation office chair';
   chair.position.set(0,0.02,.92);root.add(chair);
-  const chairBox=(name,w,h,d,x,y,z,material=dark)=>{
-    const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
-    mesh.name=name;mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;chair.add(mesh);return mesh;
-  };
-  const chairLeg=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.055,0.34,8),black);
-  chairLeg.position.y=0.32;chair.add(chairLeg);
-  chairBox('Office chair seat',0.59,0.09,0.48,0,0.51,0.018,dark);
-  chairBox('Office chair back',0.58,0.58,0.09,0,0.81,0.235,dark);
-  chairBox('Office chair back cushion',0.49,0.47,0.038,0,0.82,0.179,trim);
-  for(const side of [-1,1]){
-    chairBox('Office chair arm support',0.045,0.21,0.045,side*0.31,0.64,0.035,black);
-    chairBox('Office chair arm pad',0.085,0.042,0.31,side*0.32,0.75,-0.02,dark);
-    const spoke=new THREE.Mesh(new THREE.BoxGeometry(0.46,0.045,0.055),black);
-    spoke.position.set(side*0.22,0.16,0);chair.add(spoke);
-    const wheel=new THREE.Mesh(new THREE.SphereGeometry(0.09,8,6),black);
-    wheel.position.set(side*0.39,0.09,0.02);chair.add(wheel);
-  }
-  const rearSpoke=new THREE.Mesh(new THREE.BoxGeometry(0.055,0.045,0.46),black);
-  rearSpoke.position.set(0,0.16,0.22);chair.add(rearSpoke);
-  const rearWheel=new THREE.Mesh(new THREE.SphereGeometry(0.09,8,6),black);
-  rearWheel.position.set(0,0.09,0.43);chair.add(rearWheel);
+  chair.add(chairModel.clone(true));
+  chair.traverse(mesh=>{
+    if(mesh.isMesh){mesh.receiveShadow=true;mesh.castShadow=!MOBILE_GPU_MODE;}
+  });
 
   const monitorX=staffRoomWidth*0.5-1.20;
   const monitorZ=Math.min(3.0,staffRoomDepth*0.34);
@@ -4699,8 +4682,8 @@ function createStaffStockMonitor(){
   chair.updateWorldMatrix(true,false);
   // Both playable 1.73m rigs share this sitting fixture: the eye is just
   // ahead of the pelvis, the cushion is below the hips, feet on depot concrete.
-  const chairSeatCamera=chair.localToWorld(new THREE.Vector3(0,1.25,-0.06));
-  const chairCushion=chair.localToWorld(new THREE.Vector3(0,.555,.035));
+  const chairSeatCamera=chair.localToWorld(new THREE.Vector3(0,1.234,-0.06));
+  const chairCushion=chair.localToWorld(new THREE.Vector3(0,.539,.035));
   screen.updateWorldMatrix(true,false);
   const seatedLookTarget=screen.getWorldPosition(new THREE.Vector3());
   staffRoomMonitor={
@@ -7270,11 +7253,15 @@ async function loadPolyMollyScene() {
     }
     const playableTask=Promise.all(PLAYABLE_AVATARS.map(async choice=>
       [choice,await loadGltfAt(new URL(choice.file,location.href))]));
+    const playerMotionTask=Promise.all(['idle','walk','run'].map(async mode=>
+      [mode,await loadGltfAt(new URL('./assets/station-scenery/rebuild/motion/'+mode+'.glb',location.href))]))
+      .then(Object.fromEntries);
     const modelTask=mapStartupAssets(partEntries,MOBILE_GPU_MODE?5:8,async([id,entry])=>{
       try{return [id,await loadStartupModel(entry.file)];}
       catch(error){console.warn('Low-poly model yüklenemedi:',id,error);return [id,null];}
       finally{loadedParts++;updateProgress();}
     });
+    const depotChairTask=loadGltfAt(new URL('./assets/station-scenery/rebuild/furniture/depot-chair.glb',location.href));
     const garageDoorTask=loadStartupModel('roll-up-garage-door.glb').catch(error=>{
       console.warn('CC0 roll-up garage door could not be loaded; using the clean fallback panel:',error);
       return null;
@@ -7292,14 +7279,14 @@ async function loadPolyMollyScene() {
     });
     const starterTask=loadGltfAt(new URL('./assets/station-scenery/dealership/mesa-comfort.glb',location.href))
       .catch(error=>{console.warn('Başlangıç aracının yeni modeli yüklenemedi:',error);return null;});
-    const [modelPairs,,garageDoorAsset,playableFiles,starterAsset]=await Promise.all([modelTask,characterTask,garageDoorTask,playableTask,starterTask]);
+    const [modelPairs,,garageDoorAsset,playableFiles,starterAsset,playerMotions,depotChairAsset]=await Promise.all([modelTask,characterTask,garageDoorTask,playableTask,starterTask,playerMotionTask,depotChairTask]);
     // If all preferred assets failed, try one alternative before leaving the
     // menu without a playable character. Do not wait for the entire catalog.
     if(!characters.size&&background.length)await loadCharacter(background.shift());
     if(!characters.size)throw new Error('Karakter modelleri yüklenemedi.');
     for(const [choice,raw] of playableFiles){
-      const rig=prepareQuaterniusPlayerRig(THREE,raw,{height:PLAYER_RIG_HEIGHT});
-      if(!rig?.scene||!rig.animations?.length||!prepareQuaterniusPlayerMesh(THREE,rig.scene))
+      const rig=prepareQuaterniusPlayerRig(THREE,raw,{height:PLAYER_RIG_HEIGHT,motions:playerMotions});
+      if(!rig?.scene||!rig.animations?.length||!prepareQuaterniusPlayerMesh(THREE,rig.scene,{weighted:true}))
         throw new Error(choice.label+' oyuncu modeli hazırlanamadı.');
       rig.scene.userData.playableQuaternius=true;
       rig.scene.userData.playableAvatarId=choice.id;
@@ -7312,6 +7299,7 @@ async function loadPolyMollyScene() {
     if(!models.has('convenience-store'))throw new Error('Market modeli yüklenemedi.');
     if(garageDoorAsset)models.set('garage-rollup-door',garageDoorAsset);
     if(starterAsset)models.set('fitted-station-sedan',starterAsset);
+    models.set('rebuild-depot-chair',depotChairAsset);
     for(const [part,gltf] of models)cartoonInk.styleModel(gltf.scene,part);
     // The original textured asphalt GLB serves both the authored road and its extension.
     const roadPlan=stationRoadPlan(layout);worldMapRoad=roadPlan;

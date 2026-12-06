@@ -1,0 +1,19 @@
+Son Çıkış — Ready-made asset rebuild
+
+shift-female.glb, shift-male.glb
+  CC0 MakeHuman assets from the MakeHuman system assets release.
+  Fitted and exported with Ara 3D Gen (gustavtk/3d-gen-TU, commit 3d78dca).
+  Game skeleton with full fingers, low detail, in-game clothes and shoes.
+  https://github.com/gustavtk/3d-gen-TU
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+motion/idle.glb, motion/walk.glb, motion/run.glb
+  Idle_relaxed, Walk_forwards, Run_jog_forwards.
+  Quaternius Universal Animation Library, prepared by KinemIQ.
+  Free Game Animations v1.0, CC0 1.0.
+  https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0
+
+furniture/depot-chair.glb, furniture/home-bed.glb
+  chair_B and bed_single_A by Kay Lousberg, from KayKit Furniture Bits.
+  CC0 1.0; geometry fitted in Blender 4.3.2 to the game's contact heights.
+  https://github.com/KayKit-Game-Assets/KayKit-Furniture-Bits-1.0

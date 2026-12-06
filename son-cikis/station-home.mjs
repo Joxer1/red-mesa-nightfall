@@ -531,7 +531,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   // Existing architectural surfaces stay; licensed models furnish the rooms.
   // Slots use the same local coordinates as the walkable floor plan.
   const layoutAssets={
-    bed:{file:'bed.glb',at:[-3.92,0,-2.15],size:[1.53,.72,2.00],solid:true},
+    bed:{file:'../../station-scenery/rebuild/furniture/home-bed.glb',at:[-3.92,0,-2.15],size:[1.53,.93,2.00],solid:true},
     nightstand:{file:'nightstand.glb',at:[-5.22,0,-3.32],size:[.40,.58,.40],solid:true},
     lamp:{file:'lamp.glb',at:[-5.22,.58,-3.32],size:[.26,.38,.25]},
     kitchen:{file:'kitchen-counter.glb',at:[-.85,0,-3.83],size:[1.76,1.00,.69],solid:true},
@@ -617,10 +617,9 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   const worldSpot=(x,z)=>spot(plan.inside.x+x*ROOM_X,plan.inside.z+z*ROOM_Z);
   const entryInside=worldSpot(0,3.05),exitInside=worldSpot(0,3.64);
   const bedCentre=worldSpot(-3.92,-2.15);
-  // Calibrated to the installed Quaternius GLB after its authored museum
-  // dimensions are normalized: .499 m blanket, .544 m pillow top (bed ends are higher).
-  const bedLayout={x:bedCentre.x,edge:bedCentre.x+.765,mattress:.500,
-    pillowY:.544,pillowZ:bedCentre.z-.658,hipZ:bedCentre.z+.021,footZ:bedCentre.z+.72};
+  // Fitted KayKit mesh. The headboard extends above the sleeping surface.
+  const bedLayout={x:bedCentre.x,edge:bedCentre.x+.765,mattress:.530,
+    pillowY:.544,pillowZ:bedCentre.z-.49,hipZ:bedCentre.z+.021,footZ:bedCentre.z+.72};
   const stations=[
     {key:'sleep',point:worldSpot(-2.53,-1.90),reach:.82},
     {key:'eat',point:worldSpot(-1.40,-2.96),reach:.70},

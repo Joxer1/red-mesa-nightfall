@@ -1,7 +1,7 @@
 // The cast remains available to the world; only these rigs are playable.
 export const PLAYABLE_AVATARS=Object.freeze([
-  Object.freeze({id:'player-female',label:'Kadın',file:'./assets/station-scenery/player-avatars/quaternius-female.glb',source:'gas-attendant-f'}),
-  Object.freeze({id:'player-male',label:'Erkek',file:'./assets/station-scenery/player-avatars/quaternius-male.glb',source:'office-worker'})
+  Object.freeze({id:'player-female',label:'Kadın',file:'./assets/station-scenery/rebuild/shift-female.glb',source:'gas-attendant-f'}),
+  Object.freeze({id:'player-male',label:'Erkek',file:'./assets/station-scenery/rebuild/shift-male.glb',source:'office-worker'})
 ]);
 export const DEFAULT_PLAYABLE_AVATAR=PLAYABLE_AVATARS[0].id;
 export const PLAYER_VIEW_HEIGHT=1.66;
