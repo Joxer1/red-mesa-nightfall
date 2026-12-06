@@ -94,8 +94,8 @@ test('local steps sample the exact campground clip and the added recoil obeys re
     a.push(stepViewGait(gait,{delta:dt,travel:4.2*dt}));
     b.push(stepViewGait(reduced,{delta:dt,travel:4.2*dt,reduceMotion:true}));
   }
-  assert.ok(a.some(frame=>Math.abs(frame.pitch)>.004));
-  assert.ok(a.every(frame=>Math.abs(frame.pitch)<=.006));
+  assert.ok(a.some(frame=>Math.abs(frame.pitch)>.009));
+  assert.ok(a.every(frame=>Math.abs(frame.pitch)<=.013));
   assert.ok(b.every(frame=>Math.abs(frame.pitch)===0));
   assert.deepEqual(a.map(f=>f.stridePhase),b.map(f=>f.stridePhase));
 });

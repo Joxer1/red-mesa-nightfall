@@ -45,9 +45,18 @@ const REFUEL_RATE=9;
 const DISTANCE_FUEL=.011;
 const THROTTLE_FUEL=.045;
 const STOPPED_SPEED=.05;
-const ROLL_SPEED=10.8;
-export function redCarImpactRollover(speed,steer){
-  return Math.abs(speed)>ROLL_SPEED&&Math.abs(steer)>.5?Math.sign(steer)*Math.PI:0;
+export const RED_CAR_MAX_DURABILITY=100;
+export function normalizeRedCarDurability(value,fallback=RED_CAR_MAX_DURABILITY){
+  return Number.isFinite(value)?clamp(Math.round(value),0,RED_CAR_MAX_DURABILITY):fallback;
+}
+export function redCarImpactDamage(speed){
+  // Approximate impact energy, with a dead zone for nudging into a bay.
+  const velocity=Math.abs(number(speed));
+  return velocity<1.55?0:Math.min(58,Math.max(1,Math.round((velocity-1)**1.65*.40)));
+}
+export function redCarImpactRollover(durability,previousDurability,steer=0,speed=0){
+  if(durability!==0||!(previousDurability>0))return 0;
+  return (Math.abs(steer)>.035?Math.sign(steer):Math.sign(speed)||1)*Math.PI;
 }
 const HORN_COOLDOWN=660,HORN_PACKET_WINDOW=550,LAMP_COOLDOWN=145;
 export const RED_CAR_HEADLIGHTS=Object.freeze({OFF:0,LOW:1,HIGH:2});
@@ -215,26 +224,30 @@ export function redCarStationBay(parks,bounds,blocks,ignore,players=[]){
 }
 export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICLE,lockVehicle=false}={}){
   let vehicle=playerVehicleProfile(vehicleId);
-  const fuelByVehicle=new Map();
+  const fuelByVehicle=new Map(),durabilityByVehicle=new Map();
   const setProfile=id=>{
     vehicle=playerVehicleProfile(id);
     pose.vehicleId=vehicle.id;
   };
   const parks=[park,...otherParks];
   const pose={vehicleId:vehicle.id,x:park.x,z:park.z,yaw:park.yaw,speed:0,steering:0,braking:0,windowsOpen:false,windowSerial:0,
-    gear:'N',shiftSerial:0,shift:null,turnGrip:0,engineOn:false,engineCue:0,engineCueLeft:0,engineLoad:0,parkSerial:0,roll:0,lift:0,recoveryBusy:false,recoveryHold:false,tow:null,headlights:RED_CAR_HEADLIGHTS.OFF};
+    gear:'N',shiftSerial:0,shift:null,turnGrip:0,engineOn:false,engineCue:0,engineCueLeft:0,engineLoad:0,parkSerial:0,durability:RED_CAR_MAX_DURABILITY,roll:0,lift:0,recoveryBusy:false,recoveryHold:false,tow:null,headlights:RED_CAR_HEADLIGHTS.OFF};
   const shown={...pose},seats=Array(4).fill(null);
   let fuel=vehicle.initialFuel,fueling=null,horn=null,hornSequence=0,lastHonk=-Infinity,lastLampSwitch=-Infinity,lastWindowSwitch=-Infinity,clock=0;
   let ready=false,control={gas:0,steer:0,brake:false,at:-Infinity},candidate=null,candidateAge=0,shiftWait=0;
   let cornerAge=0,cornerSign=0,cornerCount=0,restActive=false,parkPending=false,parkAge=0,parkCheck=0,seenReady=false,exactPose=false;
   let renderedSerial=0,renderedAge=0,rollTarget=0;
-  let pedal=0,yawRate=0,momentumYaw=park.yaw;
+  let pedal=0,yawRate=0,momentumYaw=park.yaw,impactContact=null;
   const clearControl=()=>{control={gas:0,steer:0,brake:false,at:-Infinity};};
   const setEngine=on=>{
     if(pose.engineOn===on)return;
     pose.engineOn=on;pose.engineCue++;pose.engineCueLeft=.85;
     if(!on)pose.engineLoad=0;
   };
+  function setWreckedRoll(){
+    if(pose.durability!==0)return;
+    pose.roll=Math.PI;pose.lift=.34;rollTarget=Math.PI;
+  }
   const resetGear=()=>{
     pose.gear='N';pose.shift=null;pose.turnGrip=0;
     pose.steering=pose.braking=0;pedal=yawRate=0;momentumYaw=pose.yaw;candidate=null;candidateAge=0;shiftWait=0;cornerSign=0;cornerAge=0;restActive=false;
@@ -246,7 +259,8 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
     Object.assign(pose,{x:target.x,z:target.z,yaw:target.yaw,speed:0,headlights:RED_CAR_HEADLIGHTS.OFF});
     if(moved){pose.parkSerial++;exactPose=true;}
     setEngine(false);resetGear();clearControl();parkPending=false;parkAge=0;ready=true;
-    pose.roll=pose.lift=0;rollTarget=0;
+    pose.roll=pose.lift=0;rollTarget=0;impactContact=null;
+    setWreckedRoll();
     pose.recoveryBusy=pose.recoveryHold=false;pose.tow=null;
     return true;
   }
@@ -297,15 +311,17 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
   }
   const seatOf=id=>typeof id==='string'&&id?seats.indexOf(id):-1;
   return {
-    get ready(){return ready;},get fuel(){return fuel;},get tank(){return vehicle.tank;},get vehicle(){return vehicle;},
+    get ready(){return ready;},get fuel(){return fuel;},get tank(){return vehicle.tank;},get durability(){return pose.durability;},get vehicle(){return vehicle;},
     get fueling(){return fueling;},get horn(){return horn;},pose,shown,seatOf,occupants:()=>seats,
     selectVehicle(id){
       if(lockVehicle||!ready||typeof id!=='string'||!Object.hasOwn(PLAYER_VEHICLES,id)||fueling||pose.recoveryBusy||
          pose.recoveryHold||pose.tow||pose.roll||seats.some(Boolean)||Math.abs(pose.speed)>STOPPED_SPEED)return false;
       if(id===vehicle.id)return true;
       fuelByVehicle.set(vehicle.id,fuel);
+      durabilityByVehicle.set(vehicle.id,pose.durability);
       setProfile(id);
       fuel=fuelByVehicle.get(id)??vehicle.initialFuel;
+      pose.durability=durabilityByVehicle.get(id)??RED_CAR_MAX_DURABILITY;impactContact=null;
       setEngine(false);resetGear();clearControl();
       if(pose.windowsOpen){pose.windowsOpen=false;pose.windowSerial++;}
       pose.headlights=RED_CAR_HEADLIGHTS.OFF;horn=null;exactPose=true;
@@ -319,25 +335,36 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
       if(!this.canSelectVehicle()||!redCarStationBay([position],bounds,blocks,ignore,players))return false;
       Object.assign(pose,{x:position.x,z:position.z,yaw:position.yaw,speed:0});
       pose.parkSerial++;exactPose=true;parkPending=false;parkAge=0;
-      clearControl();return true;
+      clearControl();setWreckedRoll();return true;
     },
     garageSave(){
       const savedFuel=Object.fromEntries(fuelByVehicle);
       savedFuel[vehicle.id]=fuel;
-      return {vehicleId:vehicle.id,fuel,fuelByVehicle:savedFuel};
+      const savedDurability=Object.fromEntries(durabilityByVehicle);
+      savedDurability[vehicle.id]=pose.durability;
+      return {vehicleId:vehicle.id,fuel,fuelByVehicle:savedFuel,durability:pose.durability,durabilityByVehicle:savedDurability};
     },
     activate(){ready=true;},
     restore(saved,bounds,blocks=[],ignore,players=[]){
       if(!lockVehicle)setProfile(saved?.vehicleId);
-      fuelByVehicle.clear();
+      fuelByVehicle.clear();durabilityByVehicle.clear();impactContact=null;
       for(const [id,profile] of Object.entries(PLAYER_VEHICLES)){
         const total=saved?.fuelByVehicle?.[id];
         if(Number.isFinite(total))fuelByVehicle.set(id,clamp(total,0,profile.tank));
+        const condition=saved?.durabilityByVehicle?.[id];
+        if(Number.isFinite(condition))durabilityByVehicle.set(id,normalizeRedCarDurability(condition));
       }
       fuel=Number.isFinite(saved?.fuel)?clamp(saved.fuel,0,vehicle.tank):fuelByVehicle.get(vehicle.id)??vehicle.initialFuel;
+      pose.durability=normalizeRedCarDurability(saved?.durability,
+        durabilityByVehicle.get(vehicle.id)??RED_CAR_MAX_DURABILITY);
       ready=true;fueling=null;seats.fill(null);horn=null;setEngine(false);resetGear();clearControl();
       if(pose.windowsOpen){pose.windowsOpen=false;pose.windowSerial++;}
       parkPending=true;
+      if(pose.durability===0&&[saved?.x,saved?.z,saved?.yaw].every(Number.isFinite)&&
+         !redCarCollides(saved,bounds,blocks,ignore)){
+        Object.assign(pose,{x:saved.x,z:saved.z,yaw:saved.yaw,speed:0,recoveryBusy:false,recoveryHold:false,tow:null});
+        pose.parkSerial++;exactPose=true;setWreckedRoll();return true;
+      }
       return parkAtStation(bounds,blocks,ignore,players);
     },
     near(pos){return ready&&redCarNear(pose,pos);},
@@ -357,7 +384,8 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
       return true;
     },
     finishRecovery(reason){
-      pose.recoveryBusy=false;pose.recoveryHold=reason==='fuel';pose.roll=pose.lift=rollTarget=0;
+      pose.recoveryBusy=false;pose.recoveryHold=reason==='fuel';pose.roll=pose.lift=rollTarget=0;impactContact=null;
+      if(reason==='rollover')pose.durability=RED_CAR_MAX_DURABILITY;
       setEngine(false);resetGear();clearControl();parkPending=false;parkAge=0;
     },
     snapshot(){return {ready,...pose,tow:pose.tow?{...pose.tow}:null,shift:pose.shift?{...pose.shift}:null,fuel,fueling,seats:[...seats],
@@ -368,7 +396,7 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
       if(lockVehicle&&packet.vehicleId!==undefined&&playerVehicleProfile(packet.vehicleId).id!==vehicle.id)return;
       if(!lockVehicle&&(packet.vehicleId!==undefined||vehicle.id!==DEFAULT_PLAYER_VEHICLE)){
         const profile=playerVehicleProfile(packet.vehicleId);
-        if(profile.id!==vehicle.id){setProfile(profile.id);fuel=vehicle.initialFuel;exactPose=true;}
+        if(profile.id!==vehicle.id){setProfile(profile.id);fuel=vehicle.initialFuel;pose.durability=RED_CAR_MAX_DURABILITY;exactPose=true;}
       }
       ready=packet.ready===true;
       const parking=serial(packet.parkSerial), oldShift=pose.shift;
@@ -376,6 +404,8 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
       if(!ready)seenReady=false;else seenReady=true;
       pose.parkSerial=parking;
       if(typeof packet.fuel==='number'&&Number.isFinite(packet.fuel))fuel=clamp(packet.fuel,0,vehicle.tank);
+      // Older room packets omit the optional field; existing damage remains.
+      if(Number.isFinite(packet.durability))pose.durability=normalizeRedCarDurability(packet.durability);
       fueling=typeof packet.fueling==='string'?packet.fueling:null;
       pose.x=packet.x;pose.z=packet.z;pose.yaw=packet.yaw;pose.speed=packet.speed;
       pose.roll=clamp(number(packet.roll),-Math.PI,Math.PI);pose.lift=clamp(number(packet.lift),0,1);
@@ -413,7 +443,7 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
       if(!ready)return 'not-ready';
       if(fueling&&seats[0]===null)return 'fueling';
       if(seatOf(id)>=0)return 'ok';
-      if(pose.recoveryBusy||pose.roll||rollTarget||fuel<=.00001)return 'tow';
+      if(pose.recoveryBusy||pose.roll||rollTarget||pose.durability===0||fuel<=.00001)return 'tow';
       if(!id||!redCarNear(pose,position))return 'far';
       if(Math.abs(pose.speed)>.75)return 'moving';
       const seat=preferredSlot==null?seats.indexOf(null):preferredSlot;
@@ -439,14 +469,15 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
     },
     clear(){
       fueling=null;
-      pose.roll=pose.lift=rollTarget=0;pose.recoveryBusy=pose.recoveryHold=false;pose.tow=null;
+      pose.roll=pose.lift=rollTarget=0;impactContact=null;pose.recoveryBusy=pose.recoveryHold=false;pose.tow=null;
+      setWreckedRoll();
       seats.fill(null);pose.speed=0;setEngine(false);
       if(pose.windowsOpen){pose.windowsOpen=false;pose.windowSerial++;}
       pose.headlights=RED_CAR_HEADLIGHTS.OFF;horn=null;resetGear();clearControl();parkPending=true;parkAge=0;parkCheck=.4;
     },
     startFuel(id,position,pumps){
       if(!ready||seatOf(id)>=0||!id)return 'not-ready';
-      if(pose.recoveryBusy||pose.roll||rollTarget)return 'tow';
+      if(pose.recoveryBusy||pose.roll||rollTarget||pose.durability===0)return 'tow';
       if(fueling)return 'fueling';
       if(Math.abs(pose.speed)>STOPPED_SPEED)return 'moving';
       const pump=redCarFuelPump(pose,position,pumps);
@@ -485,6 +516,7 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
       const elapsed=clamp(number(dt),0,.15);
       if(!ready||pose.recoveryBusy)return;
       pose.engineCueLeft=Math.max(0,pose.engineCueLeft-elapsed);
+      if(pose.durability===0&&!pose.roll&&!rollTarget)setWreckedRoll();
       if(rollTarget){
         pose.roll=approach(pose.roll,rollTarget,elapsed*3.2);
         pose.lift=.46*Math.sin(Math.abs(pose.roll))+.34*Math.abs(pose.roll)/Math.PI;
@@ -575,13 +607,22 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
           const straight={x:pose.x+Math.sin(pose.yaw)*average*h,z:pose.z+Math.cos(pose.yaw)*average*h};
           if(redCarCollides({...straight,yaw:pose.yaw},bounds,blocks,ignore)){
             if(!brake)fuel=Math.max(0,fuel-Math.abs(gas)*THROTTLE_FUEL*h*vehicle.fuelUse);
-            rollTarget=seats[0]!==null?redCarImpactRollover(previousSpeed,steer):0;
+            // Latch contact until the car genuinely pulls away. The blocked
+            // 60 Hz steps while a player holds the pedal aren't fresh hits.
+            const damage=seats[0]===null||impactContact?0:redCarImpactDamage(previousSpeed);
+            impactContact??={x:pose.x,z:pose.z};
+            if(damage){
+              const before=pose.durability;
+              pose.durability=Math.max(0,before-damage);
+              rollTarget=redCarImpactRollover(pose.durability,before,steer,previousSpeed);
+            }
             if(rollTarget){setEngine(false);pose.roll=Math.sign(rollTarget)*.001;pose.headlights=0;resetGear();clearControl();}
             pose.speed=0;pedal=yawRate=0;momentumYaw=pose.yaw;break;
           }
           yawRate=0;momentumYaw=pose.yaw;
           Object.assign(pose,straight,{speed});
         }else Object.assign(pose,next);
+        if(impactContact&&Math.hypot(pose.x-impactContact.x,pose.z-impactContact.z)>=.40)impactContact=null;
         if(!stopping&&gas)fuel=Math.max(0,fuel-(Math.hypot(pose.x-previousX,pose.z-previousZ)*DISTANCE_FUEL+Math.abs(gas)*THROTTLE_FUEL*h)*vehicle.fuelUse);
       }
       if(fuel<=.00001)setEngine(false);

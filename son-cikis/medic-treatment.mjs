@@ -80,7 +80,7 @@ export function createMedicTreatment({THREE}){
     active.clear();
   }
 
-  function apply(actor,{weight=0,age=0,index=0,victim,groundAt,patientContact,sceneAge}={}){
+  function apply(actor,{weight=0,age=0,index=0,victim,groundAt,patientContact,sceneAge,lowReach=0}={}){
     // Idempotent even when called twice in the same drawing pass.
     const previous=active.get(actor);
     if(previous){restoreActor(actor,previous);active.delete(actor);}
@@ -126,7 +126,7 @@ export function createMedicTreatment({THREE}){
     const lateral=v(forward.z,0,-forward.x);
 
     const d=Math.hypot(knee.x-rearHip.x,knee.z-rearHip.z);
-    const wantedHipY=knee.y+Math.sqrt(Math.max(.007,upperLength**2-d*d));
+    const wantedHipY=knee.y+Math.sqrt(Math.max(.007,upperLength**2-d*d))-.205*saturate(lowReach);
     const parent=actor.parent;
     const offset=parent?parent.worldToLocal(origin.clone().setY(origin.y+wantedHipY-rearHip.y)).sub(snapshot.position)
       :v(0,wantedHipY-rearHip.y,0);

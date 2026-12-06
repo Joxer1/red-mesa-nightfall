@@ -81,16 +81,17 @@ test('selection rejects busy vehicles and persists a separate fuel level for eve
   assert.equal(car.selectVehicle('rally-hatch'),false);
   car.remove('driver');
   assert.equal(car.selectVehicle('rally-hatch'),true);
-  car.sync({...car.snapshot(),fuel:37});
+  car.sync({...car.snapshot(),fuel:37,durability:63});
   assert.equal(car.selectVehicle('utility-pickup'),true);
   const save=car.garageSave();
   assert.deepEqual(save,{vehicleId:'utility-pickup',fuel:30,
-    fuelByVehicle:{'station-sedan':16,'rally-hatch':37,'utility-pickup':30}});
+    fuelByVehicle:{'station-sedan':16,'rally-hatch':37,'utility-pickup':30},durability:100,
+    durabilityByVehicle:{'station-sedan':100,'rally-hatch':63,'utility-pickup':100}});
   const restored=createRedCar(park);
   restored.restore(save,bounds);
   assert.equal(restored.vehicle.id,'utility-pickup');
   assert.equal(restored.selectVehicle('rally-hatch'),true);
-  assert.equal(restored.fuel,37);
+  assert.equal(restored.fuel,37);assert.equal(restored.durability,63);
 });
 
 test('profile audio has distinct ignition, timbre and engine loop rate while retaining spatial falloff',()=>{

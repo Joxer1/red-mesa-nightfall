@@ -1,16 +1,27 @@
 // Gait follows resolved horizontal movement, not keys or wall time. A
-// rounded heel-to-toe cycle is shared with footstep audio. Camera forward
-// remains untouched: aim lives exclusively in the existing yaw/pitch rig.
+// rounded heel-to-toe cycle is shared with footstep audio. The mouse-look
+// yaw and pitch pivots never receive these view-only offsets.
 const clamp=(x,lo=0,hi=1)=>Math.max(lo,Math.min(hi,x));
 const blend=(x,y,t)=>x+(y-x)*t;
 const smooth=(x,y,rate,dt)=>blend(x,y,-Math.expm1(-rate*dt));
 export const GAIT_SPEED=Object.freeze({walk:4.2,run:8,crouch:2.1});
 const STEP=Object.freeze({walk:2.14,run:2.81,crouch:1.34});
 const TAU=Math.PI*2;
+export function viewSwayMode(value){
+  return ['normal','light','off'].includes(value)?value:'auto';
+}
+export function viewSwayStrength(mode,systemReduced=false){
+  switch(viewSwayMode(mode)){
+    case 'normal':return 1;
+    case 'light':return .43;
+    case 'off':return 0;
+    default:return systemReduced?0:1;
+  }
+}
 
 export function makeViewGait(){return {steps:0,weight:0,run:0,crouch:0,quiet:0};}
 export function resetViewGait(state){Object.assign(state,makeViewGait());}
-export function stepViewGait(state,{delta,travel=0,sprinting=false,crouch=0,mobile=false,reduceMotion=false}){
+export function stepViewGait(state,{delta,travel=0,sprinting=false,crouch=0,mobile=false,reduceMotion=false,cameraSway=1}){
   const dt=clamp(Number(delta)||0,0,.1);
   const go=Number.isFinite(travel)&&travel>.0005&&travel<=GAIT_SPEED.run*dt*1.28;
   const speed=go?travel/Math.max(.001,dt):0;
@@ -34,19 +45,21 @@ export function stepViewGait(state,{delta,travel=0,sprinting=false,crouch=0,mobi
     // without ever cutting a half-stride or changing left-right parity.
     if(state.steps>=256)state.steps-=256;
   }else state.quiet+=dt;
-  const force=reduceMotion?0:state.weight*(mobile?.68:1)*(1-.42*state.crouch);
+  const force=reduceMotion?0:state.weight*(1-.42*state.crouch);
+  const cameraForce=force*(mobile?.76:1)*clamp(cameraSway);
+  const armForce=force*(mobile?.68:1);
   const step=state.steps*TAU,stride=step*.5;
   // Rounded heel plant and rise on pass-through. Walk rocks gently from
   // foot to foot; run has more vertical lift and a longer fore/aft rebound.
-  const vertical=(-.86*Math.cos(step)-.14*Math.sin(2*step+.18))*blend(.048,.074,state.run)*force;
-  const side=Math.sin(stride+.20)*blend(.030,.034,state.run)*force;
-  const fore=Math.sin(step-.40)*blend(.010,.018,state.run)*force;
-  const roll=Math.sin(stride-.35)*blend(.016,.023,state.run)*force;
+  const vertical=(-.86*Math.cos(step)-.14*Math.sin(2*step+.18))*blend(.065,.100,state.run)*cameraForce;
+  const side=Math.sin(stride+.20)*blend(.035,.044,state.run)*cameraForce;
+  const fore=Math.sin(step-.40)*blend(.012,.023,state.run)*cameraForce;
+  const roll=Math.sin(stride-.35)*blend(.021,.031,state.run)*cameraForce;
   // A small, rounded heel-strike recoil. It follows the same step counter
   // as sound/limbs rather than jittering at a fixed time interval.
   const strike=Math.cos(step-.22),settle=Math.cos(2*step-.46);
-  const pitch=-(.78*strike+.22*settle)*blend(.006,.012,state.run)*force;
-  const swing=Math.sin(stride+.52)*force, lift=Math.cos(stride+.52)*force;
+  const pitch=-(.78*strike+.22*settle)*blend(.013,.023,state.run)*cameraForce;
+  const swing=Math.sin(stride+.52)*armForce, lift=Math.cos(stride+.52)*armForce;
   return {x:side,y:vertical,z:fore,roll,pitch,stridePhase:state.steps*.5,footfall,run:state.run,
     freeArmDepth:swing*blend(.041,.098,state.run),
     freeArmLift:lift*blend(.024,.055,state.run),

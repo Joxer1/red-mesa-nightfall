@@ -1,4 +1,4 @@
-import {DEFAULT_PLAYER_VEHICLE,PLAYER_VEHICLES} from './player-car.mjs?v=garage1';
+import {DEFAULT_PLAYER_VEHICLE,PLAYER_VEHICLES,normalizeRedCarDurability} from './player-car.mjs?v=durability1';
 
 const listings = [
   {id:'rally-hatch',price:8500,name:'Mesa Rally',type:'Kompakt otomatik',
@@ -41,5 +41,18 @@ export function garageFuelCheckpoint(raw,garage){
   const fuel=typeof raw?.vehicleId==='string'&&raw.vehicleId!==vehicleId
     ?fuelByVehicle[vehicleId]??activeConfig.initialFuel
     :Number.isFinite(raw?.fuel)?Math.max(0,Math.min(activeConfig.tank,raw.fuel)):fuelByVehicle[vehicleId]??activeConfig.initialFuel;
-  return {vehicleId,fuel,fuelByVehicle};
+  const condition=garageDurabilityCheckpoint(raw,state,vehicleId);
+  return {vehicleId,fuel,fuelByVehicle,...condition};
+}
+/** Preserve older saves while accepting only owned vehicles and finite states. */
+export function garageDurabilityCheckpoint(raw,garage,vehicleId=DEFAULT_PLAYER_VEHICLE){
+  const {owned}=normalizeGarage(garage),durabilityByVehicle={};
+  for(const id of owned){
+    const condition=raw?.durabilityByVehicle?.[id];
+    if(Number.isFinite(condition))durabilityByVehicle[id]=normalizeRedCarDurability(condition);
+  }
+  const matching=typeof raw?.vehicleId!=='string'||raw.vehicleId===vehicleId;
+  const condition=matching&&Number.isFinite(raw?.durability)?normalizeRedCarDurability(raw.durability):durabilityByVehicle[vehicleId];
+  return {...(condition===undefined?{}:{durability:condition}),
+    ...(Object.keys(durabilityByVehicle).length?{durabilityByVehicle}:{})};
 }

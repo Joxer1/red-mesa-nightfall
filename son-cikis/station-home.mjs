@@ -1,3 +1,4 @@
+import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=1';
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';
@@ -220,7 +221,7 @@ export function receiveHomeActivity(previous,incoming,now){
   return {...incoming,started:now-incoming.elapsed*1000,seen:now};
 }
 export function remoteHomeActivityFrame(activity,now){
-  if(!activity||now-activity.seen>540||!Object.hasOwn(HOME_ACTIONS,activity.key))return null;
+  if(!activity||now-activity.seen>(activity.key==='sleep'?1800:540)||!Object.hasOwn(HOME_ACTIONS,activity.key))return null;
   const elapsed=Math.max(0,(now-activity.started)/1000);
   if(elapsed>=HOME_ACTIONS[activity.key].duration)return null;
   const f=homeActivityFrame(activity.key,elapsed);
@@ -371,7 +372,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   const idleCheckpoint=(from)=>from==='home'?plan.homeStop:plan.stationStop;
   let busModel=false,busFailed=false,houseModel=false,busy=null,needs=normalizeHomeNeeds();
   const houseEntry=spot(plan.exterior.x,plan.exterior.z+FRONT_Z+.58);
-  let rideCamera=null,sleepCamera=null,lastBusFrame=null;
+  let rideCamera=null,sleepCamera=null,sleepBody=null,lastBusFrame=null;
   const point=new THREE.Vector3(),seat=new THREE.Vector3(),travelStart=new THREE.Vector3(),travelEnd=new THREE.Vector3();
   const routes={},sampleAhead=new THREE.Vector3(),sampleBehind=new THREE.Vector3();
   function warmBusRoutes(){
@@ -597,7 +598,11 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   }
   const worldSpot=(x,z)=>spot(plan.inside.x+x*ROOM_X,plan.inside.z+z*ROOM_Z);
   const entryInside=worldSpot(0,3.05),exitInside=worldSpot(0,3.64);
-  const pillow=worldSpot(-3.92,-3.23);
+  const bedCentre=worldSpot(-3.92,-2.15);
+  // Calibrated to the installed Quaternius GLB after its authored museum
+  // dimensions are normalized: .499 m blanket, .544 m pillow top (bed ends are higher).
+  const bedLayout={x:bedCentre.x,edge:bedCentre.x+.765,mattress:.500,
+    pillowY:.544,pillowZ:bedCentre.z-.658,hipZ:bedCentre.z+.021,footZ:bedCentre.z+.72};
   const stations=[
     {key:'sleep',point:worldSpot(-2.53,-1.90),reach:.82},
     {key:'eat',point:worldSpot(-1.40,-2.96),reach:.70},
@@ -617,7 +622,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     return prop;
   }
   function activityLocators(key){
-    if(key==='sleep')return {head:new THREE.Vector3(pillow.x,.79,pillow.z)};
+    if(key==='sleep')return bedLayout;
     if(key==='toilet')return {cushion:bowl.clone().setY(.535),front:bowl.clone().add(new THREE.Vector3(0,0,.57)).setY(0)};
     const prop=targetForAction(key);
     return {prop,front:new THREE.Vector3(prop.x,0,prop.z+.60)};
@@ -774,17 +779,17 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         yaw:Number.isFinite(view.yaw)?view.yaw:Math.PI/2,
         pitch:Number.isFinite(view.pitch)?view.pitch:-.13};
       if(kind==='sleep'){
-        busy.nightAtStart=opts.night===true;updateSleepCamera();
+        busy.nightAtStart=opts.night===true;busy.floorStart={x:position.x,y:position.y||.021,z:position.z};updateSleepCamera();
       }else updateActivityCamera();
       sound(kind==='wash'?'slideStart':kind==='sleep'?'accept':'button');
     }
     return true;
   }
   function updateSleepCamera(){
-    const f=sleepFrame(busy.time),lying=f.lying;
-    const worldEye=busy.start.clone().lerp(new THREE.Vector3(pillow.x,.86,pillow.z),lying);
-    sleepCamera={position:worldEye,yaw:busy.yaw+ANGLE_DELTA(busy.yaw,Math.PI*.76)*lying,
-      pitch:busy.pitch+(1.39-busy.pitch)*lying,roll:-.24*lying,blink:f.blink};
+    const f=sleepFrame(busy.time);
+    sleepBody=homeBedMotion(busy.time,HOME_SLEEP,bedLayout,busy.floorStart,busy.yaw);
+    const {eye,...look}=homeBedEye(sleepBody,busy.start,busy.yaw,busy.pitch);
+    sleepCamera={position:new THREE.Vector3(eye.x,eye.y,eye.z),...look,blink:f.blink};
     if(f.morning)completeHomeSleep(busy,needs,onSleep);
   }
   let actionCamera=null,heldHouseProp=null,hiddenHouseProp=null;
@@ -971,7 +976,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   }
   function finishAction(key){
     if(key==='sleep'){
-      sleepCamera=null;
+      sleepCamera=sleepBody=null;
       notice('Uyandın. Enerjin doldu.');
     }else{
       clearActivityVisual();
@@ -1252,7 +1257,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     needs.toilet=Math.min(100,needs.toilet+dt*.12);
     updateHouseDoor(dt);
     if(busy){
-      if(position&&!isHomePosition(position)){busy=null;sleepCamera=null;clearActivityVisual();}
+      if(position&&!isHomePosition(position)){busy=null;sleepCamera=sleepBody=null;clearActivityVisual();}
       else{
         busy.time+=dt;
         if(busy.key==='sleep')updateSleepCamera();else updateActivityCamera();
@@ -1281,6 +1286,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     get sleeping(){return busy?.key==='sleep';},
     get rideCamera(){return rideCamera;},
     get sleepCamera(){return sleepCamera;},
+    get sleepBody(){return sleepBody;},
     get actionCamera(){return actionCamera;},
     get furnitureReady(){return [...furnishings.keys()];},
     get houseDoorOpen(){return !doorClosed;},

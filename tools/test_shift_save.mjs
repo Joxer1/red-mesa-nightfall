@@ -163,3 +163,14 @@ test('slot creation never overwrites after a key collision or storage failure',(
   s.removeItem=()=>{throw new Error('no access');};
   assert.equal(deleteShiftSave(s,a.key,a.raw).status,'unavailable');
 });
+
+test('durability round trips for each owned car and older saves still load unchanged',()=>{
+  const raw=state();
+  assert.equal(cleanShiftSave(raw).world.redCar.durability,undefined);
+  raw.world.vehicleGarage={owned:['rally-hatch']};
+  raw.world.redCar={...raw.world.redCar,vehicleId:'rally-hatch',durability:0,
+    durabilityByVehicle:{'station-sedan':61,'rally-hatch':0,'utility-pickup':98}};
+  const saved=cleanShiftSave(raw).world.redCar;
+  assert.equal(saved.durability,0);
+  assert.deepEqual(saved.durabilityByVehicle,{'station-sedan':61,'rally-hatch':0});
+});

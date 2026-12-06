@@ -76,12 +76,14 @@ export function rescueTimings(packet){
   const first=dealer?1250:1460;
   const depart=3650,driveTo=depart+Math.max(2500,route(p.arrive).total/10*1000);
   const reach=driveTo+550+route(p.pickup).total/2.9*1000;
-  const lift=reach+3000,carry=lift+2900,board=carry+route(p.pickup).total/2.45*1000;
+  const lift=reach+3000,load=lift+360,settled=load+1380,handles=settled+970,raise=handles+290,carry=raise+810;
+  const board=carry+route(p.pickup).total/2.45*1000;
   const leave=board+800,park=leave+Math.max(2200,route(p.drive).total/13*1000);
-  const unload=park+650,place=unload+route(p.inside).total/2.4*1000,stand=place+3000;
+  const unload=park+650,place=unload+route(p.inside).total/2.4*1000;
+  const grounded=place+1690,getUp=grounded+525,upright=getUp+1700,stand=upright+275;
   const crewExit=stand+route(p.inside).total/2.7*1000;
   const end=crewExit+Math.max(2000,route(p.exit).total/9*1000);
-  cached[key]={first,depart,driveTo,reach,lift,carry,board,leave,park,unload,place,stand,crewExit,end};
+  cached[key]={first,depart,driveTo,reach,lift,load,settled,handles,raise,carry,board,leave,park,unload,place,grounded,getUp,upright,stand,crewExit,end};
   timingsByPlan.set(p,cached);
   return cached[key];
 }
@@ -128,14 +130,14 @@ export function sharedRescueFrame(packet,age){
   const across={x:Math.cos(heading),z:-Math.sin(heading)},facing={x:Math.sin(heading),z:Math.cos(heading)};
   const lifting=t.lift<=age&&age<t.carry;
   const treating=age>=t.reach&&age<t.lift;
-  const dropProgress=u(age,t.place,t.stand);
-  const slideProgress=ease(u(dropProgress,.06,.40));
-  const fall=u(dropProgress,.40,.59),lowerProgress=fall*fall;
-  const bounce=u(dropProgress,.59,.69);
-  const bounceHeight=.105*Math.sin(Math.PI*bounce)*(1-bounce*.35);
-  const standProgress=ease(u(dropProgress,.75,1));
-  const liftProgress=u(age,t.lift,t.carry);
-  const pickSettle=ease(u(liftProgress,.65,.89));
+  const slideProgress=ease(u(age,t.place+90,t.place+1180));
+  const fall=u(age,t.place+1180,t.place+1520),lowerProgress=fall*fall;
+  const bounce=u(age,t.place+1520,t.grounded);
+  const bounceHeight=.059*Math.sin(Math.PI*bounce)*(1-bounce*.35);
+  const standProgress=u(age,t.getUp,t.upright);
+  const loading=u(age,t.load,t.settled);
+  const pickSettle=ease(u(loading,.36,.84));
+  const raised=ease(u(age,t.raise,t.carry));
   const pickSide=insideP?tail(plan.inside,insideP.distance):
     returning?tail(plan.pickup,pickupP.distance):ease(u(age,t.reach-1150,t.reach));
   // When parked beside the casualty and when unloading, the deck occupies a
@@ -144,50 +146,64 @@ export function sharedRescueFrame(packet,age){
   const center=shift(base,across.x*bed.sideClear*pickSide+facing.x*along,
     across.z*bed.sideClear*pickSide+facing.z*along);
   const approachHeight=ease(u(age,t.reach-800,t.reach));
-  const raised=ease(u(liftProgress,.48,.77));
   const deck=age<t.reach?bed.carryHeight-(bed.carryHeight-bed.parkedHeight)*approachHeight:
     age<t.lift?bed.parkedHeight:lifting?bed.parkedHeight+(bed.carryHeight-bed.parkedHeight)*raised:bed.carryHeight;
   const stretcher={...center,y:center.y+deck,yaw:heading,visible:age>=t.driveTo+550&&!onRoad&&age<t.crewExit,
     carryWeight:age<t.reach?1-approachHeight:age<t.lift?0:lifting?raised:1,
-    patientWeight:age<t.lift?0:lifting?pickSettle:dropping?1-slideProgress:age<t.place?1:0};
+    patientWeight:age<t.lift?0:lifting?ease(u(age,t.settled-220,t.settled)):dropping?1-slideProgress:age<t.place?1:0};
   const contactYaw=sample(plan.pickup,1).yaw;
   const contact=shift(v,-Math.sin(contactYaw)*.68,-Math.cos(contactYaw)*.68);
   const walking=stretcher.visible&&(age<t.reach||returning||intoMarket||goingBack);
   const medics=[-1,1].map((side,i)=>{
     const end=shift(center,facing.x*side*bed.crewEnd,facing.z*side*bed.crewEnd);
     const care=shift(contact,(facing.x*.36+across.x*.40)*side,(facing.z*.36+across.z*.40)*side);
-    let loc=end,walk=walking;
-    if(treating||lifting){
-      if(treating)loc=care;
-      else{
-        // Back out along the open side, pass the corner at a safe lateral
-        // gap, then step to the handle. Do not interpolate through the deck.
-        const corner=shift(end,-.62*across.x,-.62*across.z);
-        const a=ease(u(liftProgress,0,.14)),b=ease(u(liftProgress,.14,.31));
-        const c=ease(u(liftProgress,.31,.43));
-        const escape=shift(care,-.28*across.x,-.28*across.z);
-        loc=liftProgress<.14?mix(care,escape,a):liftProgress<.31?mix(escape,corner,b):mix(corner,end,c);
-        walk=liftProgress<.43;
+    // Both carriers kneel alongside the casualty, one at shoulders and one
+    // at legs. The deck is parked on the opposite side of the casualty.
+    const patientSide=shift(v,-across.x*.48-facing.x*(i===0?1.25:.32),
+      -across.z*.48-facing.z*(i===0?1.25:.32));
+    const openCorner=shift(end,-.70*across.x,-.70*across.z);
+    let loc=end,walk=walking,transferWeight=0,crouchWeight=0,gripWeight=0;
+    if(treating)loc=care;
+    else if(lifting){
+      if(age<t.load){
+        loc=mix(care,patientSide,ease(u(age,t.lift,t.load-140)));
+        walk=false;
+      }else if(age<t.settled){
+        loc=shift(patientSide,across.x*.38*pickSettle,across.z*.38*pickSettle);
+        walk=loading>.38&&loading<.81;
+      }else{
+        // Release the casualty after mattress contact; clear the corners
+        // on the way to the handles. Nothing raises the deck until both grip.
+        const part=u(age,t.settled,t.handles);
+        const along=i===0?1.19:.46;
+        const last=shift(center,facing.x*(bed.footOffset-along)-.57*across.x,
+          facing.z*(bed.footOffset-along)-.57*across.z);
+        loc=part<.62?mix(last,openCorner,ease(part/.62)):mix(openCorner,end,ease((part-.62)/.38));
+        walk=age<t.handles;
       }
+      transferWeight=ease(u(age,t.lift+130,t.load))*(1-ease(u(age,t.settled,t.settled+135)));
+      const carryGrip=ease(u(age,t.handles,t.raise));
+      gripWeight=carryGrip;
+      crouchWeight=Math.max(transferWeight*(1-.58*ease(loading/.4)+.24*ease(u(loading,.75,1))),
+        carryGrip*(1-raised)*.79);
     }else if(age<t.reach){
       const lead=ease(u(age,t.reach-900,t.reach));
       loc=mix(loc,care,lead);walk=age<t.reach-80;
-    }
+      gripWeight=1-approachHeight;
+    }else if(!treating)gripWeight=1;
     loc=clearCrew(loc,center,heading,-1);
     const target=treating?contact:stretcher;
     const endFacing=heading+(i?Math.PI:0);
-    const facingTarget=Math.atan2(target.x-loc.x,target.z-loc.z);
-    const yaw=treating||lifting&&liftProgress<.43?facingTarget:endFacing;
+    let yaw=treating?Math.atan2(target.x-loc.x,target.z-loc.z):endFacing;
+    if(lifting&&age<t.settled+135)yaw=heading+Math.PI/2;
     return {...loc,yaw,visible:stretcher.visible,walking:walk,pace:walk?(lifting?1.6:reverse?2.45:2.6):0,
-      carrying:!treating&&!lifting&&stretcher.carryWeight>.001,lifting,treating,
-      // Wait until the hands are beyond the edge, then rise with the deck.
-      crouchWeight:lifting?ease(u(liftProgress,.32,.44))*(1-ease(u(liftProgress,.59,.86))):0,
-      gripWeight:lifting?ease(u(liftProgress,.41,.48)):treating?0:age<t.reach?1-approachHeight:1};
+      carrying:!treating&&!lifting&&stretcher.carryWeight>.001,lifting,treating,crouchWeight,gripWeight,transferWeight};
   });
   const destination=plan.inside.at(-1);
   const blend=age<t.first?0:age<t.lift?ease(u(age,t.first,t.first+720)):age<t.place?1:1-standProgress;
   const phase=age<t.first?'stagger':age<t.reach?'wait':treating?'treat':lifting?'lift':returning?'carry':
     onRoad?'ride':intoMarket?'unload':dropping?'recover':'clear';
+  const recoveryYaw=sample(plan.inside,1).yaw;
   const yawGround=contactYaw;
   const yawBed=heading;
   const rotate=(a,b,t)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t;
@@ -196,15 +212,27 @@ export function sharedRescueFrame(packet,age){
   const inBed=shift(center,facing.x*bed.footOffset,facing.z*bed.footOffset,deck+bed.patientRoot);
   let position={...v},yaw=yawGround,transferPhase=null;
   if(lifting){
-    // Raise clear of the near rail first; only then cross to the mattress.
-    const raisedAt=ease(u(liftProgress,.29,.63));
-    const sideways=pickSettle;
-    const hover=Math.max(center.y+deck+.21,inBed.y);
-    position=mix(v,inBed,sideways);
-    position.y=liftProgress<.65?v.y+(hover-v.y)*raisedAt:
-      hover+(inBed.y-hover)*ease(u(liftProgress,.88,1));
-    yaw=rotate(yawGround,yawBed,sideways);
-    transferPhase=liftProgress<.65?'raise':liftProgress<.89?'load-across':'settle';
+    // Transfer the body at parked deck height, keeping hands attached. The
+    // loaded body moves rigidly with the deck only after the settle beat.
+    if(age<t.settled){
+      const up=ease(u(loading,0,.42));
+      const hover=inBed.y+.058;
+      position=mix(v,inBed,pickSettle);
+      position.y=loading<.83?v.y+(hover-v.y)*up:hover+(inBed.y-hover)*ease(u(loading,.83,1));
+      yaw=rotate(yawGround,yawBed,pickSettle);
+    }else {position=inBed;yaw=yawBed;}
+    transferPhase=age<t.load?'grasp':age<t.settled?'load-across':age<t.raise?'settle':'lift-deck';
+    for(const [i,medic] of medics.entries())if(medic.transferWeight>.001){
+      const fx=Math.sin(yaw),fz=Math.cos(yaw),reach=i===0?1.19:.46;
+      medic.transferHands=[.11,-.11].map(along=>shift(position,
+        -fx*(reach+along)-fz*.125,-fz*(reach+along)+fx*.125,.15));
+      const stance=age<=t.settled?ease(u(age,t.lift,t.load-140)):1-ease(u(age,t.settled,t.settled+135));
+      const atSide=shift(position,-fx*reach-fz*.46,-fz*reach+fx*.46);
+      const safe=clearCrew({...mix(medic,atSide,stance),y:medic.y},center,heading,-1);
+      Object.assign(medic,safe,{yaw:rotate(medic.yaw,yaw+Math.PI/2,stance),
+        lowReach:1-ease((position.y-v.y)/.36)});
+
+    }
   }
   if(returning||intoMarket){position=inBed;yaw=yawBed;}
   if(onRoad){position={x:van.x,y:van.y+.86,z:van.z};yaw=van.yaw;}
@@ -217,14 +245,48 @@ export function sharedRescueFrame(packet,age){
     // Recover about the final foot position; a small grounded shift is
     // wholly clear of the deck and keeps the stand-up inside the market.
     if(standProgress>.001){
-      position=mix({...offBed,y:destination.y+bed.patientRoot},destination,standProgress);
+      position=mix({...offBed,y:destination.y+bed.patientRoot},destination,ease(standProgress));
     }
     yaw=yawBed;
-    transferPhase=dropProgress<.40?'slide':dropProgress<.74?'lower':'get-up';
+    transferPhase=age<t.place+1180?'slide':age<t.grounded?'lower':age<t.getUp?'grounded':'get-up';
   }
   if(goingBack)position=destination;
   const doorOpen=age>=t.park&&age<t.crewExit&&
     (flat(center,plan.door)<7||dropping||flat(destination,plan.door)<7&&age<t.stand);
   return {phase,position,yaw,blend,contact,hidden:onRoad,transport:onRoad,stretcher,medics,van,
-    destination,recovering:dropping,standProgress:dropping?standProgress:goingBack?1:0,transferPhase,treated:age>=t.reach,recovery:goingBack,doorOpen,sceneEnd:t.end,remaining:Math.max(0,t.stand-age)};
+    destination,recoveryYaw,recovering:dropping,standProgress:dropping?standProgress:goingBack?1:0,transferPhase,treated:age>=t.reach,recovery:goingBack,doorOpen,sceneEnd:t.end,remaining:Math.max(0,t.stand-age)};
+}
+
+// The interior shot is selected in doorway coordinates, not world north.
+// Never interpolate a camera through the windows between the two shots.
+export function rescueMarketCamera(frame,door,blocked=()=>false){
+  const p=frame?.position,d=frame?.destination;
+  if(!point(p)||!point(d)||!point(door)||!Number.isFinite(door.yaw))return null;
+  let fx=Math.sin(door.yaw),fz=Math.cos(door.yaw);
+  if((d.x-door.x)*fx+(d.z-door.z)*fz<0){fx=-fx;fz=-fz;}
+  const depth=(p.x-door.x)*fx+(p.z-door.z)*fz;
+  const inside=frame.recovering||depth>.82;
+  const upright=frame.transferPhase==='get-up'?ease(frame.standProgress):0;
+  const prone=1-upright;
+  const aim=shift(p,-.64*Math.sin(frame.yaw)*prone,-.64*Math.cos(frame.yaw)*prone,.18+.72*upright);
+  if(frame.recovering&&frame.stretcher?.visible&&frame.transferPhase==='slide'){
+    aim.x=aim.x*.82+frame.stretcher.x*.18;aim.z=aim.z*.82+frame.stretcher.z*.18;
+  }
+  const floor=Math.max(door.y,d.y);
+  // Nominal shot is from deeper into the shop. Keep low shelves, doors and
+  // checkout furniture out of that line by trying a tighter/high angle.
+  const bedSide=frame.stretcher?(frame.stretcher.x-p.x)*fz-(frame.stretcher.z-p.z)*fx:0;
+  const openSide=bedSide>0?-1:1;
+  const views=inside?[[2.0,openSide*1.60,2.13],[2.0,-openSide*1.60,2.13],[1.72,0,2.36],[.98,openSide*.52,2.58],[.55,0,2.65]]:
+    [[-2.6,1.48,2.13],[-2.25,-1.48,2.13],[-1.65,0,2.39]];
+  const baseDepth=(aim.x-door.x)*fx+(aim.z-door.z)*fz;
+  const fromOffset=(a,b,h)=>{
+    const shiftForward=inside?Math.max(a,.54-baseDepth):Math.min(a,-.54-baseDepth);
+    return {x:aim.x+fx*shiftForward+fz*b,y:Math.max(floor+h,p.y+1.04),
+      z:aim.z+fz*shiftForward-fx*b};
+  };
+  const options=views.map(row=>fromOffset(...row));
+  const index=options.findIndex(eye=>!blocked(eye,aim));
+  const selected=index<0?options.length-1:index;
+  return {eye:options[selected],aim,shot:(inside?'interior':'entrance')+'-'+selected};
 }

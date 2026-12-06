@@ -51,7 +51,7 @@ export function createRescueCarrierGrip(THREE){
     for(const [bone,rotation] of carrierBase)bone.quaternion.copy(rotation);
     carrierBase.clear();
   }
-  function poseCarrier(actor,patient,index,weight,stretcher=null){
+  function poseCarrier(actor,patient,index,weight,stretcher=null,patientHands=null){
     if(!patient||weight<=.001)return;
     weight=clamp(weight);
     const v=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
@@ -78,7 +78,7 @@ export function createRescueCarrierGrip(THREE){
       if(!upper||!fore||!hand)continue;
       const start=wp(upper),middle=wp(fore),palm=wp(hand);
       const a=start.distanceTo(middle),b=middle.distanceTo(palm);
-      const contact=stretcher&&rescueStretcherContact(stretcher,index,i);
+      const contact=patientHands?.[i]??(stretcher&&rescueStretcherContact(stretcher,index,i));
       const target=contact?v(contact.x,contact.y,contact.z):footward.clone().addScaledVector(forward,i===0?.2:-.24)
         .addScaledVector(side,index===0?-.16:.16);
       const ray=target.clone().sub(start);
