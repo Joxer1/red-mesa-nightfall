@@ -470,6 +470,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     });
     voices.at(-1).onended=()=>{for(const osc of voices)osc.disconnect();gain.disconnect();};
   }
+  owner.name="Player sedan · intro and parked";
+  owner.visible=false;
   root.add(owner);
   positionOnRoute(owner,drive,1);
   const redPark={x:owner.position.x,z:owner.position.z,yaw:owner.rotation.y};
@@ -558,7 +560,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   };
   function finish() {
     if (intro !== 'driving') return;
-    intro = 'parked'; audio.stop();
+    intro = 'parked'; owner.visible=true; audio.stop();
     owner.remove(headlights,headlights.target);
     positionOnRoute(owner,drive,1);
     if(!collisionBoxes.includes(ownerBlock))collisionBoxes.push(ownerBlock);
@@ -1079,6 +1081,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     begin() {
       if (intro!=='new') return;
       intro='driving';
+      owner.visible=true;
       owner.add(headlights,headlights.target);
       const ownerIndex=collisionBoxes.indexOf(ownerBlock);
       if(ownerIndex>=0)collisionBoxes.splice(ownerIndex,1);

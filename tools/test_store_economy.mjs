@@ -70,3 +70,11 @@ test('v1 save roundtrips cashier status and all premium variants; retains legacy
   world.cashier='working';
   assert.equal(cleanShiftSave(save).world.cashier,'working');
 });
+
+test('supplier requires ownership of a first rack, installed or still in the depot',async()=>{
+  const {supplierMayOrderStock}=await import('../son-cikis/store-economy.mjs');
+  assert.equal(supplierMayOrderStock({installed:[],available:0}),false);
+  assert.equal(supplierMayOrderStock({installed:[],available:1}),true);
+  assert.equal(supplierMayOrderStock({installed:['shelf-0'],available:0}),true);
+  assert.equal(supplierMayOrderStock({installed:null,available:'1'}),false);
+});

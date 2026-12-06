@@ -52,6 +52,10 @@ export const PREMIUM_PRODUCTS=Object.freeze([
 ]);
 export const SUPPLIER_IDS=['bottle','bag','box',...PREMIUM_PRODUCTS.map(p=>p.id)];
 export const MAX_SUPPLY_CARTONS=10;
+export function supplierMayOrderStock(layout){
+  return (Number.isInteger(layout?.available)&&layout.available>0)||
+    (Array.isArray(layout?.installed)&&layout.installed.length>0);
+}
 export function premiumProduct(kind){return PREMIUM_PRODUCTS.find(p=>p.kind===kind);}
 export function baseProductKind(kind){return premiumProduct(kind)?.base||kind;}
 export function isStoreProduct(kind){

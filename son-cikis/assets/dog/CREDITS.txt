@@ -1,6 +1,13 @@
-Dog by Quaternius
-Source: https://poly.pizza/m/2kUk0QqpCg
+"German Shepherd" by vinish.dev
+Source: https://vinish.dev/free-3d-models/dogs
+Original GLB: https://vinish-models.pages.dev/dogs/german-shepherd.glb
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+License text: https://creativecommons.org/licenses/by/4.0/
+Modifications: reduced mesh to 10,920 triangles and compacted textures for the
+web. Rig, material design and all six authored animations are retained; the
+game also layers its own pose and gameplay logic over the asset.
+
+"Dog bark 2" by Sadiquecat
+Source: https://freesound.org/people/Sadiquecat/sounds/850823/
 License: CC0 1.0 Universal (Public Domain Dedication)
 License text: https://creativecommons.org/publicdomain/zero/1.0/
-The original GLB was refiled as guard-dog.glb; animations and texture are
-bundled in the original file. The in-game behavior is original project code.

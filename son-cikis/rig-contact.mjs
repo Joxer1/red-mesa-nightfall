@@ -66,6 +66,7 @@ export function manualDoorRetreat(start,center,normal,side,blocked=()=>false,opt
       [Math.max(.45,retreat),.54],[Math.max(.45,retreat),-.54],[Math.max(.72,retreat),0],
       [retreat,.76],[retreat,-.76],[Math.max(.20,tight),.91],[Math.max(.20,tight),-.91]]
     :[[retreat,0],[tight,0]];
+  let best=null,bestCost=Infinity;
   for(const [distance,slide] of candidates){
     if(Math.hypot(distance,slide)>.98)continue;
     const x=start.x+nx*distance-nz*slide,z=start.z+nz*distance+nx*slide;
@@ -77,9 +78,12 @@ export function manualDoorRetreat(start,center,normal,side,blocked=()=>false,opt
     }
     if(!safe||!escaped||depth+distance<clearDepth)continue;
     const path={x0:start.x,z0:start.z,x1:x,z1:z};
-    if(manualDoorSweepClear(path,options.leafAt,options.radius,options.opening))return path;
+    if(!manualDoorSweepClear(path,options.leafAt,options.radius,options.opening))continue;
+    if(!options.fit)return path;
+    const fit=options.fit(path)+Math.hypot(distance,slide)*.17;
+    if(fit<bestCost){best=path;bestCost=fit;}
   }
-  return null;
+  return best;
 }
 export function manualDoorSweepClear(path,leafAt,radius=.28,opening=false){
   if(!leafAt)return true;
@@ -96,7 +100,7 @@ export function manualDoorSweepClear(path,leafAt,radius=.28,opening=false){
   let escaped=initial>=radius;
   for(let i=1;i<=36;i++){
     const t=i/36;
-    const feet=manualDoorRetreatFrame(path,t);
+    const feet=manualDoorRetreatFrame(path,t,opening);
     const swing=easeContact((t-.22)/.56);
     const separation=clearance(feet,leafAt(opening?swing:1-swing));
     if(separation>=radius)escaped=true;
@@ -104,11 +108,12 @@ export function manualDoorSweepClear(path,leafAt,radius=.28,opening=false){
   }
   return escaped;
 }
-export function manualDoorRetreatFrame(path,t){
+export function manualDoorRetreatFrame(path,t,opening=false){
   if(!path||!Number.isFinite(t))return null;
-  const progress=easeContact((t-.18)/.48);
+  const start=opening?.075:.18, stop=opening?.57:.66;
+  const progress=easeContact((t-start)/(stop-start));
   return {x:path.x0+(path.x1-path.x0)*progress,z:path.z0+(path.z1-path.z0)*progress,
-    moving:t>.18&&t<.66};
+    moving:t>start&&t<stop};
 }
 const wrapDoorYaw=yaw=>Math.atan2(Math.sin(yaw),Math.cos(yaw));
 export function makeManualDoorStance(position,yaw,handle,retreat){
@@ -122,18 +127,22 @@ export function makeManualDoorStance(position,yaw,handle,retreat){
     const aiming=handle?Math.atan2(position.x-handle.x,position.z-handle.z):back;
     facing=wrapDoorYaw(back+clamp(wrapDoorYaw(aiming-back),-.86,.86));
   }
+  else if(handle&&Math.hypot(handle.x-position.x,handle.z-position.z)<1.5){
+    const aiming=Math.atan2(position.x-handle.x,position.z-handle.z);
+    facing=wrapDoorYaw(start+clamp(wrapDoorYaw(aiming-start),-.88,.88));
+  }
   return {x:position.x,z:position.z,yaw:start,facing};
 }
 export function manualDoorStanceFrame(move,t){
   if(!move?.stance||!Number.isFinite(t))return null;
   const stance=move.stance;
-  const feet=manualDoorRetreatFrame(move.retreat,t);
+  const feet=manualDoorRetreatFrame(move.retreat,t,move.open);
   return {x:feet?.x??stance.x,z:feet?.z??stance.z,moving:feet?.moving??false,
     yaw:wrapDoorYaw(stance.yaw+wrapDoorYaw(stance.facing-stance.yaw)*easeContact(t/.19))};
 }
 // One foot stays at a known world-space mark while the other lifts. Longer
 // collision-safe sideways retreats use two shorter turns per foot.
-export function manualDoorFootFrame(path,t,left){
+export function manualDoorFootFrame(path,t,left,opening=false){
   if(!path||!Number.isFinite(t))return {progress:0,lift:0};
   const dx=path.x1-path.x0,dz=path.z1-path.z0,distance=Math.hypot(dx,dz);
   if(distance<.10)return {progress:0,lift:0};
@@ -143,7 +152,8 @@ export function manualDoorFootFrame(path,t,left){
   const intervals=long?(first?[[.15,.33,.5],[.42,.58,1]]:[[.27,.46,.5],[.54,.73,1]]):
     (first?[[.16,.44,1]]:[[.36,.71,1]]);
   let progress=0;
-  for(const [start,end,target] of intervals){
+  for(const [baseStart,baseEnd,target] of intervals){
+    const start=opening?baseStart-.08:baseStart,end=opening?baseEnd-.08:baseEnd;
     if(t<start)return {progress,lift:0};
     if(t<end){
       const stage=clamp((t-start)/(end-start),0,1);
@@ -187,7 +197,7 @@ export function readManualDoorMoves(packet,previous,now){
       continue;
     }
     accepted[kind]={id:row.id,actor:row.actor,open:row.open,side:row.side,at:now-row.elapsed};
-    const retreat=kind==='staff'||kind==='home'&&!row.open?readDoorRetreat(row.retreat):null;
+    const retreat=(kind==='staff'||kind==='home')?readDoorRetreat(row.retreat):null;
     if(retreat)accepted[kind].retreat=retreat;
     const stance=readDoorStance(row.stance);
     if(stance&&(!retreat||Math.hypot(stance.x-retreat.x0,stance.z-retreat.z0)<.02))

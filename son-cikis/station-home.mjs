@@ -1,3 +1,4 @@
+import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin} from './bus-cabin.mjs?v=fleet1';
 import {BUS_SERVICE,BUS_NPCS,busRideSegment,busDoorAmount,busPassengerCue,busNpcCabinFrame,busMarketPassengerCue} from './bus-passengers.mjs?v=fleet1';
@@ -367,7 +368,10 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   const doorPivot=new THREE.Group();doorPivot.name='Hinged village house door';
   doorPivot.position.set(-DOOR_WIDTH/2,0,FRONT_Z+.028);outsideHouse.add(doorPivot);
   doorPivot.visible=false;
-  const doorBlock={x:doorPosition.x,z:doorPosition.z-.01,halfX:DOOR_WIDTH*.5+.045,halfZ:.12};
+  const houseHinge={angle:-Math.PI*.52,span:DOOR_WIDTH-.020,grab:[DOOR_WIDTH-.20,1.02,.079]};
+  const houseLeaf=(side,progress)=>hingedDoorCoordinates(THREE,doorPivot,houseHinge,side,progress);
+  const doorBlocks=Array.from({length:7},()=>({x:doorPosition.x,z:doorPosition.z,halfX:0,halfZ:0}));
+  let houseColliderAt=-1;
   let doorClosed=true,doorAngle=0,externalDoorProgress=null;
   function setHouseDoor(open,progress){
     doorClosed=!open;externalDoorProgress=clamp(progress,0,1);
@@ -379,14 +383,19 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     if(externalDoorProgress!==null)doorAngle=maxAngle*externalDoorProgress;
     else doorAngle+=(target-doorAngle)*(1-Math.exp(-dt*8));
     doorPivot.rotation.y=-doorAngle;
-    const index=collisionBoxes.indexOf(doorBlock);
-    if(doorAngle>.94&&index>=0)collisionBoxes.splice(index,1);
-    else if(doorAngle<=.94&&index<0)collisionBoxes.push(doorBlock);
+    if(houseColliderAt!==doorAngle){
+      houseColliderAt=doorAngle;
+      const {hinge,tip}=houseLeaf(1,doorAngle/maxAngle);
+      const dx=(tip.x-hinge.x)/doorBlocks.length,dz=(tip.z-hinge.z)/doorBlocks.length;
+      doorBlocks.forEach((b,i)=>Object.assign(b,{x:hinge.x+dx*(i+.5),z:hinge.z+dz*(i+.5),
+        halfX:Math.abs(dx)*.5+.043,halfZ:Math.abs(dz)*.5+.043}));
+    }
   }
   function houseDoorControl(){
     if(!houseModel)return null;
     return {position:doorPosition,open:!doorClosed,normal:{x:0,z:1},
-      handle:side=>doorPivot.localToWorld(new THREE.Vector3(DOOR_WIDTH-.20,1.02,.108*side)),
+      leafAt:p=>houseLeaf(1,p),gripAt:houseLeaf,
+      handle:side=>houseLeaf(side,doorAngle/(Math.PI*.52)).center,
       insideAt:position=>position.z<doorPosition.z,
       sideAt:position=>position.z>=doorPosition.z?1:-1,
       blocksClosing:position=>Math.abs(position.x-doorPosition.x)<DOOR_WIDTH*.66&&Math.abs(position.z-doorPosition.z)<.54};
@@ -633,7 +642,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     }
     cutKenneyEntrance(THREE,outsideHouse,gltf.scene);
     houseModel=true;doorPivot.visible=true;
-    collisionBoxes.push(doorBlock);
+    collisionBoxes.push(...doorBlocks);updateHouseDoor(0);
   }
   loader?.load(HOME_ASSETS.house,gltf=>loadHouse(gltf,true),undefined,()=>
     loader?.load(HOME_ASSETS.houseFallback,gltf=>loadHouse(gltf,false),undefined,()=>{}));
