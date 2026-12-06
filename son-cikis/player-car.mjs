@@ -11,6 +11,10 @@ const REFUEL_RATE=9;
 const DISTANCE_FUEL=.011;
 const THROTTLE_FUEL=.045;
 const STOPPED_SPEED=.05;
+const ROLL_SPEED=10.8;
+export function redCarImpactRollover(speed,steer){
+  return Math.abs(speed)>ROLL_SPEED&&Math.abs(steer)>.5?Math.sign(steer)*Math.PI:0;
+}
 const HORN_COOLDOWN=660,HORN_PACKET_WINDOW=550,LAMP_COOLDOWN=145;
 export const RED_CAR_HEADLIGHTS=Object.freeze({OFF:0,LOW:1,HIGH:2});
 export const RED_CAR_BEAM_NAMES=Object.freeze(['FAR KAPALI','KISA FAR','UZUN FAR']);
@@ -164,12 +168,12 @@ export function redCarStationBay(parks,bounds,blocks,ignore,players=[]){
 export function createRedCar(park,otherParks=[]){
   const parks=[park,...otherParks];
   const pose={x:park.x,z:park.z,yaw:park.yaw,speed:0,steering:0,windowsOpen:false,windowSerial:0,
-    gear:'N',shiftSerial:0,shift:null,turnGrip:0,parkSerial:0,headlights:RED_CAR_HEADLIGHTS.OFF};
+    gear:'N',shiftSerial:0,shift:null,turnGrip:0,parkSerial:0,roll:0,lift:0,recoveryBusy:false,recoveryHold:false,tow:null,headlights:RED_CAR_HEADLIGHTS.OFF};
   const shown={...pose},seats=Array(4).fill(null);
   let fuel=RED_CAR_INITIAL_FUEL,fueling=null,horn=null,hornSequence=0,lastHonk=-Infinity,lastLampSwitch=-Infinity,lastWindowSwitch=-Infinity,clock=0;
   let ready=false,control={gas:0,steer:0,brake:false,at:-Infinity},candidate=null,candidateAge=0,shiftWait=0;
   let cornerAge=0,cornerSign=0,cornerCount=0,restActive=false,parkPending=false,parkAge=0,parkCheck=0,seenReady=false,exactPose=false;
-  let renderedSerial=0,renderedAge=0;
+  let renderedSerial=0,renderedAge=0,rollTarget=0;
   const clearControl=()=>{control={gas:0,steer:0,brake:false,at:-Infinity};};
   const resetGear=()=>{
     pose.gear='N';pose.shift=null;pose.turnGrip=0;
@@ -182,10 +186,12 @@ export function createRedCar(park,otherParks=[]){
     Object.assign(pose,{x:target.x,z:target.z,yaw:target.yaw,speed:0,headlights:RED_CAR_HEADLIGHTS.OFF});
     if(moved){pose.parkSerial++;exactPose=true;}
     resetGear();clearControl();parkPending=false;parkAge=0;ready=true;
+    pose.roll=pose.lift=0;rollTarget=0;
+    pose.recoveryBusy=pose.recoveryHold=false;pose.tow=null;
     return true;
   }
   function observeParking(elapsed,bounds,blocks,ignore,players){
-    if(fueling||seats.some(Boolean)||Math.abs(pose.speed)>STOPPED_SPEED){parkAge=0;return false;}
+    if(fueling||seats.some(Boolean)||pose.recoveryBusy||pose.recoveryHold||pose.roll||rollTarget||(fuel<=.00001&&!parkPending)||Math.abs(pose.speed)>STOPPED_SPEED){parkAge=0;return false;}
     const inBay=parks.some(p=>Math.hypot(pose.x-p.x,pose.z-p.z)<1.1);
     parkCheck+=elapsed;
     if(parkCheck>=.4){
@@ -241,7 +247,20 @@ export function createRedCar(park,otherParks=[]){
       return parkAtStation(bounds,blocks,ignore,players);
     },
     near(pos){return ready&&redCarNear(pose,pos);},
-    snapshot(){return {ready,...pose,shift:pose.shift?{...pose.shift}:null,fuel,fueling,seats:[...seats],
+    beginRecovery(){
+      pose.recoveryBusy=true;clearControl();resetGear();
+      pose.speed=0;pose.headlights=0;rollTarget=0;
+    },
+    recoveryPose(where,roll,lift){
+      if(![where?.x,where?.z,where?.yaw,roll,lift].every(Number.isFinite))return;
+      Object.assign(pose,{x:where.x,z:where.z,yaw:where.yaw,roll:clamp(roll,-Math.PI,Math.PI),lift:clamp(lift,0,1),speed:0});
+    },
+    setRecoveryVisual(tow){pose.tow=tow;},
+    finishRecovery(reason){
+      pose.recoveryBusy=false;pose.recoveryHold=reason==='fuel';pose.roll=pose.lift=rollTarget=0;
+      resetGear();clearControl();parkPending=false;parkAge=0;
+    },
+    snapshot(){return {ready,...pose,tow:pose.tow?{...pose.tow}:null,shift:pose.shift?{...pose.shift}:null,fuel,fueling,seats:[...seats],
       horn:horn?{id:horn.id,x:horn.x,z:horn.z}:null};},
     sync(packet){
       if(!packet||![packet.x,packet.z,packet.yaw,packet.speed].every(Number.isFinite)||
@@ -254,6 +273,12 @@ export function createRedCar(park,otherParks=[]){
       if(typeof packet.fuel==='number'&&Number.isFinite(packet.fuel))fuel=clamp(packet.fuel,0,RED_CAR_TANK);
       fueling=typeof packet.fueling==='string'?packet.fueling:null;
       pose.x=packet.x;pose.z=packet.z;pose.yaw=packet.yaw;pose.speed=packet.speed;
+      pose.roll=clamp(number(packet.roll),-Math.PI,Math.PI);pose.lift=clamp(number(packet.lift),0,1);
+      pose.recoveryBusy=packet.recoveryBusy===true;pose.recoveryHold=packet.recoveryHold===true;
+      const tow=packet.tow;
+      pose.tow=tow&&['arrive','hook','carry','release','depart'].includes(tow.stage)&&['fuel','rollover'].includes(tow.reason)&&
+        Number.isSafeInteger(tow.id)&&tow.id>0&&[tow.x,tow.z,tow.yaw,tow.loading].every(Number.isFinite)
+        ?{id:tow.id,reason:tow.reason,stage:tow.stage,x:tow.x,z:tow.z,yaw:tow.yaw,loading:clamp(tow.loading,0,1)}:null;
       pose.headlights=validBeam(packet.headlights);
       pose.steering=clamp(number(packet.steering),-1,1);
       pose.windowsOpen=packet.windowsOpen===true;
@@ -277,6 +302,7 @@ export function createRedCar(park,otherParks=[]){
       if(!ready)return 'not-ready';
       if(fueling&&seats[0]===null)return 'fueling';
       if(seatOf(id)>=0)return 'ok';
+      if(pose.recoveryBusy||pose.roll||rollTarget||fuel<=.00001)return 'tow';
       if(!id||!redCarNear(pose,position))return 'far';
       if(Math.abs(pose.speed)>.75)return 'moving';
       const seat=seats.indexOf(null);
@@ -302,12 +328,14 @@ export function createRedCar(park,otherParks=[]){
     },
     clear(){
       fueling=null;
+      pose.roll=pose.lift=rollTarget=0;pose.recoveryBusy=pose.recoveryHold=false;pose.tow=null;
       seats.fill(null);pose.speed=0;
       if(pose.windowsOpen){pose.windowsOpen=false;pose.windowSerial++;}
       pose.headlights=RED_CAR_HEADLIGHTS.OFF;horn=null;resetGear();clearControl();parkPending=true;parkAge=0;parkCheck=.4;
     },
     startFuel(id,position,pumps){
       if(!ready||seatOf(id)>=0||!id)return 'not-ready';
+      if(pose.recoveryBusy||pose.roll||rollTarget)return 'tow';
       if(fueling)return 'fueling';
       if(Math.abs(pose.speed)>STOPPED_SPEED)return 'moving';
       const pump=redCarFuelPump(pose,position,pumps);
@@ -343,12 +371,18 @@ export function createRedCar(park,otherParks=[]){
     step(dt,now,bounds,blocks=[],ignore,players=[]){
       clock=Math.max(clock,number(now));
       if(horn&&clock-lastHonk>HORN_PACKET_WINDOW)horn=null;
-      if(!ready)return;
+      if(!ready||pose.recoveryBusy)return;
       const elapsed=clamp(number(dt),0,.15);
+      if(rollTarget){
+        pose.roll=approach(pose.roll,rollTarget,elapsed*3.2);
+        pose.lift=.46*Math.sin(Math.abs(pose.roll))+.34*Math.abs(pose.roll)/Math.PI;
+        return;
+      }
       if(observeParking(elapsed,bounds,blocks,ignore,players))return;
       if(fueling){
         resetGear();
         fuel=Math.min(RED_CAR_TANK,fuel+REFUEL_RATE*elapsed);
+        if(fuel>=1)pose.recoveryHold=false;
         if(fuel>=RED_CAR_TANK)fueling=null;
         return;
       }
@@ -375,6 +409,8 @@ export function createRedCar(park,otherParks=[]){
           const straight={x:pose.x+Math.sin(pose.yaw)*speed*h,z:pose.z+Math.cos(pose.yaw)*speed*h};
           if(redCarCollides({...straight,yaw:pose.yaw},bounds,blocks,ignore)){
             if(!brake)fuel=Math.max(0,fuel-Math.abs(gas)*THROTTLE_FUEL*h);
+            rollTarget=seats[0]!==null?redCarImpactRollover(pose.speed,steer):0;
+            if(rollTarget){pose.roll=Math.sign(rollTarget)*.001;pose.speed=0;pose.headlights=0;resetGear();clearControl();}
             pose.speed=0;break;
           }
           Object.assign(pose,straight,{speed});
@@ -390,6 +426,7 @@ export function createRedCar(park,otherParks=[]){
       shown.yaw+=yawDelta(shown.yaw,pose.yaw)*t;shown.speed=pose.speed;shown.headlights=pose.headlights;
       shown.windowsOpen=pose.windowsOpen;shown.windowSerial=pose.windowSerial;
       shown.gear=pose.gear;
+      shown.roll+=(pose.roll-shown.roll)*t;shown.lift+=(pose.lift-shown.lift)*t;
       if(pose.shift){
         if(!guest||renderedSerial!==pose.shiftSerial){renderedSerial=pose.shiftSerial;renderedAge=pose.shift.age;}
         else renderedAge=Math.max(pose.shift.age,renderedAge+elapsed);

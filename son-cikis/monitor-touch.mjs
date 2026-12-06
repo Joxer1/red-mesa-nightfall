@@ -1,7 +1,7 @@
-import {createReadyHand} from './ready-hand-rig.mjs?v=1';
-import {createFirstPersonHand} from './first-person-hand.mjs?v=monitor-touch1';
+import {createReadyHand} from './ready-hand-rig.mjs?v=cartoon2';
+import {createFirstPersonHand} from './first-person-hand.mjs?v=point2';
 
-export const MONITOR_TOUCH=Object.freeze({duration:370,approach:160,release:187,tipOffset:Object.freeze([-.045,-.006,-.171])});
+export const MONITOR_TOUCH=Object.freeze({duration:435,approach:158,release:245,tipOffset:Object.freeze([-.045,-.006,-.171])});
 const validKind=k=>k==='cashier'||k==='depot';
 const unit=n=>Number.isFinite(n)&&n>=0&&n<=1;
 const smooth=t=>Math.max(0,Math.min(1,t))**2*(3-2*Math.max(0,Math.min(1,t)));
@@ -22,36 +22,63 @@ export function monitorTouchPoint(THREE,screen,packet){
   const normal=new THREE.Vector3(0,0,1).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion())).normalize();
   return {point,normal};
 }
+export function checkoutScreenDistance(width,height,aspect,fov){
+  const tan=Math.tan(fov*Math.PI/360);
+  return Math.max(height/(2*tan*.87),width/(2*tan*Math.max(.45,aspect)*.89));
+}
 export function monitorTouchFrame(elapsedMs){
   if(!Number.isFinite(elapsedMs)||elapsedMs<0||elapsedMs>=MONITOR_TOUCH.duration)return null;
   const {duration,approach,release}=MONITOR_TOUCH;
   const amount=elapsedMs<approach?smooth(elapsedMs/approach):elapsedMs<=release?1:smooth((duration-elapsedMs)/(duration-release));
   return {amount,contact:elapsedMs>=approach&&elapsedMs<=release};
 }
-/** Uses existing wrist anchor, sleeve and pointing variant of the existing hand. */
+/** Aim diagonally to expose the whole index in screen space rather than its knuckle end-on. */
+function pointingOrientation(THREE,hand,normal,up,across){
+  const inward=normal.clone().negate().normalize().addScaledVector(up,.68).addScaledVector(across,-.42).normalize();
+  const inverse=hand.userData?.indexAxis??new THREE.Vector3(0,0,-1);
+  const aim=new THREE.Quaternion().setFromUnitVectors(inverse,inward);
+  const palmUp=new THREE.Vector3(0,1,0).applyQuaternion(aim);
+  const flatUp=up.clone().addScaledVector(inward,-up.dot(inward)).normalize();
+  palmUp.addScaledVector(inward,-palmUp.dot(inward)).normalize();
+  // A small roll shows the thumb and the folded fingers on the near edge.
+  const roll=Math.atan2(inward.dot(palmUp.clone().cross(flatUp)),palmUp.dot(flatUp))+.15;
+  return aim.premultiply(new THREE.Quaternion().setFromAxisAngle(inward,roll));
+}
+function presentedFingerPad(THREE,hand,normal,pointing,scale){
+  const tip=hand.userData?.contactTip?.clone()??new THREE.Vector3(...MONITOR_TOUCH.tipOffset);
+  const test=tip.clone();
+  let closest=test.multiply(scale).applyQuaternion(pointing).dot(normal);
+  for(const local of hand.userData?.padSurface??[]){
+    const depth=test.copy(local).multiply(scale).applyQuaternion(pointing).dot(normal);
+    if(depth<closest){tip.copy(local);closest=depth;}
+  }
+  return tip.multiply(scale).applyQuaternion(pointing);
+}
 export function poseFirstPersonMonitorTouch(THREE,{hands,camera,point,normal,frame}){
   if(!hands?.rightTapHand||!camera||!point||!normal||!frame?.amount)return false;
-  const anchor=hands.rightAnchor;
-  const inward=normal.clone().negate().applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()).invert());
-  if(inward.lengthSq()<.5)return false;
-  const direction=inward.normalize(),actualPoint=point.clone().addScaledVector(normal,.003);
-  const aim=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,-1),direction);
-  // The displayed fingertip, not the wrist, is the point of contact.
-  const fingertip=hands.rightTapHand.userData?.contactTip?.clone()??new THREE.Vector3(...MONITOR_TOUCH.tipOffset);
-  const wrist=camera.worldToLocal(actualPoint).sub(fingertip.applyQuaternion(aim));
-  if(wrist.z>-.15||wrist.z<-2.1||Math.abs(wrist.x)>1.4)return false;
+  const anchor=hands.rightAnchor,hand=hands.rightTapHand;
+  camera.updateWorldMatrix(true,false);
+  const cameraInverse=camera.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const screenNormal=normal.clone().applyQuaternion(cameraInverse).normalize();
+  const actualPoint=camera.worldToLocal(point.clone().addScaledVector(normal,.004));
+  if(actualPoint.z>=-camera.near||actualPoint.lengthSq()>9)return false;
+  const aim=pointingOrientation(THREE,hand,screenNormal,new THREE.Vector3(0,1,0),new THREE.Vector3(1,0,0));
+  const wrist=actualPoint.sub(presentedFingerPad(THREE,hand,screenNormal,aim,hand.scale));
+  const rest=anchor.position.clone();
   anchor.position.lerp(wrist,frame.amount);
-  anchor.quaternion.slerp(aim,frame.amount);
-  hands.rightTapHand.visible=true;
+  const tuck=Math.sin(frame.amount*Math.PI);
+  anchor.position.y-=.040*tuck;
+  anchor.position.z+=.046*tuck;
+  anchor.quaternion.slerp(aim,Math.min(1,frame.amount*2.4));
+  hand.visible=true;
   for(const key of ['rightOpenHand','rightGripHand','rightFist'])if(hands[key])hands[key].visible=false;
-  // Keep the held scanner from occluding the fingertip during the short tap.
   if(hands.scannerRoot)hands.scannerRoot.visible=false;
   if(hands.scannerRig?.userData.scannerHand)hands.scannerRig.userData.scannerHand.visible=false;
   const sleeve=hands.rightArm;
   if(sleeve?.geometry?.parameters?.height){
-    const shoulder=new THREE.Vector3(.48,-.63,-.66);
-    const segment=anchor.position.clone().sub(shoulder);
-    sleeve.position.lerpVectors(shoulder,anchor.position,.5);
+    const elbow=rest.add(new THREE.Vector3(.14,-.26,.20));
+    const segment=anchor.position.clone().sub(elbow);
+    sleeve.position.lerpVectors(elbow,anchor.position,.5);
     sleeve.scale.y=segment.length()/sleeve.geometry.parameters.height;
     if(segment.lengthSq()>1e-8)sleeve.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),segment.normalize());
   }
@@ -99,9 +126,8 @@ export function poseRemoteMonitorTouch(THREE,{avatar,bones,point,normal,frame,so
   }
   length=Math.min(.24,Math.max(.06,length+(chain[3]?0:.012)));
   const displayScale=.74;
-  const pointing=hasFingers?null:
-    new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,-1),direction);
-  const wrist=point.clone().addScaledVector(normal,.003);
+  const wrist=point.clone().addScaledVector(normal,.004);
+  let pointing=null;
   let shown=remotePresentingHand.get(avatar);
   if(!hasFingers&&!shown){
     shown=createReadyHand(THREE,'right','tap')??createFirstPersonHand(THREE,skinMaterial,'right','tap');
@@ -110,8 +136,9 @@ export function poseRemoteMonitorTouch(THREE,{avatar,bones,point,normal,frame,so
   }
   if(hasFingers)wrist.addScaledVector(normal,length);
   else{
-    const fingertip=shown.userData?.contactTip?.clone()??new THREE.Vector3(...MONITOR_TOUCH.tipOffset);
-    wrist.sub(fingertip.multiplyScalar(displayScale).applyQuaternion(pointing));
+    pointing=pointingOrientation(THREE,shown,normal,new THREE.Vector3(0,1,0),
+      new THREE.Vector3(0,1,0).cross(normal).normalize());
+    wrist.sub(presentedFingerPad(THREE,shown,normal,pointing,new THREE.Vector3().setScalar(displayScale)));
   }
   // The seated torso follows the arm a little when the selected pixel is
   // beyond normal wrist reach. Correct in parent coordinates without

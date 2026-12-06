@@ -1,3 +1,4 @@
+import {campDouseFrame} from './camp-douse.mjs?v=1';
 import {campDialogueLines} from './camp-dialogue.mjs?v=2';
 import {campRabbitPoints, rabbitMotion, tripMotion, groundTrack, easeTravel, ease} from './camp-motion.mjs?v=1';
 
@@ -168,6 +169,7 @@ export function campFrame(map,phase,t,{dark=false}={}){
   const trip=action==='trip'?tripMotion(t,phase.duration):null;
   const d=trip?trip.curve:easeTravel(u),a=gait?mix(phase.from,p,d):p;
   const moving=gait&&u<1;
+  const douse=action==='bank-fire'?campDouseFrame(t):null;
   const camp=['rest','stargaze','bank-fire','light'].includes(action), searching=action==='search'||action==='gather';
   let rabbit=rabbitMotion(map,action,t,phase.duration,phase.caught);
   if(!rabbit&&phase.backgroundHare)rabbit=rabbitMotion(map,'tracks',0,3,false);
@@ -194,7 +196,8 @@ export function campFrame(map,phase,t,{dark=false}={}){
     const armReach=i===0&&searching&&phase.found?ease((t-.35)/.75)*ease((3.02-t)/1.21):
       i===0&&action==='light'?ease((t-.46)/.66)*ease((4.2-t)/.94):
       i===0&&hunt?catchIn:0;
-    const stance=action==='light'?ease((t-.49)/.69)*ease((4.2-t)/.85):0;
+    const stance=action==='light'?ease((t-.49)/.69)*ease((4.2-t)/.85):
+      i===0&&douse?douse.grab*(1-douse.lift)*.60:0;
     const lit=dark&&phase.torch&&!camp&&!['pack','tracks','sneak','chase','hunt-end','trip'].includes(action)&&i===0;
     const darkSearch=dark&&!phase.torch&&['notice','survey','search','gather','night-listen','recover'].includes(action);
     let look=gait?at(pos,Math.sin(heading)*2.3,Math.cos(heading)*2.3):other, lookHeight=1.43;
@@ -223,8 +226,8 @@ export function campFrame(map,phase,t,{dark=false}={}){
       gameBag:i===0&&phase.caught&&action!=='chase'&&(hunt?t>=1.02:!camp||action==='light'&&t<3.55),
       gameCarry:action==='light'?1-ease((t-2.35)/1.2):catchLift};
   });
-  const fire=action==='light'?ease((t-2.86)/.94):(action==='rest'||action==='stargaze')?1:action==='bank-fire'?ease((phase.duration-t-.65)/2.3):0;
-  return {actors,fire,rabbit,deposit:camp&&phase.found&&deposit>=1?phase.wood?'wood':phase.branch:null,line,activity:action,
+  const fire=action==='light'?ease((t-2.86)/.94):(action==='rest'||action==='stargaze')?1:douse?.fire||0;
+  return {actors,fire,douse,rabbit,deposit:camp&&phase.found&&deposit>=1?phase.wood?'wood':phase.branch:null,line,activity:action,
     gameAtCamp:camp&&phase.caught&&action!=='bank-fire'&&(action!=='light'||t>=3.55),
     discovery:searching&&phase.found&&grab<1?{branch:phase.branch,wood:phase.wood,point:p,mix:grab}:null};
 }

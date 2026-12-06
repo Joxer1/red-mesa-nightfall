@@ -74,17 +74,21 @@ export function createCartoonInk(THREE,{mobile=false}={}){
     });
   }
 
-  const shell=[],fixtures=[],point=new THREE.Vector3(),relative=new THREE.Matrix4(),
+  const sources=[],shell=[],fixtures=[],point=new THREE.Vector3(),relative=new THREE.Matrix4(),
     inverse=new THREE.Matrix4();
   const edgeCache=new WeakMap();
-  function markPart(root,part,parent){
+  function markPart(root,part){
     if(!ARCHITECTURE[part]||(mobile&&!['convenience-store','fuel-canopy'].includes(part)))return;
+    // The staff room replaces the original store rear wall after model placement.
+    // Remember the source, not its edges, until those replacements are complete.
+    sources.push({root,part});
+  }
+  function appendVisibleEdges(root,part){
+    for(let node=root;node;node=node.parent)if(!node.visible)return;
     root.updateWorldMatrix(true,true);
-    parent.updateWorldMatrix(true,false);
-    inverse.copy(parent.matrixWorld).invert();
     const output=part==='checkout-counter'?fixtures:shell;
-    root.traverse(node=>{
-      if(!node.visible||!node.isMesh||!node.geometry||!ARCHITECTURE[part].test(node.name))return;
+    root.traverseVisible(node=>{
+      if(!node.isMesh||!node.geometry||!ARCHITECTURE[part].test(node.name))return;
       let edges=edgeCache.get(node.geometry);
       if(!edges){
         const edgeGeometry=new THREE.EdgesGeometry(node.geometry,58);
@@ -102,6 +106,11 @@ export function createCartoonInk(THREE,{mobile=false}={}){
     });
   }
   function finish(parent){
+    parent.updateWorldMatrix(true,false);
+    inverse.copy(parent.matrixWorld).invert();
+    for(const {root,part} of sources)appendVisibleEdges(root,part);
+    sources.length=0;
+    if(!shell.length&&!fixtures.length)return;
     const physicalSize=new THREE.Vector2(1,1);
     const ink=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
       uniforms:{size:{value:physicalSize},inkColor:{value:new THREE.Color(0x21142b)},

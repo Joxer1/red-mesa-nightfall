@@ -37,7 +37,9 @@ export function checkoutConversationForTopic(topic,shopperVoice='m',cashierVoice
   const shopper=part=>({key:'checkout_scene_'+topic+'_'+part,voice:speaker(shopperVoice),name:'Müşteri'});
   const cashier=part=>({key:'checkout_scene_'+part,voice:speaker(cashierVoice),name:'Kasiyer'});
   // A player working the register isn't voiced by the game.
-  if(cashierVoice===null)return [shopper('open'),shopper('follow'),shopper('bye')];
+  // Farewell is a separate host-authorized cue after the transaction, not
+  // a line on a timer that can play before any money has changed hands.
+  if(cashierVoice===null)return [shopper('open'),shopper('follow')];
   return [shopper('open'),cashier(topic+'_cashier'),shopper('follow'),cashier('closing')];
 }
 export {CHECKOUT_SCRIPTED_CLIPS};

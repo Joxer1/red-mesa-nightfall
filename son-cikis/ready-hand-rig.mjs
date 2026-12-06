@@ -1,8 +1,52 @@
-import {firstPersonHandData} from './first-person-hand.mjs?v=checkout-grip2';
+import {firstPersonHandData} from './first-person-hand.mjs?v=point2';
 export const READY_HANDS_URL=new URL('./assets/station-scenery/player-hands/wrad-arms.glb?v=1',import.meta.url).href;
 const DIGITS=['index','middle','ring','pinky','thumb'];
 const HEIGHT=.62,TEST_Y=-.27;
 let kit=null;
+const palettes=new WeakMap();
+export function createCartoonLimbMaterial(THREE,color,{sleeve=false,fallback=false}={}){
+  let gradientMap=palettes.get(THREE);
+  if(!gradientMap){
+    gradientMap=new THREE.DataTexture(new Uint8Array([93,178,255]),3,1,THREE.RedFormat);
+    gradientMap.minFilter=gradientMap.magFilter=THREE.NearestFilter;
+    gradientMap.generateMipmaps=false;gradientMap.needsUpdate=true;
+    palettes.set(THREE,gradientMap);
+  }
+  const material=new THREE.MeshToonMaterial({color,gradientMap,vertexColors:sleeve||fallback,
+    emissive:new THREE.Color(color),emissiveIntensity:sleeve?.23:.31});
+  material.customProgramCacheKey=()=>sleeve?'cartoon-cuff-v2':fallback?'cartoon-fallback-v2':'cartoon-skin-v2';
+  material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      float ink = (1.0-smoothstep(.12,.30,abs(dot(normal,normalize(vViewPosition)))))*.82;
+      vec3 pigment=clamp(outgoingLight,0.0,1.0);
+      outgoingLight=mix(pigment,vec3(.023,.012,.027),ink);
+      #include <opaque_fragment>
+    `);
+  };
+  return material;
+}
+
+export function createCartoonSleeveGeometry(THREE){
+  // Keep this fit in wrist space: the final band ends inside the palm.
+  // A narrow cuff is intentional, especially when the hand is edge-on.
+  const geometry=new THREE.LatheGeometry([
+    new THREE.Vector2(0,-.31),new THREE.Vector2(.071,-.31),
+    new THREE.Vector2(.070,-.285),new THREE.Vector2(.060,.08),
+    new THREE.Vector2(.047,.224),new THREE.Vector2(.046,.243),
+    new THREE.Vector2(.049,.248),new THREE.Vector2(.047,.29),
+    new THREE.Vector2(.041,.305),new THREE.Vector2(0,.31),
+  ],12);
+  geometry.parameters.height=HEIGHT;
+  const colors=[];
+  const pos=geometry.attributes.position;
+  for(let i=0;i<pos.count;i++){
+    const y=pos.getY(i),shade=y>=.29?.41:y>=.243?.61:y>=.224?.86:1;
+    colors.push(shade,shade,shade);
+  }
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  return geometry;
+}
+
 const safeScale=(a,b)=>Math.max(.68,Math.min(1.45,a/Math.max(.001,b)));
 
 function sideTemplate(THREE,mesh,side){
@@ -33,56 +77,39 @@ function sideTemplate(THREE,mesh,side){
     const p=probe.reduce((sum,row)=>sum.add(row[1]),new THREE.Vector3());
     tips.push(probe.length?p.multiplyScalar(1/probe.length):target.clone().addScaledVector(ray,.019));
   }
-  const hand={p:[],n:[],uv:[],j:[],w:[],i:[]}, arm={p:[],uv:[],i:[]};
-  const seenHand=new Map(),seenArm=new Map(),normal=new THREE.Vector3();
+  const hand={p:[],n:[],uv:[],j:[],w:[],i:[]};
+  const seen=new Map(),normal=new THREE.Vector3();
   const points=Array.from({length:attr.position.count},(_,i)=>new THREE.Vector3().fromBufferAttribute(attr.position,i).applyMatrix4(toWrist));
   const sideScore=i=>{
     const b=mesh.skeleton.bones[attr.skinIndex.getX(i)]?.name||'';
     return b.endsWith('.'+suffix)||b.endsWith(suffix)?1:0;
   };
-  const output=(section,map,i,handMesh)=>{
-    if(map.has(i))return map.get(i);
-    const next=map.size;map.set(i,next);
-    const v=points[i];
-    if(handMesh){
-      const p=v.clone();p.y=Math.max(TEST_Y,p.y);
-      section.p.push(...p.applyMatrix4(toMetres).toArray());
-      section.n.push(...normal.fromBufferAttribute(attr.normal,i).applyNormalMatrix(nm).toArray());
-      const sourceIdx=attr.skinIndex,weights=attr.skinWeight;
-      for(let j=0;j<4;j++){
-        section.j.push(ids.get(sourceIdx.getComponent(i,j))??0);
-        section.w.push(weights.getComponent(i,j));
-      }
-    }else{
-      section.p.push(-.175*sign*v.z,.31+Math.max(-2.46,Math.min(0,v.y))*HEIGHT/2.46,.135*sign*v.x);
+  function output(i){
+    if(seen.has(i))return seen.get(i);
+    const next=seen.size;seen.set(i,next);
+    const p=points[i].clone();p.y=Math.max(TEST_Y,p.y);
+    hand.p.push(...p.applyMatrix4(toMetres).toArray());
+    hand.n.push(...normal.fromBufferAttribute(attr.normal,i).applyNormalMatrix(nm).toArray());
+    for(let j=0;j<4;j++){
+      hand.j.push(ids.get(attr.skinIndex.getComponent(i,j))??0);
+      hand.w.push(attr.skinWeight.getComponent(i,j));
     }
-    section.uv.push(attr.uv.getX(i),attr.uv.getY(i));return next;
-  };
+    hand.uv.push(attr.uv.getX(i),attr.uv.getY(i));
+    return next;
+  }
   for(let i=0;i<g.index.count;i+=3){
     const a=[g.index.getX(i),g.index.getX(i+1),g.index.getX(i+2)];
-    if(a.reduce((total,id)=>total+sideScore(id),0)<2)continue;
-    const ys=a.map(id=>points[id].y);
-    if(Math.max(...ys)>TEST_Y)a.forEach(j=>hand.i.push(output(hand,seenHand,j,true)));
-    if(Math.min(...ys)<0&&Math.max(...ys)>-2.46)a.forEach(j=>arm.i.push(output(arm,seenArm,j,false)));
+    if(a.reduce((total,id)=>total+sideScore(id),0)<2||!a.some(j=>points[j].y>TEST_Y))continue;
+    a.forEach(j=>hand.i.push(output(j)));
   }
-  function make(data,skinned){
-    const geo=new THREE.BufferGeometry();
-    geo.setAttribute('position',new THREE.Float32BufferAttribute(data.p,3));
-    geo.setAttribute('uv',new THREE.Float32BufferAttribute(data.uv,2));
-    geo.setIndex(data.i);
-    if(skinned){
-      geo.setAttribute('normal',new THREE.Float32BufferAttribute(data.n,3));
-      geo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(data.j,4));
-      geo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(data.w,4));
-      geo.userData.wradSharedGeometry=true;
-    }else{
-      geo.computeVertexNormals();
-      geo.parameters={height:HEIGHT}; // legacy contact solver expresses its sleeve reach by physical length
-    }
-    geo.computeBoundingSphere();
-    return geo;
-  }
-  return {rest,tips,hand:make(hand,true),arm:make(arm,false)};
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(hand.p,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(hand.uv,2));
+  geo.setAttribute('normal',new THREE.Float32BufferAttribute(hand.n,3));
+  geo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(hand.j,4));
+  geo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(hand.w,4));
+  geo.setIndex(hand.i);geo.userData.wradSharedGeometry=true;geo.computeBoundingSphere();
+  return {rest,tips,hand:geo};
 }
 
 export function installReadyHandRig(THREE,gltf){
@@ -90,9 +117,7 @@ export function installReadyHandRig(THREE,gltf){
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse(node=>{if(node.isSkinnedMesh)mesh=node;});
   if(!mesh?.material?.map||!mesh.geometry.index)throw new Error('Invalid skinned WRAD asset');
-  const material=mesh.material;
-  material.roughness=.88;material.metalness=0;
-  if(material.map){material.map.magFilter=THREE.LinearFilter;material.map.anisotropy=2;}
+  const material=createCartoonLimbMaterial(THREE,0xe6ad85);
   material.userData.wradSharedMaterial=true;
   kit={left:sideTemplate(THREE,mesh,'left'),right:sideTemplate(THREE,mesh,'right'),material};
   return Boolean(kit.left.hand.index.count&&kit.right.hand.index.count);
@@ -109,8 +134,7 @@ function buildPose(THREE,template,paths){
     for(let j=0;j<3;j++){
       const from=next[j+1].clone().sub(next[j]),to=guides[j+1].clone().sub(guides[j]);
       const q=new THREE.Quaternion().setFromUnitVectors(from.clone().normalize(),to.clone().normalize());
-      // Stretch only on each bone's own longitudinal axis. Lateral width and
-      // nail shape retain the author's original UV-painted mesh.
+      // Scale along the joint only; keep the source silhouette across each digit.
       const f=from.clone().normalize(),a=safeScale(to.length(),from.length())-1;
       const elongate=new THREE.Matrix4().set(
         1+a*f.x*f.x,a*f.x*f.y,a*f.x*f.z,0,
@@ -130,9 +154,7 @@ export function createReadyHand(THREE,side,mode,skin=null){
   });
   let material=kit.material;
   if(skin){
-    material=material.clone();material.userData.wradSharedMaterial=false;
-    const ref=new THREE.Color(0xbf896e);
-    material.color.setRGB(...[skin.r/ref.r,skin.g/ref.g,skin.b/ref.b].map(v=>Math.max(.26,Math.min(1.15,v))));
+    material=createCartoonLimbMaterial(THREE,skin);material.userData.wradSharedMaterial=false;
   }
   const hand=new THREE.SkinnedMesh(t.hand,material);
   hand.name='WRAD · rigged '+side+' '+mode;
@@ -162,11 +184,27 @@ export function createReadyHand(THREE,side,mode,skin=null){
   hand.userData.fingerTips=t.tips;
   hand.userData.bindFingerRoots=t.rest;
   hand.userData.readyHandPose(0);
+  if(mode==='tap'){
+    // Contact must use a posed, weighted vertex. The old nominal bone tip
+    // could match the screen while a curled knuckle hid it from the camera.
+    hand.updateMatrixWorld(true);
+    const {position,skinIndex,skinWeight}=t.hand.attributes;
+    const forward=new THREE.Vector3(...firstPersonHandData(side,'tap').paths[1].at(-1).slice(0,3))
+      .sub(a[1].anchor).normalize();
+    const vertex=new THREE.Vector3(),tips=[];
+    for(let i=0;i<position.count;i++){
+      if(skinIndex.getX(i)<2||skinIndex.getX(i)>3||skinWeight.getX(i)<.55)continue;
+      hand.applyBoneTransform(i,vertex.fromBufferAttribute(position,i));
+      tips.push([vertex.dot(forward),vertex.clone()]);
+    }
+    tips.sort((x,y)=>y[0]-x[0]);
+    if(tips.length){
+      hand.userData.contactTip.copy(tips[0][1]);
+      hand.userData.padSurface=tips.filter(t=>t[0]>=tips[0][0]-.042).map(t=>t[1]);
+    }
+    hand.userData.indexAxis=forward;
+  }
   return hand;
-}
-export function createReadyForearm(side){
-  const src=kit?.[side]?.arm;if(!src)return null;
-  const g=src.clone();g.parameters={height:HEIGHT};return g;
 }
 export function setReadyHandPressure(hand,pressure){
   if(hand?.userData.readyHandPose)hand.userData.readyHandPose(pressure);

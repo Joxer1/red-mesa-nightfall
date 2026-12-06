@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {MONITOR_TOUCH,makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame} from '../son-cikis/monitor-touch.mjs';
+import {MONITOR_TOUCH,makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,checkoutScreenDistance} from '../son-cikis/monitor-touch.mjs';
 import {firstPersonHandData} from '../son-cikis/first-person-hand.mjs';
 
 test('world contact derives just from bounded cashier/depot UV',()=>{
@@ -22,20 +22,31 @@ test('world contact derives just from bounded cashier/depot UV',()=>{
 test('tap arrives, makes brief contact and retracts',()=>{
   assert.equal(monitorTouchFrame(-1),null);
   assert.deepEqual(monitorTouchFrame(0),{amount:0,contact:false});
-  assert.equal(monitorTouchFrame(80).amount,.5);
+  assert.equal(monitorTouchFrame(MONITOR_TOUCH.approach/2).amount,.5);
   assert.deepEqual(monitorTouchFrame(MONITOR_TOUCH.approach),{amount:1,contact:true});
   assert.deepEqual(monitorTouchFrame(MONITOR_TOUCH.release),{amount:1,contact:true});
-  assert.ok(monitorTouchFrame(300).amount<.7);
+  assert.ok(monitorTouchFrame(360).amount<.7);
+  assert.ok(MONITOR_TOUCH.release-MONITOR_TOUCH.approach>=80);
   assert.equal(monitorTouchFrame(MONITOR_TOUCH.duration),null);
 });
 test('pointing uses existing grip topology with only the index extended',()=>{
   const point=firstPersonHandData('right','tap'),grip=firstPersonHandData('right','grip');
   assert.deepEqual(point.index,grip.index);
   const changed=point.position.map((v,i)=>Math.abs(v-grip.position[i])>1e-8?i:null).filter(v=>v!==null);
-  // One index shell of six rings plus two end caps; all other digits unchanged.
   assert.ok(changed.length>15);
-  assert.ok(changed.at(-1)<(62+44)*3);
+  const tipOf=path=>path.at(-1)[2];
+  for(const finger of point.paths.slice(2))assert.ok(tipOf(finger)-tipOf(point.paths[1])>.05);
   const [x,y,z]=MONITOR_TOUCH.tipOffset;
   const vertices=point.position;
   assert.ok(vertices.some((v,i)=>i%3===0&&Math.abs(v-x)<1e-7&&Math.abs(vertices[i+1]-y)<1e-7&&Math.abs(vertices[i+2]-z)<1e-7));
+});
+
+test('larger checkout screen fits the monitor camera on phone and desktop',()=>{
+  for(const aspect of [.75,1.33,1.78,2.32]){
+    const w=.988,h=.721,fov=49;
+    const d=checkoutScreenDistance(w,h,aspect,fov),span=2*d*Math.tan(fov*Math.PI/360);
+    assert.ok(h/span<=.87+1e-8);
+    assert.ok(w/(span*aspect)<=.89+1e-8);
+    assert.ok(h/span>.47);
+  }
 });

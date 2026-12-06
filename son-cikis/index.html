@@ -621,17 +621,17 @@ import * as THREE from 'three';
 import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware,makeBusinessEgress,
   holdBusinessEgress,marketDoorManualAllowed,placardAim,stepBusinessEgress} from './business-entrance.mjs?v=1';
 
-import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing} from './player-gait.mjs?v=1';
+import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing} from './player-gait.mjs?v=2';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import {fuelDriverRoster} from './fuel-customer-car.mjs?v=traffic-week1';
+import {fuelDriverRoster} from './fuel-customer-car.mjs?v=station-face1';
 import {applyProductPackaging,productPackaging} from './product-packaging.mjs?v=1';
 import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MOUNT,sampleCheckoutScan,updateBarcodeScanner,disposeBarcodeRig} from './checkout-scanner.js?v=grip2-pack1';
-import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,PREMIUM_PRODUCTS,SUPPLIER_IDS,
-  MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=cashier-voice1';
+import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
+  MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=sale-farewell1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=courier1';
+import {createForecourt} from './forecourt.js?v=station-face-tow1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=1';
-import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=grip1';
+import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=recovery1';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
 import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,courierGaitScale,
   startCourierRest,tickCourierPerformance,requestCourierHurry,courierPerformancePacket,mirrorCourierPerformance,
@@ -647,9 +647,9 @@ import {createThiefFloorContact} from './thief-floor-contact.mjs?v=1';
 import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=staged2';
 import {ARREST_BONES,ARREST_MOTIONS} from './assets/police-open/staged-arrest-data.mjs';
-import {createFirstPersonHand,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashlight,advanceFlashlight} from './first-person-hand.mjs?v=checkout-grip2';
-import {READY_HANDS_URL,installReadyHandRig,createReadyHand,createReadyForearm,setReadyHandPressure} from './ready-hand-rig.mjs?v=1';
-import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=wrad1-1';
+import {createFirstPersonHand,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashlight,advanceFlashlight} from './first-person-hand.mjs?v=point2';
+import {READY_HANDS_URL,installReadyHandRig,createReadyHand,createCartoonLimbMaterial,createCartoonSleeveGeometry,setReadyHandPressure} from './ready-hand-rig.mjs?v=cartoon2';
+import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,checkoutScreenDistance,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=point2';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH,normalizeShelfLayout,shelfLayoutAction} from './shop-shelves.mjs?v=1';
 import {GUARD_DOG_COST,GUARD_DOG_REACH,createGuardDogState,buyGuardDog,commandGuardDog,releaseGuardDogFollower,stepGuardDog,snapshotGuardDog,createGuardDogVisual} from './guard-dog.mjs?v=1';
@@ -658,10 +658,10 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=paint1';
-import {stationRoadPlan} from './station-traffic.mjs?v=courier1';
-import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=1';
-import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=film1';
-import {createDesertRoutineView} from './desert-routines-view.mjs?v=film1';
+import {stationRoadPlan} from './station-traffic.mjs?v=station-face1';
+import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
+import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=fire-water2';
+import {createDesertRoutineView} from './desert-routines-view.mjs?v=fire-water2';
 import {createStoryRigPerformance} from './living-story-view.mjs?v=1';
 import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING} from './flashlight-emergency.mjs?v=rescue2';
 import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v=1';
@@ -671,7 +671,7 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
 import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose} from './station-home.mjs?v=ranch1-service1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=1';
 import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=courier1';
-import {playNpcDialogue,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=courier1';
+import {playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=sale-farewell1';
 import {newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,MARKET_QUEUE_CAST,marketQueueVoice} from './market-queue.mjs?v=1';
 import {createGameMusic} from './cozy-music.mjs?v=1';
 const gameMusic=createGameMusic({getAudio:()=>punchAudioContext,
@@ -704,7 +704,7 @@ npcVoiceSetting.addEventListener('change',()=>setNpcVoiceEnabled(npcVoiceSetting
 import {createBusHeadLook,stationViewMode,relocateLegacyHomeSave} from './home-camera.mjs';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import {createCartoonArt,CARTOON_MESAS} from './cartoon-art.mjs?v=ink2';
-import {createCartoonInk} from './cartoon-ink.mjs?v=ink3';
+import {createCartoonInk} from './cartoon-ink.mjs?v=ink4';
 
 
 const MOBILE_GPU_MODE=document.documentElement.classList.contains('mobile-game');
@@ -899,7 +899,7 @@ renderer.domElement.addEventListener('pointerdown',handleCheckoutWorldPointerDow
 renderer.domElement.addEventListener('pointermove',handleStaffStockPointerMove,{passive:true});
 renderer.domElement.addEventListener('click',()=>{
   if(checkoutPointerHandled){checkoutPointerHandled=false;return;}
-  if(gameActive && !npcTalkPanel.isOpen() && !roomChat.isOpen() && !posZoomActive && !shiftState.panelMode && !isTouchDevice() && !controls.isLocked)controls.lock();
+  if(gameActive && !npcTalkPanel.isOpen() && !roomChat.isOpen() && !posZoomActive && !staffMonitorZoomActive && !shiftState.panelMode && !isTouchDevice() && !controls.isLocked)controls.lock();
 });
 
 function movePlayer(strafe, forward, distance) {
@@ -1368,13 +1368,13 @@ function initializeFirstPersonHands(){
   disposeBarcodeRig(firstPersonHands.scannerRig);
   firstPersonHands.root.clear();
   firstPersonHands.leftAnchor.clear();firstPersonHands.rightAnchor.clear();
-  firstPersonHands.sleeveMaterial=new THREE.MeshStandardMaterial({color:selectedOutfitColor,roughness:1,flatShading:true});
-  firstPersonHands.skinMaterial=new THREE.MeshStandardMaterial({color:0xbf896e,roughness:.86,flatShading:true,vertexColors:true});
+  firstPersonHands.sleeveMaterial=createCartoonLimbMaterial(THREE,selectedOutfitColor,{sleeve:true});
+  firstPersonHands.skinMaterial=createCartoonLimbMaterial(THREE,0xe6ad85,{fallback:true});
   const addArm=(x,angle)=>{
-    const arm=new THREE.Mesh(createReadyForearm(x>0?'right':'left')??new THREE.CylinderGeometry(0.085,0.12,0.62,7),firstPersonHands.sleeveMaterial);
+    const arm=new THREE.Mesh(createCartoonSleeveGeometry(THREE),firstPersonHands.sleeveMaterial);
     arm.position.set(x,-0.63,-0.66);
     arm.rotation.z=angle;
-    arm.castShadow=true;arm.receiveShadow=true;
+    arm.castShadow=false;arm.receiveShadow=false;
     firstPersonHands.root.add(arm);
     return arm;
   };
@@ -1401,7 +1401,7 @@ function initializeFirstPersonHands(){
   const gripHand=createReadyHand(THREE,'right','grip')??createFirstPersonHand(THREE,skin,'right','grip');
   const fist=createReadyHand(THREE,'right','fist')??createFirstPersonHand(THREE,skin,'right','fist');
   const tap=createReadyHand(THREE,'right','tap')??createFirstPersonHand(THREE,skin,'right','tap');tap.visible=false;firstPersonHands.rightTapHand=tap;
-  open.rotation.set(.58,.27,.07);
+  open.rotation.set(.48,.27,.08);open.scale.setScalar(.87);
   fist.rotation.set(.42,.17,.06);
   gripHand.visible=fist.visible=false;
   firstPersonHands.rightAnchor.add(open,gripHand,fist,tap);
@@ -1467,10 +1467,6 @@ function upgradeReadyHandVisuals(gltf){
     ['leftHoldHand','left','grip'],['flashlightThumb','left','flashlight'],['rightOpenHand','right','open'],
     ['rightGripHand','right','grip'],['rightFist','right','fist'],['rightTapHand','right','tap'],
   ])updateLoadedHandVisual(ref,side,mode);
-  for(const side of ['left','right']){
-    const arm=firstPersonHands[side+'Arm'],geo=createReadyForearm(side);
-    if(arm&&geo){arm.geometry.dispose();arm.geometry=geo;}
-  }
   upgradeScannerVisual(firstPersonHands.scannerRig);
   for(const peer of online.remotePlayers.values())upgradeScannerVisual(peer.scannerVisual);
   upgradeScannerVisual(storeCashierVisual?.scanner);
@@ -2336,6 +2332,7 @@ function makePlayerAvatar(characters,id,color){
   playerRig.bodyMeshes=null;
   avatar.visible=false;
   firstPersonHands.sleeveMaterial.color.set(color);
+  firstPersonHands.sleeveMaterial.emissive.copy(firstPersonHands.sleeveMaterial.color);
   firstPersonHands.root.visible=true;
   applyOutfitTint(avatar,color);
   // Poly Molly / Mixamo avatars face local +Z; player movement uses local -Z.
@@ -3422,7 +3419,8 @@ function drawSupplyIcon(ctx,kind,x,y,color){
 let guardDog=createGuardDogState({x:0,z:0}), guardDogVisual=null, guardDogAsset=null, guardDogLoadStarted=false;
 let storeCashierStatus='none', storeCashierVisual=null, cashierNextAt=0, cashierTrackedOrder='', cashierScanCount=0;
 const cashierSpokenByOrder=new WeakMap(), checkoutSmallTalkByOrder=new WeakSet();
-let cashierDialogueSequence=0;
+let cashierDialogueSequence=0, shopperFarewell=null;
+const SHOPPER_FAREWELL_LEAD=.28;
 function cashierCharacterModel(){
   return activeCharacters?.has('cashier')?'cashier':'gas-attendant-f';
 }
@@ -3434,8 +3432,20 @@ function storeCashierVoiceAnchor(instance){
   return point;
 }
 function hearStoreCashierDialogue(event){
-  if(!gameActive||!event||!/^store-[A-Z0-9]{1,6}-[0-9]{1,10}$/.test(event.id)||!['greet','done','smalltalk'].includes(event.phase)||
+  if(!gameActive||!event||!/^store-[A-Z0-9]{1,6}-[0-9]{1,10}$/.test(event.id)||!['greet','done','smalltalk','farewell'].includes(event.phase)||
      !Number.isFinite(event.x)||!Number.isFinite(event.z)||typeof event.orderId!=='string'||event.orderId.length>96)return;
+  if(event.phase==='farewell'){
+    const line=shopperFarewellLine(event.customerModel,event.variant);
+    const clip=selectNpcClip(line,event.id);
+    if(!clip||shopperFarewell?.id===event.id)return;
+    line.at=SHOPPER_FAREWELL_LEAD;
+    line.anchor=()=>shiftState.customer?.order?.id===event.orderId?storeCashierVoiceAnchor(shiftState.customer.instance):null;
+    shopperFarewell={id:event.id,x:event.x,z:event.z,lines:[line],
+      started:performance.now(),duration:line.at+clip.duration+.13};
+    warmNpcTimeline(shopperFarewell.lines);
+    return shopperFarewell.duration*1000;
+  }
+  warmNpcTimeline([shopperFarewellLine(event.customerModel,0)]);
   const cast=cashierDialogueLines(event.phase==='smalltalk'?'greet':event.phase,event.cashierModel,event.customerModel);
   const lines=event.phase==='smalltalk'
     ?checkoutConversationForTopic(event.topic,cast[1].voice,event.hired===true?cast[0].voice:null):cast;
@@ -3473,6 +3483,22 @@ function speakStoreCashierDialogue(phase,customer,order=customer?.order){
   hearStoreCashierDialogue(event);
   if(online.isHost&&online.ready)sendToAllGuests({type:'cashier-npc-dialogue',event});
   return true;
+}
+function speakShopperFarewell(customer,order){
+  if(!customer||typeof order?.id!=='string'||!checkoutPosition||(online.peer&&!online.isHost))return 0;
+  const event={id:'store-'+(online.roomCode||'SOLO')+'-'+(++cashierDialogueSequence),phase:'farewell',orderId:order.id,
+    variant:shopperFarewellVariant(shiftState.served),customerModel:customer.characterId,
+    x:checkoutPosition.x,z:checkoutPosition.z};
+  const linger=hearStoreCashierDialogue(event)||0;
+  if(online.isHost&&online.ready)sendToAllGuests({type:'cashier-npc-dialogue',event});
+  return linger;
+}
+function checkoutFarewellTimeline(listener){
+  if(!shopperFarewell)return null;
+  const phase=shopperFarewell,elapsed=(performance.now()-phase.started)/1000;
+  if(elapsed>=phase.duration){shopperFarewell=null;return null;}
+  if(Math.hypot(phase.x-listener.x,phase.z-listener.z)>=13)return null;
+  return {id:phase.id,x:phase.x,z:phase.z,lines:phase.lines,elapsed,range:13,listener};
 }
 function npcOwnsCheckout(){return shiftState.order?.cashierId===NPC_CASHIER;}
 function storeCashierNotice(result){
@@ -4019,9 +4045,9 @@ function touchStaffStockMonitor(hit){
   const monitor=staffRoomMonitor;if(!monitor || !hit?.uv)return false;
   const x=hit.uv.x*monitor.canvas.width,y=(1-hit.uv.y)*monitor.canvas.height;
   const button=findPhysicalMonitorButton(monitor.buttonRects,x,y,MOBILE_GPU_MODE?18:0);
+  queueMonitorTouch('depot',hit.uv,button?.action==='close');
   if(!button){playGameSound('button');return true;}
-  queueMonitorTouch('depot',hit.uv);
-  if(button.action==='close'){exitStaffMonitorZoom(true);return true;}
+  if(button.action==='close')return true;
   if(button.action==='tab'){
     monitor.tab=button.id;monitor.notice='';monitor.confirmFireUntil=0;updateStaffStockMonitor(true);return true;
   }
@@ -5915,9 +5941,6 @@ async function loadPolyMollyScene() {
       placed++;
     }
 
-    if(MOBILE_GPU_MODE)batchMobileScenery(THREE,worldMapRoot,mobileStaticRoots);
-    cartoonInk.finish(worldMapRoot);
-
     // The authored sample delivery-pallet is intentionally omitted: paid stock cartons are delivered loose into the yellow floor bay.
 
     // The player is a fully visible, selectable rigged Poly Molly character.
@@ -5959,6 +5982,9 @@ async function loadPolyMollyScene() {
         trashPoints.push({id:'fallback-carton-bin',position:fallbackPosition.clone(),instance:bin});
       }
     }
+
+    cartoonInk.finish(worldMapRoot);
+    if(MOBILE_GPU_MODE)batchMobileScenery(THREE,worldMapRoot,mobileStaticRoots);
 
     // The cashier stands behind the actual checkout counter and faces the queue.
     if(storePosition) {
@@ -6023,7 +6049,7 @@ async function loadPolyMollyScene() {
     forecourt=createForecourt({
       mobile:MOBILE_GPU_MODE,
       layout,models,root:worldMapRoot,collisionBoxes,credit:recordSale,handPosition:pumpNozzleGrip,getFuelCharacters:()=>activeCharacters,getPumpWorkers:()=>pumpWorkers,
-      trafficAudio:()=>punchAudioContext,trafficListener:()=>playerBody.position,
+      trafficAudio:()=>punchAudioContext,trafficListener:()=>playerBody.position,evacuateRedCar:evacuateRedCarForTow,
       makeCrashDriver(appearance,style){
         const key=typeof appearance==='number'?fuelDriverRoster[(Math.max(1,appearance)-1)%fuelDriverRoster.length]:typeof appearance==='string'?appearance:appearance?.characterId;
         const female=appearance?.voice==='f';
@@ -6412,7 +6438,7 @@ function remoteStockCrouch(remote){
 function remoteCartonHeight(crouch,lower){
   return Math.max(.19,1.02-.36*crouch-.70*lower);
 }
-function updateFirstPersonInventoryAnimation(delta){
+function updateFirstPersonInventoryAnimation(delta,gait){
   expireGroundCartonRequest();
   const hands=firstPersonHands;
   if(hands.pendingShelfPlacement && performance.now()>hands.pendingShelfPlacement.expiresAt)
@@ -6533,7 +6559,13 @@ function updateFirstPersonInventoryAnimation(delta){
   }
   const follow=1-Math.exp(-delta*15);
   const leftGrip=carryingCrate?camera.worldToLocal(cartonContactGrip(crate,-1)):null;
-  updateLeftHandPose(delta,crateT,leftGrip);
+  // An unoccupied wrist follows the alternate stride; contact-driven
+  // props, taps and grabs retain their own existing wrist targets.
+  if(gait&&!punch&&!scanning&&!grasping&&!carryingCrate&&!action){
+    rightTarget.y+=gait.freeArmLift;rightTarget.z+=gait.freeArmDepth;
+    rightRotation+=gait.freeArmRoll;
+  }
+  updateLeftHandPose(delta,crateT,leftGrip,(punch||action||grasping||carryingCrate)?null:gait);
   hands.rightAnchor.position.lerp(rightTarget,punch||action||brace>.001?1:follow);
   hands.rightAnchor.rotation.z+=(rightRotation-hands.rightAnchor.rotation.z)*follow;
   if(scanning){
@@ -6828,23 +6860,24 @@ function createPhysicalCheckoutTerminal(){
   base.position.set(0,0.03,0);base.castShadow=true;base.receiveShadow=true;root.add(base);
   const foot=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.04,0.17),trim);
   foot.position.set(0,0.075,0);foot.castShadow=true;root.add(foot);
-  const neck=new THREE.Mesh(new THREE.BoxGeometry(0.075,0.17,0.07),shell);
-  neck.position.set(0,0.17,-0.025);neck.castShadow=true;root.add(neck);
-  const frame=new THREE.Mesh(new THREE.BoxGeometry(0.82,0.60,0.075),shell);
-  frame.position.set(0,0.43,0);frame.castShadow=true;frame.receiveShadow=true;root.add(frame);
-  const bezel=new THREE.Mesh(new THREE.BoxGeometry(0.78,0.56,0.02),trim);
-  bezel.position.set(0,0.43,0.043);root.add(bezel);
+  const neck=new THREE.Mesh(new THREE.BoxGeometry(0.096,0.23,0.085),shell);
+  neck.position.set(0,0.19,-0.025);neck.castShadow=true;root.add(neck);
+  const frame=new THREE.Mesh(new THREE.BoxGeometry(1.092,0.803,0.085),shell);
+  frame.position.set(0,0.53,0);frame.castShadow=true;frame.receiveShadow=true;root.add(frame);
+  const bezel=new THREE.Mesh(new THREE.BoxGeometry(1.044,0.761,0.024),trim);
+  bezel.position.set(0,0.53,0.052);root.add(bezel);
   const screen=new THREE.Mesh(
-    new THREE.PlaneGeometry(0.72,0.525),
+    new THREE.PlaneGeometry(0.988,0.721),
     new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide,toneMapped:false})
   );
-  screen.position.set(0,0.43,0.058);
+  screen.position.set(0,0.53,0.068);
   screen.userData.isCheckoutTouchscreen=true;
   root.add(screen);
   const led=new THREE.Mesh(new THREE.SphereGeometry(0.018,8,6),new THREE.MeshBasicMaterial({color:0x83d3a1}));
-  led.position.set(0.34,0.18,0.061);root.add(led);
+  led.position.set(0.49,0.149,0.07);root.add(led);
   worldMapRoot.add(root);
   root.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+  screen.castShadow=screen.receiveShadow=false;
   checkoutTerminal3D={root,screen,canvas,ctx,texture,buttonRects:[],lastSignature:'',errorText:''};
   updateCheckoutTerminal(true);
 }
@@ -6869,18 +6902,18 @@ function drawPhysicalCheckoutScreen(){
   ctx.fillStyle='#08100e';ctx.fillRect(0,0,960,700);
   ctx.fillStyle='#172a24';ctx.fillRect(0,0,960,78);
   ctx.fillStyle='#c99a61';ctx.fillRect(0,76,960,3);
-  ctx.font='bold 32px monospace';ctx.fillStyle='#edc58f';ctx.fillText('RED MESA  /  POS',30,48);
-  ctx.textAlign='right';ctx.font='bold 18px monospace';
+  ctx.font='bold 40px monospace';ctx.fillStyle='#fff0cd';ctx.fillText('RED MESA  /  POS',30,48);
+  ctx.textAlign='right';ctx.font='bold 24px monospace';
   ctx.fillStyle=order?'#9bd0a4':'#c3aa83';
   ctx.fillText(npcOwnsCheckout()?'KASİYER İŞLEMDE':order?(allScanned?'ODEME HAZIR':'URUN BEKLENIYOR'):'BEKLEMEDE',930,45);
-  ctx.textAlign='left';ctx.fillStyle='#d8cbb4';ctx.font='20px monospace';
+  ctx.textAlign='left';ctx.fillStyle='#d8cbb4';ctx.font='bold 26px monospace';
   ctx.fillText(order?'MUSTERI: '+(shiftState.customer?.name||'MUSTERI'):'MUSTERI SIPARISI BEKLENIYOR',32,116);
   if(posZoomActive){
-    const back={x:800,y:86,w:132,h:40,action:'zoomOut'};
+    const back={x:758,y:83,w:174,h:52,action:'zoomOut'};
     ctx.fillStyle='#3a3026';ctx.fillRect(back.x,back.y,back.w,back.h);
     ctx.strokeStyle='#c99a61';ctx.lineWidth=2;ctx.strokeRect(back.x,back.y,back.w,back.h);
-    ctx.fillStyle='#fff0d3';ctx.font='bold 16px monospace';ctx.textAlign='center';
-    ctx.fillText('GERI DON',back.x+back.w/2,back.y+26);ctx.textAlign='left';
+    ctx.fillStyle='#fff0d3';ctx.font='bold 23px monospace';ctx.textAlign='center';
+    ctx.fillText('GERİ DÖN',back.x+back.w/2,back.y+34);ctx.textAlign='left';
     terminal.buttonRects.push(back);
   }
 
@@ -6905,7 +6938,7 @@ function drawPhysicalCheckoutScreen(){
     for(let i=0;i<rows;i++){
       const item=items[i],y=184+i*43;
       ctx.fillStyle=i%2?'#18241e':'#142019';ctx.fillRect(38,y,884,39);
-      ctx.fillStyle=item.scanned?'#83bf8e':'#e8dfce';ctx.font='19px monospace';
+      ctx.fillStyle=item.scanned?'#83bf8e':'#e8dfce';ctx.font='25px monospace';
       ctx.fillText((i+1)+'. '+item.label+(item.scanned?'  [OKUTULDU]':''),52,y+26);
       ctx.textAlign='right';ctx.fillStyle=item.scanned?'#83bf8e':'#d8c08e';
       ctx.fillText(formatCash(item.price),910,y+26);ctx.textAlign='left';
@@ -6924,32 +6957,32 @@ function drawPhysicalCheckoutScreen(){
     ];
     lines.forEach((line,index)=>{
       const y=lineY+28+index*31;
-      ctx.font='17px monospace';ctx.fillStyle='#b9ad96';ctx.fillText(line[0],48,y);
-      ctx.textAlign='right';ctx.font='bold 18px monospace';ctx.fillStyle='#f1d6a6';
+      ctx.font='23px monospace';ctx.fillStyle='#ede2c9';ctx.fillText(line[0],48,y);
+      ctx.textAlign='right';ctx.font='bold 24px monospace';ctx.fillStyle='#ffe5bb';
       ctx.fillText(line[1],908,y);ctx.textAlign='left';
     });
     if(allScanned){
       ctx.fillStyle='#17271f';ctx.fillRect(28,550,904,54);
-      ctx.fillStyle='#d7bd8f';ctx.font='bold 20px monospace';ctx.fillText('PARA USTU: '+formatCash(order.change),48,584);
-      ctx.fillStyle='#8cae91';ctx.textAlign='right';ctx.font='17px monospace';
+      ctx.fillStyle='#d7bd8f';ctx.font='bold 26px monospace';ctx.fillText('PARA ÜSTÜ: '+formatCash(order.change),48,584);
+      ctx.fillStyle='#8cae91';ctx.textAlign='right';ctx.font='22px monospace';
       ctx.fillText('HAZIRLANAN: '+formatCash(shiftState.changeGiven||0),908,584);ctx.textAlign='left';
       const cashValues=[1,5,10,20,50],xPositions=[28,212,396,580,764];
       cashValues.forEach((value,index)=>{
-        const x=xPositions[index],y=614,w=168,h=42;
+        const x=xPositions[index],y=610,w=168,h=43;
         ctx.fillStyle='#263a30';ctx.fillRect(x,y,w,h);
         ctx.strokeStyle='#a78254';ctx.strokeRect(x,y,w,h);
-        ctx.fillStyle='#f0d8b1';ctx.font='bold 19px monospace';ctx.textAlign='center';
-        ctx.fillText('+'+value+' TL',x+w/2,y+27);ctx.textAlign='left';
+        ctx.fillStyle='#f0d8b1';ctx.font='bold 25px monospace';ctx.textAlign='center';
+        ctx.fillText('+'+value+' TL',x+w/2,y+30);ctx.textAlign='left';
         terminal.buttonRects.push({x,y,w,h,action:'cash',value});
       });
-      const reset={x:28,y:664,w:190,h:30,action:'reset'};
-      const pay={x:232,y:664,w:700,h:30,action:'pay'};
+      const reset={x:28,y:660,w:190,h:37,action:'reset'};
+      const pay={x:232,y:660,w:700,h:37,action:'pay'};
       ctx.fillStyle='#3a3026';ctx.fillRect(reset.x,reset.y,reset.w,reset.h);
-      ctx.fillStyle='#c8b18d';ctx.font='bold 16px monospace';ctx.textAlign='center';
-      ctx.fillText('SIFIRLA',reset.x+reset.w/2,reset.y+21);
+      ctx.fillStyle='#c8b18d';ctx.font='bold 23px monospace';ctx.textAlign='center';
+      ctx.fillText('SIFIRLA',reset.x+reset.w/2,reset.y+26);
       ctx.fillStyle=(shiftState.changeGiven||0)===order.change?'#8a6239':'#344138';
       ctx.fillRect(pay.x,pay.y,pay.w,pay.h);
-      ctx.fillStyle='#fff0d3';ctx.fillText('PARA USTUNU VER',pay.x+pay.w/2,pay.y+21);
+      ctx.fillStyle='#fff0d3';ctx.fillText('PARA ÜSTÜNÜ VER',pay.x+pay.w/2,pay.y+26);
       ctx.textAlign='left';terminal.buttonRects.push(reset,pay);
     }else{
       ctx.fillStyle='#c59b6c';ctx.font='bold 19px monospace';
@@ -6986,12 +7019,8 @@ function touchPhysicalCheckoutScreen(hit){
   const x=hit.uv.x*terminal.canvas.width;
   const y=(1-hit.uv.y)*terminal.canvas.height;
   const button=findPhysicalMonitorButton(terminal.buttonRects,x,y,MOBILE_GPU_MODE?18:0);
-  if(!button){
-    return true;
-  }
-  if(!npcOwnsCheckout())queueMonitorTouch('cashier',hit.uv);
-  if(button.action==='zoomOut'){exitPhysicalPosZoom(true);return true;}
-  if(npcOwnsCheckout())return true;
+  if(!npcOwnsCheckout())queueMonitorTouch('cashier',hit.uv,button?.action==='zoomOut');
+  if(!button||button.action==='zoomOut'||npcOwnsCheckout())return true;
   if(button.action==='cash'){playGameSound('button');addChange(button.value);}
   else if(button.action==='reset'){
     playGameSound('button');
@@ -7008,14 +7037,17 @@ function enterPhysicalPosZoom(lockGranted=false){
   const screenCenter=screen.getWorldPosition(new THREE.Vector3());
   const screenQuaternion=screen.getWorldQuaternion(new THREE.Quaternion());
   const outward=new THREE.Vector3(0,0,1).applyQuaternion(screenQuaternion).normalize();
-  const zoomCameraPosition=screenCenter.clone().addScaledVector(outward,0.92);
+  const fov=49;
+  const {width,height}=screen.geometry.parameters;
+  const distance=checkoutScreenDistance(width,height,camera.aspect,fov);
+  const zoomCameraPosition=screenCenter.clone().addScaledVector(outward,distance);
   zoomCameraPosition.y+=0.018;
   const direction=screenCenter.clone().sub(zoomCameraPosition).normalize();
   const horizontal=Math.hypot(direction.x,direction.z);
   const zoomCameraQuaternion=new THREE.Quaternion().setFromRotationMatrix(
     new THREE.Matrix4().lookAt(zoomCameraPosition,screenCenter,camera.up)
   );
-  posZoomView={position:zoomCameraPosition,quaternion:zoomCameraQuaternion};
+  posZoomView={position:zoomCameraPosition,quaternion:zoomCameraQuaternion,center:screenCenter,outward,fov};
   posZoomReturnState={
     position:playerBody.position.clone(),
     yaw:playerBody.rotation.y,
@@ -7037,7 +7069,7 @@ function enterPhysicalPosZoom(lockGranted=false){
   lookYawPivot.rotation.y=0;
   pitchPivot.rotation.x=Math.atan2(direction.y,horizontal);
   setLockedSeatCameraPose(posZoomView.position,posZoomView.quaternion);
-  camera.fov=44;
+  camera.fov=fov;
   camera.updateProjectionMatrix();
   updateCheckoutTerminal(true);
 }
@@ -7212,7 +7244,8 @@ function confirmCashPayment(byNpc=false){
   interactionToastUntil=performance.now()+2600;
   if(customer){
     const now=performance.now();
-    customer.smallTalkLingerUntil=Math.min(customer.smallTalkUntil||0,now+8500);
+    const farewellLinger=speakShopperFarewell(customer,order);
+    customer.smallTalkLingerUntil=now+farewellLinger;
     if(customer.smallTalkLingerUntil>now){
       customer.state='paid-chat';setCharacterAnimation(customer.instance,'idle');
     }else{
@@ -7221,7 +7254,6 @@ function confirmCashPayment(byNpc=false){
     }
   }
   shiftState.nextCustomerAt=performance.now()+3300;
-  if(byNpc&&!checkoutSmallTalkByOrder.has(order))speakStoreCashierDialogue('done',customer,order);
   if(!byNpc||distanceTo(checkoutPosition)<9)playGameSound('cash');
 }
 
@@ -9810,7 +9842,7 @@ const raisedElbow=new THREE.Vector3(-0.63,-0.62,-0.41);
 const cartonElbow=new THREE.Vector3(-0.56,-0.77,-0.56);
 const elbowPosition=new THREE.Vector3(),sleeveDirection=new THREE.Vector3();
 const sleeveAxis=new THREE.Vector3(0,1,0);
-function updateLeftHandPose(delta,crateT,cartonWrist=null){
+function updateLeftHandPose(delta,crateT,cartonWrist=null,gait=null){
   const hands=firstPersonHands;
   const occupied=shiftState.carryingCrate || shiftState.carryingBox;
   if(occupied&&hands.flashlightTime>0)resetFlashlight();
@@ -9830,7 +9862,11 @@ function updateLeftHandPose(delta,crateT,cartonWrist=null){
   wrist.position.lerpVectors(handPocket,handHoldingLight,grip).lerp(cartonWrist||handHoldingCarton,crateT);
   const holdingTorch=t>.035&&!occupied;
   const turn=holdingTorch?1-grip:0;
-  wrist.rotation.set(.14*turn,.16*turn,-.11*turn-.04*crateT);
+  if(!holdingTorch&&crateT<.01&&gait){
+    wrist.position.y-=gait.freeArmLift*.72;
+    wrist.position.z-=gait.freeArmDepth*.74;
+  }
+  wrist.rotation.set(.14*turn,.16*turn,-.11*turn-.04*crateT-(!holdingTorch&&crateT<.01?(gait?.freeArmRoll||0)*.66:0));
   if(hands.leftHoldHand){
     hands.leftHoldHand.visible=!holdingTorch;
     hands.leftHoldHand.rotation.set(.12+.34*crateT,.28*crateT,-.05*crateT);
@@ -10277,7 +10313,7 @@ function publishRoomVoiceRoster(){
 function resetRoomChat(){
   localMonitorTouch=null;restoreLocalMonitorTouch();
   npcTalkPanel.close(false);npcTalkLive.clear();npcTalkByPlayer.clear();npcTalkByTarget.clear();
-  roomChat.reset();roomChatThrottle.clear();roomLocalChatThrottle.clear();resetNpcDialogue();desertRoutine?.reset();marketWaitReset();
+  roomChat.reset();roomChatThrottle.clear();roomLocalChatThrottle.clear();shopperFarewell=null;resetNpcDialogue();desertRoutine?.reset();marketWaitReset();
 }
 window.addEventListener('pageshow',event=>{
   if(!event.persisted||!online.ready||!online.peer)return;
@@ -10376,10 +10412,12 @@ function applyMonitorLockSnapshot(locks={}){
 }
 let localMonitorTouch=null,localMonitorTouchRestore=null;
 const monitorScreen=kind=>kind==='cashier'?checkoutTerminal3D?.screen:staffRoomMonitor?.screen;
-function queueMonitorTouch(kind,uv){
+function queueMonitorTouch(kind,uv,closeAfter=false){
   const packet=makeMonitorTouch(kind,uv),now=performance.now();
-  if(!packet||online.peer&&(!online.ready||online.monitorLocks[kind]!==online.peer.id))return;
-  localMonitorTouch={packet,at:now};
+  if(!packet)return;
+  if(localMonitorTouch?.closeAfter)return;
+  localMonitorTouch={packet,at:now,closeAfter};
+  if(online.peer&&(!online.ready||online.monitorLocks[kind]!==online.peer.id))return;
   if(isOnlineGuest())sendConnection(online.hostConnection,{type:'monitor-touch',packet});
   else if(online.isHost&&online.ready)sendToAllGuests({type:'monitor-touch-visual',id:online.peer.id,packet});
 }
@@ -10402,8 +10440,12 @@ function restoreLocalMonitorTouch(){
 function renderLocalMonitorTouch(now){
   if(!localMonitorTouch||!gameActive||localEmergencyDown(now))return;
   const {packet,at}=localMonitorTouch,frame=monitorTouchFrame(now-at);
-  if(!frame){localMonitorTouch=null;return;}
-  if(packet.kind==='cashier'?!posZoomActive:!staffMonitorZoomActive)return;
+  if(packet.kind==='cashier'?!posZoomActive:!staffMonitorZoomActive){localMonitorTouch=null;return;}
+  if(!frame){
+    const close=localMonitorTouch.closeAfter;localMonitorTouch=null;
+    if(close){if(packet.kind==='cashier')exitPhysicalPosZoom(false);else exitStaffMonitorZoom(false);}
+    return;
+  }
   const contact=monitorTouchPoint(THREE,monitorScreen(packet.kind),packet);
   if(!contact)return;
   const parts=[firstPersonHands.rightAnchor,firstPersonHands.rightArm].filter(Boolean);
@@ -10738,7 +10780,7 @@ function applySharedWorldState(world){
         if(current.panic)customerPanicMoveAnimation(current,current.panic.moving);
         else if(wasPanicking)current.instance.userData.animationController?.current?.setEffectiveTimeScale(1);
         if(!current.panic){
-        if(current.state==='waiting'||current.state==='checkout'||current.state==='complaining'||['taking','placing'].includes(current.shopping?.mode))setCharacterAnimation(current.instance,'idle');
+        if(current.state==='waiting'||current.state==='checkout'||current.state==='complaining'||current.state==='paid-chat'||['taking','placing'].includes(current.shopping?.mode))setCharacterAnimation(current.instance,'idle');
         else if(current.state==='arriving'||current.state==='leaving')setCharacterAnimation(current.instance,'walk');
         }
       }
@@ -12882,6 +12924,7 @@ function showRedCarStatus(status){
     'tank-full':'YAKIT DEPOSU DOLU',
     'pump-far':'ARACI BOŞ POMPANIN YANINA PARK ET',
     fueling:'YAKIT DOLUMU SÜRÜYOR',
+    tow:'ARAÇ ÇEKİCİ BEKLİYOR',
     'not-ready':'ARABA PARK EDİNCE BİNEBİLİRSİN',
     far:'ARABANIN KAPISINA YAKLAŞ',
     moving:'ÖNCE ARACIN TAM DURMASINI BEKLE',
@@ -12918,6 +12961,23 @@ function handleRedCarUse(id,position,freeHands,connection=null){
     if(result.status!=='ok')showRedCarStatus(result.status);
     else if(online.isHost)sendToAllGuests({type:'red-car-state',car:state});
   }
+}
+function evacuateRedCarForTow(){
+  const car=forecourt?.redCar;
+  if(!car||online.peer&&!online.isHost)return;
+  for(const id of [...car.occupants()]){
+    if(!id)continue;
+    const connection=id===redCarId()?null:online.connections.get(id);
+    if(id!==redCarId()&&!connection)continue;
+    const seat=car.seatOf(id),clear=pos=>redCarExitClear(pos)&&
+      (id===redCarId()||Math.hypot(playerBody.position.x-pos.x,playerBody.position.z-pos.z)>.70)&&
+      ![...online.remotePlayers.values()].some(p=>p.id!==id&&car.seatOf(p.id)<0&&p.target&&Math.hypot(p.target.x-pos.x,p.target.z-pos.z)<.70);
+    const out=car.leave(id,clear);
+    if(!out.position)continue;
+    if(connection)sendConnection(connection,{type:'red-car-result',status:'ok',position:out.position,car:car.snapshot()});
+    else placeOutsideRedCar(out.position);
+  }
+  if(online.isHost)sendToAllGuests({type:'red-car-state',car:car.snapshot()});
 }
 function canUsePlayerCarFuel(){
   return forecourt?.parked&&redCarSeat()<0&&!staffMonitorZoomActive&&!posZoomActive&&
@@ -12967,6 +13027,7 @@ function clearRedCarRoom(){
     const pos=redCarExitPosition(car.shown,seat,redCarExitClear)||redCarOffset(car.shown,0,-3.5);
     placeOutsideRedCar(pos);
   }
+  forecourt.clearRedCarTow?.();
   car.clear();
   redCarRequestUntil=0;
 }
@@ -13049,8 +13110,8 @@ function updateRedCarSession(delta,now){
   if(!guest)for(const remote of online.remotePlayers.values())if(remote.target)nearbyPlayers.push(remote.target);
   forecourt.updateRedCar(delta,guest,playBounds,now,nearbyPlayers);
   updateRedCarAccessoryUI(seat,car.pose.headlights,car.pose.windowsOpen);
-  if(seat>=0){
-    const p=redCarSeatPosition(car.shown,seat);
+  if(car.seatOf(redCarId())>=0){
+    const p=redCarSeatPosition(car.shown,car.seatOf(redCarId()));
     playerBody.position.set(p.x,0,p.z);
     playerBody.rotation.y=car.shown.yaw+Math.PI;
   }
@@ -13344,13 +13405,15 @@ function applyRemoteHomePose(remote,frame){
   remote.lastRemotePose='home-'+key;
 }
 function applyRemoteRunActing(remote){
-  const native=remote.activeAnimationName==='run'?remote.actions.run:null;
+  const mode=remote.activeAnimationName,run=mode==='run';
+  const native=mode==='walk'||run?remote.actions[mode]:null;
   const speed=remote.gaitSpeed||0;
-  const strength=THREE.MathUtils.clamp((speed-3.3)/3.6,0,1)*(1-(remote.crouchBlend||0));
+  const strength=(run?THREE.MathUtils.clamp((speed-3.3)/3.6,0,1):
+    THREE.MathUtils.clamp((speed-.65)/3.1,0,1))*(1-(remote.crouchBlend||0));
   if(!native||!remote.bones||strength<.005||remote.seated||remote.action)return;
   const d=native.getClip().duration;
   if(!(d>.01))return;
-  const p=sampleRunActing(native.time/d,strength),b=remote.bones;
+  const p=(run?sampleRunActing:sampleWalkActing)(native.time/d,strength),b=remote.bones;
   b.spine?.rotateX(p.lean);
   b.spine1?.rotateX(p.upperLean);
   b.spine1?.rotateY(p.twist);
@@ -14197,7 +14260,7 @@ function tickDesertRoutine(delta,enabled,render=enabled){
   if(render)warmNpcTimeline(desertRoutine?.upcoming?.(position));
   if(render&&staffDeliveryState.courier&&distanceTo(staffDeliveryState.courier.position)<14)
     warmNpcTimeline(courierVoicePreview());
-  syncNpcTimeline(render?(staffCourierTimeline(position)??marketWaitTimeline(position)??desertRoutine?.timeline(position)):null);
+  syncNpcTimeline(render?(checkoutFarewellTimeline(position)??staffCourierTimeline(position)??marketWaitTimeline(position)??forecourt?.dialogueTimeline?.(position)??desertRoutine?.timeline(position)):null);
 }
 function animate(timestamp=performance.now()) {
   requestAnimationFrame(animate);
@@ -14366,7 +14429,7 @@ function animate(timestamp=performance.now()) {
   }
   updatePunch(now);
   restoreLocalMonitorTouch();
-  updateFirstPersonInventoryAnimation(delta);
+  updateFirstPersonInventoryAnimation(delta,gait);
   renderLocalMonitorTouch(now);
   if(gameActive){
     stationHome?.updateActivityVisual();
@@ -14426,6 +14489,13 @@ function resizeGameViewport(){
   const width=Math.max(1,Math.round(window.innerWidth||document.documentElement.clientWidth));
   const height=Math.max(1,Math.round(window.innerHeight||document.documentElement.clientHeight));
   camera.aspect=width/height;
+  if(posZoomView&&checkoutTerminal3D?.screen){
+    const {center,outward,fov,position,quaternion}=posZoomView;
+    const size=checkoutTerminal3D.screen.geometry.parameters;
+    position.copy(center).addScaledVector(outward,checkoutScreenDistance(size.width,size.height,camera.aspect,fov));
+    position.y+=.018;
+    quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(position,center,camera.up));
+  }
   camera.updateProjectionMatrix();
   if(MOBILE_GPU_MODE){
     mobileBasePixelRatio=mobileResolutionCeiling(width,height,window.devicePixelRatio);
