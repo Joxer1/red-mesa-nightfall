@@ -1,3 +1,4 @@
+import {normalizeTrafficCheckpoint} from './traffic-day.mjs?v=1';
 import {normalizeHomeNeeds} from './station-home.mjs?v=walkin2';
 import {makeStationLedger} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
@@ -64,6 +65,7 @@ export function cleanShiftSave(raw){
         yaw:number(crate.yaw,-1e6,1e6),items:array(crate.items,6,product)};
     }),crate=>crate.id);
     if(raw.mode!==undefined&&raw.mode!=='host'&&raw.mode!=='solo')return null;
+    const traffic=normalizeTrafficCheckpoint(w.traffic);
     return {
       version:SHIFT_SAVE_VERSION,savedAt:number(raw.savedAt,0,9e15,true),
       ...(raw.mode===undefined?{}:{mode:raw.mode}),
@@ -78,6 +80,7 @@ export function cleanShiftSave(raw){
         ...(w.pumpWorkers===undefined?{}:{pumpWorkers:Object.fromEntries(PUMP_WORKER_SLOTS
           .filter(slot=>w.pumpWorkers?.[slot.id]===true).map(slot=>[slot.id,true]))}),
         ...(w.businessClosed===undefined?{}:{businessClosed:boolean(w.businessClosed)}),
+        ...(traffic?{traffic}:{}),
         ...(w.houseNeeds===undefined?{}:{houseNeeds:normalizeHomeNeeds(w.houseNeeds)}),
         ...(w.homeRevision===undefined?{}:{homeRevision:number(w.homeRevision,1,2,true)}),
         shelfLayout:{installed,available:number(l.available,0,80,true)},shelves,crates,

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createRedCar,createRedCarLook,RED_CAR_TANK,redCarFuelPump,redCarCollides,redCarExitPosition,redCarSeatPosition,redCarCockpitEye,redCarAutoGear} from '../son-cikis/player-car.mjs';
+import {createRedCar,createRedCarLook,RED_CAR_TANK,redCarFuelPump,redCarCollides,redCarExitPosition,redCarSeatPosition,redCarCockpitEye,redCarAutoGear,redCarGearRequest,redCarShiftFrame,redCarStationBay} from '../son-cikis/player-car.mjs';
 import {redCarSteeringWheelAngle} from '../son-cikis/assets/station-scenery/player-car-cabin.mjs';
 const start={x:2,z:3,yaw:0};
 const bounds={minX:-20,maxX:20,minZ:-20,maxZ:20};
@@ -27,7 +27,7 @@ test('only the driver moves the authoritative car and clients see the same four 
   car.enter('driver',start);car.enter('guest',start);
   tick(car,1,0,[],40,'guest');
   assert.equal(car.pose.z,start.z);
-  tick(car,1,0,[],40);
+  tick(car,1,0,[],68);
   assert.ok(car.pose.z>start.z+1);
   const mirror=createRedCar(start);
   mirror.sync(JSON.parse(JSON.stringify(car.snapshot())));
@@ -90,7 +90,7 @@ test('a foot player near the flank can refuel; remote settings and filling sync'
   assert.equal(car.startFuel('guest',{x:50,z:50},[pump]),'pump-far');
   car.enter('driver',start);
   assert.equal(car.startFuel('driver',pump,[pump]),'not-ready');
-  tick(car,1,0,[],16);
+  tick(car,1,0,[],34);
   assert.equal(car.startFuel('guest',pump,[pump]),'moving');
   car.remove('driver');
   assert.equal(car.startFuel('guest',pump,[pump]),'ok');
@@ -173,22 +173,82 @@ test('powered side windows are owned by the driver and survive authoritative rep
   guest.sync(car.snapshot());guest.render(.1,true);
   assert.equal(guest.shown.windowsOpen,false);assert.equal(guest.shown.windowSerial,2);
 });
-test('automatic gear is selected by signed speed without flapping at a threshold',()=>{
-  const sequence=[-1,0,1,4.3,8.4,12.7].map(v=>redCarAutoGear(v));
-  assert.deepEqual(sequence,['R','N','D1','D2','D3','D4']);
-  assert.equal(redCarAutoGear(8.0,'D3'),'D3');
-  assert.equal(redCarAutoGear(8.0,'D2'),'D2');
-  const car=createRedCar(start),guest=createRedCar(start);
+test('a real shift waits for the hand, moves the lever, and completes before another reach',()=>{
+  assert.deepEqual([-1,0,1,4.3,8.4,12.7].map(v=>redCarAutoGear(v)),['R','N','D1','D2','D3','D4']);
+  assert.equal(redCarGearRequest(4.8,'D1',.7,false),'D1');
+  assert.equal(redCarGearRequest(4.8,'D2',.7,false),'D2','wide hysteresis near the same threshold');
+  assert.equal(redCarGearRequest(0,'D3',0,true),'D1','skips empty intermediate downshift reaches when fully stopped');
+  assert.equal(redCarGearRequest(1,'D1',-.8,false),'D1','cannot select reverse until almost stopped');
+  const road={minX:-500,maxX:500,minZ:-500,maxZ:500},car=createRedCar(start);
   car.activate();car.enter('driver',start);
-  car.input('driver',{gas:1,steer:.65},330);
-  car.step(.15,330,bounds,[]);
-  guest.sync(car.snapshot());guest.render(.25,true);
-  assert.equal(car.pose.gear,'D1');assert.equal(guest.shown.gear,'D1');
-  assert.equal(guest.shown.shiftSerial,1);
-  assert.ok(guest.shown.steering>.55&&guest.shown.steering<.66);
-  car.remove('driver');
-  assert.equal(car.pose.gear,'N');assert.equal(car.pose.steering,0);
+  let now=0;
+  const step=(gas,steer=0,brake=false)=>{now+=1000/60;car.input('driver',{gas,steer,brake},now);car.step(1/60,now,road,[]);};
+  for(let i=0;i<15;i++)step(1);
+  assert.equal(car.pose.gear,'N');
+  assert.equal(car.pose.speed,0);
+  const hand=redCarShiftFrame(car.pose.gear,car.pose.shift);
+  assert.ok(hand.grip>.82&&hand.shifting);
+  const follow=createRedCar(start);follow.sync(car.snapshot());
+  const mirrored=follow.render(0,true);
+  assert.deepEqual(redCarShiftFrame(mirrored.gear,mirrored.shift),hand,'a late join samples the authoritative reach phase');
+  assert.ok(redCarShiftFrame(follow.render(.22,true).gear,follow.shown.shift).angle>hand.angle);
+  assert.equal(redCarShiftFrame(follow.render(1,true).gear,follow.shown.shift).grip,0);
+  assert.equal(redCarShiftFrame(follow.render(.1,true).gear,follow.shown.shift).grip,0,'no repeated reach with cached packet');
+  for(let i=0;i<35;i++)step(1);
+  assert.equal(car.pose.gear,'D1');assert.ok(car.pose.speed>2);
+  const serial=car.pose.shiftSerial;
+  for(let i=0;i<180;i++)step(0);
+  assert.equal(car.pose.gear,'D1');assert.equal(car.pose.shiftSerial,serial,'stopping does not select neutral');
+  for(let i=0;i<70;i++)step(-1);
+  assert.equal(car.pose.gear,'R');assert.ok(car.pose.speed<0);
+  const before=car.pose.shiftSerial;car.remove('driver');
+  assert.equal(car.pose.gear,'N');assert.equal(car.pose.shift,null);assert.equal(car.pose.shiftSerial,before);
 });
+
+test('on selected slow sustained turns the right hand settles on the lever without shifting',()=>{
+  const road={minX:-500,maxX:500,minZ:-500,maxZ:500},car=createRedCar(start);
+  car.activate();car.enter('driver',start);
+  let now=0;
+  const frame=(steer,gas=.19)=>{now+=1000/60;car.input('driver',{gas,steer},now);car.step(1/60,now,road,[]);};
+  for(let i=0;i<67;i++)frame(0);
+  for(let i=0;i<75;i++)frame(.66);
+  assert.ok(car.pose.turnGrip>.95&&car.pose.shift===null);
+  const guest=createRedCar(start);guest.sync(car.snapshot());
+  assert.ok(guest.render(.25,true).turnGrip>.95);
+  const serial=car.pose.shiftSerial;
+  for(let i=0;i<35;i++)frame(0);
+  assert.equal(car.pose.turnGrip,0);assert.equal(car.pose.shiftSerial,serial);
+  for(let i=0;i<60;i++)frame(-.65);
+  assert.equal(car.pose.turnGrip,0,'not every turn causes the gesture');
+});
+
+test('saved-car recovery picks a clear marked station bay, preserves fuel, and never moves an occupied car',()=>{
+  const alternate={x:5,z:3,yaw:0};
+  const occupied={x:start.x,z:start.z,halfX:.55,halfZ:1};
+  assert.deepEqual(redCarStationBay([start,alternate],bounds,[occupied],null),alternate);
+  assert.equal(redCarStationBay([start,alternate],bounds,[occupied],null,[alternate]),null);
+  const car=createRedCar(start,[alternate]),guest=createRedCar(start,[alternate]);
+  car.activate();guest.sync(car.snapshot());guest.render(.1,true);
+  assert.ok(car.restore({x:300,z:400,yaw:0,fuel:8.875},bounds,[occupied]));
+  assert.equal(car.fuel,8.875);assert.deepEqual([car.pose.x,car.pose.z],[alternate.x,alternate.z]);
+  guest.sync(car.snapshot());assert.equal(guest.render(.001,true).x,alternate.x,'recovered car does not ghost across the map');
+  car.enter('driver',alternate);
+  for(let i=0;i<230;i++)car.step(.15,100*i,bounds,[occupied],null,[]);
+  assert.equal(car.pose.x,alternate.x);
+});
+
+test('an unoccupied car outside the station returns only after everyone is away',()=>{
+  const road={minX:-500,maxX:500,minZ:-500,maxZ:500},car=createRedCar(start);
+  car.activate();car.sync({...car.snapshot(),x:-24,z:5});
+  const lastSeen={x:-24,z:6};
+  for(let i=0;i<260;i++)car.step(.15,150*i,road,[],null,[lastSeen]);
+  assert.equal(car.pose.x,-24,'no relocation while a player can still see it');
+  for(let i=0;i<220;i++)car.step(.15,39000+150*i,road,[],null,[start]);
+  assert.equal(car.pose.x,-24,'do not materialize on the person at the bay');
+  car.step(.15,74600,road,[],null,[]);
+  assert.equal(car.pose.x,start.x);assert.ok(car.pose.parkSerial>0);
+});
+
 test('cockpit cameras follow four distinct seat eye anchors on the chassis',()=>{
   const p={x:10,z:20,yaw:Math.PI/2};
   const eyes=[0,1,2,3].map(n=>redCarCockpitEye(p,n));

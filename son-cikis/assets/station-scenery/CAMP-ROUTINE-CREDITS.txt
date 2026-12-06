@@ -4,3 +4,12 @@ Rabbit by Polyfork (https://polyfork.dev/asset/rabbit-base), CC BY 4.0.
 https://creativecommons.org/licenses/by/4.0/ — original GLB; scaled and animated in the game.
 Selin and Mert use the existing camper and camper-f characters from Poly Molly.
 Dialogue synthesis and attribution: see the Turkish voice credits in the voices folder.
+
+Motion references for the revised scene (timing and intent, not copied artwork):
+- Walt Disney Animation Studios, Animation process: https://www.disneyanimation.com/process/animation/
+- Walt Disney Animation Studios, Realistic Eye Motion: https://media.disneyanimation.com/uploads/production/publication_asset/66/asset/realisticEyeMotion.pdf
+- University of Pennsylvania Archives, Muybridge's Animal Locomotion Study: https://archives.upenn.edu/exhibits/penn-history/muybridge/
+- Three.js Animation System: https://threejs.org/manual/pages/animation-system.html
+
+Camp footsteps, gear clicks and rustle are original synthesized sound effects.
+New Turkish dialogue remains prerecorded using the previously credited Enpe AI voices.

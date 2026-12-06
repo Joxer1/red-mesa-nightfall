@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createPoliceDispatch,policeTransition,policeBeacon,createPoliceSirenSamples,POLICE_TIMING} from '../son-cikis/police-response.mjs';
+import {createPoliceDispatch,policeTransition,policeBeacon,createPoliceSirenSamples,warmPoliceSiren,POLICE_TIMING} from '../son-cikis/police-response.mjs';
+import {createVehicleLampRig,bakeVehicleRoute,createArrivalWarmup} from "../son-cikis/vehicle-arrival.mjs";
 
 class V {
   constructor(x=0,y=0,z=0){Object.assign(this,{x,y,z});}
@@ -56,4 +57,65 @@ test('beacons alternate without overlapping and siren has an audible seamless lo
   assert.ok(Math.abs(wave.at(-1)-wave[0])<.26);
   assert.ok(wave.some(sample=>sample>.52)&&wave.some(sample=>sample<-.52));
   assert.ok(wave.every(sample=>Number.isFinite(sample)&&Math.abs(sample)<=1));
+});
+
+test('inactive vehicle lamps remain in the same render tree and follow chassis when live',()=>{
+  const tr=()=>({source:null,copy(value){this.source=value;return this;}});
+  class Group{
+    constructor(){this.children=[];this.visible=true;this.position=tr();this.quaternion=tr();this.scale=tr();}
+    add(...items){for(const item of items){item.parent=this;this.children.push(item);}}
+  }
+  const scene=new Group(),body=new Group();scene.add(body);
+  const rig=createVehicleLampRig({Group},body),target={},lamp={intensity:42,target},beacon={intensity:11};
+  rig.add(lamp);rig.add(beacon);
+  const lightCount=()=>scene.children.flatMap(n=>n.visible?n.children:[]).filter(n=>n===lamp||n===beacon).length;
+  body.visible=false;rig.update(false);
+  assert.equal(lightCount(),2);assert.equal(lamp.intensity,0);assert.equal(beacon.intensity,0);
+  body.visible=true;rig.update(true,[undefined,2.1]);
+  assert.equal(lightCount(),2);assert.equal(lamp.intensity,42);assert.equal(beacon.intensity,2.1);
+  assert.equal(target.parent,rig.root);assert.equal(rig.root.position.source,body.position);
+  body.visible=false;rig.update(false);
+  assert.equal(lightCount(),2);assert.equal(lamp.intensity,0);
+});
+
+test('an authored route is read only at setup; interpolation crosses the heading wrap by the short route',()=>{
+  class V{set(x,y,z){Object.assign(this,{x,y,z});return this;}}
+  let evaluations=0;
+  const curve={
+    getPointAt(t,p){evaluations++;p.set(t,0,1-t);},
+    getTangentAt(t,p){evaluations++;p.set(.50-t,0,-1);},
+  };
+  const baked=bakeVehicleRoute({Vector3:V},curve,16),p=new V();
+  const before=evaluations;
+  for(let t=0;t<=1;t+=.019){
+    const direction=baked.sample(t,p);
+    assert.ok(Math.abs(p.x-t)<1e-10);
+    assert.ok(Math.abs(p.z-(1-t))<1e-10);
+    assert.ok(Math.abs(direction)>2.6);
+  }
+  assert.equal(evaluations,before);
+  baked.sample(1,p);assert.deepEqual([p.x,p.y,p.z],[1,0,0]);
+});
+
+test('arrival shader warmup is queued by idle slice, deduplicates textures and uses gameplay lighting',()=>{
+  const queue=[],seen=[],targetScene={},camera={}, texture={isTexture:true};
+  const a={traverse(fn){fn({material:{map:texture}});}}, b={traverse(fn){fn({material:[{map:texture}]});}};
+  const warm=createArrivalWarmup({renderer:{
+    initTexture:t=>seen.push(['texture',t]),
+    compileAsync:(item,view,scene)=>{seen.push(['compile',item,view,scene]);return Promise.resolve();}
+  },scene:targetScene,camera,schedule:fn=>queue.push(fn)});
+  warm(a);warm(a);warm(b);assert.equal(queue.length,1);assert.deepEqual(seen,[]);
+  queue.shift()();assert.deepEqual(seen,[['texture',texture],['compile',a,camera,targetScene]]);
+  queue.shift()();assert.deepEqual(seen.at(-1),['compile',b,camera,targetScene]);
+  assert.equal(queue.length,0);
+});
+
+test('police siren samples are synthesized once per shared audio context, then reused on arrival',()=>{
+  let buffers=0;
+  const context={createBuffer(ch,frames,hz){
+    buffers++;return {duration:frames/hz,copyToChannel(data,i){assert.equal(ch,1);assert.equal(i,0);assert.equal(data.length,57600);}};
+  }};
+  const first=warmPoliceSiren(context);
+  assert.equal(first.duration,2.4);assert.equal(warmPoliceSiren(context),first);
+  assert.equal(buffers,1);
 });

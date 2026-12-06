@@ -1,4 +1,4 @@
-import {NPC_CLIP_BANK} from './voices/clip-bank.mjs?v=routines1';
+import {NPC_CLIP_BANK} from './voices/clip-bank.mjs?v=courier1';
 const MAX_RANGE=13, MAX_QUEUE=3, MAX_SEEN=240;
 let config={getAudio:()=>null,isPlaying:()=>true},running=false,active=null,caption=null,generation=0;
 let voiceEnabled=true, captionPoint=null, captionFrame=0,timedScene=null;
@@ -8,11 +8,11 @@ export function npcVoiceEnabled(){return voiceEnabled;}
 export function setNpcVoiceEnabled(value){
   voiceEnabled=Boolean(value);
   try{globalThis.localStorage?.setItem(PREF,voiceEnabled?'on':'off');}catch{}
-  if(!voiceEnabled&&active){try{active.stop();}catch{}active=null;}
-  if(!voiceEnabled&&timedScene)timedScene.didAudio=false;
+  if(!voiceEnabled)stopActiveVoice();
+  if(timedScene){timedScene.request=null;timedScene.started=false;timedScene.retryAt=0;}
   return voiceEnabled;
 }
-const waiting=[],seen=new Set(),buffers=new Map();
+const waiting=[],seen=new Set(),buffers=new Map(),voiceFailures=new Map(),voiceNodes=new WeakMap();
 const root=new URL('./voices/',import.meta.url);
 const clean=name=>typeof name==='string'?name.replace(/[\x00-\x1f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').slice(0,35):'';
 function hash(value){
@@ -60,7 +60,7 @@ function relocateCaption(){
   }
   captionFrame=requestAnimationFrame(relocateCaption);
 }
-function show(text,line=null,event=null){
+function show(text,line=null,event=null,mode='normal'){
   if(typeof document==='undefined')return;
   if(!caption&&text){
     caption=document.createElement('div');caption.id='npc-dialogue-caption';
@@ -74,24 +74,53 @@ function show(text,line=null,event=null){
     });
     document.body.append(caption);
   }
-  if(caption){caption.hidden=!text;caption.textContent=text;}
+  if(caption){
+    caption.hidden=!text;caption.textContent=text;
+    caption.dataset.npcAudio=mode;
+    caption.title=mode==='unavailable'?'Ses oynatılamadı; altyazılar açık.':
+      mode==='blocked'?'Tarayıcı sesi duraklattı. Oyuna dokunduğunda ses yeniden açılır.':'';
+  }
   captionPoint=text&&event?{line,event}:null;
   if(captionFrame){cancelAnimationFrame(captionFrame);captionFrame=0;}
   if(captionPoint)relocateCaption();
 }
-async function preload(bank,ctx){
-  if(ctx?.state!=='running'||typeof fetch!=='function')return null;
-  if(!buffers.has(bank)){
-    const promise=fetch(new URL(bank+'.mp3?v=1',root),{signal:AbortSignal.timeout(6500)})
-      .then(r=>{if(!r.ok)throw new Error('voice asset unavailable');return r.arrayBuffer();})
-      .then(data=>ctx.decodeAudioData(data))
-      .catch(()=>{buffers.delete(bank);return null;});
-    buffers.set(bank,promise);
+let cachedSeconds=0;
+const BANK_LIMIT=8, MAX_BUFFER_SECONDS=160;
+function trimVoiceCache(protect){
+  for(const [key,value] of buffers){
+    if(buffers.size<=BANK_LIMIT&&cachedSeconds<=MAX_BUFFER_SECONDS)return;
+    if(key!==protect&&value.buffer){buffers.delete(key);cachedSeconds-=value.buffer.duration;}
   }
-  return buffers.get(bank);
 }
+function preload(bank,ctx){
+  if(!ctx||ctx.state==='closed'||typeof fetch!=='function'||!/^[-a-z0-9_]+$/i.test(bank))return Promise.resolve(null);
+  if(performance.now()<(voiceFailures.get(bank)??0))return Promise.resolve(null);
+  const existing=buffers.get(bank);
+  if(existing){buffers.delete(bank);buffers.set(bank,existing);return existing.promise;}
+  const entry={buffer:null,promise:null};
+  const signal=globalThis.AbortSignal?.timeout?.(5800);
+  entry.promise=Promise.resolve().then(()=>fetch(new URL(bank+'.mp3?v=1',root),{signal}))
+    .then(r=>{if(!r.ok)throw new Error('voice asset unavailable');return r.arrayBuffer();})
+    .then(data=>ctx.decodeAudioData(data))
+    .then(buffer=>{
+      entry.buffer=buffer;cachedSeconds+=buffer.duration;voiceFailures.delete(bank);
+      trimVoiceCache(bank);return buffer;
+    })
+    .catch(()=>{buffers.delete(bank);voiceFailures.set(bank,performance.now()+700);return null;});
+  buffers.set(bank,entry);
+  trimVoiceCache(bank);
+  return entry.promise;
+}
+export function warmNpcTimeline(lines){
+  if(!voiceEnabled||!Array.isArray(lines))return;
+  const ctx=config.getAudio();
+  if(!ctx||ctx.state==='closed')return;
+  const banks=new Set(lines.slice(0,12).map(line=>selectNpcClip(line)?.bank).filter(Boolean));
+  for(const bank of banks)void preload(bank,ctx);
+}
+export function npcDialogueSpeaking(){return Boolean(active&&config.getAudio()?.state==='running');}
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
-function audioLine(ctx,buffer,clip,volume,event,offset=0){
+function audioLine(ctx,buffer,clip,volume,event,offset=0,immediate=false){
   if(!ctx||ctx.state!=='running'||!buffer||clip.at+clip.duration>buffer.duration+.08||offset<0||offset>=clip.duration)return null;
   try{
     const source=ctx.createBufferSource(),gain=ctx.createGain();
@@ -102,10 +131,14 @@ function audioLine(ctx,buffer,clip,volume,event,offset=0){
       const rel=(event.x-event.listener.x)*Math.cos(yaw)-(event.z-event.listener.z)*Math.sin(yaw);
       panner.pan.value=Math.max(-.6,Math.min(.6,rel/8));source.connect(gain);gain.connect(panner);panner.connect(ctx.destination);
     }else{source.connect(gain);gain.connect(ctx.destination);}
-    active=source;source.onended=()=>{
+    const start=ctx.currentTime+(immediate?0:.016);
+    try{source.start(start,clip.at+offset,Math.min(clip.duration-offset,buffer.duration-clip.at-offset));}
+    catch{source.disconnect();gain.disconnect();panner?.disconnect();return null;}
+    active=source;
+    voiceNodes.set(source,{gain,panner,ctx,start,offset});
+    source.onended=()=>{
       source.disconnect();gain.disconnect();panner?.disconnect();if(active===source)active=null;
     };
-    source.start(ctx.currentTime+.016,clip.at+offset,clip.duration-offset);
     return source;
   }catch{return null;}
 }
@@ -123,8 +156,9 @@ async function drain(g){
         if(g!==generation||!config.isPlaying()||!volume)break;
         const buffer=voiceEnabled&&ctx?await Promise.race([preload(line.clip.bank,ctx),sleep(1050).then(()=>null)]):null;
         if(g!==generation||!config.isPlaying()||!volumeFor(event))break;
-        show((line.name?line.name+': ':'')+line.clip.text,line,event);
-        if(voiceEnabled)audioLine(ctx,buffer,line.clip,volumeFor(event),event);
+        const source=voiceEnabled?audioLine(ctx,buffer,line.clip,volumeFor(event),event,0,true):null;
+        show((line.name?line.name+': ':'')+line.clip.text,line,event,
+          !voiceEnabled?'muted':source?'playing':ctx?.state==='running'?'unavailable':'blocked');
         await sleep(Math.max(750,line.clip.duration*1000+165));
       }
       if(g===generation)show('');
@@ -151,7 +185,7 @@ export function timedDialogueBeat(lines,elapsed){
   if(!Array.isArray(lines)||!Number.isFinite(elapsed)||elapsed<0)return null;
   for(let i=lines.length-1;i>=0;i--){
     const line=lines[i],offset=elapsed-line.at;
-    if(offset>=0&&offset<line.clip.duration+.17)return {line,index:i,offset};
+    if(offset>=0&&offset<line.clip.duration)return {line,index:i,offset};
     if(offset>=0)break;
   }
   return null;
@@ -163,8 +197,29 @@ export function stopNpcTimeline(){
   if(!timedScene)return;
   timedScene=null;stopActiveVoice();show('');
 }
-// Unlike ambient lines, an in-world scene follows the room's clock. Late
-// viewers hear only the remaining part of the current line, not the opening.
+// Timed speech follows the host clock. Captions reveal only when their
+// matching source starts, except for intentionally muted and explicit
+// browser/asset fallback states. A late client seeks within the same clip.
+function timedText(scene,cue,mode){
+  if(scene.captionMode===mode)return;
+  scene.captionMode=mode;
+  show((cue.line.name?cue.line.name+': ':'')+cue.line.clip.text,cue.line,scene.event,mode);
+}
+const timedVolume=(distance,range)=>distance<range?Math.max(.048,npcDialogueVolume(distance*13/range)):0;
+function updateTimedSpatial(source,event,range){
+  const node=voiceNodes.get(source);if(!node)return;
+  const yaw=config.getYaw?.()||0;
+  const x=event.x-event.listener.x,z=event.z-event.listener.z;
+  const d=Math.hypot(x,z), t=node.ctx.currentTime;
+  const vol=timedVolume(d,range);
+  if(node.gain.gain.setTargetAtTime)node.gain.gain.setTargetAtTime(vol,t,.08);
+  else node.gain.gain.value=vol;
+  if(node.panner){
+    const pan=Math.max(-.6,Math.min(.6,(x*Math.cos(yaw)-z*Math.sin(yaw))/8));
+    if(node.panner.pan.setTargetAtTime)node.panner.pan.setTargetAtTime(pan,t,.08);
+    else node.panner.pan.value=pan;
+  }
+}
 export function syncNpcTimeline(event){
   if(!event||!config.isPlaying()||typeof event.id!=='string'||event.id.length>160||
      !Array.isArray(event.lines)||![event.x,event.z,event.listener?.x,event.listener?.z,event.elapsed].every(Number.isFinite)){
@@ -182,30 +237,52 @@ export function syncNpcTimeline(event){
         ?[{clip,at:line.at,name:clean(line.name),anchor:line.anchor}]:[];
     }).sort((a,b)=>a.at-b.at);
     if(!lines.length)return;
-    timedScene={id:event.id,lines,index:-1,didAudio:false,request:null,event:null};
-    const context=voiceEnabled?config.getAudio():null;
-    for(const bank of new Set(lines.map(line=>line.clip.bank)))void preload(bank,context);
+    timedScene={id:event.id,lines,index:-1,started:false,request:null,event:null};
+    warmNpcTimeline(event.lines);
   }
-  const scene=timedScene,beat=timedDialogueBeat(scene.lines,event.elapsed);
-  scene.event=event;scene.seenAt=performance.now();
+  const scene=timedScene, now=performance.now(), beat=timedDialogueBeat(scene.lines,event.elapsed);
+  scene.event=event;scene.seenAt=now;
+  if(captionPoint)captionPoint.event=event;
   if((beat?.index??-1)!==scene.index){
-    stopActiveVoice();scene.index=beat?.index??-1;scene.didAudio=false;scene.request=null;
-    if(beat)show((beat.line.name?beat.line.name+': ':'')+beat.line.clip.text,beat.line,event);
-    else show('');
+    stopActiveVoice();scene.index=beat?.index??-1;scene.started=false;scene.request=null;
+    scene.retryAt=0;scene.firstSeen=now;scene.captionMode=null;scene.lastSeek=0;show('');
   }
+  if(!beat)return;
   const ctx=voiceEnabled?config.getAudio():null;
-  if(!beat||!ctx||ctx.state!=='running'||scene.didAudio||scene.request||beat.offset>=beat.line.clip.duration)return;
+  if(!voiceEnabled){timedText(scene,beat,'muted');return;}
+  if(!ctx||ctx.state!=='running'){
+    if(scene.started){stopActiveVoice();scene.started=false;}
+    if(now-scene.firstSeen>=500)timedText(scene,beat,'blocked');
+    return;
+  }
+  if(scene.started&&active){
+    updateTimedSpatial(active,event,range);
+    const node=voiceNodes.get(active);
+    const renderedOffset=node&&node.ctx.currentTime-node.start+node.offset;
+    if(Number.isFinite(renderedOffset)&&Math.abs(renderedOffset-beat.offset)>.49&&
+       beat.line.clip.duration-beat.offset>.42&&now-scene.lastSeek>500){
+      scene.lastSeek=now;stopActiveVoice();scene.started=false;scene.request=null;scene.retryAt=0;
+      scene.captionMode=null;show('');
+    }
+  }
+  if(scene.started||scene.request||now<scene.retryAt)return;
+  if(beat.line.clip.duration-beat.offset<.11){timedText(scene,beat,'unavailable');return;}
   const request={index:beat.index};scene.request=request;
   void preload(beat.line.clip.bank,ctx).then(buffer=>{
     if(timedScene!==scene||scene.request!==request)return;
-    scene.request=null;scene.didAudio=true;
-    if(!voiceEnabled||!buffer)return;
-    const latest=scene.event,elapsed=latest.elapsed+Math.max(0,performance.now()-scene.seenAt)/1000;
+    scene.request=null;
+    if(!voiceEnabled||ctx.state!=='running')return;
+    const latest=scene.event,elapsed=latest.elapsed+Math.max(0,Math.min(150,performance.now()-scene.seenAt))/1000;
     const cue=timedDialogueBeat(scene.lines,elapsed);
-    if(!cue||cue.index!==request.index||cue.offset>=cue.line.clip.duration)return;
+    if(!cue||cue.index!==request.index)return;
     const d=Math.hypot(latest.x-latest.listener.x,latest.z-latest.listener.z);
     if(d>=range)return;
-    audioLine(ctx,buffer,cue.line.clip,npcDialogueVolume(d*13/range),latest,cue.offset);
+    const started=buffer&&audioLine(ctx,buffer,cue.line.clip,timedVolume(d,range),latest,cue.offset,true);
+    if(started){scene.started=true;timedText(scene,cue,'playing');}
+    else{
+      scene.retryAt=performance.now()+650;
+      timedText(scene,cue,'unavailable');
+    }
   });
 }
 export function resetNpcDialogue(){

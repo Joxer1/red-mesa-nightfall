@@ -1,0 +1,1166 @@
+{
+  "plan_a": [
+    [
+      [
+        0,
+        "Annem ömrüm boyunca yola çıkmadan ayakkabına bak derdi. Bugün baktım, sol teki unutmamışım."
+      ],
+      [
+        1,
+        "Bayağı yol almışız o zaman. Su matarası sende mi?"
+      ],
+      [
+        0,
+        "Omzumda. Bugün doğuya ben rehberlik edeceğim."
+      ]
+    ],
+    [
+      [
+        1,
+        "Kampı toplamayalım. Şu bez gölgede kalsın, dönüşte sırt çantaları fırın gibi olmasın."
+      ],
+      [
+        0,
+        "Tamam. Yolun darmadağın olduğu yere kadar gidip döneceğimizi söylüyorsun yani."
+      ],
+      [
+        1,
+        "Ötesi yarının işi."
+      ]
+    ],
+    [
+      [
+        0,
+        "Haritayı bu kez cebime koymayacağım. Rüzgâr çıkarsa iki ucundan tutarsın."
+      ],
+      [
+        1,
+        "Dünya biraz beklesin de sen kâğıdın yönünü bul önce."
+      ],
+      [
+        0,
+        "Şaka yap. Bütün kurularda senin kadar eğlencelisi yok."
+      ]
+    ],
+    [
+      [
+        1,
+        "Ben küçükken kamptan erken çıkanı şanslı sayarlardı. Mezesi toz olmadan gidebiliyormuş."
+      ],
+      [
+        0,
+        "Demek bu kadar telaşın oradan. Önce omzundaki ipi çöz de düşme."
+      ],
+      [
+        1,
+        "İyi yakaladın, bunu unutmuşum."
+      ]
+    ]
+  ],
+  "plan_b": [
+    [
+      [
+        1,
+        "Bu turda ben önden yürümeyeceğim. Bir kere de yolun sonunda nereye vardığımıza şaşırayım."
+      ],
+      [
+        0,
+        "Güzel. Şu çakılları geçince sağdaki açıklığa döneriz."
+      ],
+      [
+        1,
+        "Bunu daha şimdiden söylemesen keşke."
+      ]
+    ],
+    [
+      [
+        0,
+        "Öğleden beri çadırın içindeydik. Bacaklarım yerinde durmuyor."
+      ],
+      [
+        1,
+        "Suyun yarısını dönüş için bırak, sonra istediğin kadar gez."
+      ],
+      [
+        0,
+        "Bir de sürahiyle çıksaydım daha mı mutlu olurdun?"
+      ]
+    ],
+    [
+      [
+        1,
+        "Dün burada ince bir kuş öttü. Tam nereden geldiğini anlayamamıştım."
+      ],
+      [
+        0,
+        "İstersen yol boyunca hiç konuşmayalım, yine duyarız."
+      ],
+      [
+        1,
+        "Sen bu sözü üç dakikadan fazla tutamazsın."
+      ]
+    ],
+    [
+      [
+        0,
+        "Benim defterin arasında güney tarafının krokisi yok. Çizmek için bir tepe bulalım."
+      ],
+      [
+        1,
+        "Boyunu aşmayan bir tepe olsun, sırtım hâlâ dünkü yürüyüşte."
+      ],
+      [
+        0,
+        "Zaten bütün manzarayı çizmeye niyetim yok."
+      ]
+    ]
+  ],
+  "notice_a": [
+    [
+      [
+        0,
+        "Işık vurunca orada beyaz bir parça görünüyor. Şimdi bana doğru dön, sen de görürsün."
+      ],
+      [
+        1,
+        "Gözüm alıştı. Yolun dibinde değil, bir adım yukarısında."
+      ],
+      [
+        0,
+        "Bu açıdan bırakırsak bir daha bulamam. Oraya çıkalım."
+      ]
+    ],
+    [
+      [
+        1,
+        "Fark ettin mi, o otların içi başka renkte. Fotoğrafta hep gölge sanırdım."
+      ],
+      [
+        0,
+        "Ortadaki yuvarlak şeyi mi diyorsun?"
+      ],
+      [
+        1,
+        "Evet, yakından ne olduğu anlaşılır."
+      ]
+    ],
+    [
+      [
+        0,
+        "Bekle, ayağımı kaldırınca her şey normal. Bir adım sola gidince o parça yine çok açık görünüyor."
+      ],
+      [
+        1,
+        "Sen bu sefer gerçekten bir şey gördün galiba."
+      ],
+      [
+        0,
+        "Sağlamasını sen de yap. Beraber çıkalım."
+      ]
+    ],
+    [
+      [
+        1,
+        "Bir zaman kamyonun camından şu parlaklığı görmüştüm. Ama o hızla durup bakamazsın."
+      ],
+      [
+        0,
+        "Bugün durabilirsin. Hatta iki adım da yaklaşabiliriz."
+      ]
+    ]
+  ],
+  "notice_b": [
+    [
+      [
+        1,
+        "O karaltının ucunda iki ince çizgi var. Buradan bir gölgeye benziyor."
+      ],
+      [
+        0,
+        "Rüzgâra bak, otlar ayrı yöne yatıyor. Şu parça kıpırdamıyor."
+      ],
+      [
+        1,
+        "Hadi, şuradan gidersek yol daha düz."
+      ]
+    ],
+    [
+      [
+        0,
+        "Aşağıda uzun bir şey var. Şekli otların arasında yarım kalıyor."
+      ],
+      [
+        1,
+        "Burası eski durduğumuz yere yakın. Belki dün gözden kaçırdığımız bir parça."
+      ],
+      [
+        0,
+        "Döneceğimiz yolu aklımda. Önce onu bir görelim."
+      ]
+    ],
+    [
+      [
+        1,
+        "Topraktaki koyu çizgiyi oradan takip etsene. Nereye bittiğini seçemedim."
+      ],
+      [
+        0,
+        "Kenarın dibinde bir çatallanma var. Şuraya kadar yürürsek ortaya çıkar."
+      ]
+    ],
+    [
+      [
+        0,
+        "Şu alçak yerin kenarında ne var? Buradan dosdoğru bir çizgi görüyorum."
+      ],
+      [
+        1,
+        "Elime güneş vurduğu için hiçbir şey seçemiyorum."
+      ],
+      [
+        0,
+        "Ben önden bakayım, sen yanıma gel."
+      ]
+    ]
+  ],
+  "find_a": [
+    [
+      [
+        0,
+        "Taşmış. Kaldırınca avucumun bir tarafı soğudu. Bütün gün burada güneş görmemiş."
+      ],
+      [
+        1,
+        "Elinde daha küçük göründü. Uzaktan neredeyse bir kapak sandım."
+      ],
+      [
+        0,
+        "Kampa kadar bende kalsın, dönüşte düz yüzünü iyi ışıkta çeviririz."
+      ]
+    ],
+    [
+      [
+        1,
+        "Altındaki toprağın rengi daha koyu. Demek uzun zamandır o tarafa dönüktü."
+      ],
+      [
+        0,
+        "Bir yüzü un gibi, öbürü kırık şeker gibi. Bir daha bulamam diye yanıma alıyorum."
+      ]
+    ],
+    [
+      [
+        0,
+        "Avucuma tam oturdu. Çocukken cebimde böyle bir taşı evirip çevirirdim."
+      ],
+      [
+        1,
+        "Benim ceplerimde hep bozuk vida vardı. Eve gidince annemin önüne dökerdim."
+      ],
+      [
+        0,
+        "Bugün benim ganimetim daha hafif."
+      ]
+    ],
+    [
+      [
+        1,
+        "Bir yüzü epey pürüzsüz. Defterini açık tutmak için taş arıyordun ya."
+      ],
+      [
+        0,
+        "Bu ağırlığı yeter. Dönerken elimde sıkı tutarım."
+      ]
+    ]
+  ],
+  "find_b": [
+    [
+      [
+        0,
+        "Kuru dalmış. Toprağa batan ucu da temiz çıktı."
+      ],
+      [
+        1,
+        "Getirirsen kampın kenarındaki ufakların yanına ayırırız."
+      ],
+      [
+        0,
+        "Peki. Çantaya sığmaz bu, elimde götürürüm."
+      ]
+    ],
+    [
+      [
+        1,
+        "Diken değil, eski bir ağaç parçası. Ucu kırılıp çatallaşmış."
+      ],
+      [
+        0,
+        "Şu haliyle bile güzel duruyor. Kampa götürüp bir kenara koyacağım."
+      ]
+    ],
+    [
+      [
+        0,
+        "Bak, elime alınca tüy gibi. Yere yatmışken daha ağır görünüyordu."
+      ],
+      [
+        1,
+        "Kabuk çoktan dökülmüş. Belki dün geceki rüzgâr getirdi."
+      ],
+      [
+        0,
+        "Bir işi çıkar, ben bırakmayayım."
+      ]
+    ],
+    [
+      [
+        1,
+        "Bu dalın altında karınca varmış. Üzerinden kalkınca ortalık hareketlendi."
+      ],
+      [
+        0,
+        "Taşın yanına indiriyorum onları. Dalıysa yanıma alırım."
+      ]
+    ]
+  ],
+  "empty": [
+    [
+      [
+        0,
+        "Bir şey bulamadım. Düzlüğün şekli uzaktan gözüme oyun etmiş."
+      ],
+      [
+        1,
+        "Hiç yoktan şu inişin nereden olduğunu öğrendik."
+      ],
+      [
+        0,
+        "O zaman bu bölgenin adını boş cep koyuyorum."
+      ]
+    ],
+    [
+      [
+        1,
+        "Burası daha önce gördüğümüz yer değil. Sadece taşı aynı biçimde çıkıntı yapmış."
+      ],
+      [
+        0,
+        "Belki de haritaya fazla güveniyorum. Bir şey varsa diye eğilip kalktım durdum."
+      ]
+    ],
+    [
+      [
+        0,
+        "İçimde bir şey bulmuşuz hissi var ama elimde koca bir hiç."
+      ],
+      [
+        1,
+        "Buradan harika manzara açıldı. Elindekini değil kafandakini götür bugün."
+      ]
+    ],
+    [
+      [
+        1,
+        "Biz burada dolanırken az önce gölgemiz yarım metre uzadı."
+      ],
+      [
+        0,
+        "En azından boşa gelmiş sayılmayız. Kampı buradan ilk kez bu açıyla görüyorum."
+      ]
+    ]
+  ],
+  "tracks": [
+    [
+      [
+        0,
+        "Sakın hemen dönme. Şu ufak karaltının iki uzun kulağı var."
+      ],
+      [
+        1,
+        "Gördüm. Boynunu uzattı, bize bakıyor."
+      ],
+      [
+        0,
+        "Biraz yaklaşalım. Bakalım orada ne yapacak."
+      ]
+    ],
+    [
+      [
+        1,
+        "Aşağıda bir tavşan var. Sert zemine çıkınca başı bir an göründü."
+      ],
+      [
+        0,
+        "Hah, ben de taşa bağlı bir gölge sanmıştım."
+      ],
+      [
+        1,
+        "Şu açıklığa kadar yavaş gidelim."
+      ]
+    ],
+    [
+      [
+        0,
+        "Az önce o kımıldayan, çalı değildi. Kulakları geri yatınca anladım."
+      ],
+      [
+        1,
+        "Ben burada ilk defa tavşan görüyorum. Şimdilik olduğu yerde."
+      ],
+      [
+        0,
+        "Gözün üstünde olsun."
+      ]
+    ],
+    [
+      [
+        1,
+        "Bir adım dur. Ufaklık otların yanına çıktı."
+      ],
+      [
+        0,
+        "Bizi henüz fark etmemiş olabilir. Başını hiç kaldırmadı."
+      ],
+      [
+        1,
+        "Yaklaşalım mı, yoksa seyredip geçelim mi?"
+      ]
+    ]
+  ],
+  "caught": [
+    [
+      [
+        0,
+        "Tamam, bende. Koşuyu ben mi kazandım, kum mu bilmiyorum."
+      ],
+      [
+        1,
+        "Seni rüzgârla yarışıyor sandım. Soluklan biraz."
+      ],
+      [
+        0,
+        "İyi olur. Dönüşte konuşma sırası sende."
+      ]
+    ],
+    [
+      [
+        1,
+        "Hah, şimdi yanındayım. Oradan koşarken yüzünü göremedim de."
+      ],
+      [
+        0,
+        "İyiyim. Şu alt düzlükte yakaladık. Ufak bir mola verelim."
+      ]
+    ],
+    [
+      [
+        0,
+        "Şurada elimde. Oh. Kalbim bu kadar hızlı atmayı nereden öğrendi?"
+      ],
+      [
+        1,
+        "Dün kamyon tepeyi çıkarken de böyle demiştin."
+      ],
+      [
+        0,
+        "O sırada direksiyonda sen vardın. Şimdi bahanem yok."
+      ]
+    ],
+    [
+      [
+        1,
+        "Yakaladık ama ben şu yokuşu ikinci kez koşmam."
+      ],
+      [
+        0,
+        "Dönüş yolu burada düz. Sana söz, bir daha hızlanmayacağım."
+      ]
+    ]
+  ],
+  "escaped": [
+    [
+      [
+        1,
+        "Buradan geçti ama altında kaya var sandım. Ufaklık öbür yandan dolanmış."
+      ],
+      [
+        0,
+        "İyi yön değiştirdi. Geriye ancak ayak sesini bıraktı."
+      ],
+      [
+        1,
+        "Bırakalım, biz de yoldan şaşmayalım artık."
+      ]
+    ],
+    [
+      [
+        0,
+        "Şurada durdu sanki. Yok, kımıldayan şey kendi gölgemmiş."
+      ],
+      [
+        1,
+        "O iş çoktan bitti. Bacaklarına yetişebileceğimizi kim söyledi sana?"
+      ]
+    ],
+    [
+      [
+        1,
+        "Benim önümden geçip aşağı kıvrıldı. Sen nereye baktın?"
+      ],
+      [
+        0,
+        "Yanlış çalının dibine. Bana kalsa hâlâ orada."
+      ],
+      [
+        1,
+        "Güzel, ikimiz de ayrı ayrı kaybetmiş olduk."
+      ]
+    ],
+    [
+      [
+        0,
+        "Tam önümdeydi. Sonra toprağın rengiyle bir oldu, seçemedim."
+      ],
+      [
+        1,
+        "Bu sefer alanı o tanıyordu. Kampa varır varmaz su içeriz."
+      ]
+    ]
+  ],
+  "light": [
+    [
+      [
+        0,
+        "Soğuk ele böyle çöker işte. Kampa erken dönmek iyi oldu."
+      ],
+      [
+        1,
+        "Henüz oturma, şu kuru parçayı kenara bırakman lazım."
+      ],
+      [
+        0,
+        "Tamam. Alev yükseldi mi ben buradayım."
+      ]
+    ],
+    [
+      [
+        1,
+        "Kamp yerinde ses başka yankılanıyor. Hani bir şey söylersin de biri arkanızdan tamamlar gibi."
+      ],
+      [
+        0,
+        "Ateş birazdan çıtırdayınca o yankıyı da unutursun."
+      ]
+    ],
+    [
+      [
+        0,
+        "Her seferinde ateşin yanına yaklaşınca üstümden toz geliyor."
+      ],
+      [
+        1,
+        "Önce çantayı koy. Şu kütüğe oturursan rüzgâr omzundan geçer."
+      ],
+      [
+        0,
+        "Orası sana bakıyor zaten, güzel."
+      ]
+    ],
+    [
+      [
+        1,
+        "Odunların yanında sana yer bıraktım ama çizmenin ucunu fazla yaklaştırma."
+      ],
+      [
+        0,
+        "Benim çizmenin bütün anıları kokusuyla geliyor. Bir de kavrulmaya ihtiyacı yok."
+      ]
+    ]
+  ],
+  "rest_catch": [
+    [
+      [
+        0,
+        "O koşudan sonra bu kütük bana koltuk gibi geliyor."
+      ],
+      [
+        1,
+        "Ben de evdeki koltuğuma hiç böyle teşekkür etmedim."
+      ],
+      [
+        0,
+        "Eve dönünce et, yokluğunda kıymetini anladık."
+      ]
+    ],
+    [
+      [
+        1,
+        "Birazdan sessizlik olacak. Kamyon garajdan çıkınca da böyle kısa bir boşluk hissederdim."
+      ],
+      [
+        0,
+        "Şu an motor sesi yerine alev var. Bence bu daha güzel."
+      ]
+    ],
+    [
+      [
+        0,
+        "Çocukken babam bana hızlı koştuğunu sanıyorsan oturup kuşları izle derdi."
+      ],
+      [
+        1,
+        "Bugün bir tavşan aynı şeyi daha kısa yoldan öğretti sana."
+      ],
+      [
+        0,
+        "Öğrendiğim tek şey bu kütüğün rahatlığı."
+      ]
+    ],
+    [
+      [
+        1,
+        "Günün başından beri ilk kez ayakkabımın içindeki kumu hissediyorum."
+      ],
+      [
+        0,
+        "Çıkarma. Şu ateşi kaybettiğimizde tekrar ayağına giymek istemezsin."
+      ]
+    ]
+  ],
+  "rest_find": [
+    [
+      [
+        1,
+        "Topladığın o parçayı evirip çevirdin bütün yol. Fikrini değiştirdin mi?"
+      ],
+      [
+        0,
+        "Hayır. Artık nereden aldığımı da hatırlıyorum. Kampın yanına bıraktım."
+      ]
+    ],
+    [
+      [
+        0,
+        "Bazen bir şeyi saklamasan bile bulduğun yeri hatırlarsın."
+      ],
+      [
+        1,
+        "Ben yolları öyle bilirim. Görünür hiçbir tabela olmaz ama bir kıvrımı aklında tutarsın."
+      ],
+      [
+        0,
+        "Defterin yaptığı işi sen kafanda yapmışsın."
+      ]
+    ],
+    [
+      [
+        1,
+        "Rüzgâr bir tarafını hep parlatmış galiba. Ateş vurunca çizgilerini seçiyorum."
+      ],
+      [
+        0,
+        "Dışarıda o kadar uğraştım, burada hiçbir şey yapmadan görüyorum."
+      ]
+    ],
+    [
+      [
+        0,
+        "Kampta ilk bıraktığım yere bak, küçük parçanın gölgesi kocaman oldu."
+      ],
+      [
+        1,
+        "Gün boyu küçücük buluntuyu taşıdın, şimdi senin kadar yer kaplıyor."
+      ]
+    ]
+  ],
+  "rest_empty": [
+    [
+      [
+        1,
+        "Yola çıkınca bir şey getirmek zorundaymışız gibi düşünüyorum. Sonra böyle bir yerde oturunca geçiyor."
+      ],
+      [
+        0,
+        "Çantamız eskisinden ağır değil. İyi tarafı bu."
+      ]
+    ],
+    [
+      [
+        0,
+        "Ayak sesimiz kesilince uzaktaki kamyonlar bir anda geri geldi."
+      ],
+      [
+        1,
+        "Aslında hiç gitmediler. Biz kendimizi fazla duyuyorduk."
+      ],
+      [
+        0,
+        "Biraz da onları dinleyelim."
+      ]
+    ],
+    [
+      [
+        1,
+        "Bu kampın en iyi tarafı konuşacak bir şey kalmasa bile oturabiliyor olmamız."
+      ],
+      [
+        0,
+        "İyi, o zaman şu cümlene hiç cevap vermiyormuşum gibi yapalım."
+      ]
+    ],
+    [
+      [
+        0,
+        "Bugün deftere hiçbir şey çizmedim. Çantadaki kaleme acıyorum."
+      ],
+      [
+        1,
+        "O da hak etti biraz tatili. Yarın yine elimizin altında olur."
+      ]
+    ]
+  ],
+  "pack": [
+    [
+      [
+        1,
+        "Ayağa kalkınca oturduğum yerin ne kadar ısındığını fark ettim."
+      ],
+      [
+        0,
+        "Senden önce kütüğe oturan kimse orayı sıcak bulsun o zaman."
+      ]
+    ],
+    [
+      [
+        0,
+        "Biraz daha kalsam burada uyuyacağım. Yavaşça toplanıyorum."
+      ],
+      [
+        1,
+        "Ben de yanında son sönen ışığa göz kulak olurum."
+      ]
+    ],
+    [
+      [
+        1,
+        "Hadi şu çantaları yan yana bırakalım. Sonra karanlıkta kendi eşyamızı aramayalım."
+      ],
+      [
+        0,
+        "Benimkinin ipi beyaz, dokununca da belli oluyor."
+      ]
+    ],
+    [
+      [
+        0,
+        "Dizlerim kalkarken ses çıkardı. Birinin beni taklit ettiğini sandım."
+      ],
+      [
+        1,
+        "Ben olsaydım daha yüksek ses çıkarırdım. Toplanırken acele etme."
+      ]
+    ]
+  ],
+  "walk_out": [
+    [
+      [
+        1,
+        "Izgaranın yanında adımı saymayı bıraktım. Burada sırf yürümek için yürünüyor."
+      ],
+      [
+        0,
+        "Rüzgâr da öyle. Bir yere yetişmeye çalışmıyor."
+      ]
+    ],
+    [
+      [
+        0,
+        "Kampı biraz geride bırakınca aynı taşlar başka bir yere ait gibi görünüyor."
+      ],
+      [
+        1,
+        "Dönüşte onları tekrar tanımana yarıyor bu."
+      ]
+    ],
+    [
+      [
+        1,
+        "Şimdi fark ettim, ayakkabılarımızın sesi bambaşka."
+      ],
+      [
+        0,
+        "Sen sert basıyorsun. Ben taşların üstüne değil aralarına basıyorum."
+      ]
+    ],
+    [
+      [
+        0,
+        "Bir gün bu yolu hiç konuşmadan geçsek kaç dakika sürer merak ediyorum."
+      ],
+      [
+        1,
+        "Bunu konuşmaya başladığına göre bugün ölçemeyeceğiz."
+      ]
+    ]
+  ],
+  "walk_back": [
+    [
+      [
+        0,
+        "Şu eğimi çıkınca çadır görünür herhalde. Omzum beklediğimden ağırlaştı."
+      ],
+      [
+        1,
+        "Acelemiz yok. Son iki yüz adımı yokuş değil, dönüş say."
+      ]
+    ],
+    [
+      [
+        1,
+        "Yolun sesi arkada kaldı. Demek kampın biraz içine girdik."
+      ],
+      [
+        0,
+        "İyi, artık tek düşüneceğim şey ayakkabımı çıkarıp oturmak."
+      ]
+    ],
+    [
+      [
+        0,
+        "Sabah geçerken bu taraf çok parlaktı. Şimdi aynı yerden gölgem yürüyor."
+      ],
+      [
+        1,
+        "Yolu gözünden değil ayağından tanırsın. Burayı artık bilirsin."
+      ]
+    ],
+    [
+      [
+        1,
+        "Kampa doğru dönünce kapının ışığı gibi geliyor insana. Henüz hiçbir ışık yokken bile."
+      ],
+      [
+        0,
+        "Eve dönüş nasıl bir şeyse buna da yakın."
+      ]
+    ]
+  ],
+  "dark_torch": [
+    [
+      [
+        0,
+        "Dur, ışık taşın üzerinden kaydı. Ayağının altını bir daha aydınlatıyorum."
+      ],
+      [
+        1,
+        "Şimdi gördüm. Işığı ileri götürme, şu dar yeri geçeyim."
+      ],
+      [
+        0,
+        "Oldu. Ben de yanına geliyorum."
+      ]
+    ],
+    [
+      [
+        1,
+        "Işığı göz hizama kaldırma, o zaman gerisi iyice yok oluyor."
+      ],
+      [
+        0,
+        "Tamam. Aşağıda tutuyorum. Kenarda beyaz bir çizgi var, onu izleyelim."
+      ]
+    ],
+    [
+      [
+        0,
+        "Açıldı. Işığı sola çevirince kayaların boşluğu ortaya çıktı."
+      ],
+      [
+        1,
+        "Orayı unutma. Dönüşte feneri kapatmadan önce kampın önüne kadar gelirsin."
+      ]
+    ],
+    [
+      [
+        1,
+        "Elindeki ışık beni geçince ayağımı nereye koyduğumu göremiyorum."
+      ],
+      [
+        0,
+        "Ben bir adım geride kalayım. İkimize de yetsin."
+      ]
+    ]
+  ],
+  "dark_no_torch": [
+    [
+      [
+        1,
+        "Burada ışığımız yok. Gözün alışana kadar bir an dur."
+      ],
+      [
+        0,
+        "Tamam, açıklık daha açık renk. Sıkışık yerden değil oradan gidelim."
+      ]
+    ],
+    [
+      [
+        0,
+        "Gölgede artık hiçbir şey seçilmiyor. Ben ayın gördüğü tarafa çıkıyorum."
+      ],
+      [
+        1,
+        "Ben de o taraftayım. Adımlarını duyuyorum, acele etme."
+      ]
+    ],
+    [
+      [
+        1,
+        "Şurada gökyüzü yere kadar açılıyor. Kaya dibinde yürümekten daha rahat."
+      ],
+      [
+        0,
+        "Bizi kampa götüren açıklık orası zaten. Ben peşindeyim."
+      ]
+    ],
+    [
+      [
+        0,
+        "Gece ilerleyince ağaçların arası komple siyah oluyor."
+      ],
+      [
+        1,
+        "O yüzden yol kenarındaki açık zeminde kalalım. Kampı önce oradan görürüz."
+      ]
+    ]
+  ],
+  "trip": [
+    [
+      [
+        1,
+        "Hey! İyi misin? Taşa takıldığını gördüm."
+      ],
+      [
+        0,
+        "İyiyim. Ayağım öne gitti, gerisi bir saniye sonra geldi."
+      ],
+      [
+        1,
+        "Bir dur da nefeslen."
+      ]
+    ],
+    [
+      [
+        0,
+        "Of, şu çıkıntıyı görmedim. Omzumla toparladım."
+      ],
+      [
+        1,
+        "Düşmedin ya, iyi. Ben de senin bastığın yere gelmeyeyim."
+      ]
+    ],
+    [
+      [
+        1,
+        "Yavaş. Sesini duyunca düştün sandım."
+      ],
+      [
+        0,
+        "Bir yere basmadan önce öbürünü kaldırmışım. Şimdi dengedeyim."
+      ]
+    ],
+    [
+      [
+        0,
+        "Bir an yere gideceğim sandım. İyiyim ama."
+      ],
+      [
+        1,
+        "Acele yok. Ayağını düz zemine koyunca devam ederiz."
+      ]
+    ]
+  ],
+  "dusk_gather": [
+    [
+      [
+        0,
+        "Güneşin sonu çalının üstünde kaldı. Şu iki kuru parçayı ben alıyorum."
+      ],
+      [
+        1,
+        "Kampın alt tarafında da vardı. Ben elime sığanları toplarım."
+      ],
+      [
+        0,
+        "Ağır olanı burada bırak, çadırı kurcalamaya vaktimiz kalsın."
+      ]
+    ],
+    [
+      [
+        1,
+        "Akşam olunca şu dallar taşla aynı renge dönüyor. Ben birini ayağımla yoklayana kadar anlayamadım."
+      ],
+      [
+        0,
+        "Benim bulduğum epey kuru. Alıyorum, kampa kadar elimde."
+      ]
+    ],
+    [
+      [
+        0,
+        "Yerdeki kırık parçalar öğleden beri burada. Toplarken çalıyı sökmeye çalışma."
+      ],
+      [
+        1,
+        "Ben dosdoğru kuru olanı alırım. Bir avuçtan fazlasını taşımak da istemem."
+      ]
+    ],
+    [
+      [
+        1,
+        "Şu akşam serinliği gelmeden kampa iki kol odun götürsek fena olmaz."
+      ],
+      [
+        0,
+        "Bana sol tarafı bırak, o parçayı şimdiden görüyorum."
+      ]
+    ]
+  ],
+  "night_stars": [
+    [
+      [
+        0,
+        "Bak, tepenin üstündeki üç ışık bir çizgi olmuş. Ortadaki daha sönük."
+      ],
+      [
+        1,
+        "Ben başka tarafa bakıyordum. Parmağını biraz kaldır, hah şimdi buldum."
+      ],
+      [
+        0,
+        "Gecenin yarısı geçince aynı üçü burada kalmayacak."
+      ]
+    ],
+    [
+      [
+        1,
+        "Kamyon sürerken göğe bakamazsın. Mola verirsen de ilk iş motoru dinlersin."
+      ],
+      [
+        0,
+        "Burada motor yok. Baştan başlayıp gördüğün en küçük ışığı seç."
+      ]
+    ],
+    [
+      [
+        0,
+        "Şu yıldızın yanındaki boşluğu seviyorum. Resmen bir şey unutulmuş gibi."
+      ],
+      [
+        1,
+        "Boşluk dediğin yer bir dakika daha bakınca doluyor. Ben iki tane gördüm bile."
+      ]
+    ],
+    [
+      [
+        1,
+        "Işıkların ince çizgi gibi dizildiği yeri bana bir daha göster."
+      ],
+      [
+        0,
+        "Şu kayanın üzerinden gözünü yukarı kaldır. Ama ilk gördüğün büyük olan değil, hemen yanındaki."
+      ]
+    ]
+  ],
+  "day_map": [
+    [
+      [
+        0,
+        "Burada bir dakika kal. Şu kayalığın belli bir köşesi var, defterde onu üçgenle göstereceğim."
+      ],
+      [
+        1,
+        "Sırtın öbür tarafındaki yol da görünüyorsa yanına ince bir çizgi koy."
+      ],
+      [
+        0,
+        "Orası bende olmadı. Gölge çizgisiyle yol birbirine karışmış, sonra bakarım."
+      ]
+    ],
+    [
+      [
+        1,
+        "Önümüzdeki sırtı işaretle ama en yüksek noktayı değil, kırıldığı yeri."
+      ],
+      [
+        0,
+        "Yoldan bakınca sadece orası ayırt ediliyor, değil mi? Tamam, buraya küçük bir çentik."
+      ]
+    ],
+    [
+      [
+        0,
+        "Toprak burada birden açılıyor. Defterimdeki kıvrımı düz yapmışım; şimdi düzeltiyorum."
+      ],
+      [
+        1,
+        "Şu çıkıntı da ikinci bir dönüş değil, yuvarlak taş. Onu ayrı not et."
+      ]
+    ],
+    [
+      [
+        1,
+        "Sen çizerken ben şu tepenin arkasını kolluyorum. Buradan yolu iki kere kesiyor gibi görünüyor."
+      ],
+      [
+        0,
+        "Ben şimdilik gördüğümü çizerim. Bilmediğim yerde kâğıdı boş bırakmak daha iyi."
+      ]
+    ]
+  ],
+  "night_listen": [
+    [
+      [
+        1,
+        "Ses iki ayrı yerden geliyormuş gibi. Biri otların dibi, biri daha uzakta."
+      ],
+      [
+        0,
+        "Buradan öteye gitmeyelim. Rüzgâr durunca hangisi kalıyor, dinle."
+      ],
+      [
+        1,
+        "Tamam. Ben bu taraftayım."
+      ]
+    ],
+    [
+      [
+        0,
+        "Şu hışırtıyı duydun mu? Bu kez ayağımın altından gelmedi."
+      ],
+      [
+        1,
+        "Duydum. Yerini görmek zorunda değiliz. Bir durup sonra dönelim."
+      ]
+    ],
+    [
+      [
+        1,
+        "Uzakta ince bir tıkırtı var. Kamptayken ateşe yormuştum."
+      ],
+      [
+        0,
+        "O zaman hiç konuşma. Belki bir sonraki sesi ayırabiliriz."
+      ]
+    ],
+    [
+      [
+        0,
+        "Az önce iki kere geldi, şimdi durdu. Rüzgâr daha kalın ses çıkarır herhalde."
+      ],
+      [
+        1,
+        "Burada gece sesin ne kadar uzaktan geldiğini bilemezsin. Bizim dönüşe bakalım."
+      ]
+    ]
+  ]
+}

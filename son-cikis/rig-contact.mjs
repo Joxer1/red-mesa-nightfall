@@ -77,11 +77,11 @@ export function manualDoorRetreat(start,center,normal,side,blocked=()=>false,opt
     }
     if(!safe||!escaped||depth+distance<clearDepth)continue;
     const path={x0:start.x,z0:start.z,x1:x,z1:z};
-    if(manualDoorSweepClear(path,options.leafAt,options.radius))return path;
+    if(manualDoorSweepClear(path,options.leafAt,options.radius,options.opening))return path;
   }
   return null;
 }
-export function manualDoorSweepClear(path,leafAt,radius=.28){
+export function manualDoorSweepClear(path,leafAt,radius=.28,opening=false){
   if(!leafAt)return true;
   const clearance=(point,leaf)=>{
     const dx=leaf.tip.x-leaf.hinge.x,dz=leaf.tip.z-leaf.hinge.z;
@@ -92,12 +92,13 @@ export function manualDoorSweepClear(path,leafAt,radius=.28){
   };
   // The player can already be touching the open leaf. They must move away
   // rather than get swept through it while pulling it shut.
-  const initial=clearance({x:path.x0,z:path.z0},leafAt(1));
+  const initial=clearance({x:path.x0,z:path.z0},leafAt(opening?0:1));
   let escaped=initial>=radius;
   for(let i=1;i<=36;i++){
     const t=i/36;
     const feet=manualDoorRetreatFrame(path,t);
-    const separation=clearance(feet,leafAt(1-easeContact((t-.22)/.56)));
+    const swing=easeContact((t-.22)/.56);
+    const separation=clearance(feet,leafAt(opening?swing:1-swing));
     if(separation>=radius)escaped=true;
     else if(escaped||separation<initial-.035||t>=.66)return false;
   }
@@ -132,7 +133,7 @@ export function readManualDoorMoves(packet,previous,now){
       continue;
     }
     accepted[kind]={id:row.id,actor:row.actor,open:row.open,side:row.side,at:now-row.elapsed};
-    const retreat=kind!=='garage'&&!row.open?readDoorRetreat(row.retreat):null;
+    const retreat=kind==='staff'||kind==='home'&&!row.open?readDoorRetreat(row.retreat):null;
     if(retreat)accepted[kind].retreat=retreat;
   }
   return accepted;

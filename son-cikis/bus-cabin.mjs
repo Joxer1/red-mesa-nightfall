@@ -1,0 +1,146 @@
+// Rework the licensed Grab3D minibus itself rather than covering it with
+// another body. Coordinates and primitive ranges measured on the shipped GLB.
+export const BUS_CABIN_FLOOR=1.005;
+export const BUS_PASSENGER_X=.54;
+export const BUS_DOOR=Object.freeze({x:-1.01,z:1.19,lo:.43,hi:2.22,z0:.84,z1:1.62});
+const WHEEL_FIRST=5391,WHEEL_END=5759;
+export const BUS_WHEEL=Object.freeze({x:.5,y:1.66,z:1.48375,axisY:-.55919,axisZ:.82904});
+export const BUS_STEER_LIMIT=1.38;
+export function busSteeringAngle(before,after,weight=1){
+  const d=after-before;
+  return Math.max(-BUS_STEER_LIMIT,Math.min(BUS_STEER_LIMIT,-11*Math.atan2(Math.sin(d),Math.cos(d))))*
+    Math.min(1,Math.max(0,weight));
+}
+const planes=[v=>-.810-v[0],v=>v[1]-BUS_DOOR.lo,v=>BUS_DOOR.hi-v[1],v=>v[2]-BUS_DOOR.z0,v=>BUS_DOOR.z1-v[2]];
+function split(poly,measure){
+  const outside=[],inside=[];
+  for(let i=0;i<poly.length;i++){
+    const a=poly[i],b=poly[(i+1)%poly.length],pa=measure(a.data.position),pb=measure(b.data.position);
+    (pa>=0?inside:outside).push(a);
+    if((pa>=0)===(pb>=0))continue;
+    const t=pa/(pa-pb);
+    const data=Object.fromEntries(Object.entries(a.data).map(([key,array])=>[key,array.map((n,k)=>n+(b.data[key][k]-n)*t)]));
+    const v={data,i:-1};outside.push(v);inside.push(v);
+  }
+  return {outside,inside};
+}
+function cabinGeometry(T,mesh,isBody){
+  const original=mesh.geometry;
+  const pos=original.getAttribute('position'),idx=original.index;
+  if(!idx||!pos||(isBody&&idx.count!==9582*3))return null;
+  const keys=Object.keys(original.attributes),data={},sizes={};
+  for(const k of keys){
+    const source=original.attributes[k];data[k]=Array.from(source.array);sizes[k]=source.itemSize;
+  }
+  if(isBody){
+    const floorVertices=new Set(),seatVertices=new Set();
+    for(let tri=2771;tri<5391;tri++)for(let k=0;k<3;k++)seatVertices.add(idx.getX(tri*3+k));
+    // Retain every original bench/texture, but make the measured 11 cm
+    // center slot an actual 52 cm aisle so a walking person fits.
+    for(const i of seatVertices)data.position[i*3]+=Math.sign(data.position[i*3])*(BUS_PASSENGER_X-.33);
+    // The two upper layers both need to come down. Lower the dedicated
+    // floor shell, then the hidden roof of the underlying chassis to clear it.
+    for(let tri=2571;tri<2667;tri++)for(let k=0;k<3;k++)floorVertices.add(idx.getX(tri*3+k));
+    for(let i=0;i<pos.count;i++){
+      const [x,y,z]=data.position.slice(i*3,i*3+3);
+      if(floorVertices.has(i))data.position[i*3+1]=y-.265;
+    }
+
+  }
+  const all=[],door=[],wheel=[];
+  const vertex=i=>({i,data:Object.fromEntries(keys.map(k=>[k,data[k].slice(i*sizes[k],(i+1)*sizes[k])]))});
+  function emit(out,poly){
+    for(let i=1;i<poly.length-1;i++)for(const v of [poly[0],poly[i],poly[i+1]]){
+      if(v.i<0){
+        v.i=data.position.length/3;
+        for(const k of keys)data[k].push(...v.data[k]);
+      }
+      out.push(v.i);
+    }
+  }
+  const footprints=[v=>v[0]+.855,v=>.855-v[0],v=>v[2]+2.87,v=>1.86-v[2]];
+  function cutDoor(poly){
+    for(const p of planes){
+      if(poly.length<3)break;
+      const r=split(poly,p);emit(all,r.outside);poly=r.inside;
+    }
+    emit(door,poly);
+  }
+  for(let t=0;t<idx.count/3;t++){
+    const a=idx.getX(t*3),b=idx.getX(t*3+1),c=idx.getX(t*3+2),vs=[a,b,c];
+    if(isBody&&t>=WHEEL_FIRST&&t<WHEEL_END){wheel.push(a,b,c);continue;}
+    if(isBody&&t<884&&vs.every(i=>data.normal[i*3+1]>.57&&data.position[i*3+1]>1.12)){
+      // The chassis cap spans the whole width as large triangles. Split it
+      // at the inside of the body before lowering its hidden central patch;
+      // moving only existing interior vertices leaves a solid cap overhead.
+      let inner=vs.map(vertex);
+      for(const measure of footprints){
+        if(inner.length<3)break;
+        const r=split(inner,measure);cutDoor(r.outside);inner=r.inside;
+      }
+      if(inner.length>=3)emit(all,inner.map(({data:v})=>({i:-1,data:{...v,position:[v.position[0],.936,v.position[2]]}})));
+      continue;
+    }
+    if(!planes.every(p=>vs.some(i=>p(data.position.slice(i*3,i*3+3))>=0))){all.push(a,b,c);continue;}
+    cutDoor(vs.map(vertex));
+  }
+  const attrs=Object.fromEntries(keys.map(k=>[k,new T.BufferAttribute(new original.attributes[k].array.constructor(data[k]),sizes[k],original.attributes[k].normalized)]));
+  const build=list=>{
+    const g=new T.BufferGeometry();
+    for(const k of keys)g.setAttribute(k,attrs[k]);
+    g.setIndex(list);
+    // Box3 on a shared vertex array would include the whole bus for the door
+    // and wheel. Set their exact indexed bounds so they cull as real parts.
+    const bounds=new T.Box3(),v=new T.Vector3(),p=attrs.position;
+    for(const i of list)bounds.expandByPoint(v.set(p.getX(i),p.getY(i),p.getZ(i)));
+    g.boundingBox=bounds;g.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
+    return g;
+  };
+  mesh.geometry=build(all);
+  return {door:door.length?build(door):null,wheel:wheel.length?build(wheel):null};
+}
+export function installBusCabin(T,source){
+  const mesh=source.getObjectByName('minibus_body'),glass=source.getObjectByName('minibus_windows');
+  if(!mesh||!glass)return null;
+  const edited=cabinGeometry(T,mesh,true);
+  if(!edited?.door||!edited?.wheel)return null;
+  const windows=cabinGeometry(T,glass,false);
+  glass.material=glass.material.clone();
+  glass.material.opacity=.265;
+  glass.material.depthWrite=false;
+  const wheelAxis=new T.Vector3(0,BUS_WHEEL.axisY,BUS_WHEEL.axisZ).normalize();
+  const wheel=new T.Group();wheel.name='Original animated bus steering wheel';
+  wheel.position.set(BUS_WHEEL.x,BUS_WHEEL.y,BUS_WHEEL.z);
+  const movingWheel=new T.Mesh(edited.wheel,mesh.material);movingWheel.position.copy(wheel.position).negate();
+  wheel.add(movingWheel);mesh.add(wheel);
+  const door=new T.Group();door.name='Original minibus passenger door';
+  door.position.set(BUS_DOOR.x,1.03,BUS_DOOR.z0);mesh.add(door);
+  for(const [geom,material] of [[edited.door,mesh.material],[windows?.door,glass.material]]){
+    if(!geom)continue;
+    const panel=new T.Mesh(geom,material);panel.position.copy(door.position).negate();
+    panel.receiveShadow=true;door.add(panel);
+  }
+  // The lower deck makes the old seat bases float. Twelve small steel
+  // supports share one draw call, leave the aisle clear and hide no floor.
+  const mount=new T.InstancedMesh(new T.BoxGeometry(.194,.263,.22),
+    new T.MeshStandardMaterial({color:0x2c3338,roughness:.82,metalness:.18}),11);
+  const mountPose=new T.Matrix4();let n=0;
+  for(const z of [.42,-.30,-1.02,-1.74,-2.46])for(const x of [-BUS_PASSENGER_X,BUS_PASSENGER_X]){
+    mount.setMatrixAt(n++,mountPose.makeTranslation(x,1.135,z));
+  }
+  mount.setMatrixAt(n,mountPose.makeTranslation(.5,1.135,1.12));
+  mount.instanceMatrix.needsUpdate=true;mount.computeBoundingSphere();mount.name='Minibus seat support rails';mesh.add(mount);
+  const tyreHubs=[],temp=new T.Vector3();
+  source.traverse(node=>{if(/^minibus_wheel_(fl|fr|rl|rr)$/.test(node.name))tyreHubs.push(node);});
+  return {
+    door,wheel,movingWheel,tyreHubs,
+    update(angle,open,roll){
+      wheel.quaternion.setFromAxisAngle(wheelAxis,angle);
+      door.rotation.y=-1.42*open;
+      for(const hub of tyreHubs)hub.rotation.set(roll,/_f/.test(hub.name)?angle*.24:0,0,'YXZ');
+    },
+    grip(side,out){
+      return wheel.localToWorld(out.copy(temp.set(side*.16,.099,.067)));
+    }
+  };
+}

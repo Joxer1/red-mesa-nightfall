@@ -1,3 +1,5 @@
+import {PATROL_BODY_SIZE, PATROL_SEAT_MARKS, PATROL_ENTER_MS, PATROL_EXIT_MS, patrolSeatFrame, splitPatrolGlass} from './patrol-seating.mjs?v=1';
+import {createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 // Staged, host-owned police arrival. Forward is +Z in the vehicle group.
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,n));
 const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
@@ -6,7 +8,7 @@ const inbound=[[39,32.65],[26,32.65],[19.1,31.1],[16.1,28.4],[14.2,24.2],
   [10,21.6],[7.3,17],[5.8,12.6],[4.4,9.7],[2.9,8.65],[.95,8.65]];
 const outbound=[[.95,8.65],[-2,8.65],[-6,10.1],[-9,14.2],[-11.8,19.4],
   [-13.5,25.2],[-14.5,30],[-17.7,32.65],[-25,32.65],[-36.5,32.65]];
-export const POLICE_TIMING=Object.freeze({arrive:5650,exit:1200,enter:930,leave:5600});
+export const POLICE_TIMING=Object.freeze({arrive:5650,exit:PATROL_EXIT_MS,enter:PATROL_ENTER_MS,leave:5600});
 
 export function createPoliceDispatch(THREE,position,rotation,now){
   const c=Math.cos(rotation),s=Math.sin(rotation);
@@ -21,7 +23,8 @@ export function createPoliceDispatch(THREE,position,rotation,now){
   // Four fixed local anchors keep both doors and their actor transitions together.
   const at=(x,z)=>new THREE.Vector3(park.x+x*Math.cos(park.yaw)+z*Math.sin(park.yaw),.15,
     park.z-x*Math.sin(park.yaw)+z*Math.cos(park.yaw));
-  const anchors={driverDoor:at(-1.35,.57),driverSeat:at(-.48,.57),rearDoor:at(-1.38,-.79),rearSeat:at(-.48,-.79)};
+  const dm=PATROL_SEAT_MARKS.driver,rm=PATROL_SEAT_MARKS.rear;
+  const anchors={driverDoor:at(dm.outsideX,dm.doorZ),driverSeat:at(dm.x,dm.z),rearDoor:at(rm.outsideX,rm.doorZ),rearSeat:at(rm.x,rm.z)};
   const unit={mode:'incoming',phaseAt:now,progress:0,park,anchors,x:park.x,z:park.z,yaw:park.yaw};
   const doors={driver:0,rear:0};
   return Object.assign(unit,{
@@ -41,7 +44,7 @@ export function createPoliceDispatch(THREE,position,rotation,now){
       const age=Math.max(0,now-this.phaseAt);
       const outside=this.mode==='officer-exit';
       // Hinge closes once the officer has cleared the sill.
-      const opening=outside?smooth(age/345)*(1-smooth((age-785)/415)):0;
+      const opening=outside?patrolSeatFrame('exit','driver',age).door:0;
       return {x:this.x,z:this.z,yaw:this.yaw,mode:this.mode,age,
         driverDoor:outside?opening:clamp(doors.driver),rearDoor:clamp(doors.rear)};
     }
@@ -64,6 +67,15 @@ export function createPoliceSirenSamples(sampleRate){
     const tremolo=.92+.08*Math.sin(2*Math.PI*10*t);
     buffer[i]=tremolo*(Math.sin(phase)*.58+Math.sin(phase*2)*.17+Math.sin(phase*3)*.062);
   }
+  return buffer;
+}
+const sirenBuffers=new WeakMap();
+export function warmPoliceSiren(context){
+  if(!context?.createBuffer)return null;
+  if(sirenBuffers.has(context))return sirenBuffers.get(context);
+  const sampleRate=24000; // Maximum overtone is below 3 kHz; browser resamples on playback.
+  const wave=createPoliceSirenSamples(sampleRate),buffer=context.createBuffer(1,wave.length,sampleRate);
+  buffer.copyToChannel(wave,0);sirenBuffers.set(context,buffer);
   return buffer;
 }
 const patrolUrl=new URL('./assets/police/patrol-kenney.glb?v=1',import.meta.url).href;
@@ -96,12 +108,12 @@ function policeLivery(THREE){
   ctx.fillStyle='#f5d888';ctx.font='26px sans-serif';ctx.fillText('★',73,46);
   const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;return tex;
 }
-export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mobile=false}){
+export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mobile=false,warmVisual=()=>{}}){
   const group=new THREE.Group();group.name='Red Mesa police response – patrol car';root.add(group);group.visible=false;
   const placeholder=new THREE.Group();placeholder.name='Police patrol fallback';group.add(placeholder);
   const paint=new THREE.MeshStandardMaterial({color:0xe8ebed,roughness:.46,metalness:.20});
   const navy=new THREE.MeshStandardMaterial({color:0x131e35,roughness:.48,metalness:.23});
-  const glass=new THREE.MeshStandardMaterial({color:0x182d39,roughness:.2,metalness:.34});
+  const glass=new THREE.MeshStandardMaterial({color:0x8eafbd,transparent:true,opacity:.24,depthWrite:false,roughness:.31,metalness:.18,side:THREE.DoubleSide});
   const matte=new THREE.MeshStandardMaterial({color:0x17191c,roughness:.9});
   const wheels=new THREE.MeshStandardMaterial({color:0x87939b,roughness:.4,metalness:.52});
   const head=new THREE.MeshStandardMaterial({color:0xffeeca,emissive:0xffe9a3,emissiveIntensity:1.35});
@@ -116,7 +128,10 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
   box(1.91,.37,4.19,paint,0,.66,.01);
   box(1.81,.18,1.54,paint,0,.91,1.34);
   box(1.76,.13,1.08,paint,0,.88,-1.56);
-  box(1.51,.72,1.48,glass,0,1.05,-.14);
+  // The fallback must also reveal its occupants; only windscreen planes and
+  // thin pillars, never a solid glass box through the seats.
+  for(const x of [-.71,.71])for(const z of [-.88,.68])
+    box(.058,.61,.06,navy,x,1.13,z);
   for(const [z,angle] of [[.69,-.57],[-.89,.47]]){
     const window=box(1.51,.55,.085,glass,0,1.13,z);
     window.rotation.x=angle;
@@ -161,9 +176,11 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
   box(1.13,.07,.29,navy,0,1.537,-.135);
   box(.54,.16,.29,red,-.285,1.617,-.135);box(.54,.16,.29,blue,.285,1.617,-.135);
   box(.055,.16,.29,paint,0,1.617,-.135);
-  const redLight=mobile?null:new THREE.PointLight(0xff2738,0,7,1.8);
-  const blueLight=mobile?null:new THREE.PointLight(0x386bff,0,7,1.8);
-  if(redLight&&blueLight){redLight.position.set(-.3,1.56,-.15);blueLight.position.set(.3,1.56,-.15);group.add(redLight,blueLight);}
+  const lamps=mobile?null:createVehicleLampRig(THREE,group);
+  const redLight=lamps?.add(new THREE.PointLight(0xff2738,0,7,1.8));
+  const blueLight=lamps?.add(new THREE.PointLight(0x386bff,0,7,1.8));
+  const lampPowers=[0,0];
+  if(redLight){redLight.position.set(-.3,1.56,-.15);blueLight.position.set(.3,1.56,-.15);}
   let authored=null;
   function installPatrol(asset){
     if(!asset||authored)return;
@@ -176,7 +193,7 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
     // Match the original collision box and boarding points instead of letting
     // the toy-sized upstream asset alter any gameplay geometry.
     const fitted=new THREE.Group();fitted.name='Ground-aligned authored police car';
-    fitted.scale.set(1.92/size.x,1.61/size.y,4.32/size.z);
+    fitted.scale.set(PATROL_BODY_SIZE.x/size.x,PATROL_BODY_SIZE.y/size.y,PATROL_BODY_SIZE.z/size.z);
     const center=bounds.getCenter(new THREE.Vector3());
     model.position.set(-center.x,-bounds.min.y,-center.z);
     fitted.add(model);group.add(fitted);
@@ -187,19 +204,21 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
     }
     authorDecal(front,-.013,-.184,-.308,-Math.PI/2);
     const body=model.getObjectByName('body');
+    [front,rear,body].forEach(mesh=>splitPatrolGlass(THREE,mesh,glass));
     if(body){
       authorDecal(body,.562,.436,.206,Math.PI/2);
       // The outside-only source mesh reveals its cabin when a door is opened.
       // Add compact interior seats, floor and steering wheel behind the sill.
-      box(.96,.055,1.23,matte,0,.306,-.13,body);
+      const floorBox=box(1.03,.044,1.44,matte,0,.064,-.105,body);
+      floorBox.name='Patrol cabin floor';
       const seatMat=new THREE.MeshStandardMaterial({color:0x273141,roughness:.95});
       for(const x of [-.32,.30]){
-        box(.28,.10,.30,seatMat,x,.41,.04,body);
-        const back=box(.29,.35,.10,seatMat,x,.57,-.13,body);back.rotation.x=-.13;
+        const frontSeat=box(.32,.092,.34,seatMat,x,.236,.096,body);frontSeat.name='Patrol front seat cushion';
+        const back=box(.31,.36,.079,seatMat,x,.415,-.09,body);back.rotation.x=-.13;
       }
-      box(.89,.11,.31,seatMat,0,.40,-.52,body);
-      const rearBack=box(.88,.32,.095,seatMat,0,.55,-.705,body);rearBack.rotation.x=-.15;
-      const steering=shape(new THREE.TorusGeometry(.092,.015,6,12),matte,-.31,.63,.416,body);
+      const bench=box(.89,.086,.29,seatMat,0,.231,-.526,body);bench.name='Patrol rear seat cushion';
+      const rearBack=box(.88,.32,.095,seatMat,0,.39,-.689,body);rearBack.rotation.x=-.15;
+      const steering=shape(new THREE.TorusGeometry(.101,.016,6,12),matte,-.31,.535,.416,body);
       steering.rotation.x=-.24;
     }
     redLens.material=redLens.material.clone();blueLens.material=blueLens.material.clone();
@@ -209,11 +228,12 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
     if(redLight){redLight.position.set(.35,1.53,.16);blueLight.position.set(-.35,1.53,.16);}
     placeholder.visible=false;
     authored={front,rear,redLens,blueLens,rolling};
+    warmVisual(fitted);
   }
   if(patrolScene)installPatrol(patrolScene);
-  else void preloadPatrol().then(installPatrol);
+  else {warmVisual(placeholder);void preloadPatrol().then(installPatrol);}
   const camPos=new THREE.Vector3(),camRot=new THREE.Quaternion(),right=new THREE.Vector3();
-  let siren=null, buffer=null, lastAt=null, shown=false,spin=0,lastSirenContext=null;
+  let siren=null,lastAt=null,shown=false,spin=0,lastSirenContext=null;
   function stop(){
     if(!siren)return;
     try{siren.source.stop();siren.source.disconnect();siren.gain.disconnect();siren.pan?.disconnect();}catch{}
@@ -222,16 +242,14 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
   function updateSiren(enabled,x,z,age){
     const context=getAudioContext?.();
     if(!enabled||!context||context.state!=='running'){stop();return;}
-    if(lastSirenContext!==context){stop();buffer=null;lastSirenContext=context;}
+    if(lastSirenContext!==context){stop();lastSirenContext=context;}
     try{
       camera.getWorldPosition(camPos);camera.getWorldQuaternion(camRot);
       const dx=x-camPos.x,dz=z-camPos.z,distance=Math.hypot(dx,dz);
       if(distance>=69){stop();return;}
       if(!siren){
-        if(!buffer){
-          const wave=createPoliceSirenSamples(context.sampleRate);
-          buffer=context.createBuffer(1,wave.length,context.sampleRate);buffer.copyToChannel(wave,0);
-        }
+        const buffer=warmPoliceSiren(context);
+        if(!buffer)return;
         const source=context.createBufferSource(),gain=context.createGain(),pan=context.createStereoPanner?.();
         source.buffer=buffer;source.loop=true;source.connect(gain);
         if(pan){gain.connect(pan);pan.connect(context.destination);}else gain.connect(context.destination);
@@ -247,7 +265,7 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
   }
   return {
     update(state,now,{liveAudio=true,mirror=false}={}){
-      if(!state){group.visible=false;shown=false;lastAt=null;stop();return;}
+      if(!state){group.visible=false;lamps?.update(false);shown=false;lastAt=null;stop();return;}
       const delta=lastAt===null?16:clamp(now-lastAt,0,80);lastAt=now;
       const f=mirror&&shown?1-Math.exp(-delta/47):1;
       const {x,z,yaw}=state;
@@ -268,9 +286,10 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
         doors.forEach(({pivot,front})=>pivot.rotation.y=1.13*(front?state.driverDoor:state.rearDoor));
         red.emissiveIntensity=.26+flashing.red*6;blue.emissiveIntensity=.26+flashing.blue*6;
       }
-      if(redLight){redLight.intensity=flashing.red*11;blueLight.intensity=flashing.blue*11;}
+      if(lamps){lampPowers[0]=flashing.red*11;lampPowers[1]=flashing.blue*11;lamps.update(true,lampPowers);}
       updateSiren(liveAudio&&['incoming','departing'].includes(state.mode),x,z,state.age);
     },
+    occupantVehicle(){return group.visible?{x:group.position.x,y:group.position.y,z:group.position.z,yaw:group.rotation.y}:null;},
     silence:stop
   };
 }

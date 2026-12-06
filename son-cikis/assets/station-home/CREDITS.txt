@@ -17,3 +17,13 @@ kenney-house.glb
   License: Creative Commons CC0 1.0 Universal
   https://creativecommons.org/publicdomain/zero/1.0/
   Original mesh and texture; texture embedded and the front faces local +Z.
+
+kenney-ranch-house.glb
+  "building-type-g", from City Kit (Suburban) 2.0 by Kenney (April 2025)
+  https://kenney.nl/assets/city-kit-suburban
+  https://opengameart.org/content/city-kit-suburban (creator's archive)
+  Creative Commons CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+  The author's original single-storey mesh retains its geometry. The packed
+  colormap is recolored with warm stucco, clay roof, slate trim, and teal glass.
+  The GLB faces +Z and its original entrance is cut at runtime to preserve the
+  playable hinged door. The older Type A original is the loading fallback.

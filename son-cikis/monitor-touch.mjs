@@ -1,3 +1,4 @@
+import {createReadyHand} from './ready-hand-rig.mjs?v=1';
 import {createFirstPersonHand} from './first-person-hand.mjs?v=monitor-touch1';
 
 export const MONITOR_TOUCH=Object.freeze({duration:370,approach:160,release:187,tipOffset:Object.freeze([-.045,-.006,-.171])});
@@ -36,7 +37,8 @@ export function poseFirstPersonMonitorTouch(THREE,{hands,camera,point,normal,fra
   const direction=inward.normalize(),actualPoint=point.clone().addScaledVector(normal,.003);
   const aim=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,-1),direction);
   // The displayed fingertip, not the wrist, is the point of contact.
-  const wrist=camera.worldToLocal(actualPoint).sub(new THREE.Vector3(...MONITOR_TOUCH.tipOffset).applyQuaternion(aim));
+  const fingertip=hands.rightTapHand.userData?.contactTip?.clone()??new THREE.Vector3(...MONITOR_TOUCH.tipOffset);
+  const wrist=camera.worldToLocal(actualPoint).sub(fingertip.applyQuaternion(aim));
   if(wrist.z>-.15||wrist.z<-2.1||Math.abs(wrist.x)>1.4)return false;
   anchor.position.lerp(wrist,frame.amount);
   anchor.quaternion.slerp(aim,frame.amount);
@@ -44,6 +46,7 @@ export function poseFirstPersonMonitorTouch(THREE,{hands,camera,point,normal,fra
   for(const key of ['rightOpenHand','rightGripHand','rightFist'])if(hands[key])hands[key].visible=false;
   // Keep the held scanner from occluding the fingertip during the short tap.
   if(hands.scannerRoot)hands.scannerRoot.visible=false;
+  if(hands.scannerRig?.userData.scannerHand)hands.scannerRig.userData.scannerHand.visible=false;
   const sleeve=hands.rightArm;
   if(sleeve?.geometry?.parameters?.height){
     const shoulder=new THREE.Vector3(.48,-.63,-.66);
@@ -99,8 +102,17 @@ export function poseRemoteMonitorTouch(THREE,{avatar,bones,point,normal,frame,so
   const pointing=hasFingers?null:
     new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,-1),direction);
   const wrist=point.clone().addScaledVector(normal,.003);
+  let shown=remotePresentingHand.get(avatar);
+  if(!hasFingers&&!shown){
+    shown=createReadyHand(THREE,'right','tap')??createFirstPersonHand(THREE,skinMaterial,'right','tap');
+    shown.castShadow=false;shown.receiveShadow=false;shown.visible=false;
+    avatar.add(shown);remotePresentingHand.set(avatar,shown);
+  }
   if(hasFingers)wrist.addScaledVector(normal,length);
-  else wrist.sub(new THREE.Vector3(...MONITOR_TOUCH.tipOffset).multiplyScalar(displayScale).applyQuaternion(pointing));
+  else{
+    const fingertip=shown.userData?.contactTip?.clone()??new THREE.Vector3(...MONITOR_TOUCH.tipOffset);
+    wrist.sub(fingertip.multiplyScalar(displayScale).applyQuaternion(pointing));
+  }
   // The seated torso follows the arm a little when the selected pixel is
   // beyond normal wrist reach. Correct in parent coordinates without
   // changing collision, base seat or underlying animation state.
@@ -120,13 +132,6 @@ export function poseRemoteMonitorTouch(THREE,{avatar,bones,point,normal,frame,so
     // Shipped Poly Molly wrists have no digit bones. Reuse the existing
     // pointed hand pose at its wrist and fold the native hand into its
     // join for the brief presentation, just as held props attach to a rig.
-    let shown=remotePresentingHand.get(avatar);
-    if(!shown){
-      shown=createFirstPersonHand(THREE,skinMaterial,'right','tap');
-      shown.name='Monitor pointing hand (existing hand pose)';
-      shown.castShadow=false;shown.receiveShadow=false;
-      avatar.add(shown);remotePresentingHand.set(avatar,shown);
-    }
     const visible=frame.amount>.1;
     shown.visible=visible;
     if(visible){

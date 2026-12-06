@@ -1,4 +1,4 @@
-const parkPhases=new Set(['garage_opening','courier_loading','courier_to_bay','courier_returning','courier_placing','courier_pause']);
+const parkPhases=new Set(['garage_opening','courier_loading','courier_to_bay','courier_returning','courier_placing','courier_pause','courier_fatigue']);
 export function truckBedCanUnload(phase,tailgate){
   return parkPhases.has(phase)&&tailgate>=.62;
 }

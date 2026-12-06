@@ -17,6 +17,34 @@ export const RED_CAR_BEAM_NAMES=Object.freeze(['FAR KAPALI','KISA FAR','UZUN FAR
 const validBeam=value=>value===1||value===2?value:0;
 const serial=value=>Number.isSafeInteger(value)&&value>=0?value:0;
 export const RED_CAR_GEARS=Object.freeze(['R','N','D1','D2','D3','D4']);
+export const RED_CAR_SHIFT=Object.freeze({reach:.22,detentStart:.25,commit:.383,detentEnd:.515,release:.57,end:.82,retry:.98});
+const PARK_DELAY=32, PARK_VIEW_RANGE=20;
+const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+const gearAngles=Object.freeze({R:-.53,N:-.25,D1:.02,D2:.20,D3:.36,D4:.53});
+export function redCarShiftFrame(gear,shift,turnGrip=0){
+  const current=gearAngles[gear]??gearAngles.N;
+  const t=Number(shift?.age), valid=Number.isFinite(t)&&t>=0&&t<=RED_CAR_SHIFT.end&&
+    RED_CAR_GEARS.includes(shift?.from)&&RED_CAR_GEARS.includes(shift?.to)&&shift.from!==shift.to;
+  if(!valid)return {angle:current,grip:clamp(number(turnGrip),0,1),shifting:false};
+  const {reach,detentStart,detentEnd,release,end}=RED_CAR_SHIFT;
+  const travel=smooth((t-detentStart)/(detentEnd-detentStart));
+  return {angle:gearAngles[shift.from]+(gearAngles[shift.to]-gearAngles[shift.from])*travel,
+    grip:Math.max(clamp(number(turnGrip),0,1),smooth(t/reach)*(1-smooth((t-release)/(end-release)))),
+    shifting:true};
+}
+export function redCarGearRequest(speed,gear,gas,brake){
+  // Drive stays selected while stopped/creeping at a pump. Direction changes
+  // require an actual input and a near-zero speed, never the sign of jitter.
+  const direction=!brake&&Math.abs(gas)>=.10?Math.sign(gas):0;
+  const v=number(speed),n=Number(gear?.[1]);
+  if(gear==='N')return direction>0?'D1':direction<0?'R':'N';
+  if(gear==='R')return direction>0&&Math.abs(v)<.13?'D1':'R';
+  if(direction<0&&Math.abs(v)<.13)return 'R';
+  const up=[0,4.9,8.9,13.1],down=[0,0,3.2,6.65,10.85];
+  if(direction>0&&n<4&&v>=up[n])return 'D'+(n+1);
+  if(n>1&&v<down[n]){let select=n-1;while(select>1&&v<down[select])select--;return 'D'+select;}
+  return gear;
+}
 export function redCarAutoGear(speed,previous='N'){
   const v=number(speed);
   if(v<-.32||previous==='R'&&v<-.13)return 'R';
@@ -128,27 +156,101 @@ export function redCarExitPosition(pose,seat,isClear){
   }
   return null;
 }
-export function createRedCar(park){
-  const pose={x:park.x,z:park.z,yaw:park.yaw,speed:0,steering:0,windowsOpen:false,windowSerial:0,gear:'N',shiftSerial:0,headlights:RED_CAR_HEADLIGHTS.OFF};
+export function redCarStationBay(parks,bounds,blocks,ignore,players=[]){
+  return parks.find(p=>p&&[p.x,p.z,p.yaw].every(Number.isFinite)&&
+    !redCarCollides(p,bounds,blocks,ignore)&&!players.some(a=>a&&Number.isFinite(a.x)&&Number.isFinite(a.z)&&
+      Math.hypot(a.x-p.x,a.z-p.z)<2.85))??null;
+}
+export function createRedCar(park,otherParks=[]){
+  const parks=[park,...otherParks];
+  const pose={x:park.x,z:park.z,yaw:park.yaw,speed:0,steering:0,windowsOpen:false,windowSerial:0,
+    gear:'N',shiftSerial:0,shift:null,turnGrip:0,parkSerial:0,headlights:RED_CAR_HEADLIGHTS.OFF};
   const shown={...pose},seats=Array(4).fill(null);
-  let fuel=RED_CAR_INITIAL_FUEL,fueling=null,horn=null,hornSequence=0,lastHonk=-Infinity,lastLampSwitch=-Infinity,lastWindowSwitch=-Infinity,lastShift=-Infinity,clock=0;
-  let ready=false,control={gas:0,steer:0,brake:false,at:-Infinity};
+  let fuel=RED_CAR_INITIAL_FUEL,fueling=null,horn=null,hornSequence=0,lastHonk=-Infinity,lastLampSwitch=-Infinity,lastWindowSwitch=-Infinity,clock=0;
+  let ready=false,control={gas:0,steer:0,brake:false,at:-Infinity},candidate=null,candidateAge=0,shiftWait=0;
+  let cornerAge=0,cornerSign=0,cornerCount=0,restActive=false,parkPending=false,parkAge=0,parkCheck=0,seenReady=false,exactPose=false;
+  let renderedSerial=0,renderedAge=0;
   const clearControl=()=>{control={gas:0,steer:0,brake:false,at:-Infinity};};
   const resetGear=()=>{
-    if(pose.gear!=='N'){pose.gear='N';pose.shiftSerial++;}
-    pose.steering=0;
+    pose.gear='N';pose.shift=null;pose.turnGrip=0;
+    pose.steering=0;candidate=null;candidateAge=0;shiftWait=0;cornerSign=0;cornerAge=0;restActive=false;
   };
+  function parkAtStation(bounds,blocks,ignore,players){
+    const target=redCarStationBay(parks,bounds,blocks,ignore,players);
+    if(!target)return false;
+    const moved=Math.hypot(target.x-pose.x,target.z-pose.z)>.025||Math.abs(yawDelta(pose.yaw,target.yaw))>.025;
+    Object.assign(pose,{x:target.x,z:target.z,yaw:target.yaw,speed:0,headlights:RED_CAR_HEADLIGHTS.OFF});
+    if(moved){pose.parkSerial++;exactPose=true;}
+    resetGear();clearControl();parkPending=false;parkAge=0;ready=true;
+    return true;
+  }
+  function observeParking(elapsed,bounds,blocks,ignore,players){
+    if(fueling||seats.some(Boolean)||Math.abs(pose.speed)>STOPPED_SPEED){parkAge=0;return false;}
+    const inBay=parks.some(p=>Math.hypot(pose.x-p.x,pose.z-p.z)<1.1);
+    parkCheck+=elapsed;
+    if(parkCheck>=.4){
+      parkCheck=0;
+      if(parkPending||redCarCollides(pose,bounds,blocks,ignore))
+        return parkAtStation(bounds,blocks,ignore,players);
+    }
+    if(inBay){parkAge=0;return false;}
+    if(players.some(a=>a&&Number.isFinite(a.x)&&Number.isFinite(a.z)&&Math.hypot(a.x-pose.x,a.z-pose.z)<PARK_VIEW_RANGE)){
+      parkAge=0;return false;
+    }
+    if((parkAge+=elapsed)>=PARK_DELAY)return parkAtStation(bounds,blocks,ignore,players);
+    return false;
+  }
+  function updateGear(elapsed,gas,brake){
+    shiftWait=Math.max(0,shiftWait-elapsed);
+    if(pose.shift){
+      const motion=pose.shift;
+      motion.age=Math.min(RED_CAR_SHIFT.end,motion.age+elapsed);
+      if(motion.age>=RED_CAR_SHIFT.commit)pose.gear=motion.to;
+      if(motion.age>=RED_CAR_SHIFT.end)pose.shift=null;
+      return;
+    }
+    const next=redCarGearRequest(pose.speed,pose.gear,gas,brake);
+    if(next===pose.gear){candidate=null;candidateAge=0;return;}
+    if(candidate!==next){candidate=next;candidateAge=0;}
+    candidateAge+=elapsed;
+    const ordinary=/^D[1-4]$/.test(next)&&/^D[1-4]$/.test(pose.gear);
+    if(!shiftWait&&candidateAge>=(ordinary?.16:.055)){
+      pose.shift={from:pose.gear,to:next,age:0};
+      pose.shiftSerial++;
+      candidate=null;candidateAge=0;shiftWait=RED_CAR_SHIFT.retry;
+    }
+  }
+  function updateCorner(elapsed,steer,brake){
+    const speed=Math.abs(pose.speed),sign=Math.sign(steer);
+    const turning=!brake&&/^D[12]$/.test(pose.gear)&&speed>.75&&speed<6.1&&Math.abs(steer)>(cornerSign?.32:.45);
+    if(!turning){cornerSign=0;cornerAge=0;restActive=false;}
+    else if(sign!==cornerSign){cornerSign=sign;cornerAge=0;restActive=(++cornerCount%3)!==2;}
+    else cornerAge+=elapsed;
+    const rest=restActive&&cornerAge>.34&&cornerAge<2.6;
+    pose.turnGrip=approach(pose.turnGrip,rest?1:0,elapsed*(rest?3.5:4.4));
+  }
   const seatOf=id=>typeof id==='string'&&id?seats.indexOf(id):-1;
   return {
     get ready(){return ready;},get fuel(){return fuel;},get fueling(){return fueling;},get horn(){return horn;},pose,shown,seatOf,occupants:()=>seats,
     activate(){ready=true;},
+    restore(saved,bounds,blocks=[],ignore,players=[]){
+      if(Number.isFinite(saved?.fuel))fuel=clamp(saved.fuel,0,RED_CAR_TANK);
+      ready=true;fueling=null;seats.fill(null);horn=null;resetGear();clearControl();
+      if(pose.windowsOpen){pose.windowsOpen=false;pose.windowSerial++;}
+      parkPending=true;
+      return parkAtStation(bounds,blocks,ignore,players);
+    },
     near(pos){return ready&&redCarNear(pose,pos);},
-    snapshot(){return {ready,...pose,fuel,fueling,seats:[...seats],
+    snapshot(){return {ready,...pose,shift:pose.shift?{...pose.shift}:null,fuel,fueling,seats:[...seats],
       horn:horn?{id:horn.id,x:horn.x,z:horn.z}:null};},
     sync(packet){
       if(!packet||![packet.x,packet.z,packet.yaw,packet.speed].every(Number.isFinite)||
          !Array.isArray(packet.seats)||packet.seats.length!==4)return;
       ready=packet.ready===true;
+      const parking=serial(packet.parkSerial), oldShift=pose.shift;
+      if(ready&&(!seenReady||parking!==pose.parkSerial))exactPose=true;
+      if(!ready)seenReady=false;else seenReady=true;
+      pose.parkSerial=parking;
       if(typeof packet.fuel==='number'&&Number.isFinite(packet.fuel))fuel=clamp(packet.fuel,0,RED_CAR_TANK);
       fueling=typeof packet.fueling==='string'?packet.fueling:null;
       pose.x=packet.x;pose.z=packet.z;pose.yaw=packet.yaw;pose.speed=packet.speed;
@@ -157,7 +259,14 @@ export function createRedCar(park){
       pose.windowsOpen=packet.windowsOpen===true;
       pose.windowSerial=serial(packet.windowSerial);
       pose.gear=RED_CAR_GEARS.includes(packet.gear)?packet.gear:'N';
-      pose.shiftSerial=serial(packet.shiftSerial);
+      const shiftSerial=serial(packet.shiftSerial),incoming=packet.shift;
+      const nextShift=shiftSerial>0&&incoming&&RED_CAR_GEARS.includes(incoming.from)&&RED_CAR_GEARS.includes(incoming.to)&&incoming.from!==incoming.to&&
+        Number.isFinite(incoming.age)&&incoming.age>=0&&incoming.age<RED_CAR_SHIFT.end
+        ?{from:incoming.from,to:incoming.to,age:incoming.age}:null;
+      if(oldShift&&nextShift&&pose.shiftSerial===shiftSerial&&oldShift.from===nextShift.from&&oldShift.to===nextShift.to)
+        nextShift.age=Math.max(oldShift.age,nextShift.age);
+      pose.shiftSerial=shiftSerial;pose.shift=nextShift;
+      pose.turnGrip=clamp(number(packet.turnGrip),0,1);
       const event=packet.horn;
       horn=event&&Number.isSafeInteger(event.id)&&event.id>0&&Number.isFinite(event.x)&&Number.isFinite(event.z)
         ?{id:event.id,x:event.x,z:event.z}:null;
@@ -195,7 +304,7 @@ export function createRedCar(park){
       fueling=null;
       seats.fill(null);pose.speed=0;
       if(pose.windowsOpen){pose.windowsOpen=false;pose.windowSerial++;}
-      pose.headlights=RED_CAR_HEADLIGHTS.OFF;horn=null;resetGear();clearControl();
+      pose.headlights=RED_CAR_HEADLIGHTS.OFF;horn=null;resetGear();clearControl();parkPending=true;parkAge=0;parkCheck=.4;
     },
     startFuel(id,position,pumps){
       if(!ready||seatOf(id)>=0||!id)return 'not-ready';
@@ -217,7 +326,7 @@ export function createRedCar(park){
     accessory(id,action,now){
       if(!ready||seatOf(id)!==0||!Number.isFinite(now))return false;
       if(action==='windows'){
-        if(now-lastWindowSwitch<710)return false;
+        if(now-lastWindowSwitch<710||pose.shift||pose.turnGrip>.25)return false;
         lastWindowSwitch=now;pose.windowsOpen=!pose.windowsOpen;pose.windowSerial++;return true;
       }
       if(action==='headlights'){
@@ -231,11 +340,12 @@ export function createRedCar(park){
       horn={id:++hornSequence,x:pose.x,z:pose.z};
       return true;
     },
-    step(dt,now,bounds,blocks,ignore){
+    step(dt,now,bounds,blocks=[],ignore,players=[]){
       clock=Math.max(clock,number(now));
       if(horn&&clock-lastHonk>HORN_PACKET_WINDOW)horn=null;
       if(!ready)return;
       const elapsed=clamp(number(dt),0,.15);
+      if(observeParking(elapsed,bounds,blocks,ignore,players))return;
       if(fueling){
         resetGear();
         fuel=Math.min(RED_CAR_TANK,fuel+REFUEL_RATE*elapsed);
@@ -246,15 +356,17 @@ export function createRedCar(park){
       const steer=active?control.steer:0;
       pose.steering=steer;
       const brake=!active||control.brake;
+      const rawGas=active&&fuel>0&&Math.abs(control.gas)>=.10?control.gas:0;
+      if(seats[0]!==null)updateGear(elapsed,rawGas,brake);
+      const gas=rawGas<0&&pose.gear==='R'||rawGas>0&&pose.gear.startsWith('D')?rawGas:0;
+      const opposite=rawGas<0&&pose.gear.startsWith('D')||rawGas>0&&pose.gear==='R';
       let remaining=elapsed;
       while(remaining>1e-7){
         const h=Math.min(remaining,1/60);
         remaining-=h;
-        const gas=active&&fuel>0?control.gas:0;
         const previousX=pose.x,previousZ=pose.z;
         const target=brake?0:gas>=0?gas*MAX_FORWARD:gas*MAX_REVERSE;
-        const reversing=pose.speed*target<0;
-        const speed=approach(pose.speed,target,(brake?20:reversing?14:gas?7.5:4)*h);
+        const speed=approach(pose.speed,target,(brake?20:opposite?14:gas?7.5:4)*h);
         const yaw=pose.yaw+steer*Math.sign(speed)*Math.min(Math.abs(speed)/3,1)*1.24*h;
         const next={x:pose.x+Math.sin(yaw)*speed*h,z:pose.z+Math.cos(yaw)*speed*h,yaw,speed};
         if(redCarCollides(next,bounds,blocks,ignore)){
@@ -269,18 +381,24 @@ export function createRedCar(park){
         }else Object.assign(pose,next);
         if(!brake&&gas)fuel=Math.max(0,fuel-Math.hypot(pose.x-previousX,pose.z-previousZ)*DISTANCE_FUEL-Math.abs(gas)*THROTTLE_FUEL*h);
       }
-      const gear=seats[0]===null?'N':redCarAutoGear(pose.speed,pose.gear);
-      if(gear!==pose.gear&&now-lastShift>=255){
-        pose.gear=gear;pose.shiftSerial++;lastShift=now;
-      }
+      if(seats[0]!==null)updateCorner(elapsed,steer,brake);
     },
     render(dt,guest){
-      const t=guest?1-Math.exp(-18*dt):1;
+      const elapsed=Math.max(0,number(dt)),t=guest&&!exactPose?1-Math.exp(-18*elapsed):1;
+      exactPose=false;
       shown.x+=(pose.x-shown.x)*t;shown.z+=(pose.z-shown.z)*t;
       shown.yaw+=yawDelta(shown.yaw,pose.yaw)*t;shown.speed=pose.speed;shown.headlights=pose.headlights;
       shown.windowsOpen=pose.windowsOpen;shown.windowSerial=pose.windowSerial;
-      shown.gear=pose.gear;shown.shiftSerial=pose.shiftSerial;
-      shown.steering+=(pose.steering-shown.steering)*(1-Math.exp(-12*Math.max(0,dt)));
+      shown.gear=pose.gear;
+      if(pose.shift){
+        if(!guest||renderedSerial!==pose.shiftSerial){renderedSerial=pose.shiftSerial;renderedAge=pose.shift.age;}
+        else renderedAge=Math.max(pose.shift.age,renderedAge+elapsed);
+        shown.shift=renderedAge<RED_CAR_SHIFT.end?{...pose.shift,age:renderedAge}:null;
+        if(renderedAge>=RED_CAR_SHIFT.commit)shown.gear=pose.shift.to;
+      }else shown.shift=null;
+      shown.shiftSerial=pose.shiftSerial;shown.parkSerial=pose.parkSerial;
+      shown.turnGrip+=(pose.turnGrip-shown.turnGrip)*(guest?1-Math.exp(-18*elapsed):1);
+      shown.steering+=(pose.steering-shown.steering)*(1-Math.exp(-12*elapsed));
       return shown;
     }
   };

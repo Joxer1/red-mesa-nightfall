@@ -1,0 +1,18 @@
+{
+ "courier_request": ["Biraz daha hızlı olabilir misin?", "Biraz daha hızlı olabilir misin?"],
+ "courier_worn_0": ["Of... Üç oldu. Bir nefesleneyim de öyle devam edeyim."],
+ "courier_worn_1": ["Hah... Depo bu kadar sıcak mıydı? Ter gözümün içine girdi."],
+ "courier_worn_2": ["Uff... Bir saniye. Kutuyu bıraktım ama belim hâlâ taşımaya devam ediyor."],
+ "courier_hurry_0": ["Tamam be. Ben de bu kolileri akşama kadar taşımak istemiyorum."],
+ "courier_hurry_1": ["Duydum. Hızlanırım da şu son basamakta koliyi düşürürsem daha çok beklersin."],
+ "courier_hurry_2": ["Tamam, tamam. Bir yandan taşıyorum, bir yandan seni dinliyorum zaten."],
+ "courier_hurry_3": ["Bana bir saniye ver. Kollarım senden daha aceleci, merak etme."],
+ "courier_hurry_4": ["Peki, ama kutunun altı açılırsa ikimiz de yerden toplarız."],
+ "courier_hurry_5": ["Biraz yol verirsen hızlanırım. Kapıdan ben ve koli aynı anda zor geçiyoruz."],
+ "courier_hurry_6": ["Tamam be. Üçüncü elim olsa iş değişirdi."],
+ "courier_hurry_7": ["Acele ettiğimde ayaklarım daha hızlı, kutular daha yavaş oluyor. Dikkat ediyorum."],
+ "courier_hurry_8": ["Ben işi bitirip kamyona dönmek istiyorum, inan bana. Bir tek ben yavaşlamak istemiyorum."],
+ "courier_hurry_9": ["Olur. Kalanı da usulca indireyim, sonra depo sende."],
+ "courier_hurry_10": ["Hadi tamam. Bir daha söylerken değil, şu seferde elimden geleni yaparken izle."],
+ "courier_hurry_11": ["Birazdan. Şu omzu düzelteyim, sonra kaldığım yerden devam ederim."]
+}
