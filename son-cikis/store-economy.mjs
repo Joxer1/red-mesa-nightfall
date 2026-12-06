@@ -52,6 +52,29 @@ export const PREMIUM_PRODUCTS=Object.freeze([
 ]);
 export const SUPPLIER_IDS=['bottle','bag','box',...PREMIUM_PRODUCTS.map(p=>p.id)];
 export const MAX_SUPPLY_CARTONS=10;
+export const SUPPLIER_SHIPPING=20;
+export function supplierStockReserve(products,{opened=false,stocked=false}={}){
+  if(opened||stocked)return 0;
+  const cheapest=Math.min(...products.filter(product=>!premiumProduct(product.kind)).map(product=>product.price));
+  return Number.isFinite(cheapest)?cheapest+SUPPLIER_SHIPPING:0;
+}
+export function supplierOrderStatus({stockUnlocked,pending,cartons,freeSlots,cash,total}){
+  if(!stockUnlocked)return 'first-shelf';
+  if(pending)return 'pending';
+  if(!Number.isSafeInteger(cartons)||cartons<1)return 'empty';
+  if(cartons>MAX_SUPPLY_CARTONS)return 'limit';
+  if(cartons>freeSlots)return 'capacity';
+  if(cash<total)return 'funds';
+  return 'ordered';
+}
+export function supplierQuantity(value){
+  const n=Number(value);
+  return Number.isFinite(n)?Math.max(0,Math.min(MAX_SUPPLY_CARTONS,Math.trunc(n))):0;
+}
+export function supplierMayOrderStock(layout){
+  return (Number.isInteger(layout?.available)&&layout.available>0)||
+    (Array.isArray(layout?.installed)&&layout.installed.length>0);
+}
 export function premiumProduct(kind){return PREMIUM_PRODUCTS.find(p=>p.kind===kind);}
 export function baseProductKind(kind){return premiumProduct(kind)?.base||kind;}
 export function isStoreProduct(kind){

@@ -70,3 +70,37 @@ test('v1 save roundtrips cashier status and all premium variants; retains legacy
   world.cashier='working';
   assert.equal(cleanShiftSave(save).world.cashier,'working');
 });
+
+test('supplier requires ownership of a first rack, installed or still in the depot',async()=>{
+  const {supplierMayOrderStock}=await import('../son-cikis/store-economy.mjs');
+  assert.equal(supplierMayOrderStock({installed:[],available:0}),false);
+  assert.equal(supplierMayOrderStock({installed:[],available:1}),true);
+  assert.equal(supplierMayOrderStock({installed:['shelf-0'],available:0}),true);
+  assert.equal(supplierMayOrderStock({installed:null,available:'1'}),false);
+});
+
+test('starter cash covers first carton after three shelves, even when a fourth shelf is selected',async()=>{
+  const {supplierStockReserve,supplierOrderStatus,supplierQuantity}=await import('../son-cikis/store-economy.mjs');
+  const {marketFixtureAction,freePalletBoxSlots}=await import('../son-cikis/market-fixture-placement.mjs');
+  const products=[{kind:'product-bag',price:65},...PREMIUM_PRODUCTS];
+  const reserve=supplierStockReserve(products);
+  assert.equal(reserve,85);
+  let layout={available:0,installed:[]},cash=500;
+  for(let n=0;n<3;n++){
+    const r=marketFixtureAction(layout,{action:'buy',canEdit:true,stockReserve:reserve,cash});
+    assert.equal(r.code,'buy');({layout,cash}=r);
+  }
+  assert.equal(cash,155);
+  assert.equal(marketFixtureAction(layout,{action:'buy',canEdit:true,stockReserve:reserve,cash}).code,'stock-reserve');
+  const slots=freePalletBoxSlots([0,1,3,4,5,8,8]);
+  assert.deepEqual(slots,[2,6,7,9]);
+  const order={stockUnlocked:true,pending:false,cash,total:85,cartons:1,freeSlots:slots.length};
+  assert.equal(supplierOrderStatus(order),'ordered');
+  assert.equal(supplierOrderStatus({...order,cartons:5}),'capacity');
+  assert.equal(supplierOrderStatus({...order,pending:true}),'pending');
+  assert.equal(supplierOrderStatus({...order,cartons:0}),'empty');
+  assert.equal(supplierOrderStatus({...order,cartons:1.5}),'empty');
+  assert.equal(supplierQuantity(1.7),1);
+  assert.equal(supplierStockReserve(products,{stocked:true}),0);
+  assert.equal(marketFixtureAction(layout,{action:'buy',canEdit:true,stockReserve:0,cash:cash-85+50}).code,'buy');
+});

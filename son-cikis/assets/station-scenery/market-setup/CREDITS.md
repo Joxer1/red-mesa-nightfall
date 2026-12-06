@@ -3,7 +3,7 @@
 - Mop and Bucket — [J-Toastie](https://poly.pizza/m/kWobe0q7tf), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Original binary; game uses the named mop and bucket nodes separately with its own transforms.
 - Pallet — [Quaternius](https://poly.pizza/m/MwOFAOgOhg), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Original binary.
 - Cardboard Box Closed — [Kenney](https://poly.pizza/m/zv8NvYfT9B), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Original binary.
-- Dried Puddle Ring Stain — [Free Game 3D Assets](https://3d.freegameui.net/en/decals/dried-puddle-tide-ring-localized), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Used as a translucent floor decal.
+- Greasy Footpath on Quarry Tile Kitchen Floor — [Free Game 3D Assets](https://3d.freegameui.net/en/decals/quarry-tile-floor-grease-footpath-restaurant-localized-043132), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Cropped and resized as a translucent floor decal.
 - Stock shelving reuses the original licensed shelf-unit in the Poly Molly Gas Station Diner kit (see game manifest).
 
 ## Design references

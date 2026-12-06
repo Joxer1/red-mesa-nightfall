@@ -1,3 +1,4 @@
+import {spatialBatches,terrainGridBatches} from './frame-optimization.mjs?v=1';
 // Cosmetic outer verges, based on the road and market coordinates in the scene manifest.
 // Physically separate from interactable pumps, police, courier and player spawn routes.
 export const SCENERY_ASSET_BASE='./assets/station-scenery/';
@@ -112,19 +113,22 @@ function meshForModel({THREE,parent,source,poses,kind}){
     const bark=name.includes('bark');
     const dirt=name.includes('dirtdark');
     if(kind!=='wheel-dark')material.color.set(0xffffff);
-    const mesh=new THREE.InstancedMesh(part.geometry,material,poses.length);
-    for(const [i,p] of poses.entries()){
-      mesh.setMatrixAt(i,new THREE.Matrix4().multiplyMatrices(partPoses[i],part.matrixWorld));
-      if(kind!=='wheel-dark'){
-        const color=new THREE.Color(bark?0x674b3d:p.color);
-        if(dirt)color.multiplyScalar(.69);
-        mesh.setColorAt(i,color);
+    const paired=poses.map((p,index)=>({...p,index}));
+    const transform=new THREE.Matrix4(),color=new THREE.Color();
+    for(const rows of spatialBatches(paired,44)){
+      const mesh=new THREE.InstancedMesh(part.geometry,material,rows.length);
+      for(const [i,p] of rows.entries()){
+        mesh.setMatrixAt(i,transform.multiplyMatrices(partPoses[p.index],part.matrixWorld));
+        if(kind!=='wheel-dark'){
+          color.set(bark?0x674b3d:p.color);if(dirt)color.multiplyScalar(.69);
+          mesh.setColorAt(i,color);
+        }
       }
+      mesh.instanceMatrix.needsUpdate=true;
+      mesh.computeBoundingSphere();
+      mesh.name='Kenney scenery '+kind;
+      parent.add(mesh);
     }
-    mesh.instanceMatrix.needsUpdate=true;
-    mesh.computeBoundingSphere();
-    mesh.name='Kenney scenery '+kind;
-    parent.add(mesh);
   });
 }
 
@@ -362,7 +366,27 @@ export function addDesertSurface({THREE,root,center,bounds,road,home,mobile=fals
   surface.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   surface.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   surface.setIndex(indices);surface.computeVertexNormals();
-  const sand=new THREE.Mesh(surface,surfaceMat);
-  sand.receiveShadow=true;sand.name='Low sandy ridges around the station';root.add(sand);
+  // Copy identical indexed cells and their shared-source normals. Chunk
+  // borders keep the same vertices, UVs and diagonal as the gameplay field.
+  const sand=new THREE.Group();sand.name='Low sandy ridges around the station';
+  for(const {x,z,width,depth} of terrainGridBatches(nx,nz,Math.max(1,Math.round(45/dx)),Math.max(1,Math.round(45/dz)))){
+    const g=new THREE.BufferGeometry(),stride=width+1,faces=[];
+    for(const [name,attribute] of Object.entries(surface.attributes)){
+      const values=new Float32Array(stride*(depth+1)*attribute.itemSize);
+      for(let iz=0;iz<=depth;iz++){
+        const i=((z+iz)*(nx+1)+x)*attribute.itemSize;
+        values.set(attribute.array.subarray(i,i+stride*attribute.itemSize),iz*stride*attribute.itemSize);
+      }
+      g.setAttribute(name,new THREE.BufferAttribute(values,attribute.itemSize,attribute.normalized));
+    }
+    for(let vz=0;vz<depth;vz++)for(let vx=0;vx<width;vx++){
+      const i=vz*stride+vx,j=i+stride;
+      if((x+vx+z+vz)%2===0)faces.push(i,j,i+1,i+1,j,j+1);
+      else faces.push(i,j,j+1,i,j+1,i+1);
+    }
+    g.setIndex(faces);g.computeBoundingSphere();
+    const tile=new THREE.Mesh(g,surfaceMat);tile.receiveShadow=true;tile.matrixAutoUpdate=false;sand.add(tile);
+  }
+  surface.dispose();root.add(sand);
   return fieldMesh;
 }

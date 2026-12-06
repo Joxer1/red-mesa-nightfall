@@ -1,3 +1,4 @@
+import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {normalizeTrafficCheckpoint,trafficDayProfile} from './traffic-day.mjs?v=1';
 import {recordedDriverFace,trafficSpeechDuration} from './station-speech.mjs?v=1';
 import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=npc-speech1';
@@ -541,31 +542,32 @@ export function highwaySnapshot(state){
 export function buildRoadExtension(THREE,root,model,plan){
   const group=new THREE.Group();group.name='RED MESA highway extension';root.add(group);
   const pose=new THREE.Object3D(),local=new THREE.Matrix4(),inverse=new THREE.Matrix4();
-  const tiles=plan.tiles;
+  const chunks=spatialBatches(plan.tiles.map(x=>({x,z:plan.z})),Math.max(32,plan.length*4));
+  const matrix=new THREE.Matrix4();
+  const add=(geometry,material,sourceMatrix,authored)=>{
+    for(const rows of chunks){
+      const batch=new THREE.InstancedMesh(geometry,material,rows.length);
+      batch.name='Repeated highway asphalt';batch.receiveShadow=true;
+      for(const [i,{x}] of rows.entries()){
+        pose.position.set(x,plan.y-(authored?0:.03),plan.z);
+        pose.rotation.set(0,authored?plan.yaw:0,0);
+        if(authored)pose.scale.copy(model.scale);else pose.scale.setScalar(1);
+        pose.updateMatrix();
+        batch.setMatrixAt(i,authored?matrix.multiplyMatrices(pose.matrix,sourceMatrix):pose.matrix);
+      }
+      batch.instanceMatrix.needsUpdate=true;batch.computeBoundingSphere();group.add(batch);
+    }
+  };
   if(model){
     model.updateWorldMatrix(true,true);
     inverse.copy(model.matrixWorld).invert();
     model.traverse(mesh=>{
       if(!mesh.isMesh||mesh.isSkinnedMesh)return;
       local.multiplyMatrices(inverse,mesh.matrixWorld);
-      const batch=new THREE.InstancedMesh(mesh.geometry,mesh.material,tiles.length);
-      batch.name='Repeated highway asphalt';batch.receiveShadow=true;
-      for(const [i,x] of tiles.entries()){
-        pose.position.set(x,plan.y,plan.z);pose.rotation.set(0,plan.yaw,0);
-        pose.scale.copy(model.scale);pose.updateMatrix();
-        batch.setMatrixAt(i,new THREE.Matrix4().multiplyMatrices(pose.matrix,local));
-      }
-      batch.instanceMatrix.needsUpdate=true;group.add(batch);
+      add(mesh.geometry,mesh.material,local,true);
     });
-  }else{
-    const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(plan.length,.06,plan.width),
-      new THREE.MeshStandardMaterial({color:0x424349,roughness:1}),tiles.length);
-    for(const [i,x] of tiles.entries()){
-      pose.position.set(x,plan.y-.03,plan.z);pose.rotation.set(0,0,0);
-      pose.scale.setScalar(1);pose.updateMatrix();mesh.setMatrixAt(i,pose.matrix);
-    }
-    mesh.receiveShadow=true;mesh.instanceMatrix.needsUpdate=true;group.add(mesh);
-  }
+  }else add(new THREE.BoxGeometry(plan.length,.06,plan.width),
+    new THREE.MeshStandardMaterial({color:0x424349,roughness:1}),null,false);
   return group;
 }
 

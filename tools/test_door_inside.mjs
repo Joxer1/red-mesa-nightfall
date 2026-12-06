@@ -38,7 +38,7 @@ test('host snapshots preserve one bounded closing trajectory for all players',()
   assert.deepEqual(repeated,first);
   assert.deepEqual(first.staff.retreat,retreat);
   assert.deepEqual(readManualDoorMoves({staff:{...row,open:true}},null,350).staff.retreat,retreat);
-  assert.equal(readManualDoorMoves({home:{...row,open:true}},null,350).home.retreat,undefined);
+  assert.deepEqual(readManualDoorMoves({home:{...row,open:true}},null,350).home.retreat,retreat);
   assert.equal(readManualDoorMoves({garage:row},null,350).garage.retreat,undefined);
   assert.equal(readManualDoorMoves({staff:{...row,retreat:{...retreat,x1:15}}},null,350).staff.retreat,undefined);
   assert.equal(readManualDoorMoves({staff:{...row,retreat:{...retreat,x1:NaN}}},null,350).staff.retreat,undefined);
