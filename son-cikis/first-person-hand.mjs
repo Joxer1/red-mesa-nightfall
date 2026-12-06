@@ -67,12 +67,13 @@ export function flashlightThumbRings(side='left',press=0){
 // unequal finger lengths, bent phalanges, and an opposed/mirrored thumb.
 export function firstPersonHandData(side='right',pose='open',press=0){
   const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight',tap=pose==='tap',scanner=pose==='scanner';
-  const position=[], color=[], index=[];
+  const position=[], color=[], index=[], paths=[];
   function point(v,light){
     const id=position.length/3;position.push(...v);color.push(light,light*.993,light*.982);return id;
   }
   // Each ring is [x,y,z, lateralRadius, dorsalRadius, shade].
   function shell(rings,sides,axisHint=null){
+    paths.push(rings);
     const start=position.length/3;
     rings.forEach(([x,y,z,wide,thick,shade],i)=>{
       const p=[x,y,z],axis=unit(sub(rings[Math.min(i+1,rings.length-1)].slice(0,3),rings[Math.max(0,i-1)].slice(0,3)));
@@ -159,7 +160,7 @@ export function firstPersonHandData(side='right',pose='open',press=0){
   }
   if(torch){
     shell(flashlightThumbRings(side,press),8);
-    return {position,color,index};
+    return {position,color,index,paths};
   }
   if(scanner){
     const mirror=side==='right'?1:-1;
@@ -167,7 +168,7 @@ export function firstPersonHandData(side='right',pose='open',press=0){
       [-.073,-.022,-.047,.016,.014,1],[-.064,-.032,-.066,.014,.012,.98],
       [-.049,-.042,-.087,.012,.010,.97],[-.035,-.048,-.098,.004,.005,.94]]
       .map(([x,...r])=>[x*mirror,...r]),8);
-    return {position,color,index};
+    return {position,color,index,paths};
   }
   const thumb=closed?[
     [.054,-.005,.002,.024,.017,.96],[.071,-.022,-.018,.023,.019,1],
@@ -179,7 +180,7 @@ export function firstPersonHandData(side='right',pose='open',press=0){
     [.071,-.059,-.071,.007,.006,.95]
   ];
   shell(thumb.map(([x,...tail])=>[x*source,...tail]),8);
-  return {position,color,index};
+  return {position,color,index,paths};
 }
 export function createFirstPersonHand(THREE,material,side,pose){
   const data=firstPersonHandData(side,pose),geometry=new THREE.BufferGeometry();

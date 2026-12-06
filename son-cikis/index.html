@@ -648,7 +648,8 @@ import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=staged2';
 import {ARREST_BONES,ARREST_MOTIONS} from './assets/police-open/staged-arrest-data.mjs';
 import {createFirstPersonHand,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashlight,advanceFlashlight} from './first-person-hand.mjs?v=checkout-grip2';
-import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=1';
+import {READY_HANDS_URL,installReadyHandRig,createReadyHand,createReadyForearm,setReadyHandPressure} from './ready-hand-rig.mjs?v=1';
+import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=wrad1-1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH,normalizeShelfLayout,shelfLayoutAction} from './shop-shelves.mjs?v=1';
 import {GUARD_DOG_COST,GUARD_DOG_REACH,createGuardDogState,buyGuardDog,commandGuardDog,releaseGuardDogFollower,stepGuardDog,snapshotGuardDog,createGuardDogVisual} from './guard-dog.mjs?v=1';
@@ -1327,7 +1328,8 @@ function createCheckoutScannerGrip(wrist,{avatar=null,skin=null,scale=1,bind=fal
   const scanner=makeBarcodeScanner(THREE);
   scanner.position.set(...SCANNER_MOUNT);
   const material=skin??new THREE.MeshStandardMaterial({color:scannerNativeSkin(native),roughness:.88,flatShading:true,vertexColors:true});
-  const hand=createFirstPersonHand(THREE,material,'right','scanner');
+  const hand=createReadyHand(THREE,'right','scanner',avatar?material.color:null)??createFirstPersonHand(THREE,material,'right','scanner');
+  if(hand.userData.readyHandPose&&!skin)material.dispose();
   hand.castShadow=hand.receiveShadow=false;
   rig.add(hand,scanner);wrist.add(rig);
   rig.scale.setScalar(scale);
@@ -1345,7 +1347,7 @@ function showCheckoutScannerGrip(rig,visible){
 function poseCheckoutScannerGrip(rig,order,press,aim=null){
   if(!rig?.visible||!rig.parent)return;
   const {barcodeScanner:scanner,scannerHand:hand}=rig.userData;
-  hand.morphTargetInfluences[0]=press;
+  setReadyHandPressure(hand,press);
   let distance=.56;
   if(aim?.isVector3){
     rig.getWorldPosition(checkoutAimWorld);
@@ -1369,7 +1371,7 @@ function initializeFirstPersonHands(){
   firstPersonHands.sleeveMaterial=new THREE.MeshStandardMaterial({color:selectedOutfitColor,roughness:1,flatShading:true});
   firstPersonHands.skinMaterial=new THREE.MeshStandardMaterial({color:0xbf896e,roughness:.86,flatShading:true,vertexColors:true});
   const addArm=(x,angle)=>{
-    const arm=new THREE.Mesh(new THREE.CylinderGeometry(0.085,0.12,0.62,7),firstPersonHands.sleeveMaterial);
+    const arm=new THREE.Mesh(createReadyForearm(x>0?'right':'left')??new THREE.CylinderGeometry(0.085,0.12,0.62,7),firstPersonHands.sleeveMaterial);
     arm.position.set(x,-0.63,-0.66);
     arm.rotation.z=angle;
     arm.castShadow=true;arm.receiveShadow=true;
@@ -1382,7 +1384,7 @@ function initializeFirstPersonHands(){
   firstPersonHands.rightAnchor.position.set(.34,-.37,-.78);
   firstPersonHands.root.add(firstPersonHands.leftAnchor,firstPersonHands.rightAnchor);
   const skin=firstPersonHands.skinMaterial;
-  const leftHand=createFirstPersonHand(THREE,skin,'left','grip');
+  const leftHand=createReadyHand(THREE,'left','grip')??createFirstPersonHand(THREE,skin,'left','grip');
   firstPersonHands.leftAnchor.add(leftHand);
   firstPersonHands.leftHoldHand=leftHand;
   const torchHand=new THREE.Group();
@@ -1390,15 +1392,15 @@ function initializeFirstPersonHands(){
   // Aim the lens past the thumb. Roll about the lamp axis to keep the
   // knuckles visible and the fingertips wrapped away from the camera.
   torchHand.rotation.set(0,Math.PI/2,2.58,'ZYX');
-  firstPersonHands.flashlightThumb=createFirstPersonHand(THREE,skin,'left','flashlight');
+  firstPersonHands.flashlightThumb=createReadyHand(THREE,'left','flashlight')??createFirstPersonHand(THREE,skin,'left','flashlight');
   torchHand.add(firstPersonHands.flashlightThumb);
   torchHand.visible=false;
   firstPersonHands.leftAnchor.add(torchHand);
   firstPersonHands.leftTorchAssembly=torchHand;
-  const open=createFirstPersonHand(THREE,skin,'right','open');
-  const gripHand=createFirstPersonHand(THREE,skin,'right','grip');
-  const fist=createFirstPersonHand(THREE,skin,'right','fist');
-  const tap=createFirstPersonHand(THREE,skin,'right','tap');tap.visible=false;firstPersonHands.rightTapHand=tap;
+  const open=createReadyHand(THREE,'right','open')??createFirstPersonHand(THREE,skin,'right','open');
+  const gripHand=createReadyHand(THREE,'right','grip')??createFirstPersonHand(THREE,skin,'right','grip');
+  const fist=createReadyHand(THREE,'right','fist')??createFirstPersonHand(THREE,skin,'right','fist');
+  const tap=createReadyHand(THREE,'right','tap')??createFirstPersonHand(THREE,skin,'right','tap');tap.visible=false;firstPersonHands.rightTapHand=tap;
   open.rotation.set(.58,.27,.07);
   fist.rotation.set(.42,.17,.06);
   gripHand.visible=fist.visible=false;
@@ -1446,6 +1448,35 @@ function initializeFirstPersonHands(){
   firstPersonHands.flashlightRoot=torch;
 }
 initializeFirstPersonHands();
+// Fetch offline-shipped viewmodel once. Swap only visuals when it finishes;
+// held tools, active contacts, net actions and arm anchors remain untouched.
+function updateLoadedHandVisual(ref,side,mode,owner=firstPersonHands){
+  const previous=owner[ref];if(!previous?.parent||previous.userData.readyHandPose)return;
+  const next=createReadyHand(THREE,side,mode,owner.scannerNativeHand?previous.material.color:null);if(!next)return;
+  next.position.copy(previous.position);next.quaternion.copy(previous.quaternion);next.scale.copy(previous.scale);
+  next.visible=previous.visible;next.castShadow=previous.castShadow;next.receiveShadow=previous.receiveShadow;
+  setReadyHandPressure(next,previous.morphTargetInfluences?.[0]||0);
+  previous.parent.add(next);previous.removeFromParent();previous.geometry.dispose();
+  if(owner.scannerNativeHand)previous.material.dispose();
+  owner[ref]=next;
+}
+function upgradeScannerVisual(rig){if(rig)updateLoadedHandVisual('scannerHand','right','scanner',rig.userData);}
+function upgradeReadyHandVisuals(gltf){
+  if(!installReadyHandRig(THREE,gltf))return;
+  for(const [ref,side,mode] of [
+    ['leftHoldHand','left','grip'],['flashlightThumb','left','flashlight'],['rightOpenHand','right','open'],
+    ['rightGripHand','right','grip'],['rightFist','right','fist'],['rightTapHand','right','tap'],
+  ])updateLoadedHandVisual(ref,side,mode);
+  for(const side of ['left','right']){
+    const arm=firstPersonHands[side+'Arm'],geo=createReadyForearm(side);
+    if(arm&&geo){arm.geometry.dispose();arm.geometry=geo;}
+  }
+  upgradeScannerVisual(firstPersonHands.scannerRig);
+  for(const peer of online.remotePlayers.values())upgradeScannerVisual(peer.scannerVisual);
+  upgradeScannerVisual(storeCashierVisual?.scanner);
+}
+new GLTFLoader().loadAsync(READY_HANDS_URL).then(upgradeReadyHandVisuals)
+  .catch(err=>console.warn('Optional rigged viewmodel unavailable:',err));
 let cashierPosition=null;
 let storePosition=null;
 let storeRotation=0;
@@ -9789,7 +9820,7 @@ function updateLeftHandPose(delta,crateT,cartonWrist=null){
   const grip=t*t*(3-2*t);
   if(flashlightOn!==lit)syncFlashlightLamp(lit,true);
   const thumb=hands.flashlightThumb;
-  if(thumb?.morphTargetInfluences)thumb.morphTargetInfluences[0]=press;
+  setReadyHandPressure(thumb,press);
   const button=hands.flashlightSwitch;
   if(button){
     const a=FLASHLIGHT_GRIP.switchAngle,r=FLASHLIGHT_GRIP.radius+.001-FLASHLIGHT_ANIMATION.buttonTravel*press;
@@ -10361,6 +10392,8 @@ function acceptRemoteMonitorTouch(id,raw){
 function restoreLocalMonitorTouch(){
   if(firstPersonHands.rightTapHand)firstPersonHands.rightTapHand.visible=false;
   if(!localMonitorTouchRestore)return;
+  if(firstPersonHands.scannerRoot)firstPersonHands.scannerRoot.visible=true;
+  if(firstPersonHands.scannerRig?.userData.scannerHand)firstPersonHands.scannerRig.userData.scannerHand.visible=true;
   for(const [part,pos,quat,scale] of localMonitorTouchRestore){
     part.position.copy(pos);part.quaternion.copy(quat);part.scale.copy(scale);
   }

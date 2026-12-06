@@ -146,10 +146,11 @@ export function disposeBarcodeRig(rig){
   const g=new Set(),m=new Set();
   rig.traverse(child=>{
     if(child.geometry)g.add(child.geometry);
+    if(child.isSkinnedMesh)child.skeleton?.dispose();
     if(child.material)for(const item of (Array.isArray(child.material)?child.material:[child.material]))m.add(item);
   });
-  for(const geo of g)geo.dispose();
-  for(const mat of m)if(mat!==rig.userData.scannerBorrowedMaterial)mat.dispose();
+  for(const geo of g)if(!geo.userData.wradSharedGeometry)geo.dispose();
+  for(const mat of m)if(mat!==rig.userData.scannerBorrowedMaterial&&!mat.userData.wradSharedMaterial)mat.dispose();
   const native=rig.userData.scannerNativeHand;
   if(native)native.visible=rig.userData.scannerNativeHandVisible;
   rig.removeFromParent();
