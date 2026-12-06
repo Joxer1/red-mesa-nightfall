@@ -29,3 +29,9 @@
 .vehicle-dealer-prompt kbd{font:inherit;color:#ffd987;border:1px solid #f2d7ae57;border-radius:3px;padding:3px 6px}
 @media (pointer:coarse){.vehicle-dealer-prompt{min-height:42px}.vehicle-dealer-panel button{min-height:42px}.vehicle-dealer-panel .vehicle-dealer-close{min-height:34px}.vehicle-dealer-prompt kbd{display:none}}
 @media (max-height:510px) and (orientation:landscape){.vehicle-dealer-layer{padding-right:max(env(safe-area-inset-right),12px);padding-bottom:max(env(safe-area-inset-bottom),10px)}.vehicle-dealer-panel{padding:10px 12px;width:min(348px,48vw)}.vehicle-dealer-panel h2{font-size:17px;margin-bottom:7px}.vehicle-dealer-panel .vehicle-dealer-item{min-height:34px}.vehicle-dealer-spec{padding:6px 8px}.vehicle-dealer-panel .vehicle-dealer-reply{min-height:0}}
+.vehicle-dealer-bargains{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0}
+.vehicle-dealer-panel .vehicle-dealer-bargain,.vehicle-dealer-panel .vehicle-dealer-negotiate{font-size:11px}
+.vehicle-dealer-panel .vehicle-dealer-bargain{padding:7px 5px;min-height:37px}
+.vehicle-dealer-price[data-deal=true]{color:#a8e5b5}
+.vehicle-dealer-layer.is-presenting .vehicle-dealer-panel{background:#171b1cee}
+@media(max-height:510px) and (orientation:landscape){.vehicle-dealer-bargains{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:4px 0}.vehicle-dealer-panel .vehicle-dealer-bargain{font-size:10px;min-height:40px;padding:4px 3px}.vehicle-dealer-actions{gap:4px}}

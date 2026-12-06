@@ -104,6 +104,38 @@ function cabinGeometry(T,mesh,isBody){
   mesh.geometry=build(all);
   return {door:door.length?build(door):null,wheel:wheel.length?build(wheel):null};
 }
+// The bus can cross several scene-light combinations in one trip. Use
+// its own light-independent materials so a new view never creates a large
+// per-pixel lighting shader just for the vehicle. Preserve the authored
+// texture/palette and bake a little normal-based shading into the vertices.
+export function makeBusRenderMaterials(T,source){
+  const simple=new Map(),shaded=new WeakSet();
+  source.traverse(mesh=>{
+    if(!mesh.isMesh||!mesh.material||Array.isArray(mesh.material))return;
+    const original=mesh.material,geometry=mesh.geometry,n=geometry.getAttribute('normal');
+    const lighting=!original.transparent&&!!n;
+    if(lighting&&!geometry.getAttribute('color')&&!shaded.has(geometry)){
+      const colors=new Float32Array(n.count*3);
+      for(let i=0;i<n.count;i++){
+        const light=Math.max(-1,Math.min(1,.31*n.getX(i)+.86*n.getY(i)+.39*n.getZ(i)));
+        const shade=.78+light*.16;
+        colors.fill(shade,i*3,i*3+3);
+      }
+      geometry.setAttribute('color',new T.BufferAttribute(colors,3));
+      shaded.add(geometry);
+    }
+    let material=simple.get(original);
+    if(!material){
+      material=new T.MeshBasicMaterial({name:original.name,color:original.color,map:original.map,side:original.side,
+        transparent:original.transparent,opacity:original.opacity,depthWrite:original.depthWrite,
+        vertexColors:!!geometry.getAttribute('color')});
+      if(original.transparent)material.forceSinglePass=true;
+      simple.set(original,material);
+    }
+    mesh.material=material;
+    mesh.castShadow=mesh.receiveShadow=false;
+  });
+}
 export function installBusCabin(T,source){
   const mesh=source.getObjectByName('minibus_body'),glass=source.getObjectByName('minibus_windows');
   if(!mesh||!glass)return null;

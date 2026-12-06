@@ -26,3 +26,11 @@
   .world-map:not([data-open=true]){bottom:max(7px,env(safe-area-inset-bottom));right:calc(clamp(108px,28dvh,132px) + env(safe-area-inset-right))}
   .world-map button{min-height:34px}
 }
+/* Compact turn instruction above the square; never takes the movement touch surface. */
+.world-map-nav-hint{grid-column:1/-1;max-width:175px;padding:4px 7px;border-radius:5px;background:#17455c;color:#fff1d9;font-size:11px;line-height:1.25;white-space:normal;text-align:right;pointer-events:none}
+.world-map-distance:not(:empty){background:#20475b;color:#e8f4fe}
+.world-map-status:not(:empty){color:#e0f4ff}
+.world-map-legends button{max-width:24ch;overflow:hidden;text-overflow:ellipsis}
+.world-map-view-tools{display:flex;align-items:center;gap:5px}
+.world-map-view-tools button:disabled{opacity:.55;cursor:default}
+.world-map-big{touch-action:none}

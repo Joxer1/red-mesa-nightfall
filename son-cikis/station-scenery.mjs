@@ -170,12 +170,13 @@ function addSand({THREE,parent,poses}){
   mesh.name='Dirt and sand drifts';
   parent.add(mesh);
 }
-export async function addStationScenery({THREE,root,loader,layout,mobile=false,road=null,bounds=null,home=null,terrain=null,reserve=null}){
+export async function addStationScenery({THREE,root,loader,layout,mobile=false,road=null,bounds=null,home=null,terrain=null,reserve=null,onPlacements=null}){
   const old=planStationScenery(layout,{mobile});
   if(terrain)for(const p of old)p.y+=terrain.heightAt(p.x,p.z)-ground;
   const showroom=showroomPlot(road);
   const placements=old.concat(planRoadsideDetails(road,bounds,home,{mobile,terrain}))
     .filter(p=>!dealershipContains(showroom,p.x,p.z,Math.max(.75,p.s||0))&&(!reserve||reserve(p.x,p.z,p)));
+  onPlacements?.(placements);
   if(!placements.length||!root||!loader)return null;
   const group=new THREE.Group();
   group.name='Red Mesa open-license landscape';
