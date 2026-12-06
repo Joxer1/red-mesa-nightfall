@@ -12,7 +12,7 @@ const paths={fuel:[pump],parking:[bay]};
 function simulation(reason){
   const host=createRedCar(bay),guest=createRedCar(bay);
   host.activate();host.enter('pilot',bay);host.enter('passenger',bay);
-  host.sync({...host.snapshot(),...origin,fuel:reason==='fuel'?0:12,roll:reason==='rollover'?Math.PI:0});
+  host.sync({...host.snapshot(),...origin,fuel:reason==='fuel'?0:12,durability:reason==='rollover'?0:42,roll:reason==='rollover'?Math.PI:0});
   const notices=[],pops=[];
   const rescue=createRedCarRecovery({redCar:host,bounds:()=>bounds,blocks:()=>barriers,targets:()=>paths,
     evacuate(){
@@ -23,11 +23,11 @@ function simulation(reason){
     },announce:s=>notices.push(s)});
   return {host,guest,notices,pops,rescue};
 }
-test('hard-turn impact rolls while parking taps and straight bumps do not',()=>{
-  assert.equal(redCarImpactRollover(5,.99),0);
-  assert.equal(redCarImpactRollover(19,0),0);
-  assert.equal(redCarImpactRollover(12,.8),Math.PI);
-  assert.equal(redCarImpactRollover(13,-.7),-Math.PI);
+test('rollover is only obtained by crossing the zero-durability threshold',()=>{
+  assert.equal(redCarImpactRollover(5,55,.99,17),0);
+  assert.equal(redCarImpactRollover(0,0,.99,17),0);
+  assert.equal(redCarImpactRollover(0,12,0,17),Math.PI);
+  assert.equal(redCarImpactRollover(0,13,-.7,17),-Math.PI);
 });
 test('recovery routes around an obstruction and rejects occupied or blocked destinations',()=>{
   const plan=planRedCarTow('fuel',origin,paths,bounds,barriers,null);
@@ -70,6 +70,7 @@ for(const reason of ['fuel','rollover'])test(reason+' tow pursues the correct sa
   const target=reason==='fuel'?pump:bay;
   assert.ok(Math.hypot(host.pose.x-target.x,host.pose.z-target.z)<1e-6);
   assert.equal(host.fuel,reason==='fuel'?0:12);
+  assert.equal(host.durability,reason==='rollover'?100:42,'fuel recovery does not repair damage');
   assert.equal(notices.length,2);
   if(reason==='fuel'){
     assert.ok(host.pose.recoveryHold);

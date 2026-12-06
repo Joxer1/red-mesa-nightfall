@@ -671,18 +671,18 @@ import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierD
   MAX_SUPPLY_CARTONS,SUPPLIER_SHIPPING,supplierMayOrderStock,supplierStockReserve,supplierOrderStatus,supplierQuantity,DRINK_PRODUCTS,specialtyProduct,specialtyLabelKind,specialtyCart,storeProductDetails,baseProductKind,isStoreProduct,premiumProduct,premiumLabelKind} from './store-economy.mjs?v=typed1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
 import {createCustomerPhoneSchedule,createCustomerPhoneView,customerPhonePacket,readCustomerPhone,phoneCallFrame} from './customer-phone.mjs?v=1';
-import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from './vehicle-garage.mjs?v=1';
+import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from './vehicle-garage.mjs?v=durability1';
 import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,nearVehicleDealerTour,DEALER_LINES} from './vehicle-dealership.mjs?v=catalogue-rework1';
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=terrain-nav1';
-import {createForecourt} from './forecourt.js?v=full-release1';
+import {createForecourt} from './forecourt.js?v=durability1';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
 import {CAMP_READY_NAMES,createCampWalkClip,stepSharedCampWalk} from './camp-ready-motion.mjs?v=shared-walk1';
 import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
-import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=full-release1';
+import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=durability1';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
 import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,courierGaitScale,
   startCourierRest,tickCourierPerformance,requestCourierHurry,courierPerformancePacket,mirrorCourierPerformance,
@@ -710,7 +710,7 @@ import {DRINK_SHELF_BUY,DRINK_SHELF_SELL,MAX_DRINK_SHELVES,DRINK_SHELF_IDS,shelf
   acceptsShelfProduct,availableShelfCount,installedShelfCount,ownsShelfType,drinkShelfSupports,recoverMismatchedShelfStock} from './market-shelf-types.mjs?v=typed1';
 import {GUARD_DOG_COST,GUARD_DOG_REACH,GUARD_DOG_PET_SECONDS,createGuardDogState,buyGuardDog,commandGuardDog,releaseGuardDogFollower,stepGuardDog,snapshotGuardDog,createGuardDogVisual} from './guard-dog.mjs?v=shepherd1';
 import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker,shiftResumeMode,projectShiftInventory,
-  listShiftSaves,createShiftSave,deleteShiftSave,isShiftSaveKey,cleanShiftSaveName} from './shift-save.mjs?v=shelf-face1';
+  listShiftSaves,createShiftSave,deleteShiftSave,isShiftSaveKey,cleanShiftSaveName} from './shift-save.mjs?v=durability1';
 import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBill,STATION_DAY_MS,
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
@@ -735,7 +735,8 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=delivery2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=bus-smooth1';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=bed-grounded1';
+import {homeBedMotion,createHomeBedRig} from './home-bed-motion.mjs?v=1';
 import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
@@ -1053,6 +1054,12 @@ let lastHomeView='walk',sleepWalkView=null;
 const sleepEyelids=document.getElementById('sleep-eyelids');
 const homeViewRotation=new THREE.Euler(0,0,0,'YXZ');
 const homeViewQuaternion=new THREE.Quaternion();
+const homeBedRig=createHomeBedRig(THREE,actor=>{
+  const named=contactBones(actor),bones={hips:named.hips,spine:named.spine,spine1:named.spine1};
+  for(const side of ['left','right'])for(const joint of ['UpLeg','Leg','Foot','Arm','ForeArm','Hand'])
+    bones[side+joint]=named[(side+joint).toLowerCase()];
+  return bones;
+});
 function updateHomeView(mode,delta){
   firstPersonHands.root.visible=mode==='walk'||mode==='home-action';
   if(lastHomeView!==mode){
@@ -14825,7 +14832,7 @@ function redCarInstrumentText(seat=redCarSeat()){
   const fuel=car.fuel.toFixed(1).replace('.',',')+' L';
   const speed=Math.round(Math.abs(car.pose.speed)*3.6)+' km/sa';
   const gear=car.vehicle?.automatic?(car.pose.gear==='R'?'R':car.pose.gear==='N'?'N':'D'):car.pose.gear;
-  return [speed,gear,fuel].join(' · ');
+  return [speed,gear,fuel,'Dayanıklılık %'+car.durability].join(' · ');
 }
 function setQuietHudText(element,value){
   if(element.textContent!==value)element.textContent=value;
@@ -15355,7 +15362,6 @@ function resetRemoteHomeRoot(remote){
   if(!remote.homeRootReturn)return;
   remote.group.position.copy(remote.homeRootReturn.position);
   remote.group.rotation.y=remote.homeRootReturn.yaw;
-  if(remote.avatar)remote.avatar.rotation.x=0;
   remote.homeRootReturn=null;
 }
 function applyRemoteHomePose(remote,frame){
@@ -15366,28 +15372,19 @@ function applyRemoteHomePose(remote,frame){
   const {group,avatar,bones}=remote,key=frame.key;
   const locator=stationHome?.activityLocators(key);
   if(!locator)return;
-  const {front,cushion,head:bedHead,prop:fixture}=locator;
+  if(key==='sleep'){
+    const body=homeBedMotion(frame.elapsed,HOME_SLEEP,locator,remote.target,remote.targetYaw);
+    homeBedRig.apply(avatar,body);
+    if(remote.homeProp)clearRemoteHomeProp(remote);
+    remote.lastRemotePose='home-sleep';
+    return;
+  }
+  const {front,cushion,prop:fixture}=locator;
   remote.homeRootReturn={position:group.position.clone(),yaw:group.rotation.y};
   const face=(yaw,weight)=>{
     const angle=THREE.MathUtils.euclideanModulo(yaw-group.rotation.y+Math.PI,Math.PI*2)-Math.PI;
     group.rotation.y+=angle*weight;group.updateWorldMatrix(true,true);
   };
-  if(key==='sleep'){
-    const lying=frame.lying||0;
-    face(0,lying);
-    // Tilt the whole rig, then place its measured head on the pillow.
-    avatar.rotation.x=-Math.PI*.5*lying;
-    avatar.updateWorldMatrix(true,true);
-    if(remote.head){
-      const headPosition=remote.head.getWorldPosition(new THREE.Vector3());
-      group.position.addScaledVector(bedHead.clone().sub(headPosition),lying);
-      group.position.y+=Math.sin(frame.elapsed*3.1)*.012*lying*lying;
-      group.updateWorldMatrix(true,true);
-    }
-    if(remote.homeProp)clearRemoteHomeProp(remote);
-    remote.lastRemotePose='home-sleep';
-    return;
-  }
   group.position.lerp(front,frame.focus);
   face(key==='toilet'?Math.PI:0,frame.focus);
   if(key==='toilet'){
@@ -15476,6 +15473,7 @@ function smoothRemotePlayers(delta) {
     if(!remote.group.visible)continue;
     // Undo procedural pose and look overlays without overwriting tracks
     // the mixer may leave unchanged this frame.
+    homeBedRig.restore(remote.avatar);
     restoreRemoteMixerPose(remote);
     if(remote.doorRootReturn&&remote.avatar){
       remote.avatar.position.copy(remote.doorRootReturn);remote.doorRootReturn=null;
@@ -15534,7 +15532,8 @@ function smoothRemotePlayers(delta) {
     // A stationary carrier must not play the full-body Carry clip if it
     // contains a walk cycle. Keep the lower body on Idle and only blend the
     // Carry upper-body tracks; use Carry-Walk only while actually moving.
-    const desiredAnimation=activeRescue?'idle':boarding?(boarding.t>.02&&boarding.t<.25?'walk':'idle'):homeFrame?'idle':carrying?(moving?'carry-walk':'carry-idle'):
+    const earlyBedStep=homeFrame?.key==='sleep'&&(homeFrame.elapsed<.43||homeFrame.elapsed>HOME_SLEEP.duration-.46);
+    const desiredAnimation=activeRescue?'idle':boarding?(boarding.t>.02&&boarding.t<.25?'walk':'idle'):homeFrame?(earlyBedStep?'walk':'idle'):carrying?(moving?'carry-walk':'carry-idle'):
       (doorStance?(doorPull?.frame.preparing&&doorPull.frame.approachT<.86?'walk':'idle'):remote.animation||'idle');
 
     if(seatedVisual){
@@ -15574,7 +15573,11 @@ function smoothRemotePlayers(delta) {
       }
       const native=remote.actions[desiredAnimation];
       if(native&&(desiredAnimation==='walk'||desiredAnimation==='run')){
-        if(doorPull?.frame.preparing){
+        if(earlyBedStep){
+          const sample=homeFrame.elapsed<.43?homeFrame.elapsed/.43:(HOME_SLEEP.duration-homeFrame.elapsed)/.46;
+          native.time=native.getClip().duration*(.10+.42*THREE.MathUtils.clamp(sample,0,1));
+          native.setEffectiveTimeScale(0);
+        }else if(doorPull?.frame.preparing){
           // Imported Poly Molly Walk, sampled for a single short step.
           native.time=native.getClip().duration*(.11+doorPull.frame.approachT*.49);
           native.setEffectiveTimeScale(0);
@@ -16727,13 +16730,26 @@ function setPlayerAnimation(name) {
 }
 function updatePlayerRig(delta,moving,sprinting) {
   if(!playerRig.model)return;
+  homeBedRig.restore(playerRig.model);
   playerRig.localBody?.restore();
   if(!playerRig.loaded || !playerRig.mixer)return;
-  setPlayerAnimation(moving?(sprinting?'run':'walk'):'idle');
-  playerRig.mixer.update(delta);
+  const bedStep=stationHome?.sleepBody?.step;
+  setPlayerAnimation(bedStep?'walk':moving?(sprinting?'run':'walk'):'idle');
+  if(bedStep&&playerRig.currentAction===playerRig.actions.walk){
+    const action=playerRig.currentAction;
+    action.time=(.10+.42*(stationHome.sleepBody.approach))*action.getClip().duration;
+    playerRig.mixer.update(0);
+  }else playerRig.mixer.update(delta);
 }
 function drawLocalFirstPersonBody(gait,{visible,moving,now}){
   if(!playerRig.localBody)return;
+  const bed=gameActive&&stationHome?.sleeping?stationHome.sleepBody:null;
+  if(bed&&playerRig.model){
+    playerRig.localBody.pose({visible:false});
+    playerRig.model.visible=homeBedRig.apply(playerRig.model,bed,{local:true});
+    firstPersonHands.root.visible=false;
+    return;
+  }
   const walk=playerRig.localCampWalk;
   const campWalking=Boolean(visible&&moving&&walk&&walk===playerRig.currentAction);
   if(campWalking){

@@ -1,6 +1,6 @@
 import {shelfIdType} from './market-shelf-types.mjs?v=typed1';
 import {shelfSlotLimit} from './market-shelf-face.mjs?v=1';
-import {normalizeGarage,garageFuelCheckpoint} from './vehicle-garage.mjs?v=1';
+import {normalizeGarage,garageFuelCheckpoint,garageDurabilityCheckpoint} from './vehicle-garage.mjs?v=durability1';
 import {marketFixturePose} from './market-fixture-placement.mjs?v=typed1';
 import {normalizeStationProgression} from './station-progression.mjs?v=delivery1';
 import {normalizeTrafficCheckpoint} from './traffic-day.mjs?v=1';
@@ -112,7 +112,7 @@ export function cleanShiftSave(raw){
           .map(key=>[key,number(w.supplier[key],0,10,true)])),
         ...(hasGarage?{vehicleGarage:garage}:{}),
         redCar:{x:number(c.x,-5000,5000),z:number(c.z,-5000,5000),yaw:number(c.yaw,-1e6,1e6),
-          ...(hasGarage?garageFuelCheckpoint(c,garage):{fuel:number(c.fuel,0,100)})},
+          ...(hasGarage?garageFuelCheckpoint(c,garage):{fuel:number(c.fuel,0,100),...garageDurabilityCheckpoint(c,garage)})},
         doors:{store:boolean(d.store),staff:boolean(d.staff),garage:boolean(d.garage)}
       }
     };

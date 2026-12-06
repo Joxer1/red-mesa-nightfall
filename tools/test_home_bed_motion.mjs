@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {HOME_SLEEP,sleepFrame,remoteHomeActivityFrame,receiveHomeActivity} from '../son-cikis/station-home.mjs';
+import {homeBedMotion,homeBedEye} from '../son-cikis/home-bed-motion.mjs';
+
+const bed={x:0,edge:.765,mattress:.5,pillowY:.55,pillowZ:-.657,footZ:.72,hipZ:.021};
+const from={x:1.18,y:.021,z:.09};
+const local=t=>homeBedMotion(t,HOME_SLEEP,bed,from,0);
+test('bed trajectory steps, plants, sits and then lies, without pivot inversion',()=>{
+  assert.deepEqual(local(0).root,from);
+  assert.equal(local(.34).step,true);
+  assert.equal(local(.7).recline,0);
+  assert.ok(local(.7).sit>.5);
+  assert.equal(local(1.68).sit,1);
+  assert.equal(local(1.68).lean,Math.PI/2);
+  assert.equal(local(1.68).pivot.x,bed.x);
+  assert(local(1.07).feet[0].y>local(1.07).feet[1].y,'asymmetric swing');
+  for(let i=0;i<100;i++){
+    const f=local(HOME_SLEEP.lying*i/100);
+    assert(f.lean<=Math.PI/2+.001&&Math.abs(f.asym)<.21);
+    assert(f.pivot.y>=bed.mattress&&f.pivot.y<=bed.mattress+.281);
+    assert(f.feet.every(p=>p.y>from.y));
+  }
+});
+test('local eye and observer sample the same shape through fade and a reversible wake',()=>{
+  const start={...from,y:1.681};
+  let highest=0;
+  const range=HOME_SLEEP.duration-HOME_SLEEP.stand;
+  for(let i=0;i<=10;i++){
+    const ratio=i/10,t=HOME_SLEEP.lying*ratio;
+    const packet=receiveHomeActivity(null,{key:'sleep',seq:8,elapsed:t},10000);
+    const remote=remoteHomeActivityFrame(packet,10000);
+    const frame=local(t),r=local(remote.elapsed);
+    assert.ok(Math.abs(frame.lean-r.lean)<1e-6);
+    const rising=local(HOME_SLEEP.stand+range*(1-ratio));
+    assert.ok(Math.abs(frame.lean-rising.lean)<1e-6);
+    const camera=homeBedEye(frame,start,0,-.1);
+    highest=Math.max(camera.eye.y,highest);
+  }
+  assert(highest<=start.y+.0001);
+  assert.equal(sleepFrame(HOME_SLEEP.black).blink,1);
+  assert.equal(sleepFrame(HOME_SLEEP.open).blink,0);
+  const end=homeBedEye(local(HOME_SLEEP.duration),start,0,-.1);
+  assert.deepEqual(end.eye,start);
+  assert.equal(end.pitch,-.1);
+});
+
+test('actual Poly Molly hips, head and boots stay near the mattress instead of flying', {skip:!process.env.SON_CIKIS_CHARACTER_ASSETS},async()=>{
+  const {createHomeBedRig}=await import('../son-cikis/home-bed-motion.mjs');
+  const {readFile}=await import('node:fs/promises');
+  const {resolve}=await import('node:path');
+  const {pathToFileURL}=await import('node:url');
+  const dep=process.env.THREE_MODULE_DIR;
+  const T=await import(dep?pathToFileURL(resolve(dep,'build/three.module.js')):'three');
+  const {GLTFLoader}=await import(dep?pathToFileURL(resolve(dep,'examples/jsm/loaders/GLTFLoader.js')):'three/addons/loaders/GLTFLoader.js');
+  for(const character of ['gas-attendant-f','office-worker','trucker']){
+    const buf=await readFile(resolve(process.env.SON_CIKIS_CHARACTER_ASSETS,character+'.glb'));
+    const jsonEnd=20+buf.readUInt32LE(12);
+    const gltf=JSON.parse(buf.subarray(20,jsonEnd));
+    for(const p of ['images','textures','samplers'])delete gltf[p];
+    for(const material of gltf.materials)for(const params of [material,material.pbrMetallicRoughness||{}])
+      for(const key of Object.keys(params))if(key.endsWith('Texture'))delete params[key];
+    const str=JSON.stringify(gltf),json=Buffer.from(str.padEnd(Math.ceil(str.length/4)*4,' '));
+    const header=Buffer.from(buf.subarray(0,20)),binary=buf.subarray(jsonEnd);
+    header.writeUInt32LE(json.length+20+binary.length,8);header.writeUInt32LE(json.length,12);
+    const glb=Buffer.concat([header,json,binary]);
+    const {scene:actor,animations}=await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.byteLength),'');
+    const group=new T.Group();group.add(actor);actor.rotation.y=Math.PI;
+    group.position.set(from.x,from.y,from.z);
+    const boneMap={};
+    actor.traverse(b=>{if(b.isBone)boneMap[b.name.toLowerCase().replace('mixamorig','')]=b;});
+    const mapped={hips:boneMap.hips,spine:boneMap.spine,spine1:boneMap.spine1};
+    for(const side of ['left','right'])for(const key of ['UpLeg','Leg','Foot','Arm','ForeArm','Hand'])mapped[side+key]=boneMap[(side+key).toLowerCase()];
+    const clip=animations.find(a=>a.name==='idle'),mixer=new T.AnimationMixer(actor);
+    mixer.clipAction(clip).play();mixer.setTime(.27);
+    const driver=createHomeBedRig(T,()=>mapped), hips=()=>mapped.hips.getWorldPosition(new T.Vector3()),
+      head=()=>boneMap.head.getWorldPosition(new T.Vector3());
+    const before=hips();
+    for(let i=0;i<=120;i++){
+      const t=i*.057, f=local(t);
+      driver.apply(actor,f);actor.updateMatrixWorld(true);
+      const h=hips(),g=head();
+      assert(h.y<=before.y+.061,character+' hips should never launch upward');
+      if(t>1.62&&t<HOME_SLEEP.stand){
+        assert(Math.abs(h.y-f.pivot.y)<.002);
+        assert(g.z<h.z-.42&&g.y<.81);
+        assert(Math.abs(g.x-bed.x)<.18);
+        for(const side of ['left','right']){
+          const foot=mapped[side+'Foot'].getWorldPosition(new T.Vector3());
+          assert(foot.z>h.z+.32&&foot.y>.43);
+        }
+      }
+      driver.restore(actor);
+      assert(hips().distanceTo(before)<1e-5);
+    }
+  }
+});

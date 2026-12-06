@@ -321,3 +321,45 @@ test('car sound uses listener radius, changing rev, and moving-only hard-brake s
   assert.equal(heard(1,{engineOn:false}).idle,0);
   assert.equal(heard(1,{engineOn:false}).drive,0);
 });
+
+test('parking taps cause no damage; sustained wall contact counts one impact; a fresh impact can cause rollover',()=>{
+  const start={x:0,z:0,yaw:0},road={minX:-70,maxX:70,minZ:-80,maxZ:80};
+  const near={x:0,z:2.55,halfX:22,halfZ:.12},wall={x:0,z:20,halfX:22,halfZ:.24};
+  const car=createRedCar(start),guest=createRedCar(start);car.activate();car.enter('driver',start);
+  let now=0;
+  function step(gas,blocks,stop=()=>false,count=300){
+    for(let i=0;i<count;i++){
+      now+=1000/60;car.input('driver',{gas,steer:0},now);car.step(1/60,now,road,blocks);
+      if(stop())return;
+    }
+  }
+  step(.17,[near],()=>false,300);
+  assert.equal(car.durability,100);assert.equal(car.pose.roll,0);
+  step(-1,[],()=>car.pose.z<-7);
+  step(1,[wall],()=>car.durability<100,700);
+  const after=car.durability;
+  assert.ok(after<90&&after>40,after);assert.equal(car.pose.roll,0);
+  step(1,[wall],()=>false,360);
+  assert.equal(car.durability,after);
+  const mirror=()=>guest.sync(JSON.parse(JSON.stringify(car.snapshot())));
+  mirror();assert.equal(guest.durability,after);assert.equal(guest.pose.roll,0);
+  for(let round=0;round<4&&car.durability>0;round++){
+    step(-1,[wall],()=>car.pose.z<-7,850);
+    step(1,[wall],()=>car.pose.speed===0&&car.pose.z>16,900);
+    if(car.durability>0)assert.equal(car.pose.roll,0);
+  }
+  assert.equal(car.durability,0);assert.ok(car.pose.roll>0);
+  step(1,[wall],()=>false,150);mirror();
+  assert.equal(guest.durability,0);assert.ok(guest.render(1/60,true).roll>0);
+});
+
+test('restoring wreck does not repair it and an older snapshot does not erase known damage',()=>{
+  const road={minX:-40,maxX:40,minZ:-40,maxZ:40},car=createRedCar({x:0,z:0,yaw:0});
+  assert.equal(car.restore({vehicleId:'station-sedan',durability:0,fuel:12,x:6,z:-8,yaw:1},road),true);
+  assert.equal(car.durability,0);assert.equal(car.pose.roll,Math.PI);assert.equal(car.enter('driver',car.pose),'tow');
+  assert.deepEqual([car.pose.x,car.pose.z],[6,-8]);
+  const {durability,...old}=car.snapshot();
+  car.sync(old);assert.equal(car.durability,0);
+  car.finishRecovery('rollover');assert.equal(car.durability,100);
+  assert.equal(car.enter('driver',car.pose),'ok');
+});
