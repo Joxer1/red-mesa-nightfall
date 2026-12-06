@@ -54,7 +54,7 @@ export function bakeVehicleRoute(T,curve,samples=256){
 
 // Queue work by texture/mesh, not by an entire bus or officer. In r160
 // compileAsync still does its program preparation synchronously on entry.
-export function createArrivalWarmup({renderer,scene,camera,schedule,prepare=()=>{},primeDraw=()=>{}}={}){
+export function createArrivalWarmup({renderer,scene,camera,schedule,prepare=()=>{},primeDraw=()=>{},canRun=()=>true}={}){
   const seen=new WeakSet(),textures=new WeakSet(),drawn=new WeakSet(),compiled=new WeakMap(),queue=[],priority=[];
   let pending=false;
   const kick=()=>{
@@ -101,6 +101,9 @@ export function createArrivalWarmup({renderer,scene,camera,schedule,prepare=()=>
     }
   }
   function run(deadline){
+    if(!canRun(deadline)){
+      pending=false;kick();return;
+    }
     const start=performance.now();
     let work=0;
     do{

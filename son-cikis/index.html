@@ -699,7 +699,8 @@ import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE
   from './rig-contact.mjs?v=native-arms1';
 import {hingedDoorCoordinates,hingedDoorWrist,hingedDoorReach,doorRetreatFit,planHingedDoorApproach,manualDoorLeanForGrip} from './hinged-door-pose.mjs?v=approach1';
 import {createPoliceDispatch,primePoliceDispatchRoute,createPoliceResponseVisual,warmPoliceSiren,policeTransition,POLICE_TIMING} from './police-response.mjs?v=ride2';
-import {createArrivalWarmup,createArrivalDrawPrimer} from './vehicle-arrival.mjs?v=idle-budget2';
+import {createArrivalWarmup,createArrivalDrawPrimer} from './vehicle-arrival.mjs?v=render-health1';
+import {createWorldFrameHealth,safeIdleWarmup} from './world-frame-health.mjs?v=1';
 import {patrolSeatFrame,patrolLocalToWorld,patrolWorldToLocal,readPatrolSeatMotion} from './patrol-seating.mjs?v=1';
 import {createThiefFloorContact} from './thief-floor-contact.mjs?v=2';
 import {createOpenOfficer} from './open-officer.mjs?v=1';
@@ -1040,20 +1041,51 @@ function scheduleArrivalWarmup(run){
   if(window.requestIdleCallback)window.requestIdleCallback(run,{timeout:1100});
   else setTimeout(run,40);
 }
+const framePerfEnabled=new URLSearchParams(location.search).get('perf')==='1';
+const gpuRecoveryNotice=document.createElement('div');
+gpuRecoveryNotice.hidden=true;gpuRecoveryNotice.setAttribute('role','status');
+gpuRecoveryNotice.textContent='3D görüntü geri yükleniyor…';
+gpuRecoveryNotice.style.cssText='position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:26;padding:7px 12px;border-radius:8px;background:#111b;color:#fff;font:600 12px system-ui;pointer-events:none';
+document.body.append(gpuRecoveryNotice);
+const worldFrameHealth=createWorldFrameHealth({verbose:framePerfEnabled,onLoadState:lost=>{gpuRecoveryNotice.hidden=!lost;}});
+renderer.domElement.addEventListener('webglcontextlost',worldFrameHealth.onLost);
+renderer.domElement.addEventListener('webglcontextrestored',worldFrameHealth.onRestored);
+if(framePerfEnabled){
+  window.stationFrameDiagnostics=worldFrameHealth.snapshot;
+  if(globalThis.PerformanceObserver?.supportedEntryTypes?.includes('long-animation-frame')){
+    try{new PerformanceObserver(list=>{for(const entry of list.getEntries())worldFrameHealth.longFrame(entry);})
+      .observe({type:'long-animation-frame'});}catch{}
+  }
+}
 function scheduleMeshWarmup(run){
-  if(window.requestIdleCallback)window.requestIdleCallback(run,{timeout:72});
-  else setTimeout(run,32);
+  if(document.hidden||worldFrameHealth.lost){setTimeout(run,420);return;}
+  if(window.requestIdleCallback){
+    if(gameActive)window.requestIdleCallback(run); // Never force a shader compile into the active frame.
+    else window.requestIdleCallback(run,{timeout:1000});
+  }else setTimeout(()=>run({didTimeout:gameActive,timeRemaining:()=>0}),gameActive?280:48);
 }
 const warmVehicleVisual=createArrivalWarmup({renderer,scene,camera,schedule:scheduleMeshWarmup,
-  prepare:()=>sceneLightBudget?.update(camera,performance.now()),primeDraw:createArrivalDrawPrimer(THREE,renderer)});
+  prepare:()=>sceneLightBudget?.update(camera,performance.now()),primeDraw:createArrivalDrawPrimer(THREE,renderer),
+  canRun:deadline=>safeIdleWarmup({playing:gameActive,visible:!document.hidden,lost:worldFrameHealth.lost,
+    deadline,drawCost:worldFrameHealth.drawCost})});
+let nextLightRescore=0,lastLightCamera=null;
 function renderGameScene(view,now){
-  sceneLightBudget?.update(view,now);
+  if(worldFrameHealth.lost)return;
+  if(sceneLightBudget&&(now>=nextLightRescore||view!==lastLightCamera)){
+    nextLightRescore=now+67;lastLightCamera=view;
+    try{sceneLightBudget.update(view,now);}
+    catch(error){worldFrameHealth.mark('light-selection');worldFrameHealth.report(error);}
+  }
+  worldFrameHealth.mark('render');
   const chair=view===camera&&(staffMonitorZoomActive||staffMonitorSeatTransition?.rising)?staffRoomMonitor?.chair:null;
   const chairVisible=chair?.visible;
   // Keep the shared furniture in the world. Only the first-person monitor
   // render omits it, including while the eye passes over the seat to sit.
   if(chair)chair.visible=false;
-  try{withLocalBodyView(view,view===camera&&playerRig.model?.visible===true,()=>renderer.render(scene,view));}
+  try{
+    withLocalBodyView(view,view===camera&&playerRig.model?.visible===true,()=>renderer.render(scene,view));
+    worldFrameHealth.present();
+  }
   finally{if(chair)chair.visible=chairVisible;}
 }
 
@@ -17558,6 +17590,13 @@ function tickDesertRoutine(delta,enabled,render=enabled){
 const desktopIdleFrameState={next:NaN};
 function animate(timestamp=performance.now()) {
   requestAnimationFrame(animate);
+  const visible=!document.hidden;
+  const drawDue=visible&&(!MOBILE_GPU_MODE||gameActive&&innerWidth>=innerHeight);
+  worldFrameHealth.begin(timestamp,visible,drawDue);
+  worldFrameHealth.run(()=>stepWorldFrame(timestamp),()=>renderGameScene(camera,timestamp));
+}
+function stepWorldFrame(timestamp) {
+  worldFrameHealth.mark('map-and-timing');
   gameMusic.tick(timestamp,{
     playing:gameActive&&!forecourt?.driving&&redCarSeat()<0&&(!MOBILE_GPU_MODE||innerWidth>=innerHeight),
     dialogue:npcDialogueSpeaking(),
@@ -17594,6 +17633,7 @@ function animate(timestamp=performance.now()) {
       return;
     }
   }
+  worldFrameHealth.mark('movement-and-simulation');
   const now=performance.now();
   playableFingerPose.restore();
   activeCharacterFootSupport.restoreAll();
@@ -17799,6 +17839,7 @@ function animate(timestamp=performance.now()) {
     for(const part of [firstPersonHands.rightArm,firstPersonHands.leftArm,firstPersonHands.rightAnchor,firstPersonHands.leftAnchor])
       if(part)part.visible=true;
   }
+  worldFrameHealth.mark('player-interactions');
   firstPersonHands.nativeArms?.reset();
   firstPersonHands.nativeTap=null;
   firstPersonHands.nativeGrip=null;
@@ -17837,6 +17878,7 @@ function animate(timestamp=performance.now()) {
   customerPhoneView.restore();
   restoreActorContact(marketOfficer);
   restoreActorContact(shiftState.customer);
+  worldFrameHealth.mark('animation-mixers');
   for(const entry of animatedMixers){
     if(entry.advanceSharedWalk)entry.advanceSharedWalk(delta);else entry.mixer.update(delta);
   }
@@ -17857,6 +17899,7 @@ function animate(timestamp=performance.now()) {
   applyStaffCourierPose();
   renderStaffCourierActing(now);
   updateCustomerCarriedBags();
+  worldFrameHealth.mark('room-and-traffic');
   sendOnlineState(performance.now());
   tickMarketCleanup();
   tickMarketShelfPreview(now);
@@ -17866,21 +17909,32 @@ function animate(timestamp=performance.now()) {
   retireRoadEmergencyDriver(now);
   flashlightEmergencyView.tick(now);
   renderNpcTalk(now);
-  policeVisualFrame(now);
-  renderPatrolOccupants(now);
-  updateOpenSceneCuffs(now);
+  try{
+    policeVisualFrame(now);
+    renderPatrolOccupants(now);
+    updateOpenSceneCuffs(now);
+  }catch(error){worldFrameHealth.mark('police-cosmetics');worldFrameHealth.report(error);}
+  worldFrameHealth.mark('save-and-hud');
   tickGameShiftSave(now);
   shelfFeedback.tick(now);
   if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!renderDealerShow(delta,timestamp))renderGameScene(camera,timestamp);}
 }
 animate();
 
-let lastMobileViewportWidth=0,lastMobileViewportHeight=0;
+let lastViewportWidth=0,lastViewportHeight=0,lastViewportDpr=0;
 function resizeGameViewport(){
   // innerWidth/innerHeight describe the live layout viewport on mobile.
   // visualViewport can briefly report the old portrait area after rotation.
   const width=Math.max(1,Math.round(window.innerWidth||document.documentElement.clientWidth));
   const height=Math.max(1,Math.round(window.innerHeight||document.documentElement.clientHeight));
+  const dpr=window.devicePixelRatio||1;
+  const sizeChanged=width!==lastViewportWidth||height!==lastViewportHeight;
+  const dprChanged=dpr!==lastViewportDpr;
+  // A visual viewport resize (browser chrome, overlays or the on-screen
+  // keyboard) often has exactly the same drawable dimensions. Reassigning
+  // canvas.width/height anyway discards the full back buffer.
+  if(!sizeChanged&&!dprChanged){updateMobileOrientationGuard();return;}
+  lastViewportWidth=width;lastViewportHeight=height;lastViewportDpr=dpr;
   camera.aspect=width/height;
   if(staffMonitorZoomActive&&staffMonitorZoomView&&staffRoomMonitor)staffMonitorZoomView=depotSeatMonitorView();
   if(posZoomView&&checkoutTerminal3D?.screen){
@@ -17892,17 +17946,18 @@ function resizeGameViewport(){
   }
   camera.updateProjectionMatrix();
   if(MOBILE_GPU_MODE){
-    mobileBasePixelRatio=mobileResolutionCeiling(width,height,window.devicePixelRatio);
+    mobileBasePixelRatio=mobileResolutionCeiling(width,height,dpr);
     applyMobileRenderBudget();
-    if(width===lastMobileViewportWidth&&height===lastMobileViewportHeight){
-      updateMobileOrientationGuard();return;
-    }
-    lastMobileViewportWidth=width;lastMobileViewportHeight=height;
     mobileQualityElapsed=0;mobileFrameSamples.length=0;mobileFrameState.next=NaN;
+  }else if(dprChanged){
+    const ratio=desktopGraphicsRatio(desktopGraphicsMode,dpr);
+    if(Math.abs(renderer.getPixelRatio()-ratio)>.005)renderer.setPixelRatio(ratio);
   }
-  renderer.setSize(width,height,false);
-  renderer.domElement.style.width=width+'px';
-  renderer.domElement.style.height=height+'px';
+  if(sizeChanged){
+    renderer.setSize(width,height,false);
+    renderer.domElement.style.width=width+'px';
+    renderer.domElement.style.height=height+'px';
+  }
   updateMobileOrientationGuard();
 }
 window.addEventListener('resize',resizeGameViewport,{passive:true});
