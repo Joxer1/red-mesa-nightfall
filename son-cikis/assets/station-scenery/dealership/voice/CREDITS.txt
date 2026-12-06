@@ -1,0 +1,8 @@
+Six fictional Turkish dealer lines authored for Son Çıkış. Prerecorded offline
+with the Enpe AI TTS v1 Turbo6 synthetic male preset 4. Every filename pairs
+with the matching Turkish caption. The web game serves MP3 clips only; no
+voice model, microphone, third-party voice recording or API is used.
+
+Model and attribution: https://huggingface.co/Enpeai/enpe-ai-tts (Apache-2.0).
+Voice model attributions: Antalia Voice Corpus (CC BY 4.0), Alania TR 250h CC BY
+subset (CC BY 4.0), Charactr Vocos (MIT) and normalizer-tr (Apache-2.0).

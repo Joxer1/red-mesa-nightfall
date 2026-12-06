@@ -52,35 +52,85 @@ export function bakeVehicleRoute(T,curve,samples=256){
   };
 }
 
-// Warm a vehicle and its textures in idle slices, using the actual world as
-// the target, so the shader keys match the gameplay scene's active lights.
-export function createArrivalWarmup({renderer,scene,camera,schedule,prepare=()=>{}}={}){
-  const seen=new WeakSet(),textures=new WeakSet(),queue=[];
+// Queue work by texture/mesh, not by an entire bus or officer. In r160
+// compileAsync still does its program preparation synchronously on entry.
+export function createArrivalWarmup({renderer,scene,camera,schedule,prepare=()=>{},primeDraw=()=>{}}={}){
+  const seen=new WeakSet(),textures=new WeakSet(),drawn=new WeakSet(),queue=[],priority=[];
   let pending=false;
   const kick=()=>{
-    if(pending||!queue.length)return;
+    if(pending||(!queue.length&&!priority.length))return;
     pending=true;schedule(run);
   };
-  function run(){
-    const obj=queue.shift();
-    if(!obj){pending=false;return;}
-    try{
-      prepare();
-      obj.traverse(node=>{
-        const list=Array.isArray(node.material)?node.material:node.material?[node.material]:[];
-        for(const material of list)for(const value of Object.values(material)){
-          if(!value?.isTexture||textures.has(value))continue;
-          try{renderer.initTexture?.(value);textures.add(value);}catch{}
-        }
+  function enqueue(job,urgent=false){(urgent?priority:queue).push(job);kick();}
+  function build(obj,urgent){
+    const meshes=new Set(),uploads=[];
+    obj.traverse(node=>{
+      const materials=Array.isArray(node.material)?node.material:node.material?[node.material]:[];
+      if(materials.length)meshes.add(typeof node.traverse==='function'?node:obj);
+      for(const material of materials)for(const value of Object.values(material)){
+        if(!value?.isTexture||textures.has(value))continue;
+        textures.add(value);uploads.push(value);
+      }
+    });
+    // Move geometry before compiler jobs: a busy game can otherwise reach
+    // the vehicle while all real first-draw uploads are still at queue tail.
+    for(const mesh of meshes)if(urgent&&mesh.isMesh&&mesh.geometry&&!drawn.has(mesh.geometry)){
+      drawn.add(mesh.geometry);enqueue(()=>primeDraw(mesh),urgent);
+    }
+    for(const value of uploads)enqueue(()=>renderer.initTexture?.(value),urgent);
+    for(const mesh of meshes){
+      enqueue(()=>{
+        prepare();
+        const item=mesh===obj||!mesh.children?.length?mesh:Object.assign(Object.create(mesh),{children:[]});
+        const compilation=renderer.compileAsync?renderer.compileAsync(item,camera,scene):renderer.compile?.(item,camera,scene);
+        void Promise.resolve(compilation).catch(()=>{});
       });
-      const compilation=renderer.compileAsync?renderer.compileAsync(obj,camera,scene):renderer.compile?.(obj,camera,scene);
-      void Promise.resolve(compilation).catch(()=>{});
-    }catch{}
-    // Do not await driver compile or schedule repeatedly inside the same slice.
+    }
+  }
+  function run(deadline){
+    const start=performance.now();
+    let work=0;
+    do{
+      const job=priority.shift()??queue.shift();
+      if(!job)break;
+      try{job();}catch{}
+      work++;
+      // Only use genuine spare time. A forced callback or setTimeout
+      // fallback performs one operation, even during heavy rendering.
+    }while(work<4&&deadline?.didTimeout===false&&deadline.timeRemaining()>2&&performance.now()-start<3.7);
     pending=false;kick();
   }
-  return function warm(obj){
+  return function warm(obj,{urgent=false}={}){
     if(!obj||seen.has(obj)||!renderer||!schedule)return;
-    seen.add(obj);queue.push(obj);kick();
+    seen.add(obj);enqueue(()=>build(obj,urgent),urgent);
+  };
+}
+
+// Program preparation alone does not upload vertex/index buffers. A neutral
+// offscreen draw does it ahead of the event, without rendering the whole
+// street, drawing into the user's frame, or moving/posing the game actor.
+export function createArrivalDrawPrimer(T,renderer){
+  let scene,camera,target,material;
+  return function primeDraw(mesh){
+    if(!mesh?.geometry||mesh.isInstancedMesh||!renderer?.setRenderTarget)return;
+    if(!target){
+      scene=new T.Scene();
+      camera=new T.PerspectiveCamera(52,1,.01,50);
+      target=new T.WebGLRenderTarget(2,2,{depthBuffer:false,stencilBuffer:false});
+      material=new T.MeshBasicMaterial({color:0xffffff,fog:false,toneMapped:false});
+    }
+    const ghost=mesh.clone(false);
+    ghost.material=material;ghost.visible=true;ghost.frustumCulled=false;ghost.layers.set(0);
+    ghost.position.set(0,0,-3);ghost.castShadow=ghost.receiveShadow=false;
+    const previous=renderer.getRenderTarget();
+    const face=renderer.getActiveCubeFace?.()??0,mip=renderer.getActiveMipmapLevel?.()??0;
+    scene.add(ghost);
+    try{
+      renderer.setRenderTarget(target);
+      renderer.render(scene,camera);
+    }finally{
+      ghost.removeFromParent();
+      renderer.setRenderTarget(previous,face,mip);
+    }
   };
 }

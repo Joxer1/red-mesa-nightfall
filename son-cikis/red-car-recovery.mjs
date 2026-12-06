@@ -1,4 +1,4 @@
-import {redCarCollides} from './player-car.mjs?v=handling1';
+import {redCarCollides,redCarExtent} from './player-car.mjs?v=fuel-tow1';
 
 export const TOW_TRUCK_URL=new URL('./assets/station-scenery/tow/tevy-tow-truck.glb?v=1',import.meta.url).href;
 const finite=n=>typeof n==='number'&&Number.isFinite(n), clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -9,7 +9,7 @@ const offset=(p,dx,dz)=>({x:p.x+dx*Math.cos(p.yaw)+dz*Math.sin(p.yaw),z:p.z-dx*M
 const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
 const stages=['arrive','hook','carry','release','depart'];
 const codes=['fuel','rollover'];
-const TOW_GAP=4.38, TOW_DEPOT_SPEED=4.6;
+const TOW_GAP=4.38, TOW_DEPOT_SPEED=4.6, RESCUE_ROUTE_LIMIT=23000;
 
 export function validatedTowVisual(raw){
   if(!raw||!Number.isSafeInteger(raw.id)||raw.id<1||!codes.includes(raw.reason)||!stages.includes(raw.stage)||
@@ -84,7 +84,8 @@ function orderedTargets(reason,targets,origin,clear){
     .sort((a,b)=>length(origin,a)-length(origin,b));
 }
 function* iterateRedCarTow(reason,origin,targets,bounds,blocks,ignored,players=[]){
-  const carClear=p=>!redCarCollides(p,bounds,blocks,ignored);
+  const nearby=typeof blocks==='function'?blocks:()=>blocks;
+  const carClear=p=>!redCarCollides(p,bounds,nearby(p),ignored);
   const gapClear=p=>carClear(p)&&carClear(offset(p,0,TOW_GAP));
   const unpack=p=>p&&[p.x,p.z,p.yaw].every(finite);
   const accepted=p=>unpack(p)&&carClear(p)&&!players.some(a=>a&&length(p,a)<2.6);
@@ -132,31 +133,62 @@ function towSearchSlice(iterator,clock){
   return {done:false};
 }
 function navigationSnapshot(blocks,ignored){
-  return blocks.filter(b=>b!==ignored).map(({x,z,halfX,halfZ})=>({x,z,halfX,halfZ}));
+  const cell=9,grid=new Map(),wide=[],neighbors=[],seen=new Set();
+  const key=(x,z)=>(x+32768)*65536+z+32768;
+  const ix=x=>Math.floor(x/cell);
+  // The planner probes the same few squares many times. Use the exact
+  // existing collision predicate on only the boxes touching those squares.
+  // Keep very wide boundaries separately to avoid expanding huge rectangles.
+  for(const b of blocks){
+    if(b===ignored)continue;
+    const {x,z,halfX,halfZ}=b, box={x,z,halfX,halfZ};
+    if(![x,z,halfX,halfZ].every(finite)||halfX<0||halfZ<0){wide.push(box);continue;}
+    const l=ix(x-halfX),r=ix(x+halfX),t=ix(z-halfZ),bottom=ix(z+halfZ);
+    if((r-l+1)*(bottom-t+1)>32){wide.push(box);continue;}
+    for(let i=l;i<=r;i++)for(let j=t;j<=bottom;j++){
+      const id=key(i,j),list=grid.get(id);
+      if(list)list.push(box);else grid.set(id,[box]);
+    }
+  }
+  return p=>{
+    const {halfX,halfZ}=redCarExtent(p.yaw);
+    const l=ix(p.x-halfX),r=ix(p.x+halfX),t=ix(p.z-halfZ),bottom=ix(p.z+halfZ);
+    neighbors.length=0;neighbors.push(...wide);seen.clear();
+    for(let i=l;i<=r;i++)for(let j=t;j<=bottom;j++){
+      const list=grid.get(key(i,j));
+      if(list)for(const b of list)if(!seen.has(b)){seen.add(b);neighbors.push(b);}
+    }
+    return neighbors;
+  };
 }
 
 export function createRedCarRecovery({redCar,bounds=()=>null,blocks=()=>[],ignored,targets=()=>({fuel:[],parking:[]}),evacuate=()=>{},announce=()=>{},clock=monotonicNow}){
-  let id=0,job=null,planning=null,retryAt=0,neededAt=null;
+  let id=0,job=null,planning=null,retryAt=0,neededAt=null,failedPlan=false;
   const setStage=stage=>{job.stage=stage;job.elapsed=job.distance=0;};
   const moveCar=(p,roll,lift)=>redCar.recoveryPose(p,roll,lift);
   const setup=(plan,reason,initial)=>{
     job={...plan,id:++id,origin:{...initial},reason,stage:'arrive',elapsed:0,distance:0};
     redCar.beginRecovery();
-    announce(reason==='fuel'?'Çekici geliyor. Aracı boş pompaya bırakacak.':'Çekici geliyor. Aracı doğrultup parka bırakacak.');
+    announce(reason==='fuel'?'Çekici geliyor. Aracı benzinliğe götürecek.':'Çekici geliyor. Aracı doğrultup parka bırakacak.');
   };
   function tick(dt,now,players=[]){
     const p=redCar.pose;let time=clamp(finite(dt)?dt:0,0,.15);
     if(!job){
-      if(!redCar.ready||redCar.fueling||Math.abs(p.speed)>.07||(!p.roll&&redCar.fuel>.00001)||p.recoveryHold){neededAt=null;planning=null;return false;}
+      if(!redCar.ready||redCar.fueling||Math.abs(p.speed)>.07||(!p.roll&&redCar.fuel>.00001)||p.recoveryHold){neededAt=null;planning=null;failedPlan=false;return false;}
       const reason=p.roll?'rollover':'fuel';
       const spots=planning?.spots??targets();
       if(reason==='fuel'&&spots.fuel.some(t=>length(t,p)<1.8&&Math.abs(angle(p.yaw,t.yaw))<.65)){
-        redCar.finishRecovery('fuel');neededAt=null;planning=null;return false;
+        redCar.finishRecovery('fuel');neededAt=null;planning=null;failedPlan=false;return false;
       }
       neededAt??=now;
       if(redCar.occupants().some(Boolean)){
         planning=null;
         if(now-neededAt>=1500&&now>=retryAt){retryAt=now+1000;evacuate();}
+        return false;
+      }
+      if(reason==='fuel'&&failedPlan&&now-neededAt>=RESCUE_ROUTE_LIMIT&&redCar.roadsideReserve?.()){
+        neededAt=null;planning=null;failedPlan=false;
+        announce('Çekici güvenli bir güzergâh bulamadı. Benzinliğe ulaşabilmen için 3 L acil yakıt eklendi.');
         return false;
       }
       if(now<retryAt)return false;
@@ -169,14 +201,14 @@ export function createRedCarRecovery({redCar,bounds=()=>null,blocks=()=>[],ignor
       if(!result.done)return false;
       const plan=result.value;
       planning=null;
-      if(!plan||plan.already){retryAt=now+2800;return false;}
+      if(!plan||plan.already){failedPlan=true;retryAt=now+2800;return false;}
       // Slots may change while sliced planning runs; do not commit a stale
       // station reservation or move towards a now occupied drop point.
       if(!targets()[reason==='fuel'?'fuel':'parking'].some(t=>t&&length(t,plan.target)<.02&&Math.abs(angle(t.yaw,plan.target.yaw))<.05)||
          players.some(a=>a&&length(a,plan.target)<2.6)||redCarCollides(plan.target,bounds(),blocks(),ignored)){
-        retryAt=now+2800;return false;
+        failedPlan=true;retryAt=now+2800;return false;
       }
-      setup(plan,reason,p);
+      failedPlan=false;setup(plan,reason,p);
     }
     job.elapsed+=time;
     if(job.stage==='arrive'){
@@ -205,7 +237,7 @@ export function createRedCarRecovery({redCar,bounds=()=>null,blocks=()=>[],ignor
       redCar.setRecoveryVisual({...job.drop,id:job.id,reason:job.reason,stage:job.stage,loading:1-t});
       if(job.elapsed>=1.35){
         redCar.finishRecovery(job.reason);
-        announce(job.reason==='fuel'?'Araç boş pompanın yanında. Yakıt doldurabilirsin.':'Araç istasyonun park yerine bırakıldı.');
+        announce(job.reason==='fuel'?'Araç benzinlikte. Kırmızı araca ayrılan pompada yakıt doldurabilirsin.':'Araç istasyonun park yerine bırakıldı.');
         setStage('depart');
       }
     }else{
@@ -217,5 +249,5 @@ export function createRedCarRecovery({redCar,bounds=()=>null,blocks=()=>[],ignor
     }
     return true;
   }
-  return {tick,get reservedPump(){return job&&job.stage!=='depart'?job.target.pumpId??null:null;},clear(){job=null;planning=null;neededAt=null;retryAt=0;redCar.setRecoveryVisual(null);}};
+  return {tick,get reservedPump(){return job&&job.stage!=='depart'?job.target.pumpId??null:null;},clear(){job=null;planning=null;neededAt=null;failedPlan=false;retryAt=0;redCar.setRecoveryVisual(null);}};
 }

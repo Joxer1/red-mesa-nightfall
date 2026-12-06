@@ -17,6 +17,7 @@
 })();
 </script>
 <link rel="stylesheet" href="./assets/station-scenery/room-chat.css?v=1">
+<link rel="stylesheet" href="./assets/station-scenery/pos-captions.css?v=1">
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08090b;color:#e8dfce;font-family:Consolas,monospace}canvas{display:block}#overlay{position:fixed;z-index:1;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 35%,#050607b8 100%)}#title{position:fixed;z-index:2;top:20px;left:24px;letter-spacing:4px;font-size:18px;color:#c6a16d;text-shadow:0 2px 8px #000}#prompt,#red-car-instruments{position:fixed;z-index:2;pointer-events:none;left:50%;transform:translateX(-50%);width:max-content;max-width:min(360px,70vw);color:#fff1db;text-align:center;text-shadow:0 1px 3px #000,0 1px 5px #000;font:600 12px/1.3 system-ui,sans-serif}#prompt{bottom:max(34px,calc(env(safe-area-inset-bottom) + 20px));overflow-wrap:anywhere}#red-car-instruments{bottom:max(12px,calc(env(safe-area-inset-bottom) + 8px));font-variant-numeric:tabular-nums;white-space:nowrap}#prompt[hidden],#red-car-instruments[hidden]{display:none}#cross,#title{pointer-events:none}#cross{position:fixed;z-index:2;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#e8dfceaa;box-shadow:0 0 4px #000;transform:translate(-50%,-50%)}#start{position:fixed;inset:0;background:linear-gradient(#07090bd9,#07090bf2),radial-gradient(ellipse at 50% 60%,#49331e,#08090b 65%);display:grid;place-items:center;pointer-events:auto;z-index:5}#panel{width:min(560px,90vw);border:1px solid #80613d;background:#0b0d0eeF;padding:34px;box-shadow:0 20px 80px #000;text-align:center}h1{font-size:clamp(30px,7vw,54px);letter-spacing:7px;color:#c18b55;margin:0 0 8px}#sub{letter-spacing:4px;color:#9b8a72;font-size:12px;margin-bottom:26px}p{color:#c6bba9;line-height:1.6;font-size:13px}button{pointer-events:auto;border:1px solid #a57a4c;background:#8b4d2d;color:#fff1df;padding:13px 26px;font:inherit;letter-spacing:2px;cursor:pointer;margin-top:15px}button:hover{background:#a65c35}#note{font-size:11px;color:#817766;margin-top:18px}
 
@@ -329,7 +330,9 @@
 }
 @media (prefers-reduced-motion:reduce){#start .menu-button{transition:none}}
 </style>
-</head><body><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="prompt" role="status" hidden></div><output id="red-car-instruments" aria-label="Araç göstergeleri" aria-live="off" hidden></output><aside id="game-hud-dock" aria-label="Oyun bilgileri">
+<link rel="stylesheet" href="./assets/station-scenery/mesa-cursor.css?v=1">
+<link rel="stylesheet" href="./assets/station-scenery/market-stockout.css?v=1">
+</head><body><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross" aria-hidden="true"></div><div id="prompt" role="status" hidden></div><output id="red-car-instruments" aria-label="Araç göstergeleri" aria-live="off" hidden></output><aside id="game-hud-dock" aria-label="Oyun bilgileri">
   <div id="net-hud" class="net-hud-collapsed">
     <button id="net-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="net-hud-content" aria-expanded="false" aria-label="Odayı göster" aria-keyshortcuts="J"><span class="hud-dock-icon" aria-hidden="true">▸</span> ODA</button>
     <div id="net-hud-content">
@@ -631,16 +634,22 @@ import {fuelDriverRoster} from './fuel-customer-car.mjs?v=npc-speech1';
 import {applyProductPackaging,productPackaging} from './product-packaging.mjs?v=1';
 import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MOUNT,sampleCheckoutScan,updateBarcodeScanner,disposeBarcodeRig} from './checkout-scanner.js?v=reader3';
 import {CHECKOUT_CONTACT,CHECKOUT_SPEECH_RANGE,checkoutApproachCandidates,checkoutStanceValid,checkoutHandReachable,checkoutPlacePose,checkoutVoiceCanHear} from './checkout-contact.mjs?v=1';
+import {SHOP_PICK_BONES,SHOP_PICK_CONTACT,SHOP_PICK_DURATION,shelfPickupApproachRadii,createShelfPickupRig,poseShelfPickup} from './shop-shelf-pickup.mjs?v=1';
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,SUPPLIER_SHIPPING,supplierMayOrderStock,supplierStockReserve,supplierOrderStatus,supplierQuantity,DRINK_PRODUCTS,specialtyProduct,specialtyLabelKind,specialtyCart,storeProductDetails,baseProductKind,isStoreProduct,premiumProduct,premiumLabelKind} from './store-economy.mjs?v=typed1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=wide-audio1';
+import {createCustomerPhoneSchedule,createCustomerPhoneView,customerPhonePacket,readCustomerPhone,phoneCallFrame} from './customer-phone.mjs?v=1';
+import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from './vehicle-garage.mjs?v=1';
+import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,DEALER_LINES} from './vehicle-dealership.mjs?v=1';
+import {createWorldMinimap} from './world-minimap.mjs?v=1';
+import {planFarMechanic,addFarMechanic} from './far-mechanic.mjs?v=1';
+import {createForecourt} from './forecourt.js?v=full-release1';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
 import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
-import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=engine-audio1';
+import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=full-release1';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
 import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,courierGaitScale,
   startCourierRest,tickCourierPerformance,requestCourierHurry,courierPerformancePacket,mirrorCourierPerformance,
@@ -650,28 +659,28 @@ import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE
   remoteStockPose,stockInventoryPhase,MANUAL_DOORS,manualDoorDuration,manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,manualDoorSweepClear,readManualDoorMoves,makeManualDoorStance,manualDoorStanceFrame,manualDoorFootFrame,manualDoorGripStrength}
   from './rig-contact.mjs?v=door-approach1';
 import {hingedDoorCoordinates,hingedDoorWrist,hingedDoorReach,doorRetreatFit,planHingedDoorApproach,manualDoorLeanForGrip} from './hinged-door-pose.mjs?v=approach1';
-import {createPoliceDispatch,createPoliceResponseVisual,warmPoliceSiren,policeTransition,POLICE_TIMING} from './police-response.mjs?v=ride1';
-import {createArrivalWarmup} from './vehicle-arrival.mjs?v=1';
+import {createPoliceDispatch,primePoliceDispatchRoute,createPoliceResponseVisual,warmPoliceSiren,policeTransition,POLICE_TIMING} from './police-response.mjs?v=ride2';
+import {createArrivalWarmup,createArrivalDrawPrimer} from './vehicle-arrival.mjs?v=idle-budget1';
 import {patrolSeatFrame,patrolLocalToWorld,patrolWorldToLocal,readPatrolSeatMotion} from './patrol-seating.mjs?v=1';
-import {createThiefFloorContact} from './thief-floor-contact.mjs?v=1';
+import {createThiefFloorContact} from './thief-floor-contact.mjs?v=2';
 import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=staged2';
 import {ARREST_BONES,ARREST_MOTIONS} from './assets/police-open/staged-arrest-data.mjs';
 import {createFirstPersonHand,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashlight,advanceFlashlight} from './first-person-hand.mjs?v=reader-grasp1';
 import {READY_HANDS_URL,installReadyHandRig,createReadyHand,createCartoonLimbMaterial,createCartoonSleeveGeometry,setReadyHandPressure} from './ready-hand-rig.mjs?v=cartoon2';
-import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,checkoutScreenDistance,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=point2';
+import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,checkoutScreenDistance,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=pos-caption1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH} from './shop-shelves.mjs?v=setup1';
 import {MAX_MARKET_SHELVES,MAX_PALLET_BOXES,normalizeMarketFixtureLayout,marketFixtureAction,marketFixturePose,marketFixtureAim,marketFixtureBounds,marketPlacementValid,palletBoxPose,palletBoxCanTake,freePalletBoxSlots} from './market-fixture-placement.mjs?v=typed1';
 import {DRINK_SHELF_BUY,DRINK_SHELF_SELL,MAX_DRINK_SHELVES,DRINK_SHELF_IDS,shelfIdType,productShelfType,
   acceptsShelfProduct,availableShelfCount,installedShelfCount,ownsShelfType,drinkShelfSupports,recoverMismatchedShelfStock} from './market-shelf-types.mjs?v=typed1';
 import {GUARD_DOG_COST,GUARD_DOG_REACH,GUARD_DOG_PET_SECONDS,createGuardDogState,buyGuardDog,commandGuardDog,releaseGuardDogFollower,stepGuardDog,snapshotGuardDog,createGuardDogVisual} from './guard-dog.mjs?v=shepherd1';
-import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker,shiftResumeMode,projectShiftInventory} from './shift-save.mjs?v=typed1';
+import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker,shiftResumeMode,projectShiftInventory} from './shift-save.mjs?v=garage1';
 import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBill,STATION_DAY_MS,
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {createMarketCleanup,syncMarketCleanup,cleanupActionFrame} from './market-cleanup.mjs?v=bin2';
-import {paintDepotMonitor,depotMonitorButtonAt} from './depot-monitor-ui.mjs?v=typed1';
+import {paintDepotMonitor,depotMonitorButtonAt} from './depot-monitor-ui.mjs?v=mesa-cursor1';
 import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,MARKET_DELIVERY_UNLOCK_PRICE,normalizeStationProgression,restoreStationProgression,stationProgressionAction} from './station-progression.mjs?v=delivery1';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=wide-road1';
 import {worldDistanceProfile} from './world-distance.mjs?v=1';
@@ -688,13 +697,13 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=delivery2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP} from './station-home.mjs?v=approach1';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP} from './station-home.mjs?v=arrival-budget1';
 import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
 import {createNpcSpeechFace} from './npc-speech-face.mjs?v=1';
 import {currentNpcSpeechFace,playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=npc-speech1';
-import {newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,MARKET_QUEUE_CAST,marketQueueVoice,marketQueueStaging,marketCountsForLane,marketWaitAngry,marketNextQuiet,marketCanQueue} from './market-queue.mjs?v=shelf2';
+import {newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,MARKET_QUEUE_CAST,marketQueueVoice,marketQueueStaging,marketCountsForLane,marketWaitAngry,marketNextQuiet,marketCanQueue,marketQueueAdvanceRow,marketQueueSafeTravel,marketQueueWalkPace,MARKET_QUEUE_SPEED,MARKET_QUEUE_READY_DELAY,STOCKOUT_DWELL,marketStockoutKind,marketRetryShelf,marketStockoutPose} from './market-queue.mjs?v=stockout1';
 import {createGameMusic} from './cozy-music.mjs?v=1';
 const gameMusic=createGameMusic({getAudio:()=>punchAudioContext,
   storage:(()=>{try{return window.localStorage;}catch{return null;}})()});
@@ -750,6 +759,10 @@ let GENERATOR_POSITION = new THREE.Vector3(0,0,0);
 let generatorWorldPosition = null;
 let shopDoorWorldPosition = null;
 let cashierWorldPosition = null;
+let vehicleGarage=normalizeGarage(null),vehicleDealership=null,dealerPlan=null,farMechanicPlan=null,worldMapRoad=null;
+const garageReplies=new Map();
+let garageToken=0,garagePresentationAt=-Infinity;
+const remoteGaragePresentation=new Map();
 let playBounds = {minX:-60,maxX:60,minZ:-60,maxZ:60};
 let mapReady = false;
 let forecourt = null;
@@ -891,6 +904,7 @@ controls.unlock = () => {
 
 function onPointerLockChange() {
   controls.isLocked = document.pointerLockElement === renderer.domElement;
+  document.documentElement.classList.toggle('mesa-pointer-locked',controls.isLocked);
   controls.dispatchEvent(new Event(controls.isLocked ? 'lock' : 'unlock'));
 }
 document.addEventListener('pointerlockchange', onPointerLockChange);
@@ -921,7 +935,6 @@ function onMouseMove(event) {
 }
 document.addEventListener('mousemove', onMouseMove, { passive: true });
 renderer.domElement.addEventListener('pointerdown',handleCheckoutWorldPointerDown);
-renderer.domElement.addEventListener('pointermove',handleStaffStockPointerMove,{passive:true});
 renderer.domElement.addEventListener('click',()=>{
   if(checkoutPointerHandled){checkoutPointerHandled=false;return;}
   if(gameActive && !npcTalkPanel.isOpen() && !roomChat.isOpen() && !posZoomActive && !staffMonitorZoomActive && !shiftState.panelMode && !isTouchDevice() && !controls.isLocked)controls.lock();
@@ -954,8 +967,12 @@ function scheduleArrivalWarmup(run){
   if(window.requestIdleCallback)window.requestIdleCallback(run,{timeout:1100});
   else setTimeout(run,40);
 }
-const warmVehicleVisual=createArrivalWarmup({renderer,scene,camera,schedule:scheduleArrivalWarmup,
-  prepare:()=>sceneLightBudget?.update(camera,performance.now())});
+function scheduleMeshWarmup(run){
+  if(window.requestIdleCallback)window.requestIdleCallback(run,{timeout:72});
+  else setTimeout(run,32);
+}
+const warmVehicleVisual=createArrivalWarmup({renderer,scene,camera,schedule:scheduleMeshWarmup,
+  prepare:()=>sceneLightBudget?.update(camera,performance.now()),primeDraw:createArrivalDrawPrimer(THREE,renderer)});
 function renderGameScene(view,now){
   sceneLightBudget?.update(view,now);
   renderer.render(scene,view);
@@ -2046,8 +2063,10 @@ function rotateLocalPoint(position,rotation,local) {
     position.z-local.x*s+local.z*c
   );
 }
+const shopperModelSources=new WeakMap();
 function cloneCharacter(gltf) {
   const instance=SkeletonUtils.clone(gltf.scene);
+  shopperModelSources.set(instance,gltf.scene);
   // Character GLBs include their original shoes, but some assets place the
   // sole vertices slightly below the shared world floor. Lift the model root
   // just enough to put the lowest point on the floor; keep the offset so
@@ -2814,6 +2833,7 @@ function pumpNozzleGrip(actor){
 function interactWithWorld() {
   if(redCarBoardFrame(redCarId()))return;
   if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch||stationHome?.riding||stationHome?.action||localEmergencyDown())return;
+  if(vehicleDealership?.interact(playerBody.position))return;
   if(manualDoorForActor(manualDoorActor(),performance.now()))return;
   if(tryMarketCleanup())return;
   if(marketShelfPlacement){requestShopShelfAction('install','',marketShelfAim(),marketShelfType);return;}
@@ -2829,7 +2849,7 @@ function interactWithWorld() {
   const doorTarget=findStaffDoorInteraction();
   // A visible lever at hand range wins over nearby cargo/garage proxies.
   if(doorTarget?.aimed){requestManualDoor(doorTarget.kind);return;}
-  if(useCustomerFuel()||tryPlayerCarFuel()||useTruckCargo()||useThiefInteraction()||tryRedCarInteraction()||useGuardDog())return;
+  if(tryPlayerCarFuel()||useCustomerFuel()||useTruckCargo()||useThiefInteraction()||tryRedCarInteraction()||useGuardDog())return;
   if(!staffMonitorZoomActive&&!posZoomActive&&useCartonAtShelfOrBin())return;
   if(staffMonitorZoomActive)return;
   if(doorTarget){requestManualDoor(doorTarget.kind);return;}
@@ -4137,7 +4157,6 @@ function enterStaffMonitorZoom(lockGranted=false){
   };
   camera.fov=fov;camera.updateProjectionMatrix();
   for(const key in keys)keys[key]=false;
-  staffRoomMonitor.cursorInside=false;
   updateStaffStockMonitor(true);
 }
 function exitStaffMonitorZoom(relock=true){
@@ -4256,7 +4275,7 @@ function createStaffStockMonitor(){
   staffRoomMonitor={
     root,screen,chair,chairSeatCamera,seatedLookTarget,
     canvas,ctx,texture,buttonRects:[],lastSignature:'',tab:'products',
-    cursorInside:false,cursorX:512,cursorY:384,notice:'',noticeUntil:0
+    notice:'',noticeUntil:0
   };
   updateStaffStockMonitor(true);
 }
@@ -4827,7 +4846,7 @@ function drawStaffStockMonitor(force=false){
     PUMP_WORKER_SLOTS.map(slot=>+Boolean(pumpWorkers[slot.id])).join(''),
     m.tab,guest,stationProgress.shopOpened,...stationProgress.pumps,stationProgress.neighborhood,stationProgress.deliveryService,
     shopShelfLayout.available,shopShelfLayout.drinkAvailable,installedShelfCount(shopShelfLayout,'food'),installedShelfCount(shopShelfLayout,'drink'),guardDog.owned,
-    m.notice,m.cursorInside?Math.round(m.cursorX):'out',m.cursorInside?Math.round(m.cursorY):'out'
+    m.notice
   ].join('|');
   if(!force&&signature===m.lastSignature)return;
   m.lastSignature=signature;
@@ -4847,8 +4866,7 @@ function drawStaffStockMonitor(force=false){
     pumpSlots:PUMP_WORKER_SLOTS,pumpWorkers,stationProgress,pumpUpgrades:STATION_PUMP_UPGRADES,
     neighborhoodPrice:STATION_NEIGHBORHOOD_PRICE,marketDeliveryUnlockPrice:MARKET_DELIVERY_UNLOCK_PRICE,guest,ledger:stationLedger,
     electricity:STATION_ELECTRICITY,billDays:STATION_BILL_DAYS,
-    baseKind:baseProductKind,drawSupplyIcon,notice:m.notice,
-    cursorInside:m.cursorInside,cursorX:m.cursorX,cursorY:m.cursorY
+    baseKind:baseProductKind,drawSupplyIcon,notice:m.notice
   });
   m.texture.needsUpdate=true;
 }
@@ -4962,18 +4980,6 @@ function touchStaffStockMonitor(hit){
   if(button.action==='order'){playGameSound('button');requestStaffStockDelivery();return true;}
   return true;
 }
-function handleStaffStockPointerMove(event){
-  if(!staffMonitorZoomActive || !staffRoomMonitor?.screen)return;
-  setCheckoutRayFromPointer(event);
-  const hits=checkoutRaycaster.intersectObject(staffRoomMonitor.screen,false);
-  const m=staffRoomMonitor;
-  if(hits.length && hits[0].distance<3.5 && hits[0].uv){
-    m.cursorInside=true;m.cursorX=hits[0].uv.x*m.canvas.width;m.cursorY=(1-hits[0].uv.y)*m.canvas.height;
-  }else m.cursorInside=false;
-  updateStaffStockMonitor();
-}
-
-
 const premiumMaterialCache=new WeakMap();
 function cloneStockProduct(source,kind,label){
   const product=source.scene.clone(true),premium=specialtyProduct(kind);
@@ -6575,7 +6581,7 @@ function placeProductOnShelfSlot(shelf,product,kind,slot){
   const margin=Math.min(0.10,width*0.10);
   const usableWidth=width-margin*2;
   const targetX=surface.minX+margin+usableWidth*(column+0.5)/3;
-  const targetZ=(surface.minZ+surface.maxZ)*0.5;
+  const targetZ=surface.maxZ-Math.min(.165,(surface.maxZ-surface.minZ)*.42);
   product.parent?.remove(product);
   product.userData.displayYaw=(slot%3-1)*0.10;
   product.userData.sharedShelfSlot=slot;
@@ -6769,7 +6775,7 @@ async function loadPolyMollyScene() {
     if(garageDoorAsset)models.set('garage-rollup-door',garageDoorAsset);
     for(const [part,gltf] of models)cartoonInk.styleModel(gltf.scene,part);
     // The original textured asphalt GLB serves both the authored road and its extension.
-    const roadPlan=stationRoadPlan(layout);
+    const roadPlan=stationRoadPlan(layout);worldMapRoad=roadPlan;
     activeCharacters=characters;activeModels=models;
     populateCharacterSelection(characters);
 
@@ -7040,6 +7046,8 @@ async function loadPolyMollyScene() {
     createBusinessSign();
     primePoliceArrivalVisual();
     primeOpenPoliceAssets();
+    scheduleArrivalWarmup(()=>{if(storePosition)primePoliceDispatchRoute(THREE,storePosition,storeRotation);});
+    scheduleTheftActorWarmup();
     primePoliceCone();
     stationHome=createStationHome({THREE,root:worldMapRoot,loader:polyLoader,layout,collisionBoxes,mobile:MOBILE_GPU_MODE,warmVisual:warmVehicleVisual,
       canRunService:()=>gameActive&&forecourt?.parked,createBusActor:createBusServiceActor,
@@ -7075,6 +7083,21 @@ async function loadPolyMollyScene() {
       reserve:(x,z)=>nearbyHomes?.reserve(x,z,2.25)===true||
         homeTravelPoints.some(p=>Math.hypot(p.x-x,p.z-z)<8.0)||
         Boolean(plaza&&Math.abs(plaza.x-x)<4.75&&Math.abs(roadPlan.z-z)<14)});
+    dealerPlan=planVehicleDealership(roadPlan);
+    farMechanicPlan=planFarMechanic(roadPlan,{bounds:playBounds,groundAt,surfaceAt:desertSurface?.heightAt||groundAt,blocked:isBlockedAt,
+      reserve:(x,z)=>!campSceneryClear(campMap,x,z)||!!nearbyHomes?.reserve(x,z,2)||homeTravelPoints.some(p=>Math.hypot(p.x-x,p.z-z)<10)});
+    void addFarMechanic({THREE,root:worldMapRoot,loader:polyLoader,plan:farMechanicPlan,collisionBoxes});
+    vehicleDealership?.dispose();
+    vehicleDealership=createVehicleDealership({THREE,root:worldMapRoot,road:roadPlan,plan:dealerPlan,loader:polyLoader,collisionBoxes,
+      catalog:[...GARAGE_CATALOG,{id:'station-sedan',price:0,name:'Kırmızı sedan',tankLitres:PLAYER_VEHICLES['station-sedan'].tank,transmission:'manual'}],
+      createDealer:ids=>createLivingActor(ids,{localMixer:true}),setAnimation:setCharacterAnimation,bonesOf:contactBones,solveArm:solveContactArm,
+      voiceEnabled:npcVoiceEnabled,warmVisual:warmVehicleVisual,
+      getState:()=>({owned:vehicleGarage.owned,active:forecourt?.redCar.vehicle.id,cash:shiftState.cash}),
+      canInteract:()=>gameActive&&forecourt?.parked&&(!MOBILE_GPU_MODE||innerWidth>=innerHeight)&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()&&!shiftState.panelMode&&!staffMonitorZoomActive&&!posZoomActive&&!marketShelfPlacement&&!localPunch&&!localEmergencyDown()&&!stationHome?.riding&&!stationHome?.action&&!worldMinimap.isExpanded()&&redCarSeat()<0,
+      showWorldPrompt:()=>prompt.hidden,
+      onOpen:()=>openWorldOverlay(),onClose:()=>closeWorldOverlay(true),
+      onBuy:id=>requestGarageAction('buy',id),onSelect:id=>requestGarageAction('select',id),
+      onPresentation:key=>requestGaragePresentation(key)});
     if(storePosition&&convenienceStoreBounds&&marketStart&&roadPlan&&desertHome){
       const {min,max}=convenienceStoreBounds;
       const phoneAt=rotateLocalPoint(storePosition,storeRotation,new THREE.Vector3(max.x-.25,1.51,
@@ -7149,7 +7172,7 @@ async function loadPolyMollyScene() {
       createActor:ids=>createLivingActor(ids,{localMixer:true}),setAnimation:setCharacterAnimation,groundAt,bonesOf:contactBones,
       solveArm:solveContactArm,swingBone:swingJointToWorld,perform:(actor,frame)=>livingStoryPerformance.pose(actor,frame),
       getAudio:()=>punchAudioContext,viewYaw:()=>getViewYaw()});
-    void addStationScenery({THREE,root:worldMapRoot,loader:polyLoader,layout,mobile:MOBILE_GPU_MODE,road:roadPlan,bounds:playBounds,home:desertHome,terrain:desertSurface,reserve:(x,z,pose)=>campSceneryClear(campMap,x,z)&&!nearbyHomes?.reserve(x,z,Math.min(3.2,(pose?.s||1)*.72))&&(!plaza||Math.abs(x-plaza.x)>3.3||Math.abs(z-plaza.z)>10)});
+    void addStationScenery({THREE,root:worldMapRoot,loader:polyLoader,layout,mobile:MOBILE_GPU_MODE,road:roadPlan,bounds:playBounds,home:desertHome,terrain:desertSurface,reserve:(x,z,pose)=>campSceneryClear(campMap,x,z)&&!nearbyHomes?.reserve(x,z,Math.min(3.2,(pose?.s||1)*.72))&&!dealershipContains(dealerPlan,x,z,1.75)&&!farMechanicPlan?.reserve(x,z,Math.min(3.2,(pose?.s||1)*.72))&&(!plaza||Math.abs(x-plaza.x)>3.3||Math.abs(z-plaza.z)>10)});
     warm.position.set(mapCentre.x,5,mapCentre.z);
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
     note.textContent='Market ve kasa hazır · '+placed+' yerleşim · yol ve pompalar hazır · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
@@ -7160,6 +7183,7 @@ async function loadPolyMollyScene() {
     setTimeout(()=>{
       void mapStartupAssets(background,MOBILE_GPU_MODE?1:3,async entry=>{
         await loadCharacter(entry);
+        scheduleTheftActorWarmup();
         populateCharacterSelection(characters,false);
       }).catch(error=>console.warn('Ek karakterler yüklenemedi:',error));
     },0);
@@ -7407,7 +7431,9 @@ function drinkShelfTarget(shelf,slot){
       const node=shelf.instance.getObjectByName('socket_place_'+i);
       return ['place_'+i,node?shelf.instance.worldToLocal(node.getWorldPosition(new THREE.Vector3())).toArray():null];
     }));
-    shelf.drinkTargets=drinkShelfSupports(sockets);
+    // Use the outer half of each real ledge, still behind the retaining
+    // lip (the second ledge ends around .215 m, the third at .115 m).
+    shelf.drinkTargets=drinkShelfSupports(sockets).map((p,i)=>p&&({...p,z:i<3?.106:.035}));
   }
   return shelf.drinkTargets[slot];
 }
@@ -7423,7 +7449,7 @@ function getShelfProductWorldTarget(shelf,slot){
   const margin=Math.min(0.10,width*0.10);
   const usableWidth=width-margin*2;
   const targetX=surface.minX+margin+usableWidth*(column+0.5)/3;
-  const targetZ=(surface.minZ+surface.maxZ)*0.5;
+  const targetZ=surface.maxZ-Math.min(.165,(surface.maxZ-surface.minZ)*.42);
   return shelf.instance.localToWorld(new THREE.Vector3(targetX,surface.y+0.13,targetZ));
 }
 function restockShelf(shelf){
@@ -7644,6 +7670,9 @@ function updateFirstPersonInventoryAnimation(delta,gait){
   }
 }
 
+const customerPhoneSchedule=createCustomerPhoneSchedule();
+const customerPhoneView=createCustomerPhoneView(THREE,{root:worldMapRoot,getPhone:()=>npcCallerPhone,
+  bonesOf:contactBones,solveArm:solveContactArm,voiceEnabled:npcVoiceEnabled});
 const regularCustomerIds=['office-worker','student','barista','receptionist','schoolboy','schoolgirl','camper-f','gas-attendant'];
 const orderCatalog=[
   {items:['2 × Soğuk su','1 × Sandviç'],itemPrices:[15,38],total:68,units:3},
@@ -8067,7 +8096,7 @@ function enterPhysicalPosZoom(lockGranted=false){
   const outward=new THREE.Vector3(0,0,1).applyQuaternion(screenQuaternion).normalize();
   const fov=49;
   const {width,height}=screen.geometry.parameters;
-  const distance=checkoutScreenDistance(width,height,camera.aspect,fov);
+  const distance=checkoutScreenDistance(width,height,camera.aspect,fov,innerHeight);
   const zoomCameraPosition=screenCenter.clone().addScaledVector(outward,distance);
   zoomCameraPosition.y+=0.018;
   const direction=screenCenter.clone().sub(zoomCameraPosition).normalize();
@@ -8088,6 +8117,7 @@ function enterPhysicalPosZoom(lockGranted=false){
   };
   controls.unlock();
   posZoomActive=true;
+  document.documentElement.classList.add('pos-caption-dock');
   if(MOBILE_GPU_MODE)updateMobileMonitorUI();
   markPlayerNetworkAction('use-pos',0.42);
   playerBody.position.x=zoomCameraPosition.x;
@@ -8105,6 +8135,7 @@ function exitPhysicalPosZoom(relock=true){
   if(!posZoomActive || !posZoomReturnState)return;
   const saved=posZoomReturnState;
   posZoomActive=false;
+  document.documentElement.classList.remove('pos-caption-dock');
   if(MOBILE_GPU_MODE)updateMobileMonitorUI();
   markPlayerNetworkAction('leave-pos',0.34);
   posZoomReturnState=null;posZoomView=null;
@@ -8899,15 +8930,27 @@ function thiefReservedSlot(shelf,slot){
 function thiefNotice(text){
   interactionToastText=text;interactionToastUntil=performance.now()+2200;
 }
-function thiefNPC(role,preparing=false){
-  if(role==='officer'&&!preparing&&standbyPoliceOfficer){
-    const npc=standbyPoliceOfficer;standbyPoliceOfficer=null;
-    const controller=npc.instance.userData.animationController;
-    if(controller)animatedMixers.push(controller);
-    return npc;
-  }
+function theftCharacterId(role){
   const roster=role==='officer'?['detective','yard-worker','office-worker','gas-attendant-f']:['camper','office-worker','gas-attendant-f'];
-  const characterId=roster.find(id=>activeCharacters?.has(id));
+  return roster.find(id=>activeCharacters?.has(id));
+}
+function thiefNPC(role,preparing=false){
+  const characterId=theftCharacterId(role);
+  if(!preparing){
+    const npc=theftStandby.get(role);
+    if(npc){
+      theftStandby.delete(role);
+      if(npc.characterId===characterId){
+        const controller=npc.instance.userData.animationController;
+        if(controller)animatedMixers.push(controller);
+        npc.instance.visible=true;
+        return npc;
+      }
+      // The preferred cast model loaded since the warmup. Retire the old
+      // hidden fallback outside the event frame.
+      scheduleArrivalWarmup(()=>thiefRemoveNPC(npc));
+    }
+  }
   if(!characterId)return null;
   // The full-sized detective rig has hip, knee and ankle joints. The older
   // J-Toastie rig has boot pivots only and cannot physically sit in this car.
@@ -8922,7 +8965,7 @@ function thiefNPC(role,preparing=false){
   const bindHip=contactBones(instance).hips?.position.clone();
   startCharacterAnimation(instance,src,'walk');
   const floorContact=role==='thief'?createThiefFloorContact(THREE,instance):null;
-  return {instance,badge,openOfficer,bindHip,floorContact,mode:'walk',role,phase:role==='officer'?'approach':'arriving',hits:0};
+  return {instance,badge,openOfficer,bindHip,floorContact,characterId,mode:'walk',role,phase:role==='officer'?'approach':'arriving',hits:0};
 }
 function thiefRemoveNPC(npc){
   if(!npc)return;
@@ -8938,6 +8981,7 @@ function thiefRemoveNPC(npc){
   npc.openOfficer?.dispose();
   npc.badge?.material?.map?.dispose();
   npc.badge?.material?.dispose();
+  scheduleTheftActorWarmup(npc.role);
 }
 function thiefMode(npc,mode){
   if(!npc||npc.mode===mode)return;
@@ -9053,22 +9097,40 @@ function tryHitThief(actor,now=performance.now()){
   }else thiefSetPhase(npc,'stunned',now);
   return true;
 }
-let openOfficerSource=null,openCuffSource=null,openSceneAssetsStarted=false,openSceneCuffs=null,standbyPoliceOfficer=null;
-function warmStandbyPoliceOfficer(){
-  if(!openOfficerSource||standbyPoliceOfficer)return;
-  const npc=thiefNPC('officer',true);
-  if(!npc)return;
-  npc.instance.visible=false;
-  const index=animatedMixers.indexOf(npc.instance.userData.animationController);
-  if(index>=0)animatedMixers.splice(index,1);
-  standbyPoliceOfficer=npc;
-  warmVehicleVisual(npc.instance);
+let openOfficerSource=null,openCuffSource=null,openSceneAssetsStarted=false,openSceneCuffs=null;
+const theftStandby=new Map(),theftWarmPending=new Set();
+function scheduleTheftActorWarmup(only){
+  for(const role of only?[only]:['officer','thief']){
+    if(theftWarmPending.has(role)||!theftCharacterId(role)||theftStandby.get(role)?.characterId===theftCharacterId(role))continue;
+    theftWarmPending.add(role);
+    scheduleArrivalWarmup(()=>{
+      theftWarmPending.delete(role);
+      const old=theftStandby.get(role);
+      if(old?.characterId===theftCharacterId(role))return;
+      const npc=thiefNPC(role,true);
+      if(!npc)return;
+      npc.instance.visible=false;
+      const controller=npc.instance.userData.animationController;
+      const index=animatedMixers.indexOf(controller);
+      if(index>=0)animatedMixers.splice(index,1);
+      // Bind the clips used as the officer sits / thief falls, without
+      // advancing the standby actor or changing its initial walk action.
+      for(const mode of role==='thief'?['idle','run']:['idle']){
+        if(!controller)break;
+        const clip=chooseClip(controller.animations,mode);
+        if(clip&&!controller.actions.has(clip.name))controller.actions.set(clip.name,controller.mixer.clipAction(clip));
+      }
+      theftStandby.set(role,npc);
+      if(old)thiefRemoveNPC(old);
+      warmVehicleVisual(npc.instance,{urgent:true});
+    });
+  }
 }
 function primeOpenPoliceAssets(){
   if(openSceneAssetsStarted)return;
   openSceneAssetsStarted=true;
   polyLoader.load('./assets/police-open/jtoastie-officer.glb',
-    gltf=>{openOfficerSource=gltf;scheduleArrivalWarmup(warmStandbyPoliceOfficer);},undefined,()=>{});
+    gltf=>{openOfficerSource=gltf;scheduleTheftActorWarmup('officer');},undefined,()=>{});
   polyLoader.load('./assets/police-open/cc0-handcuffs.glb',gltf=>{
     const src=gltf.scene,box=new THREE.Box3().setFromObject(src),size=box.getSize(new THREE.Vector3());
     if(box.isEmpty()||size.x<.001)return;
@@ -10079,7 +10141,7 @@ function releaseThiefCarrier(id,position){
 }
 // Ordinary shelf units belong to exactly one player-visible location until paid for.
 let customerShopOpened=false;
-const SHOP_PICK_MS=670,SHOP_PLACE_MS=650;
+const SHOP_PICK_MS=SHOP_PICK_DURATION,SHOP_PLACE_MS=650;
 function customerShelfReserved(predicate){
   const uses=shop=>Boolean(shop&&!shop.settled&&shop.picks?.some(predicate));
   return uses(shiftState.customer?.shopping)||marketWaitState.rows.some(row=>uses(row.shopping));
@@ -10090,12 +10152,12 @@ function customerShelfSlotReserved(shelf,slot){
 function customerShelfInUse(shelfId){
   return customerShelfReserved(p=>p.shelfId===shelfId);
 }
-function currentShoppingStock(){
+function currentShoppingStock({includeReserved=false}={}){
   const out=[];
   for(const shelf of shelfInteractionPoints){
     for(const product of shelf.generatedProducts||[]){
       const {sharedShelfSlot:slot,sharedShelfKind:kind}=product.userData||{};
-      if(Number.isInteger(slot)&&activeModels?.has(baseProductKind(kind))&&!thiefReservedSlot(shelf,slot)&&!customerShelfSlotReserved(shelf,slot))
+      if(Number.isInteger(slot)&&activeModels?.has(baseProductKind(kind))&&(includeReserved||!thiefReservedSlot(shelf,slot)&&!customerShelfSlotReserved(shelf,slot)))
         out.push({shelfId:shelf.id,slot,kind});
     }
   }
@@ -10128,29 +10190,48 @@ function planCustomerCart(stock,catalog,kindForLabel,random=Math.random){
   const picks=stock.filter(p=>p.kind===unit.kind).slice(0,Math.min(2,stock.length));
   return {catalog:{items:[picks.length+' × '+label[0]],itemPrices:[label[1]],total:label[1]*picks.length,units:picks.length},picks};
 }
-function shoppingShelfPoint(pick,ownCollider,near=false){
+function shoppingShelfPoint(pick,ownCollider,near=false,approve=null){
   const shelf=shelfInteractionPoints.find(s=>s.id===pick.shelfId);
   const product=shelf?.generatedProducts?.find(p=>p.userData?.sharedShelfSlot===pick.slot&&p.userData?.sharedShelfKind===pick.kind);
   if(!product)return null;
+  product.updateWorldMatrix(true,false);
   const bounds=new THREE.Box3().setFromObject(product);
   const target=bounds.isEmpty()?getShelfProductWorldTarget(shelf,pick.slot):bounds.getCenter(new THREE.Vector3());
   if(!target)return null;
   const main=thiefWorld(.78,1.72);
-  let best=null,bestCost=Infinity;
-  for(const r of near?[.49,.56,.63,.72,.82]:[.73,.87,1.01,1.17])for(let i=0;i<16;i++){
-    const a=i*Math.PI/8,x=target.x+Math.cos(a)*r,z=target.z+Math.sin(a)*r;
+  let best=null;const candidates=[];
+  const front=new THREE.Vector3(0,0,1).applyQuaternion(shelf.instance.getWorldQuaternion(new THREE.Quaternion()));
+  for(const r of shelfPickupApproachRadii(near))for(let i=0;i<16;i++){
+    const a=i*Math.PI/8,dx=Math.cos(a),dz=Math.sin(a);
+    if(front&&front.x*dx+front.z*dz<.67)continue;
+    const x=target.x+dx*r,z=target.z+dz*r;
     const candidate=new THREE.Vector3(x,.15,z);
-    if(collisionBoxes.some(box=>box!==ownCollider&&Math.abs(x-box.x)<box.halfX+PLAYER_RADIUS&&Math.abs(z-box.z)<box.halfZ+PLAYER_RADIUS))continue;
+    if(collisionBoxes.some(box=>box!==ownCollider&&Math.abs(x-box.x)<box.halfX+.195&&Math.abs(z-box.z)<box.halfZ+.195))continue;
     const lane=thiefLaneFor(candidate);
     if(punchLineBlocked(x,z,lane.x,lane.z,collisionBoxes,ownCollider))continue;
     const cost=r*2+candidate.distanceTo(main)*.18;
-    if(cost<bestCost){best={candidate,lane,target};bestCost=cost;}
+    candidates.push({candidate,lane,target,cost});
   }
-  if(!best){
-    if(near)return null;
-    const candidate=thiefShelfApproach(shelf);
-    if(Math.hypot(candidate.x-target.x,candidate.z-target.z)>1.53)return null;
-    best={candidate,lane:thiefLaneFor(candidate),target};
+  candidates.sort((a,b)=>a.cost-b.cost);
+  const checked=[];
+  for(const choice of candidates){
+    if(checked.some(p=>p.candidate.distanceTo(choice.candidate)<.17))continue;
+    checked.push(choice);
+    const route=approve?approve(choice.candidate,choice.lane):true;
+    if(route){best={...choice,route};break;}
+    if(checked.length>=4)break;
+  }
+  if(!best)return null;
+  if(best&&!bounds.isEmpty()){
+    // Grasp the real upper/front face of a carton, or the middle of a
+    // bottle. The hand needn't reach an imaginary point inside the package.
+    const size=bounds.getSize(new THREE.Vector3());
+    const toward=best.candidate.clone().sub(target).setY(0).normalize();
+    const depth=Math.min(Math.abs(toward.x)>.001?size.x*.5/Math.abs(toward.x):Infinity,
+      Math.abs(toward.z)>.001?size.z*.5/Math.abs(toward.z):Infinity);
+    const bottle=baseProductKind(pick.kind)==='product-bottle';
+    best.target=target.clone().addScaledVector(toward,Math.min(.105,depth*.77));
+    best.target.y=bounds.min.y+size.y*(bottle?.57:.90);
   }
   return best;
 }
@@ -10206,13 +10287,19 @@ function shoppingAim(customer,target){
 function shoppingRouteToShelf(customer){
   const shop=customer.shopping,index=shop.taken,pick=shop.picks[index];
   if(!pick)return false;
-  const where=shoppingShelfPoint(pick,customer.collider);
+  const actor=customer.instance.position;
+  const closeEnough=candidate=>Math.hypot(actor.x-candidate.x,actor.z-candidate.z)<.21;
+  const approve=candidate=>closeEnough(candidate)?[]:planMarketCustomerWalk(customer,candidate);
+  let where=shoppingShelfPoint(pick,customer.collider,false,approve);
+  if(!where){
+    for(const substitute of currentShoppingStock().filter(item=>item.kind===pick.kind).slice(0,3)){
+      where=shoppingShelfPoint(substitute,customer.collider,false,approve);
+      if(where){shop.picks[index]=substitute;break;}
+    }
+  }
   if(!where)return false;
   shop.target=where.target;
-  const actor=customer.instance.position;
-  const direct=new THREE.Vector3(actor.x,.15,actor.z).distanceTo(where.candidate)<.21;
-  const route=direct?[]:planMarketCustomerWalk(customer,where.candidate);
-  if(!route)return false;
+  const direct=closeEnough(where.candidate),route=where.route;
   shop.lastLane=where.lane;
   if(direct){
     shop.mode='taking';shop.actAt=performance.now();shoppingAim(customer,shop.target);
@@ -10277,11 +10364,20 @@ function abortCustomerShopping(customer){
   customer.state='leaving';customer.path=customer.exitPath;customer.pathIndex=0;
   setCharacterAnimation(customer.instance,'walk');
 }
+function routeCustomerOrRetry(customer,mode,now){
+  const shop=customer.shopping;
+  const move=mode==='shelf'?shoppingRouteToShelf:shoppingPlanCounterWalk;
+  if(move(customer)){shop.retryRoute=null;return true;}
+  const retry=shop.retryRoute?.mode===mode?shop.retryRoute:{mode,tries:0,at:now};
+  if(++retry.tries>=5){abortCustomerShopping(customer);return false;}
+  retry.at=now+720;shop.retryRoute=retry;shop.mode=mode+'-retry';shop.target=null;
+  customer.path=[];customer.pathIndex=0;setCharacterAnimation(customer.instance,'idle');return false;
+}
 function customerFinishApproach(customer,now){
   const shop=customer.shopping;
   if(!shop){customer.state='waiting';return;}
   if(shop.mode==='entry'){
-    if(!shoppingRouteToShelf(customer))abortCustomerShopping(customer);
+    routeCustomerOrRetry(customer,'shelf',now);
   }else if(shop.mode==='to-shelf'){
     shop.mode='taking';shop.actAt=now;shoppingAim(customer,shop.target);
     setCharacterAnimation(customer.instance,'idle');
@@ -10298,9 +10394,14 @@ function customerPlaceMoment(shop,now){
 }
 function tickCustomerHands(customer,now){
   const shop=customer.shopping;
-  if(!shop||!['taking','placing'].includes(shop.mode))return false;
+  if(!shop)return false;
+  if(shop.retryRoute&&['shelf-retry','counter-retry'].includes(shop.mode)){
+    if(now>=shop.retryRoute.at)routeCustomerOrRetry(customer,shop.retryRoute.mode,now);
+    return true;
+  }
+  if(!['taking','placing'].includes(shop.mode))return false;
   const taking=shop.mode==='taking',t=customerPlaceMoment(shop,now);
-  if(t>=CHECKOUT_CONTACT&&!shop.transferred){
+  if(t>=(taking?SHOP_PICK_CONTACT:CHECKOUT_CONTACT)&&!shop.transferred){
     if(taking){
       const pick=shop.picks[shop.taken];
       const shelf=shelfInteractionPoints.find(s=>s.id===pick.shelfId);
@@ -10316,13 +10417,13 @@ function tickCustomerHands(customer,now){
   if(t>=1){
     shop.transferred=false;
     if(taking&&shop.taken<shop.picks.length){
-      if(!shoppingRouteToShelf(customer))abortCustomerShopping(customer);
+      routeCustomerOrRetry(customer,'shelf',now);
     }else if(taking){
-      if(!shoppingPlanCounterWalk(customer))abortCustomerShopping(customer);
+      routeCustomerOrRetry(customer,'counter',now);
     }else if(shop.placed<shop.picks.length){
       if(!shoppingAimCounter(customer,false)){abortCustomerShopping(customer);return true;}
       if(!checkoutHandReachable(customer.instance.position,shop.target,.94)){
-        if(!shoppingPlanCounterWalk(customer))abortCustomerShopping(customer);
+        routeCustomerOrRetry(customer,'counter',now);
       }else shop.actAt=now;
     }else{
       shop.mode='done';shop.target=null;
@@ -10370,37 +10471,22 @@ function customerCarryProp(kind){
   return anchor;
 }
 const customerReachLegNames=['leftupleg','leftleg','leftfoot','rightupleg','rightleg','rightfoot'];
-function crouchCustomerToPackage(customer,bones,target,weight){
-  const {hips,rightarm:upper,rightforearm:fore,righthand:hand}=bones;
-  if(!hips?.parent||!upper||!fore||!hand)return;
-  const legs=[];
-  for(const side of ['left','right']){
-    const thigh=bones[side+'upleg'],shin=bones[side+'leg'],foot=bones[side+'foot'];
-    if(thigh&&shin&&foot?.parent)legs.push({thigh,shin,foot,plant:foot.getWorldPosition(new THREE.Vector3()),
-      rotation:foot.getWorldQuaternion(new THREE.Quaternion())});
+const shopperPickupRigs=new WeakMap();
+function shopperPickupReach(body,bones,target,t,shelf){
+  let rig=shopperPickupRigs.get(body);
+  if(rig===undefined){
+    const source=shopperModelSources.get(body);
+    rig=createShelfPickupRig(THREE,body,bones,source,contactBones(source));
+    shopperPickupRigs.set(body,rig);
   }
-  const forward=new THREE.Vector3().subVectors(target,hips.getWorldPosition(new THREE.Vector3())).setY(0).normalize();
-  bones.spine1?.rotateX(.30*weight);
-  const shoulder=upper.getWorldPosition(new THREE.Vector3()),elbow=fore.getWorldPosition(new THREE.Vector3());
-  const out=target.clone().sub(shoulder),distance=out.length();
-  const reach=shoulder.distanceTo(elbow)+elbow.distanceTo(hand.getWorldPosition(new THREE.Vector3()))-.022;
-  if(distance<=reach||distance<1e-5)return;
-  out.multiplyScalar(Math.min(.67,distance-reach)*weight/distance);
-  out.y=THREE.MathUtils.clamp(out.y,-.62,.13);
-  const planted=hips.getWorldPosition(new THREE.Vector3()).add(out);
-  hips.position.copy(hips.parent.worldToLocal(planted));
-  for(const {thigh,shin,foot,plant,rotation} of legs){
-    const start=thigh.getWorldPosition(new THREE.Vector3()),knee=shin.getWorldPosition(new THREE.Vector3());
-    const ray=plant.clone().sub(start),len=ray.length();
-    const triangle=contactTriangle(start.distanceTo(knee),knee.distanceTo(foot.getWorldPosition(new THREE.Vector3())),len);
-    if(!triangle||len<1e-5)continue;
-    ray.divideScalar(len);
-    const pole=forward.clone().addScaledVector(ray,-forward.dot(ray)).normalize();
-    if(pole.lengthSq()<1e-6)continue;
-    swingJointToWorld(thigh,shin,start.clone().addScaledVector(ray,triangle.along).addScaledVector(pole,triangle.bend),1);
-    swingJointToWorld(shin,foot,start.clone().addScaledVector(ray,triangle.distance),1);
-    foot.quaternion.copy(foot.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(rotation));
+  const rack=shelf?.instance;
+  let front=null;
+  if(rack){
+    const normal=new THREE.Vector3(0,0,1).applyQuaternion(rack.getWorldQuaternion(new THREE.Quaternion()));
+    front={normal,point:rack.localToWorld(new THREE.Vector3(0,0,.43)),
+      recessed:shelf.type==='drink',floor:rack.getWorldPosition(new THREE.Vector3()).y};
   }
+  return rig?poseShelfPickup(THREE,rig,target,t,swingJointToWorld,front):0;
 }
 function plantCheckoutLegs(customer,bones,target,t){
   const body=customer.instance,shop=customer.shopping;
@@ -10485,12 +10571,16 @@ function applyCustomerShoppingVisual(customer,now){
     shop.carryRoot=null;customer.contactPose=null;return;
   }
   const bones=contactBones(customer.instance);
-  takeContactPose(customer,bones,shop.target?customerReachLegNames:[]);
+  takeContactPose(customer,bones,shop.target?(shop.mode==='taking'?SHOP_PICK_BONES:customerReachLegNames):[]);
   const body=customer.instance, t=customerPlaceMoment(shop,now);
   let reach=customerStunned(customer,now)?0:t<.57?easeContact(t/.57):1-easeContact((t-.57)/.43);
   if(shop.target&&reach>0){
     if(shop.mode==='placing')reach=plantCheckoutLegs(customer,bones,shop.target,t);
-    else crouchCustomerToPackage(customer,bones,shop.target,reach);
+    else if(shop.mode==='taking'){
+      const pick=shop.picks[Math.max(0,shop.taken-(shop.transferred?1:0))];
+      const shelf=shelfInteractionPoints.find(s=>s.id===pick?.shelfId);
+      reach=shopperPickupReach(body,bones,shop.target,t,shelf);
+    }
     solveActorHand(customer,bones,'right',shop.target,reach);
   }
   const q=body.getWorldQuaternion(new THREE.Quaternion());
@@ -10644,6 +10734,7 @@ function marketWaitVisual(row,delta,guest){
   }
   const mode=row.moving?'walk':'idle';
   if(visual.mode!==mode){visual.mode=mode;setCharacterAnimation(body,mode);}
+  body.userData.animationController?.current?.setEffectiveTimeScale(mode==='walk'?(row.pace||1):1);
   return body;
 }
 function marketWaitSync(raw){
@@ -10668,8 +10759,13 @@ function marketWaitTimeline(listener){
   return {id:'market-wait-'+cue.id,elapsed:s.clock-cue.at,x:p.x,z:p.z,range:11,listener,
     lines:[{key:cue.key,voice:cue.voice,name:'Müşteri',at:.34,anchor:()=>storeCashierVoiceAnchor(instance),speaker:()=>instance,mood:'angry'}]};
 }
+const marketStockoutCaption=document.createElement('output');
+marketStockoutCaption.className='market-stockout-caption';marketStockoutCaption.hidden=true;
+marketStockoutCaption.setAttribute('aria-live','polite');document.body.append(marketStockoutCaption);
 function marketWaitRender(){
   const s=marketWaitState,now=s.clock;
+  let closest=null;
+  let distance=6.4;
   function react(npc,cue){
     if(!npc?.instance?.visible||!cue)return;
     const body=npc.instance,pose=marketComplaintPose(now-cue.at,cue.duration);
@@ -10693,6 +10789,19 @@ function marketWaitRender(){
     const view=marketWaitActors.get(row.id);
     if(view?.instance?.visible&&view.shopping)applyCustomerShoppingVisual(view,performance.now());
     if(row.state==='complain')react(view,row.cue);
+    if(row.state==='stockout'&&row.shortage&&view?.instance?.visible){
+      const body=view.instance,bones=contactBones(body),pose=marketStockoutPose(now-row.shortage.at);
+      takeContactPose(view,bones);
+      bones.head?.rotateX(.34*pose.headDrop);bones.head?.rotateY(pose.look);
+      bones.spine1?.rotateX(.15*pose.headDrop);
+      if(pose.shrug>.01)for(const [sign,key] of [[-1,'left'],[1,'right']]){
+        const joint=bones[key+'arm'];if(!joint)continue;
+        const palm=joint.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(sign*.27,-.32,.22).applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion())));
+        solveActorHand(view,bones,key,palm,pose.shrug*.75);
+      }
+      const r=Math.hypot(body.position.x-playerBody.position.x,body.position.z-playerBody.position.z);
+      if(r<distance&&pose.notice>.40){closest=row;distance=r;}
+    }
     if(view?.instance?.visible&&row.state==='queue'&&!row.moving&&marketWaitAngry(row)&&!view.shopping){
       const waited=now-row.since,turn=Math.sin(waited*1.24+row.id*.91);
       const weight=Math.min(.65,Math.max(0,(waited-6)/38));
@@ -10705,6 +10814,13 @@ function marketWaitRender(){
     }
   }
   if(shiftState.customer?.state==='complaining')react(shiftState.customer,s.frontCue);
+  const shown=Boolean(closest&&gameActive&&!posZoomActive&&!staffMonitorZoomActive&&!roomChat.isOpen()&&!npcTalkPanel.isOpen());
+  marketStockoutCaption.hidden=!shown;
+  if(shown){
+    const product=storeProductDetails(closest.shortage.kind)?.label||'aradığım ürün';
+    const line=['Ah, '+product+' kalmamış.','Aradığım ürün yokmuş: '+product+'.','Bugün de '+product+' bulamadım.'][closest.id%3];
+    if(marketStockoutCaption.textContent!==line)marketStockoutCaption.textContent=line;
+  }
 }
 function marketWaitStartFrontComplaint(customer,quiet=false){
   const s=marketWaitState,now=performance.now();
@@ -10744,26 +10860,50 @@ function marketWaitPlanItem(row,layout){
   const stock=currentShoppingStock();
   if(!stock.length)return false;
   const start=Math.floor(Math.random()*stock.length);
+  const customer={instance:{position:new THREE.Vector3(row.x,.15,row.z)},collider:shiftState.customer?.collider};
   for(let i=0;i<stock.length;i++){
-    const pick=stock[(start+i)%stock.length],where=shoppingShelfPoint(pick,shiftState.customer?.collider,true);
-    if(!where||!layout.clear(layout.aisle,where.lane)||!layout.clear(where.lane,where.candidate))continue;
+    const pick=stock[(start+i)%stock.length],where=shoppingShelfPoint(pick,shiftState.customer?.collider,true,
+      (candidate,lane)=>layout.clear(row,lane)&&layout.clear(lane,candidate)?[lane,candidate]:
+        planMarketCustomerWalk(customer,candidate));
+    if(!where)continue;
     const details=storeProductDetails(pick.kind);
     if(!details)continue;
     const {label,retail:price}=details;
     row.catalog={items:['1 × '+label],itemPrices:[price],total:price,units:1};
     row.shopping={picks:[pick],mode:'to-shelf',taken:0,placed:0,target:where.target,lastLane:where.lane};
-    marketWaitGoNext(row,'to-shelf',[where.lane,where.candidate]);
+    marketWaitGoNext(row,'to-shelf',where.route);
     return true;
   }
   return false;
 }
+function marketWaitStockout(row,kind){
+  row.shortage={kind,at:marketWaitState.clock};
+  row.state='stockout';row.moving=false;row.pace=1;
+  const shelf=shelfInteractionPoints.find(s=>s.type===productShelfType(kind))||shelfInteractionPoints[0];
+  if(shelf)row.yaw=Math.atan2(shelf.x-row.x,shelf.z-row.z);
+}
+function marketWaitFindOrLeave(row,layout){
+  const all=currentShoppingStock({includeReserved:true}).map(unit=>unit.kind);
+  const wanted=row.onlyMissing||marketStockoutKind(all,row.id);
+  if(wanted&&!all.includes(wanted)){marketWaitStockout(row,wanted);return;}
+  if(marketWaitPlanItem(row,layout))return;
+  row.retries=(row.retries||0)+1;
+  if(marketRetryShelf(currentShoppingStock().map(item=>item.kind),all,row.retries)){
+    row.state='browse-retry';row.moving=false;row.pace=1;row.retryAt=marketWaitState.clock+.82;return;
+  }
+  if(!all.length){
+    marketWaitStockout(row,marketStockoutKind(all,row.id,{empty:true}));
+    return;
+  }
+  marketWaitReturnAndLeave(row,layout);
+}
 function marketWaitCollectItem(row,layout,spot){
   const shop=row.shopping,now=performance.now(),t=customerPlaceMoment(shop,now);
-  if(t>=.57&&!shop.transferred){
+  if(t>=SHOP_PICK_CONTACT&&!shop.transferred){
     const pick=shop.picks[0],shelf=shelfInteractionPoints.find(s=>s.id===pick.shelfId);
     const prop=shelf?.generatedProducts?.some(p=>p.userData?.sharedShelfSlot===pick.slot&&p.userData?.sharedShelfKind===pick.kind);
     if(!prop||!removeThiefShelfItem(shelf,pick.slot)){
-      marketWaitReturnAndLeave(row,layout);return;
+      row.shopping=null;marketWaitFindOrLeave(row,layout);return;
     }
     shop.taken=1;shop.transferred=true;shiftState.stock=Math.max(0,shiftState.stock-1);
     syncShelfCompletion();
@@ -10789,15 +10929,17 @@ function marketWaitTick(delta,guest){
   const progress=waiting?customer.state+':'+(shiftState.order?.scanned||0):'';
   if(marketFrontDue(s,customer?.order?.id,waiting,day,progress,customer?.quietQueue===true))marketWaitStartFrontComplaint(customer,customer?.quietQueue===true);
   const active=Boolean(customer&&['arriving','waiting','checkout','paid-chat'].includes(customer.state));
-  const admit=marketCanAdmit(s,{enabled:customerShopOpened&&!businessClosed&&shiftState.stock>0,
-    active,day,max:MOBILE_GPU_MODE?1:2});
+  const shopOpen=customerShopOpened&&!businessClosed;
+  const admit=marketCanAdmit(s,{enabled:shopOpen&&shiftState.stock>0,active,day,max:MOBILE_GPU_MODE?1:2});
+  const emptyVisit=shopOpen&&shiftState.stock<1&&!active&&!s.rows.length&&s.clock>=(s.nextEmptyAt??25);
+  if(emptyVisit)s.nextEmptyAt=s.clock+38;
   // Collision layout is needed only by a physical movement, not an idle frame.
-  if(!admit&&!s.rows.length)return;
+  if(!admit&&!emptyVisit&&!s.rows.length)return;
   const layout=marketWaitGeometry();
   if(!layout)return;
-  if(admit){
-    marketScheduleAdmission(s,day);
-    if(layout.spots.length>s.rows.length){
+  if(admit||emptyVisit){
+    if(admit)marketScheduleAdmission(s,day);
+    if(emptyVisit||layout.spots.length>s.rows.length){
       const available=marketWaitCast.filter(x=>(!online.peer||marketWaitAlwaysLoaded.has(x))&&x!==customer?.characterId&&!s.rows.some(row=>row.model===x)&&activeCharacters?.has(x));
       const visitor=neighborhoodShoppers?.peek();
       const body=visitor&&neighborhoodActors.get(visitor.id);
@@ -10806,7 +10948,7 @@ function marketWaitTick(delta,guest){
       if(model){
         const id=++s.serial,{outer,entry,aisle}=layout;
         const row={id,model,state:'enter',since:s.clock,x:outer.x,z:outer.z,yaw:Math.atan2(entry.x-outer.x,entry.z-outer.z),
-          route:[entry,aisle],index:0,moving:true};
+          route:[entry,aisle],index:0,moving:true,onlyMissing:emptyVisit?marketStockoutKind([],id,{empty:true}):null};
         if(attach&&neighborhoodShoppers.take(visitor.id)){
           row.x=body.position.x;row.z=body.position.z;row.neighborhoodId=visitor.id;
           const controller=body.userData.animationController;
@@ -10820,7 +10962,8 @@ function marketWaitTick(delta,guest){
   const laneRows=s.rows.filter(marketCountsForLane);
   for(const row of [...s.rows]){
     const spot=layout.spots[Math.max(0,laneRows.indexOf(row))]??layout.spots.at(-1);
-    if((businessClosed||!spot)&&marketCountsForLane(row)){
+    const occupied=()=>[...s.rows.filter(person=>person!==row),customer?.instance?.position].filter(Boolean);
+    if((businessClosed||!spot&&!row.onlyMissing)&&marketCountsForLane(row)){
       marketWaitReturnAndLeave(row,layout);
     }
     if(row.state==='queue'&&customer&&marketQueueDue(s,row,day)){
@@ -10832,11 +10975,18 @@ function marketWaitTick(delta,guest){
     if(row.state==='complain'&&s.clock>=row.cue.at+row.cue.duration){
       marketWaitReturnAndLeave(row,layout);
     }
-    if(row.state==='taking'){
+    if(row.state==='stockout'){
+      if(businessClosed||s.clock-row.shortage.at>=STOCKOUT_DWELL)marketWaitReturnAndLeave(row,layout);
+    }else if(row.state==='browse-retry'){
+      if(s.clock>=row.retryAt)marketWaitFindOrLeave(row,layout);
+    }else if(row.state==='taking'){
       marketWaitCollectItem(row,layout,spot);
     }else if(marketQueueStaging(row)||row.state==='leave'){
       const target=row.state==='to-line'&&row.index===row.route.length-1?spot:row.route[row.index];
-      if(target&&marketStep(row,target,delta,row.state==='leave'?1.57:1.15))row.index++;
+      if(row.state!=='to-line')row.pace=1;
+      if(target&&(row.state==='to-line'?
+        marketQueueAdvanceRow(row,target,delta,MARKET_QUEUE_SPEED.arrive,occupied()):
+        marketStep(row,target,delta,row.state==='leave'?1.57:1.15)))row.index++;
       if(row.index>=row.route.length){
         if(row.state==='leave'){
           const visual=marketWaitActors.get(row.id);
@@ -10848,7 +10998,7 @@ function marketWaitTick(delta,guest){
           continue;
         }
         if(row.state==='enter'){
-          if(!marketWaitPlanItem(row,layout))marketWaitReturnAndLeave(row,layout);
+          marketWaitFindOrLeave(row,layout);
         }else if(row.state==='to-shelf'){
           const shop=row.shopping;
           shop.mode='taking';shop.actAt=performance.now();row.state='taking';row.moving=false;
@@ -10861,11 +11011,8 @@ function marketWaitTick(delta,guest){
         }
       }
     }else if(row.state==='queue'){
-      const first=laneRows[0];
-      if(spot&&!s.rows.some(x=>x.state==='complain'&&Math.hypot(x.x-spot.x,x.z-spot.z)<.86)&&
-        (!first||first===row||Math.hypot(first.x-spot.x,first.z-spot.z)>.70))
-        marketStep(row,spot,delta,.88);
-      else row.moving=false;
+      if(spot)marketQueueAdvanceRow(row,spot,delta,MARKET_QUEUE_SPEED.advance,occupied());
+      else{row.moving=false;row.pace=1;}
       if(!row.moving){
         const stand=shiftState.customerStand;
         const goal=Math.atan2(stand.x-row.x,stand.z-row.z),d=goal-row.yaw;
@@ -10927,6 +11074,7 @@ function addCustomerCharacter(sharedCustomer=null,queued=null,neighbor=null){
   shiftState.customer={
     instance:person,characterId,name:sharedCustomer?.name||nameMap[characterId]||'Müşteri',
     state:sharedCustomer?.state||'arriving',path:queued?[queue]:cart?[entry,aisle]:[entry,aisle,queue],exitPath:[queue,...exitPath],
+    phoneCall:!sharedCustomer&&!queued?customerPhoneSchedule.next(characterId,performance.now()):null,
     quietQueue:queued?.row.quiet===true,neighborhoodId:neighbor?.visitor?.id??queued?.row?.neighborhoodId??null,
     shopping:queued?{...queued.row.shopping,mode:'to-counter',actAt:0,target:null,transferred:false}
       :cart?{picks:cart.picks,mode:'entry',taken:0,placed:0}:null,
@@ -10934,7 +11082,7 @@ function addCustomerCharacter(sharedCustomer=null,queued=null,neighbor=null){
     collider:person.userData.collider||null,queueYaw:Math.PI/2,
     stunId:0,stunUntil:0,stunBegan:0,stunVisualHeight:window.__polyManifest?.characters?.[characterId]?.size_m?.y
   };
-  if(queued&&!shoppingPlanCounterWalk(shiftState.customer))abortCustomerShopping(shiftState.customer);
+  if(queued)routeCustomerOrRetry(shiftState.customer,'counter',performance.now());
   if(sharedCustomer?.position){
     person.position.set(sharedCustomer.position.x,sharedCustomer.position.y,sharedCustomer.position.z);
     person.rotation.y=Number(sharedCustomer.yaw)||person.rotation.y;
@@ -10946,6 +11094,7 @@ function addCustomerCharacter(sharedCustomer=null,queued=null,neighbor=null){
 function removeShiftCustomer(){
   const customer=shiftState.customer;
   if(!customer)return;
+  customerPhoneView.conceal();
   releaseCustomerCitationCall(customer);
   settleCustomerShopping(customer,true);
   if(customer.collider){
@@ -10955,7 +11104,7 @@ function removeShiftCustomer(){
   if(!returnNeighborhoodCustomer(customer))marketWaitDisposeAvatar(customer.instance);
   if(!marketWaitState.rows.some(row=>row.moving)){storeDoor.open=false;storeDoor.target=0;}
   shiftState.customer=null;
-  shiftState.nextCustomerAt=performance.now()+2800;
+  shiftState.nextCustomerAt=performance.now()+(marketWaitState.rows.some(row=>row.state==='queue'&&marketCanQueue(row))?MARKET_QUEUE_READY_DELAY:2800);
   if(shiftState.stock<4)shiftState.stage='restock';
   else shiftState.stage='ready';
   updateShiftHud();
@@ -11085,6 +11234,9 @@ function updateShiftSimulation(delta){
     if(customer.collider){customer.collider.x=actor.position.x;customer.collider.z=actor.position.z;}
   }
   const panicking=!guestMirror&&tickCustomerPanic(customer,performance.now(),delta);
+  const phonePlaying=customer?.phoneCall&&phoneCallFrame(customer.characterId,customer.phoneCall.index,performance.now()-customer.phoneCall.at);
+  if(!guestMirror&&customer?.phoneCall&&(!phonePlaying||panicking||customerStunned(customer)||customer.state!=='arriving'||
+     customer.citationCallUntil>performance.now()))customer.phoneCall=null;
   if(!guestMirror&&!panicking&&customer&&['waiting','checkout'].includes(customer.state)&&
      !customer.quietQueue&&!checkoutSmallTalkByOrder.has(customer.order)&&!customerStunned(customer)){
     const clock=performance.now();
@@ -11107,8 +11259,16 @@ function updateShiftSimulation(delta){
     if(target){
       const dx=target.x-customer.instance.position.x,dz=target.z-customer.instance.position.z;
       const distance=Math.hypot(dx,dz);
-      const finalCounter=customer.state==='arriving'&&customer.shopping?.mode==='to-counter'&&customer.pathIndex===customer.path.length-1;
-      if(distance<(finalCounter?.07:.22)){
+      const toCounter=customer.state==='arriving'&&customer.shopping?.mode==='to-counter';
+      const finalCounter=toCounter&&customer.pathIndex===customer.path.length-1;
+      const people=toCounter?marketWaitState.rows:[];
+      const step=toCounter?marketQueueSafeTravel(customer.instance.position,target,
+        MARKET_QUEUE_SPEED.counter*Math.min(delta,.15),people):Math.min(distance,customer.speed*delta);
+      // A caller takes the last part of the call off the threshold, then
+      // resumes ordinary movement. This never pauses someone already in line.
+      const pausePhone=customer.phoneCall&&customer.pathIndex===0&&distance<.96;
+      if(pausePhone){if(!customer.phonePause){customer.phonePause=true;setCharacterAnimation(customer.instance,'idle');}}
+      else if(distance<(finalCounter?.025:.22)&&(!toCounter||distance<1e-6||step>=distance-.001)){
         if(finalCounter){
           customer.instance.position.x=target.x;customer.instance.position.z=target.z;
           if(customer.collider){customer.collider.x=target.x;customer.collider.z=target.z;}
@@ -11119,12 +11279,20 @@ function updateShiftSimulation(delta){
             customerFinishApproach(customer,now);
           }else removeShiftCustomer();
         }
-      }else{
-        const step=Math.min(distance,customer.speed*delta);
+      }else if(step>.0001){
+        if(customer.phonePause){customer.phonePause=false;setCharacterAnimation(customer.instance,'walk');}
+        if(toCounter){
+          customer.counterPace=marketQueueWalkPace(step,delta);
+          setCharacterAnimation(customer.instance,'walk');
+          customer.instance.userData.animationController?.current?.setEffectiveTimeScale(customer.counterPace);
+        }
         customer.instance.position.x+=dx/distance*step;
         customer.instance.position.z+=dz/distance*step;
         customer.instance.rotation.y=Math.atan2(dx,dz);
         if(customer.collider){customer.collider.x=customer.instance.position.x;customer.collider.z=customer.instance.position.z;}
+      }else if(toCounter){
+        customer.counterPace=0;
+        setCharacterAnimation(customer.instance,'idle');
       }
     }
   }
@@ -11168,7 +11336,7 @@ function startGame(saveMode='solo',resume=false) {
   if(!resume)markShiftSaveSession(saveMode);
   primePoliceCone();
   primeOpenPoliceAssets();
-  scheduleArrivalWarmup(warmStandbyPoliceOfficer);
+  scheduleTheftActorWarmup();
   ensureGameAudio();
   preparePunchAudio();
   warmFlashlightWarning();
@@ -11973,7 +12141,7 @@ function snapshotSharedWorldState(){
   const courierPosition=courier.courier?.position;
   const parcelPosition=courier.parcel?.position;
   return {
-    flashlightNpcs:flashlightNpcView,flashlightSocial:flashlightSocial.snapshot(performance.now()),flashlightEmergency:flashlightEmergency.snapshot(performance.now()),fuel:forecourt?.snapshot(),redCar:redCarSharedSnapshot(),homeBus:stationHome?.snapshotBus(),desertRoutine:desertRoutine?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
+    vehicleGarage,flashlightNpcs:flashlightNpcView,flashlightSocial:flashlightSocial.snapshot(performance.now()),flashlightEmergency:flashlightEmergency.snapshot(performance.now()),fuel:forecourt?.snapshot(),redCar:redCarSharedSnapshot(),homeBus:stationHome?.snapshotBus(),desertRoutine:desertRoutine?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
     stage:shiftState.stage,boxCount:shiftState.boxCount,
     stockCartonKinds:[...(shiftState.stockCartonKinds||[])],
     stockCrates:stockSupplyCrates.map(crate=>{
@@ -12032,9 +12200,12 @@ function snapshotSharedWorldState(){
       id:customer.instance?.userData?.sharedCustomerId||'shift-customer',
       characterId:customer.characterId,name:customer.name,
       state:customer.state,pathIndex:customer.pathIndex,stage:shiftState.stage,
+      ...(customer.shopping?.mode==='to-counter'?{counterPace:customer.counterPace??1}:{}),
       panic:customer.panic?{age:Math.max(0,performance.now()-customer.panic.started),returning:customer.panic.returning,moving:customer.panic.moving}:null,
       stunId:customer.stunId||0,stunMs:Math.max(0,(customer.stunUntil||0)-performance.now()),
       citationCallMs:Math.max(0,(customer.citationCallUntil||0)-performance.now()),
+      phoneCall:customerPhonePacket(customer.phoneCall,customer.characterId,performance.now()),
+      phonePause:customer.phonePause===true,
       position:customerPosition?{x:customerPosition.x,y:customerPosition.y,z:customerPosition.z}:null,
       yaw:customer.instance?.rotation.y||0,
       shopping:snapshotCustomerShopping(customer),
@@ -12065,6 +12236,7 @@ function syncSharedCourierDropProps(state,sharedProps){
   }
 }
 function removeSharedCustomer(){
+  customerPhoneView.conceal();
   const customer=shiftState.customer;
   if(!customer)return;
   releaseCustomerCitationCall(customer);
@@ -12106,11 +12278,13 @@ function applySharedWorldState(world){
   flashlightEmergencyView.sync(world.flashlightEmergency,performance.now());
   forecourt?.sync(world.fuel);
   applyRoadRageHit(world.fuel?.traffic?.rageHit);
+  if(world.vehicleGarage)vehicleGarage=normalizeGarage(world.vehicleGarage);
   syncRedCarShared(world.redCar);
   stationHome?.syncBus(world.homeBus);
   desertRoutine?.sync(world.desertRoutine);
   syncManualDoorSnapshot(world.manualDoors);
   shiftState.cash=Number(world.cash)||0;
+  if(vehicleDealership?.isOpen())vehicleDealership.refresh();
   shiftState.stock=Number(world.stock)||0;
   shiftState.served=Number(world.served)||0;
   shiftState.stage=world.stage||shiftState.stage;
@@ -12183,6 +12357,8 @@ function applySharedWorldState(world){
       }
       syncCustomerShopping(current,incoming.shopping);
       current.citationCallUntil=performance.now()+Math.max(0,Number(incoming.citationCallMs)||0);
+      current.phoneCall=readCustomerPhone(incoming.phoneCall,current.characterId,performance.now(),current.phoneCall);
+      current.phonePause=Boolean(current.phoneCall&&incoming.phonePause);
       const remaining=THREE.MathUtils.clamp(Number(incoming.stunMs)||0,0,CUSTOMER_STUN_MS);
       const stunId=Number(incoming.stunId)||0;
       if(stunId>current.stunId){
@@ -12199,8 +12375,13 @@ function applySharedWorldState(world){
         if(current.panic)customerPanicMoveAnimation(current,current.panic.moving);
         else if(wasPanicking)current.instance.userData.animationController?.current?.setEffectiveTimeScale(1);
         if(!current.panic){
-        if(current.state==='waiting'||current.state==='checkout'||current.state==='complaining'||current.state==='paid-chat'||['taking','placing'].includes(current.shopping?.mode))setCharacterAnimation(current.instance,'idle');
-        else if(current.state==='arriving'||current.state==='leaving')setCharacterAnimation(current.instance,'walk');
+        if(current.state==='waiting'||current.state==='checkout'||current.state==='complaining'||current.state==='paid-chat'||current.phonePause||['taking','placing'].includes(current.shopping?.mode))setCharacterAnimation(current.instance,'idle');
+        else if(current.state==='arriving'||current.state==='leaving'){
+          const pace=current.shopping?.mode==='to-counter'?incoming.counterPace:null;
+          setCharacterAnimation(current.instance,pace===0?'idle':'walk');
+          current.instance.userData.animationController?.current?.setEffectiveTimeScale(
+            Number.isFinite(pace)&&pace>0?THREE.MathUtils.clamp(pace,.82,1.28):1);
+        }
         }
       }
     }
@@ -13574,6 +13755,24 @@ function sendToAllGuests(message,exceptPeerId='') {
 }
 function applySharedAction(action,payload={},peerId){
   if(!online.isHost||flashlightEmergencyView.isDown(peerId,performance.now()))return;
+  if(action==='vehicle-garage'||action==='vehicle-dealer-present'){
+    const remote=online.remotePlayers.get(peerId);
+    const eligible=remote&&remote.activity==='standing'&&!remote.seated&&!remote.carryingCrate&&!remote.carryingProduct&&forecourt?.redCar.seatOf(peerId)<0;
+    if(action==='vehicle-dealer-present'){
+      if(eligible)relayGaragePresentation(payload.key,remote.target,peerId);
+    }else if(Number.isSafeInteger(payload.token)&&payload.token>0){
+      const conn=online.connections.get(peerId),answer=code=>sendConnection(conn,{type:'vehicle-garage-result',token:payload.token,code});
+      const code=eligible?applyGarageAction(payload.action,payload.id,remote.target):'near';
+      if(code!=='loading')answer(code);
+      else void forecourt.prepareGarageVehicle(payload.id).then(view=>{
+        const current=online.remotePlayers.get(peerId);
+        if(!online.isHost||online.connections.get(peerId)!==conn||!current||current.activity!=='standing'||
+           current.seated||current.carryingCrate||current.carryingProduct||forecourt.redCar.seatOf(peerId)>=0)return answer('near');
+        answer(view?applyGarageAction(payload.action,payload.id,current.target):'loading');
+      });
+    }
+    return;
+  }
   if(action==='take-stock-crate'||action==='drop-stock-crate'||action==='shelf-place')shiftSharedInventoryAt=performance.now();
   switch(action){
     case 'npc-talk':{
@@ -13874,6 +14073,11 @@ function handleGuestMessage(message) {
     setOnlineStatus('Odaya bağlandın. Arkadaşların katılabilir!');
     updateRemoteCount();
     roomChat.active(online.peer,online.roomCode,[online.hostConnection?.peer]);
+  } else if(message.type==='vehicle-garage-result'){
+    if(online.ready&&!online.isHost)garageReplies.get(message.token)?.(message.code);
+  } else if(message.type==='vehicle-dealer-present'){
+    if(online.ready&&!online.isHost&&Object.hasOwn(DEALER_LINES,message.key)&&nearVehicleDealer(dealerPlan,message.actor,.6))
+      vehicleDealership?.presentRemote?.(message.key,message.actor,playerBody.position);
   } else if(message.type==='room-chat-roster'){
     if(online.ready&&!online.isHost&&Array.isArray(message.members)){
       roomChat.active(online.peer,online.roomCode,message.members.slice(0,MAX_PLAYERS));
@@ -14372,7 +14576,8 @@ function redCarInstrumentText(seat=redCarSeat()){
   const car=forecourt.redCar;
   const fuel=car.fuel.toFixed(1).replace('.',',')+' L';
   const speed=Math.round(Math.abs(car.pose.speed)*3.6)+' km/sa';
-  return [speed,car.pose.gear,fuel].join(' · ');
+  const gear=car.vehicle?.automatic?(car.pose.gear==='R'?'R':car.pose.gear==='N'?'N':'D'):car.pose.gear;
+  return [speed,gear,fuel].join(' · ');
 }
 function setQuietHudText(element,value){
   if(element.textContent!==value)element.textContent=value;
@@ -14394,6 +14599,9 @@ function updateQuietHud(now){
       const label=marketShelfType==='drink'?'İÇECEK RAFI':'YİYECEK RAFI';
       notice=verdict&&verdict!=='ok'?(SHOP_SHELF_MESSAGES[verdict]||'Bu zemine raf kurulamaz.'):
         label+(isTouchDevice()?' · KULLAN: KUR':' · E: KUR · R: DÖNDÜR'+(shopShelfLayout.available&&shopShelfLayout.drinkAvailable?' · T: TÜR':''));
+    }
+    else if(seat<0&&forecourt?.redCar.fuel<forecourt?.redCar.tank-.001&&canUsePlayerCarFuel()){
+      notice=(isTouchDevice()?'KULLAN · ':'E · ')+'ARACINA YAKIT DOLDUR';
     }
     else if(seat<0&&!stationProgress.shopOpened){
       const action=marketCleanupAction(marketActorId());
@@ -14486,7 +14694,7 @@ function evacuateRedCarForTow(){
   for(const id of [...car.occupants()]){
     if(!id)continue;
     const connection=id===redCarId()?null:online.connections.get(id);
-    if(id!==redCarId()&&!connection)continue;
+    if(id!==redCarId()&&!connection){car.remove(id);redCarBoardMoves.delete(id);continue;}
     const seat=car.seatOf(id),clear=pos=>redCarExitClear(pos)&&
       (id===redCarId()||Math.hypot(playerBody.position.x-pos.x,playerBody.position.z-pos.z)>.70)&&
       ![...online.remotePlayers.values()].some(p=>p.id!==id&&car.seatOf(p.id)<0&&p.target&&Math.hypot(p.target.x-pos.x,p.target.z-pos.z)<.70);
@@ -14513,7 +14721,7 @@ function handlePlayerCarFuel(id,position,connection=null){
   else if(online.isHost)sendToAllGuests({type:'red-car-state',car});
 }
 function tryPlayerCarFuel(){
-  if(!canUsePlayerCarFuel()||forecourt.redCar.fuel>=RED_CAR_TANK-.001)return false;
+  if(!canUsePlayerCarFuel()||forecourt.redCar.fuel>=forecourt.redCar.tank-.001)return false;
   if(forecourt.redCar.fueling)return true;
   if(online.peer&&!online.isHost){
     if(!isOnlineGuest()){showRedCarStatus('disconnected');return true;}
@@ -14624,7 +14832,7 @@ function updateRedCarSession(delta,now){
   // Sample once; the identical frame supplies the avatar, packet and camera.
   redCarFrameLook=seat>=0?redCarLook.step(delta):{yaw:0,pitch:0};
   if(seat===0){
-    const input=frames.some(Boolean)?{gas:0,steer:0,brake:true}:readRedCarControls();
+    const input=worldMinimap.isExpanded()||frames.some(Boolean)?{gas:0,steer:0,brake:true}:readRedCarControls();
     if(!guest)car.input(redCarId(),input,now);
     else if(now-redCarSendAt>=50&&isOnlineGuest()){
       redCarSendAt=now;
@@ -15329,7 +15537,7 @@ function captureGameShiftSave(){
       cash:savedCash,stock:inventory.stock,served:shiftState.served,marketCourierHired:marketDelivery?.state.hired,stationLedger:safeLedger,pumpWorkers,businessClosed,houseNeeds:stationHome?.needs,homeRevision:2,
       shopOpened:customerShopOpened,progression:stationProgress,cleanup:marketCleanupSave(),generatorFound,guardDog:guardDog.owned||undefined,cashier:storeCashierStatus,
       shelfLayout:base.shelfLayout,shelves:inventory.shelves,crates:inventory.crates,
-      supplier:base.supplierCart,redCar:{x:car.x,z:car.z,yaw:car.yaw,fuel:car.fuel},
+      supplier:base.supplierCart,vehicleGarage,redCar:{x:car.x,z:car.z,yaw:car.yaw,...forecourt.redCar.garageSave()},
       traffic:forecourt?.trafficCheckpoint(),
       doors:{store:Boolean(storeDoor.open),staff:Boolean(staffRoomDoor?.open),garage:Boolean(staffGarageDoor?.open)}
     }
@@ -15433,7 +15641,10 @@ function resumeGameShift(choice='saved'){
   forecourt.resumeParked();
   // Keep the saved fuel, but start an unoccupied resumed shift in a real
   // station parking bay, even if a legacy save stranded the car off-map.
-  forecourt.restoreRedCar(world.redCar,playBounds,[player.position]);
+  vehicleGarage=normalizeGarage(world.vehicleGarage);
+  const savedCar={...world.redCar,...garageFuelCheckpoint(world.redCar,vehicleGarage)};
+  if(savedCar.vehicleId!=='station-sedan')void forecourt.prepareGarageVehicle(savedCar.vehicleId);
+  forecourt.restoreRedCar(savedCar,playBounds,[player.position]);
   forecourt.updateRedCar(0,false,playBounds,performance.now(),[player.position]);
   const spawn=relocateLegacyHomeSave(player.position,world.homeRevision,stationHome?.points?.entry);
   const x=THREE.MathUtils.clamp(spawn.x,playBounds.minX,playBounds.maxX);
@@ -15511,9 +15722,81 @@ controls.addEventListener('lock', () => {
   if (online.peer) playButton.textContent = 'OYUN DEVAM EDİYOR';
 });
 
+const garageMessages={bought:'Araç satın alındı. İstersen şimdi çıkarabilirsin.',selected:'Araç galerinin teslim alanında.',
+  active:'Bu araç zaten kullanımda.',owned:'Bu araç zaten garajda.',funds:'İstasyon bütçesi yetmiyor.',
+  busy:'Önce mevcut aracı durdurup herkes araçtan insin.',loading:'Araç hazırlanıyor. Birazdan tekrar dene.',
+  blocked:'Galeri teslim alanı dolu.',near:'İşlem için galeri çalışanına yaklaş.',
+  invalid:'Bu araç garajında yok.',offline:'Oda sahibinden yanıt gelmedi. Tekrar dene.'};
+function garageAnswer(code){return {ok:code==='bought'||code==='selected',message:garageMessages[code]||garageMessages.invalid};}
+function openWorldOverlay(){
+  for(const key in keys)keys[key]=false;
+  resetMobileInput();if(controls.isLocked)controls.unlock();
+}
+function closeWorldOverlay(resume){
+  if(resume&&gameActive&&!isTouchDevice()&&!controls.isLocked)controls.lock();
+}
+function applyGarageAction(action,id,pos){
+  if(!nearVehicleDealer(dealerPlan,pos,.55)||!forecourt?.parked)return 'near';
+  if(!['buy','select'].includes(action)||typeof id!=='string')return 'invalid';
+  let code;
+  if(action==='buy'){
+    const result=garagePurchase(vehicleGarage,id,shiftState.cash);code=result.code;
+    if(code==='bought'){
+      vehicleGarage=result.garage;shiftState.cash=result.cash;updateShiftHud();updateStaffStockMonitor(true);
+      void forecourt.prepareGarageVehicle(id);
+    }
+  }else if(vehicleGarage.owned.includes(id)){
+    const players=[playerBody.position,...[...online.remotePlayers.values()].map(remote=>remote.target).filter(Boolean)];
+    code=forecourt.selectGarageVehicle(id,dealerPlan.pickup,playBounds,players);
+  }else code='invalid';
+  if(code==='selected'&&online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+  else if(code==='bought'&&online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+  return code;
+}
+async function requestGarageAction(action,id){
+  if(!isOnlineGuest()){
+    let code=applyGarageAction(action,id,playerBody.position);
+    if(code==='loading'&&await forecourt.prepareGarageVehicle(id)&&vehicleDealership?.isOpen())
+      code=applyGarageAction(action,id,playerBody.position);
+    return garageAnswer(code);
+  }
+  const token=++garageToken;
+  return new Promise(resolve=>{
+    const done=code=>{clearTimeout(timer);garageReplies.delete(token);resolve(garageAnswer(code));};
+    const timer=setTimeout(()=>done('offline'),5000);
+    garageReplies.set(token,done);
+    sendOnlineState(performance.now(),true);sendSharedAction('vehicle-garage',{action,id,token});
+  });
+}
+function relayGaragePresentation(key,pos,peerId=null){
+  if(!online.isHost||!Object.hasOwn(DEALER_LINES,key)||!nearVehicleDealer(dealerPlan,pos,.55))return;
+  const now=performance.now(),id=peerId||'host';
+  if(now-(remoteGaragePresentation.get(id)??-Infinity)<450)return;
+  for(const [agent,last] of remoteGaragePresentation)if(now-last>60_000)remoteGaragePresentation.delete(agent);
+  remoteGaragePresentation.set(id,now);
+  const actor={x:pos.x,y:pos.y,z:pos.z};
+  if(peerId)vehicleDealership?.presentRemote?.(key,actor,playerBody.position);
+  sendToAllGuests({type:'vehicle-dealer-present',key,actor},peerId);
+}
+function requestGaragePresentation(key){
+  const now=performance.now();if(now-garagePresentationAt<450)return;garagePresentationAt=now;
+  if(isOnlineGuest()){
+    sendOnlineState(now,true);sendSharedAction('vehicle-dealer-present',{key});
+  }else relayGaragePresentation(key,playerBody.position);
+}
+const worldMinimap=createWorldMinimap({settingsMount:document.getElementById('menu-view-settings'),
+  canOpen:()=>gameActive&&Boolean(forecourt?.parked)&&(!MOBILE_GPU_MODE||innerWidth>=innerHeight)&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()&&!shiftState.panelMode&&!staffMonitorZoomActive&&!posZoomActive&&!marketShelfPlacement&&!localEmergencyDown()&&!stationHome?.action&&!vehicleDealership?.isOpen(),
+  onOpen:openWorldOverlay,onClose:closeWorldOverlay,
+  sample:()=>({x:playerBody.position.x,z:playerBody.position.z,yaw:getViewYaw(),bounds:playBounds,road:worldMapRoad,landmarks:[
+    storeDoor?.position&&{x:storeDoor.position.x,z:storeDoor.position.z,id:'fuel',label:'Benzinlik'},
+    stationHome?.points?.entry&&{...stationHome.points.entry,id:'home',label:'Ev'},
+    dealerPlan?.dealer&&{...dealerPlan.dealer,id:'dealer',label:'Araç galerisi'},
+    farMechanicPlan?.waypoint&&{...farMechanicPlan.waypoint,id:'repair',label:'Tamirci'},
+  ].filter(Boolean)})});
 document.getElementById('drive-radio').onclick=()=>forecourt?.tune();
 document.getElementById('drive-skip').onclick=()=>forecourt?.finish();
 document.addEventListener('keydown', event => {
+  if(worldMinimap.key(event))return;
   if(gameActive && forecourt?.driving){
     if(!event.repeat && event.code==='KeyR')forecourt.tune();
     if(!event.repeat && ['Space','Escape'].includes(event.code))forecourt.finish();
@@ -15901,6 +16184,7 @@ function animate(timestamp=performance.now()) {
     mobileQualityElapsed=0;mobileFrameSamples.length=0;
     return;
   }
+  worldMinimap.tick(timestamp);
   let frameTime=clock.getDelta();
   if(!gameActive)npcTalkPanel.availability(false);
   if(!MOBILE_GPU_MODE&&!gameActive&&!online.peer&&!controls.isLocked){
@@ -15932,6 +16216,7 @@ function animate(timestamp=performance.now()) {
   if(forecourt?.parked)updateRedCarSession(delta,now);
   if(gameActive&&forecourt?.parked)updateMarketDelivery(delta);
   updateQuietHud(now);
+  vehicleDealership?.update(delta,playerBody.position);
   updateDeliveryHud();
   if(gameActive&&prompt.hidden&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()&&!shiftState.panelMode&&
     !staffMonitorZoomActive&&!posZoomActive&&!forecourt?.driving&&!stationHome?.action&&redCarSeat()<0){
@@ -15954,7 +16239,7 @@ function animate(timestamp=performance.now()) {
 
   if(gameActive || controls.isLocked) {
     const cleanup=marketCleanupAction(marketActorId(),now/1000);
-    const interfaceLocked=Boolean(emergency)||npcTalkPanel.isOpen()||roomChat.isOpen()||posZoomActive||staffMonitorZoomActive||riding||homeSleeping||
+    const interfaceLocked=worldMinimap.isExpanded()||vehicleDealership?.isOpen()||Boolean(emergency)||npcTalkPanel.isOpen()||roomChat.isOpen()||posZoomActive||staffMonitorZoomActive||riding||homeSleeping||
       Boolean(manualDoorForActor(manualDoorActor(),now))||Boolean(cleanup&&cleanup.phase!=='carry')||Boolean(localPet);
     const wantsCrouch=!interfaceLocked && Boolean(keys.KeyC||keys.ControlLeft||keys.ControlRight||mobileCrouch);
     const crouchTarget=localPet?localPet.press*.86:wantsCrouch?1:0;
@@ -16109,6 +16394,7 @@ function animate(timestamp=performance.now()) {
   for(const visual of marketWaitActors.values())restoreActorContact(visual);
   staffCourierActing.restore();
   restoreMarketDeliveryHands();
+  customerPhoneView.restore();
   restoreActorContact(marketOfficer);
   restoreActorContact(shiftState.customer);
   for(const entry of animatedMixers)entry.mixer.update(delta);
@@ -16123,6 +16409,7 @@ function animate(timestamp=performance.now()) {
   renderCustomerCitationCall(shiftState.customer,now);
   if(customerPanicking(shiftState.customer))applyCustomerPanicPose(shiftState.customer,now);
   else applyCustomerShoppingVisual(shiftState.customer,now);
+  customerPhoneView.draw(gameActive&&!customerPanicking(shiftState.customer)&&!customerStunned(shiftState.customer)?shiftState.customer:null,playerBody.position,now);
   marketWaitRender();
   applyStaffCourierPose();
   renderStaffCourierActing(now);
@@ -16155,7 +16442,7 @@ function resizeGameViewport(){
   if(posZoomView&&checkoutTerminal3D?.screen){
     const {center,outward,fov,position,quaternion}=posZoomView;
     const size=checkoutTerminal3D.screen.geometry.parameters;
-    position.copy(center).addScaledVector(outward,checkoutScreenDistance(size.width,size.height,camera.aspect,fov));
+    position.copy(center).addScaledVector(outward,checkoutScreenDistance(size.width,size.height,camera.aspect,fov,height));
     position.y+=.018;
     quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(position,center,camera.up));
   }

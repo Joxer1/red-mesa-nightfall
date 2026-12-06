@@ -1,4 +1,11 @@
 import {spatialBatches,terrainGridBatches} from './frame-optimization.mjs?v=1';
+import {planVehicleDealership,dealershipContains} from './vehicle-dealership.mjs?v=1';
+const dealershipPlans=new WeakMap();
+function showroomPlot(road){
+  if(!road||typeof road!=='object')return null;
+  if(!dealershipPlans.has(road))dealershipPlans.set(road,planVehicleDealership(road));
+  return dealershipPlans.get(road);
+}
 // Cosmetic outer verges, based on the road and market coordinates in the scene manifest.
 // Physically separate from interactable pumps, police, courier and player spawn routes.
 export const SCENERY_ASSET_BASE='./assets/station-scenery/';
@@ -166,7 +173,9 @@ function addSand({THREE,parent,poses}){
 export async function addStationScenery({THREE,root,loader,layout,mobile=false,road=null,bounds=null,home=null,terrain=null,reserve=null}){
   const old=planStationScenery(layout,{mobile});
   if(terrain)for(const p of old)p.y+=terrain.heightAt(p.x,p.z)-ground;
-  const placements=old.concat(planRoadsideDetails(road,bounds,home,{mobile,terrain})).filter(p=>!reserve||reserve(p.x,p.z,p));
+  const showroom=showroomPlot(road);
+  const placements=old.concat(planRoadsideDetails(road,bounds,home,{mobile,terrain}))
+    .filter(p=>!dealershipContains(showroom,p.x,p.z,Math.max(.75,p.s||0))&&(!reserve||reserve(p.x,p.z,p)));
   if(!placements.length||!root||!loader)return null;
   const group=new THREE.Group();
   group.name='Red Mesa open-license landscape';
@@ -211,7 +220,16 @@ export function desertHeightAt(x,z,road,home){
   const crest=Math.max(0,roll*.77-.14);
   const basin=Math.max(0,-roll*.76-.13);
   const outer=cubic(clamp01((desertClearance(x,z,road,home)-11)/20));
-  return -.16+edge*(grain*.22+crest**1.55*(.86+outer*1.59)-basin**1.17*(.42+outer*.37));
+  const natural=-.16+edge*(grain*.22+crest**1.55*(.86+outer*1.59)-basin**1.17*(.42+outer*.37));
+  const showroom=showroomPlot(road);
+  if(!showroom)return natural;
+  // Reserve the loaded licensed showroom and a clear pickup verge. Sample
+  // padding at the mesh's coarse mobile grid spacing so sand cannot poke
+  // through underneath the authored asphalt.
+  const gap=Math.max(0,showroom.minX-x,x-showroom.maxX,showroom.minZ-z,z-showroom.maxZ);
+  const shoulderGap=Math.max(0,Math.abs(x-showroom.pickup.x)-4.05,Math.abs(z-showroom.pickup.z)-2.4);
+  const ramp=cubic(clamp01((Math.min(gap,shoulderGap)-6.7)/5.5));
+  return lerp(-.16,natural,ramp);
 
 }
 export function planRoadsideDetails(road,bounds,home,{mobile=false,terrain=null}={}){
@@ -294,8 +312,13 @@ export function createDesertHeightfield(bounds,road,home,{mobile=false}={}){
     if((ix+iz)%2===0)return u+v<=1?a+(b-a)*u+(c-a)*v:d+(c-d)*(1-u)+(b-d)*(1-v);
     return u<=v?a+(c-a)*v+(d-c)*u:a+(b-a)*u+(d-b)*v;
   }
+  const showroom=showroomPlot(road);
   return {minX,minZ,maxX,maxZ,nx,nz,dx,dz,heights,edgeHeight,heightAt,
-    walkHeightAt:(x,z)=>heightAt(x,z)*cubic(clamp01((desertClearance(x,z,road,home)-1.4)/4.8))};
+    walkHeightAt:(x,z)=>{
+      if(showroom&&x>=showroom.minX+.10&&x<=showroom.maxX-.10&&
+        z>=showroom.minZ+.10&&z<=showroom.maxZ-.10)return showroom.dealer.y;
+      return heightAt(x,z)*cubic(clamp01((desertClearance(x,z,road,home)-1.4)/4.8));
+    }};
 }
 
 function addSandyShoulders(THREE,root,road,map,home,mobile){

@@ -41,11 +41,16 @@ function cabinGeometry(T,mesh,isBody){
     // The two upper layers both need to come down. Lower the dedicated
     // floor shell, then the hidden roof of the underlying chassis to clear it.
     for(let tri=2571;tri<2667;tri++)for(let k=0;k<3;k++)floorVertices.add(idx.getX(tri*3+k));
-    for(let i=0;i<pos.count;i++){
-      const [x,y,z]=data.position.slice(i*3,i*3+3);
-      if(floorVertices.has(i))data.position[i*3+1]=y-.265;
-    }
+    for(const i of floorVertices)data.position[i*3+1]-=.265;
 
+  }
+  // Record which side of each clipping plane every original vertex lies on.
+  // The OR of three masks is identical to checking all three vertices against
+  // every plane, without allocating up to 15 coordinate arrays per triangle.
+  const mask=new Uint8Array(pos.count);
+  for(let i=0;i<pos.count;i++){
+    const x=data.position[i*3],y=data.position[i*3+1],z=data.position[i*3+2];
+    mask[i]=(x<=-.810?1:0)|(y>=BUS_DOOR.lo?2:0)|(y<=BUS_DOOR.hi?4:0)|(z>=BUS_DOOR.z0?8:0)|(z<=BUS_DOOR.z1?16:0);
   }
   const all=[],door=[],wheel=[];
   const vertex=i=>({i,data:Object.fromEntries(keys.map(k=>[k,data[k].slice(i*sizes[k],(i+1)*sizes[k])]))});
@@ -81,7 +86,7 @@ function cabinGeometry(T,mesh,isBody){
       if(inner.length>=3)emit(all,inner.map(({data:v})=>({i:-1,data:{...v,position:[v.position[0],.936,v.position[2]]}})));
       continue;
     }
-    if(!planes.every(p=>vs.some(i=>p(data.position.slice(i*3,i*3+3))>=0))){all.push(a,b,c);continue;}
+    if((mask[a]|mask[b]|mask[c])!==31){all.push(a,b,c);continue;}
     cutDoor(vs.map(vertex));
   }
   const attrs=Object.fromEntries(keys.map(k=>[k,new T.BufferAttribute(new original.attributes[k].array.constructor(data[k]),sizes[k],original.attributes[k].normalized)]));
