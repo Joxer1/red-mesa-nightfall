@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,manualDoorSweepClear,readManualDoorMoves,MANUAL_DOOR_MS} from '../son-cikis/rig-contact.mjs';
+import {manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,manualDoorSweepClear,readManualDoorMoves,MANUAL_DOOR_MS,makeManualDoorStance,manualDoorStanceFrame,manualDoorFootFrame,manualDoorGripStrength} from '../son-cikis/rig-contact.mjs';
 
 test('house pull steps backwards on the original interior side before collision closes',()=>{
   const plan=manualDoorRetreat({x:.10,z:-.24},{x:0,z:0},{x:0,z:1},-1);
@@ -79,4 +79,44 @@ test('swing-in personnel door detects a standing visitor for either travel direc
   assert.equal(manualDoorSweepClear(fixed(.6,.6),leafAt,.29,false),false);
   assert.equal(manualDoorSweepClear(fixed(.6,-.6),leafAt,.29,true),true);
   assert.equal(manualDoorSweepClear(fixed(.6,-.6),leafAt,.29,false),true);
+});
+
+test('door actor and observer use the same stance, heading and still/step phase',()=>{
+  const position={x:0,z:-.24}, retreat={x0:0,z0:-.24,x1:.43,z1:-.65};
+  const stance=makeManualDoorStance(position,2.5,{x:.2,z:.02},retreat);
+  const row={id:1,actor:'guest',open:false,side:-1,elapsed:110,retreat,stance};
+  const host={...row,at:1000};
+  const guest=readManualDoorMoves({staff:row},null,2110).staff;
+  for(const t of [0,.17,.35,.65,.78,1]){
+    const h=manualDoorFrame('staff',1000+t*1050,host);
+    const g=manualDoorFrame('staff',2000+t*1050,guest);
+    const a=manualDoorStanceFrame(host,h.t),b=manualDoorStanceFrame(guest,g.t);
+    assert.ok(Math.hypot(a.x-b.x,a.z-b.z)<1e-12&&Math.abs(a.yaw-b.yaw)<1e-12);
+    if(t>.2)assert.ok(-Math.sin(a.yaw)*.43+Math.cos(a.yaw)*.41<0,'retreat stays behind actor');
+  }
+  const still=makeManualDoorStance(position,2.5,{x:8,z:8},null);
+  assert.deepEqual(manualDoorStanceFrame({stance:still},.65),{...position,moving:false,yaw:2.5});
+  assert.equal(readManualDoorMoves({staff:{...row,stance:{...stance,x:5}}},null,300).staff.stance,undefined);
+});
+test('short and long backward moves lift each foot separately and both finish planted',()=>{
+  for(const distance of [.19,.34,.60,.95]){
+    const path={x0:0,z0:0,x1:0,z1:distance};
+    let seenLeft=false,seenRight=false;
+    for(let i=0;i<=100;i++){
+      const t=i/100,L=manualDoorFootFrame(path,t,true),R=manualDoorFootFrame(path,t,false);
+      seenLeft||=L.lift>.02&&R.lift===0;
+      seenRight||=R.lift>.02&&L.lift===0;
+      assert.ok(L.progress>=0&&L.progress<=1&&R.progress>=0&&R.progress<=1);
+    }
+    assert.ok(seenLeft&&seenRight);
+    assert.deepEqual(manualDoorFootFrame(path,.1,true),{progress:0,lift:0});
+    for(const left of [true,false])assert.deepEqual(manualDoorFootFrame(path,.78,left),{progress:1,lift:0});
+  }
+});
+
+test('the character releases a wide-swing handle instead of chasing it with a sliding body',()=>{
+  assert.equal(manualDoorGripStrength(1,.49,.52),1);
+  assert.ok(manualDoorGripStrength(1,.63,.52)>.15);
+  assert.equal(manualDoorGripStrength(1,.89,.52),0);
+  assert.equal(manualDoorGripStrength(.5,.49,.52),.5);
 });

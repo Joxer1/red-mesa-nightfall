@@ -37,7 +37,7 @@ function speechUnits(text){
   spokenText.set(text,units);return units;
 }
 export function sampleCampFace({time=0,role=0,action='',speaking=false,lineElapsed=0,
-    lineDuration=0,lineText='',speechLevel,lookX=0,lookY=0,expression,actionElapsed,anger=0,strictSpeech=false}={}){
+    lineDuration=0,lineText='',speechLevel,lookX=0,lookY=0,expression,actionElapsed,anger=0,strictSpeech=false,liveSpeech=false}={}){
   const t=Math.max(0,finite(time)),r=role===1?1:0;
   const blinkCell=Math.floor((t+r*.96)/3.12);
   let blink=0;
@@ -58,7 +58,11 @@ export function sampleCampFace({time=0,role=0,action='',speaking=false,lineElaps
   const envelope=speaking?smooth(speechTime/.055)*(1-smooth((speechTime-duration+.105)/.105)):0;
   const units=speechUnits(lineText);
   let mouth=0,round=0,press=0;
-  if(envelope>.001){
+  const spokenLevel=liveSpeech&&speaking?clamp(finite(speechLevel)):0;
+  if(liveSpeech){
+    mouth=spokenLevel*.93;
+    round=spokenLevel*(.23+.09*Math.sin(t*12));
+  }else if(envelope>.001){
     const actualLevel=Number.isFinite(speechLevel)?clamp(speechLevel):null;
     if(units.length){
       const p=clamp(speechTime/duration)*Math.max(units.length-1,0),i=Math.min(units.length-1,Math.floor(p)),w=smooth(p-i);
@@ -80,10 +84,10 @@ export function sampleCampFace({time=0,role=0,action='',speaking=false,lineElaps
   const breath=(.5+.5*Math.sin(t*(strain?4.8:2.06)+r*2.1));
   const smile=clamp((warm?.33+r*.06:action==='hunt-end'?.16:.04)-anger*.27,-1,1);
   return {
-    shut:clamp(blink*Math.max(.82,1-.13*emph)+(.10*(strain?1:0)+.05*(scan?1:0))*(1-blink)-emph*.10+anger*.25*(1-blink),0,.994),
+    shut:clamp(blink*Math.max(.82,1-.13*emph)+(.10*(strain?1:0)+.05*(scan?1:0))*(1-blink)-emph*.10+anger*.25*(1-blink)+spokenLevel*.09*(1-blink),0,.994),
     gazeX:clamp(finite(lookX)*1.12+drift*(scan?.22:.12),-.95,.95),
     gazeY:clamp(finite(lookY)*.96+(noise(dwell,r+3)-.5)*.08,-.8,.8),
-    brow:clamp(curiosity+emph*.65+(mouth*.22)+(warm?-.12:0)-strain*.08,0,1),
+    brow:clamp(curiosity+emph*.65+(mouth*.22)+spokenLevel*.24+(warm?-.12:0)-strain*.08,0,1),
     browTilt:clamp((r===0?.18:-.12)+(scan?.28:0)+drift*.16+anger*.58,-1,1),anger,
     open:clamp(mouth+emph*.28+(strain?.08*breath:0)),round:clamp(round), press,smile,
     nose:.0003+(strain?.0015:.00048)*breath+.0008*mouth+.0016*emph+.0011*anger,
@@ -93,10 +97,10 @@ export function sampleCampFace({time=0,role=0,action='',speaking=false,lineElaps
   };
 }
 const band=(i,range)=>i>=range[0]&&i<range[1];
-const meshProfile=(mesh)=>{
+const meshProfile=(mesh,profiles)=>{
   const g=mesh?.geometry,p=g?.getAttribute?.('position'),uv=g?.getAttribute?.('uv');
   if(!mesh?.isSkinnedMesh||!p||!uv||!g.index)return null;
-  return HEADS.find(h=>p.count===h.vertices&&g.index.count===h.index&&
+  return profiles.find(h=>p.count===h.vertices&&g.index.count===h.index&&
     Math.abs(p.getZ(h.eye[0])-h.plane)<.000008&&Math.abs(p.getX(h.lip[0]))<.000002&&
     Math.abs(p.getY(h.lip[0])-h.mouthFloor)<.00002)??null;
 };
@@ -141,14 +145,14 @@ function makeGeometry(THREE,source,profile){
   }
   return {geometry,features};
 }
-export function createCampFacialActing(THREE){
+export function createCampFacialActing(THREE,{profiles=HEADS}={}){
   const active=new WeakMap(),look=new THREE.Vector3();
   function bind(actor){
     if(active.has(actor))return active.get(actor);
     let mesh=null,profile=null,head=null;
     actor.traverse(node=>{
       if(!head&&node.isBone&&/^mixamorig[:_]?head$/i.test(node.name))head=node;
-      if(!mesh&&(profile=meshProfile(node)))mesh=node;
+      if(!mesh&&(profile=meshProfile(node,profiles)))mesh=node;
     });
     if(!mesh||!profile||!head){active.set(actor,null);return null;}
     const source=mesh.geometry,built=makeGeometry(THREE,source,profile);

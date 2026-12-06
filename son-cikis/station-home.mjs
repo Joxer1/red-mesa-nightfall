@@ -24,6 +24,16 @@ export function sleepFrame(time){
     t<HOME_SLEEP.reopen?1:1-ease( clamp((t-HOME_SLEEP.reopen)/(HOME_SLEEP.open-HOME_SLEEP.reopen),0,1) );
   return {lying,blink,morning:t>=HOME_SLEEP.morning};
 }
+// The local nap always restores energy. Only a sleep begun at night may
+// request the authoritative dawn skip; a daylight nap carries no clock intent
+// even when the world naturally crosses dusk before its eyelids open.
+export function completeHomeSleep(activity,needs,onSleep){
+  if(!activity||activity.changed||!sleepFrame(activity.time).morning)return false;
+  activity.changed=true;
+  applyHomeAction(needs,'sleep');
+  if(activity.nightAtStart===true)onSleep?.({seq:activity.seq});
+  return true;
+}
 const HOME_ACTIONS=Object.freeze({
   sleep:SLEEP_ACTION,
   eat:{duration:3.25,label:'YEMEK YE',hint:'YEMEK YİYORSUN'},
@@ -660,7 +670,6 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       key==='drink'?furnishings.has('kitchen')&&furnishings.has('cup'):
       key==='toilet'?furnishings.has('toilet')&&wasteReady:furnishings.has(key);
     if(!ready)return {label:'EV EŞYALARI YÜKLENİYOR',action:null};
-    if(key==='sleep'&&!opts.night)return {label:'UYUMAK İÇİN GECEYİ BEKLE',action:null};
     return {label:HOME_ACTIONS[key].label,action:key};
   }
   function prompt(position,opts={}){
@@ -693,7 +702,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         yaw:Number.isFinite(view.yaw)?view.yaw:Math.PI/2,
         pitch:Number.isFinite(view.pitch)?view.pitch:-.13};
       if(kind==='sleep'){
-        busy.changed=false;busy.wake=false;updateSleepCamera();
+        busy.nightAtStart=opts.night===true;updateSleepCamera();
       }else updateActivityCamera();
       sound(kind==='wash'?'slideStart':kind==='sleep'?'accept':'button');
     }
@@ -704,10 +713,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const worldEye=busy.start.clone().lerp(new THREE.Vector3(pillow.x,.86,pillow.z),lying);
     sleepCamera={position:worldEye,yaw:busy.yaw+ANGLE_DELTA(busy.yaw,Math.PI*.76)*lying,
       pitch:busy.pitch+(1.39-busy.pitch)*lying,roll:-.24*lying,blink:f.blink};
-    if(f.morning&&!busy.changed){
-      busy.changed=true;busy.wake=onSleep()!==false;
-      if(busy.wake)applyHomeAction(needs,'sleep');
-    }
+    if(f.morning)completeHomeSleep(busy,needs,onSleep);
   }
   let actionCamera=null,heldHouseProp=null,hiddenHouseProp=null;
   const bodyUp=new THREE.Vector3(0,1,0);
@@ -891,10 +897,10 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   function rangeLift(t,inStart,inEnd,outStart,outEnd){
     return ease(clamp((t-inStart)/(inEnd-inStart),0,1))*(1-ease(clamp((t-outStart)/(outEnd-outStart),0,1)));
   }
-  function finishAction(key,previous){
+  function finishAction(key){
     if(key==='sleep'){
       sleepCamera=null;
-      notice(previous.wake?'Uyandın. Enerjin doldu.':'Şu anda uyuyamazsın.');
+      notice('Uyandın. Enerjin doldu.');
     }else{
       clearActivityVisual();
       applyHomeAction(needs,key);
@@ -1157,7 +1163,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         busy.time+=dt;
         if(busy.key==='sleep')updateSleepCamera();else updateActivityCamera();
         if(busy.time>=HOME_ACTIONS[busy.key].duration){
-          const previous=busy;busy=null;finishAction(previous.key,previous);
+          const finished=busy.key;busy=null;finishAction(finished);
         }
       }
     }

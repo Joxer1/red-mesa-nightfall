@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {BUS_SERVICE,BUS_NPCS,busRideSegment,busPassengerCue,busNpcCabinFrame,busDoorAmount} from '../son-cikis/bus-passengers.mjs';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle} from '../son-cikis/bus-cabin.mjs';
 import {HOME_DURATIONS,HOME_ASSETS,homePlan,homeTravelState,startHomeBus,
-  boardHomeBus,stepHomeBus,homeBusStopAt,homeBusSnapshot,syncHomeBusSnapshot,releaseHomeBusSeat,normalizeHomeNeeds,applyHomeAction,sleepFrame,HOME_SLEEP,homeActivityFrame,HOME_BUS_SEATS} from '../son-cikis/station-home.mjs';
+  boardHomeBus,stepHomeBus,homeBusStopAt,homeBusSnapshot,syncHomeBusSnapshot,releaseHomeBusSeat,normalizeHomeNeeds,applyHomeAction,sleepFrame,HOME_SLEEP,completeHomeSleep,homeActivityFrame,HOME_BUS_SEATS} from '../son-cikis/station-home.mjs';
 
 test('station departures need night, closed shop and an actually loaded bus',()=>{
   const state=homeTravelState();
@@ -96,6 +96,31 @@ test('rest, food, water, toilet and handwash affect their relevant needs',()=>{
   applyHomeAction(n,'wash');assert.equal(n.clean,100);
 });
 
+test('daytime naps restore energy at the existing blackout beat and never request a clock change',()=>{
+  const needs=normalizeHomeNeeds({energy:31});
+  const attempts=[];
+  const nap={seq:7,time:HOME_SLEEP.morning-.001,nightAtStart:false};
+  const change=packet=>attempts.push(packet);
+  assert.equal(completeHomeSleep(nap,needs,change),false);
+  assert.equal(needs.energy,31);
+  nap.time=HOME_SLEEP.morning;
+  assert.equal(completeHomeSleep(nap,needs,change),true);
+  assert.equal(needs.energy,100);
+  nap.time=HOME_SLEEP.duration;
+  assert.equal(completeHomeSleep(nap,needs,change),false);
+  assert.deepEqual(attempts,[]);
+});
+test('a nighttime sleep requests dawn once and a denied skip still serves as rest',()=>{
+  const needs=normalizeHomeNeeds({energy:37});
+  const requests=[];
+  const sleep={seq:8,time:HOME_SLEEP.morning,nightAtStart:true};
+  const deny=payload=>{requests.push(payload);return false;};
+  assert.equal(completeHomeSleep(sleep,needs,deny),true);
+  assert.deepEqual(requests,[{seq:8}]);
+  assert.equal(needs.energy,100);
+  assert.equal(completeHomeSleep(sleep,needs,deny),false);
+  assert.deepEqual(requests,[{seq:8}]);
+});
 test('sleep lies down first, advances only at complete eye closure, then opens eyes before standing',()=>{
   assert.deepEqual(sleepFrame(0),{lying:0,blink:0,morning:false});
   assert.ok(sleepFrame(.8).lying>0&&sleepFrame(.8).lying<1);

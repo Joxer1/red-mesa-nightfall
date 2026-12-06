@@ -499,6 +499,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
           t.updateWorldMatrix(true,true);
         }
         aimSeatHead(r,visual?.look,gazeWeight);
+        if(r.rig&&i!==viewer)visual?.poseVoiceFace?.(r.rig.avatar);
         for(const a of r.arms){
           const side=a.side,driver=i===0;
           const outfitArm=r.rig?.arms.get(side);
