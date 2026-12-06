@@ -685,7 +685,7 @@ import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE
   from './rig-contact.mjs?v=door-approach1';
 import {hingedDoorCoordinates,hingedDoorWrist,hingedDoorReach,doorRetreatFit,planHingedDoorApproach,manualDoorLeanForGrip} from './hinged-door-pose.mjs?v=approach1';
 import {createPoliceDispatch,primePoliceDispatchRoute,createPoliceResponseVisual,warmPoliceSiren,policeTransition,POLICE_TIMING} from './police-response.mjs?v=ride2';
-import {createArrivalWarmup,createArrivalDrawPrimer} from './vehicle-arrival.mjs?v=idle-budget1';
+import {createArrivalWarmup,createArrivalDrawPrimer} from './vehicle-arrival.mjs?v=idle-budget2';
 import {patrolSeatFrame,patrolLocalToWorld,patrolWorldToLocal,readPatrolSeatMotion} from './patrol-seating.mjs?v=1';
 import {createThiefFloorContact} from './thief-floor-contact.mjs?v=2';
 import {createOpenOfficer} from './open-officer.mjs?v=1';
@@ -719,7 +719,7 @@ import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverK
 import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v=1';
 import {createFlashlightSocial,readFlashlightSocialPacket} from './flashlight-social.mjs?v=driver2';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
-  stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
+  stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=stable-lights1';
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=delivery2';
@@ -875,6 +875,9 @@ try{
   throw error;
 }
 document.getElementById('note').textContent='Karakterler ve benzinlik yükleniyor…';
+// Driver diagnostic queries can block a live frame while new shaders link.
+// Keep verbose diagnostics opt-in for visual QA and development.
+renderer.debug.checkShaderErrors=new URLSearchParams(location.search).has('shader-debug');
 renderer.setPixelRatio(MOBILE_GPU_MODE?mobileCurrentPixelRatio:desktopGraphicsRatio(desktopGraphicsMode,devicePixelRatio));
 renderer.setSize(innerWidth,innerHeight,false);
 // Keep the WebGL canvas tied to the live viewport, not its initial portrait
@@ -992,7 +995,7 @@ function movePlayer(strafe, forward, distance) {
 let sceneLightBudget=null;
 function applySceneGraphicsTier(){
   const n=graphicsPointBudget(MOBILE_GPU_MODE?mobileBudget.mode:desktopGraphicsMode,MOBILE_GPU_MODE);
-  if(n&&!sceneLightBudget)sceneLightBudget=createMobileLightBudget(THREE,scene,{isPriority:light=>light===flashlight});
+  if(n&&!sceneLightBudget)sceneLightBudget=createMobileLightBudget(THREE,scene,{isPriority:light=>light===flashlight,maxPoints:MOBILE_GPU_MODE?2:4,maxSpots:MOBILE_GPU_MODE?1:3});
   sceneLightBudget?.setPointLimit(n);
 }
 applySceneGraphicsTier();

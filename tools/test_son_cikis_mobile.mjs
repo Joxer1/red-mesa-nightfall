@@ -65,7 +65,7 @@ test('four graphics levels adapt and leave the default desktop rendering intact'
   assert.ok(desktopGraphicsRatio('low',1)<desktopGraphicsRatio('medium',1));
   assert.equal(graphicsPointBudget('low',true),1);
   assert.equal(graphicsPointBudget('high',true),2);
-  assert.equal(graphicsPointBudget('auto',false),0);
+  assert.equal(graphicsPointBudget('auto',false),4);
   assert.match(page,/if\(MOBILE_GPU_MODE\)batchMobileScenery/);
 });
 

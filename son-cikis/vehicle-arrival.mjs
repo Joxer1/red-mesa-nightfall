@@ -55,7 +55,7 @@ export function bakeVehicleRoute(T,curve,samples=256){
 // Queue work by texture/mesh, not by an entire bus or officer. In r160
 // compileAsync still does its program preparation synchronously on entry.
 export function createArrivalWarmup({renderer,scene,camera,schedule,prepare=()=>{},primeDraw=()=>{}}={}){
-  const seen=new WeakSet(),textures=new WeakSet(),drawn=new WeakSet(),queue=[],priority=[];
+  const seen=new WeakSet(),textures=new WeakSet(),drawn=new WeakSet(),compiled=new WeakMap(),queue=[],priority=[];
   let pending=false;
   const kick=()=>{
     if(pending||(!queue.length&&!priority.length))return;
@@ -80,10 +80,23 @@ export function createArrivalWarmup({renderer,scene,camera,schedule,prepare=()=>
     for(const value of uploads)enqueue(()=>renderer.initTexture?.(value),urgent);
     for(const mesh of meshes){
       enqueue(()=>{
+        // Cloned cabin/scenery meshes often share both the geometry and
+        // material. They only need one program push per draw type.
+        const material=mesh.material,key=mesh.geometry;
+        if(key?.isBufferGeometry&&material&&!Array.isArray(material)){
+          let variants=compiled.get(key);
+          if(!variants){variants=new WeakMap();compiled.set(key,variants);}
+          const type=1<<(Number(Boolean(mesh.isSkinnedMesh))|Number(Boolean(mesh.isInstancedMesh))*2|Number(Boolean(mesh.receiveShadow))*4);
+          const flags=variants.get(material)||0;
+          if(flags&type)return;
+          variants.set(material,flags|type);
+        }
         prepare();
         const item=mesh===obj||!mesh.children?.length?mesh:Object.assign(Object.create(mesh),{children:[]});
-        const compilation=renderer.compileAsync?renderer.compileAsync(item,camera,scene):renderer.compile?.(item,camera,scene);
-        void Promise.resolve(compilation).catch(()=>{});
+        // We don't need a ready notification here. compileAsync adds a
+        // polling timer per mesh even though prepare/link is the same.
+        if(renderer.compile)renderer.compile(item,camera,scene);
+        else void Promise.resolve(renderer.compileAsync?.(item,camera,scene)).catch(()=>{});
       });
     }
   }
