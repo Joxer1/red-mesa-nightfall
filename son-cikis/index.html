@@ -629,10 +629,14 @@ import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MO
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=cashier-voice1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=traffic-week1';
+import {createForecourt} from './forecourt.js?v=courier1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=1';
 import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=grip1';
-import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=1';
+import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
+import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,courierGaitScale,
+  startCourierRest,tickCourierPerformance,requestCourierHurry,courierPerformancePacket,mirrorCourierPerformance,
+  courierVoicePreview,courierTimeline,courierAngerFrame,courierRecoveryFrame} from './courier-fatigue.mjs?v=1';
+import {createCourierFatiguePose,fitCourierPalms} from './courier-fatigue-pose.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT,
   remoteStockPose,stockInventoryPhase,MANUAL_DOORS,MANUAL_DOOR_MS,manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,manualDoorSweepClear,readManualDoorMoves}
   from './rig-contact.mjs?v=door-edge3';
@@ -653,7 +657,7 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=paint1';
-import {stationRoadPlan} from './station-traffic.mjs?v=traffic-week1';
+import {stationRoadPlan} from './station-traffic.mjs?v=courier1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=1';
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=film1';
 import {createDesertRoutineView} from './desert-routines-view.mjs?v=film1';
@@ -665,8 +669,8 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
 import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose} from './station-home.mjs?v=service1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=1';
-import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=preset-only1';
-import {playNpcDialogue,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=voice2';
+import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=courier1';
+import {playNpcDialogue,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=courier1';
 import {newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,MARKET_QUEUE_CAST,marketQueueVoice} from './market-queue.mjs?v=1';
 import {createGameMusic} from './cozy-music.mjs?v=1';
 const gameMusic=createGameMusic({getAudio:()=>punchAudioContext,
@@ -698,7 +702,8 @@ npcVoiceSetting.value=npcVoiceEnabled()?'on':'off';
 npcVoiceSetting.addEventListener('change',()=>setNpcVoiceEnabled(npcVoiceSetting.value==='on'));
 import {createBusHeadLook,stationViewMode,relocateLegacyHomeSave} from './home-camera.mjs';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import {createCartoonArt,CARTOON_MESAS} from './cartoon-art.mjs?v=paint1';
+import {createCartoonArt,CARTOON_MESAS} from './cartoon-art.mjs?v=ink2';
+import {createCartoonInk} from './cartoon-ink.mjs?v=ink2';
 
 
 const MOBILE_GPU_MODE=document.documentElement.classList.contains('mobile-game');
@@ -943,6 +948,7 @@ const storeLight = new THREE.PointLight(0xffd29a, 22, 18, 2);
 storeLight.position.set(0,3,0);
 scene.add(storeLight);
 const cartoonArt=createCartoonArt(THREE,scene,{ambient:stationAmbient,key:moon,warm,store:storeLight});
+const cartoonInk=createCartoonInk(THREE,{mobile:MOBILE_GPU_MODE});
 let stationLedger=makeStationLedger(), pumpWorkers={};
 let stationHome=null,desertRoutine=null,businessClosed=false,businessSign=null,homeSeatActive=false;
 let lastHomeView='walk',sleepWalkView=null;
@@ -1465,6 +1471,7 @@ const staffDeliveryState={
   loadingParcelStartLocal:null,loadingProgress:0,loadingGrabbed:false,placeProgress:0,
   path:[],pathIndex:0,total:0,delivered:0,assisted:0,dropProps:[],shipmentId:null,orderKinds:[],stockFinalized:false,
   sharedDeliveredCount:0,sharedParcelAttached:false,sharedCourierAnimation:null,
+  performance:null,courierDrops:0,fatigueMirroredAt:-Infinity,
   timer:0,crouchProgress:0,parkZ:0,exitZ:0,courierStart:null
 };
 let staffRoomWidth=0,staffRoomDepth=0,staffRoomHeight=0,staffRoomDoorRoomX=0;
@@ -2214,7 +2221,7 @@ function applyOutfitTint(model,color){
   const clothing=/^(hips|spine|chest|upperChest|upperArm|lowerArm|upperLeg|lowerLeg)/i;
   model.traverse(node=>{
     if(!node.isSkinnedMesh || !clothing.test(node.name||''))return;
-    const tintMaterial=material=>{const copy=material.clone();if(copy.color)copy.color.set(color);return copy;};
+    const tintMaterial=material=>{const copy=material.clone();if(copy.color)copy.color.set(color);return cartoonInk.material(copy,'actor');};
     node.material=Array.isArray(node.material)?node.material.map(tintMaterial):tintMaterial(node.material);
   });
 }
@@ -4106,6 +4113,9 @@ function setupStaffCourierRig(courier){
   // Supports both the old Mixamo-prefixed courier and the new 56-joint
   // Tevy humanoid rig (whose stable hand names are hand_L / hand_R).
   const bones={
+    head:find(['head','head01']),neck:find(['neck','neck01']),
+    leftMiddle:find(['lefthandmiddle1','middle1l','middle01l','leftmiddle1']),
+    rightMiddle:find(['righthandmiddle1','middle1r','middle01r','rightmiddle1']),
     leftShoulder:find(['leftshoulder','shoulderl','shoulderleft','leftclavicle','claviclel']),
     leftArm:find(['leftarm','upperarml','leftupperarm','armupperl','upperarmleft']),
     leftForeArm:find(['leftforearm','lowerarml','leftlowerarm','forearml','armlowerl','lowerarmleft']),
@@ -4138,7 +4148,7 @@ function setupStaffCourierRig(courier){
   const gripAnchor=new THREE.Group();
   gripAnchor.name='Courier two-palm parcel grip';
   courier.add(gripAnchor);
-  const rig={bones,rest,restPositions,gripAnchor,baseY:courier.position.y,boneCount:nodes.length};
+  const rig={bones,rest,restPositions,gripAnchor,palms:fitCourierPalms(THREE,courier,bones),baseY:courier.position.y,boneCount:nodes.length};
   courier.userData.staffCourierRig=rig;
   return rig;
 }
@@ -4325,6 +4335,38 @@ function setStaffCourierAnimation(name){
   if(controller.current)controller.current.fadeOut(fade);
   controller.current=action;
 }
+const staffCourierActing=createCourierFatiguePose(THREE,{solveArm:solveContactArm,swingJoint:swingJointToWorld});
+function syncStaffCourierGait(state){
+  const controller=state.courier?.userData?.animationController;
+  if(!controller)return;
+  const walking=state.phase==='courier_to_bay'||state.phase==='courier_returning';
+  const speed=walking?courierGaitScale(state.performance):1;
+  if(controller.carryWalkActions){
+    // Only locomotion cadence is slowed; the stable upper carry must retain its own clock.
+    (controller.carryWalkActions[0]).setEffectiveTimeScale(speed);
+  }else controller.current?.setEffectiveTimeScale(speed);
+}
+function renderStaffCourierActing(now){
+  const state=staffDeliveryState;
+  if(!state.courier||!state.courierRig)return;
+  syncStaffCourierGait(state);
+  const recovering=state.phase==='courier_fatigue';
+  const age=recovering?state.timer+(isOnlineGuest()?Math.max(0,Math.min(.25,(now-state.fatigueMirroredAt)/1000)):0):0;
+  const pose=courierRecoveryFrame(age,recovering,state.performance?.tired);
+  if(!recovering&&state.phase!=='courier_to_bay'&&state.phase!=='courier_returning')pose.lean=0;
+  const p=state.performance?.scene?.playerPosition;
+  const direction=p?Math.atan2(p.x-state.courier.position.x,p.z-state.courier.position.z)-state.courier.rotation.y:0;
+  const attention=THREE.MathUtils.clamp(Math.atan2(Math.sin(direction),Math.cos(direction)),-.65,.65);
+  staffCourierActing.apply(state.courier,state.courierRig.bones,{
+    ...pose,anger:courierAngerFrame(state.performance,now),attention,age:now/1000,carrying:Boolean(state.parcel),palms:state.courierRig.palms
+  });
+}
+function staffCourierTimeline(listener,now=performance.now()){
+  const state=staffDeliveryState,rig=state.courier;
+  if(!rig)return null;
+  const anchor=()=>state.courierRig?.bones.head?.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,.22,0));
+  return courierTimeline(state.performance,now,rig.position,listener,anchor);
+}
 function updateStaffDeliveryTruckCollider(){
   const truck=staffDeliveryState.truck;
   if(!truck || !staffDeliveryState.truckCollider)return;
@@ -4356,6 +4398,7 @@ function clearStaffCourier(){
   staffDeliveryState.sharedDeliveredCount=0;
   staffDeliveryState.courierGltf=null;
   staffDeliveryState.courierRig=null;
+  staffDeliveryState.performance=null;
   staffDeliveryState.parcel=null;
   staffDeliveryState.crouchProgress=0;
 }
@@ -4578,6 +4621,8 @@ function startStaffStockDelivery(models,remoteShipmentId=null){
   const state=staffDeliveryState;
   state.shipmentId=remoteShipmentId||crypto.randomUUID().slice(0,12);
   state.stockFinalized=false;
+  state.performance=createCourierPerformance(state.shipmentId);
+  state.courierDrops=0;
   state.assisted=0;
   state.orderKinds=staffStockPendingKinds.slice();
   const truckSource=models?.get('pickup-truck');
@@ -4627,6 +4672,7 @@ function startStaffStockDelivery(models,remoteShipmentId=null){
 function updateStaffDelivery(delta){
   const state=staffDeliveryState;
   if(state.phase==='idle')return;
+  tickCourierPerformance(state.performance,performance.now());
 
   // Tailgate pivots down only after the vehicle is parked and closes before departure.
   if(state.tailgateNode){
@@ -4722,7 +4768,7 @@ function updateStaffDelivery(delta){
         }
       }
     }else{
-      const step=Math.min(distance,1.3*delta);
+      const step=Math.min(distance,1.3*courierGaitScale(state.performance)*delta);
       courier.position.x+=dx/distance*step;
       courier.position.z+=dz/distance*step;
       courier.rotation.y=Math.atan2(dx,dz);
@@ -4755,6 +4801,7 @@ function updateStaffDelivery(delta){
         state.dropProps.push(parcel);
         state.parcel=null;
         state.delivered++;
+        markCourierActualDrop(state.performance,++state.courierDrops);
         if(window.__RED_MESA_DELIVERY__){
           window.__RED_MESA_DELIVERY__.truckBedCount=state.truckCargoItems.length;
           window.__RED_MESA_DELIVERY__.delivered=state.delivered;
@@ -4765,9 +4812,15 @@ function updateStaffDelivery(delta){
     }
     if(state.timer>=bendIn+lowerBox+standUp){
       state.crouchProgress=0;state.placeProgress=0;
-      state.phase='courier_pause';state.timer=0;
+      state.phase=startCourierRest(state.performance,performance.now())?'courier_fatigue':'courier_pause';
+      state.timer=0;
       setStaffCourierAnimation('idle');
     }
+    return;
+  }
+  if(state.phase==='courier_fatigue'){
+    state.timer+=delta;
+    if(state.timer>=COURIER_REST_SECONDS)beginStaffCourierReturn();
     return;
   }
   if(state.phase==='courier_pause'){
@@ -5667,6 +5720,7 @@ async function loadPolyMollyScene() {
     const loadCharacter=async([id,entry])=>{
       try{
         const gltf=await loadStartupModel(entry.file);
+        cartoonInk.actor(gltf.scene);
         characters.set(id,gltf);
         if(!activeCharacters && (id==='gas-attendant-f'||!hasDefaultCharacter)){
           activeCharacters=characters;
@@ -5686,6 +5740,7 @@ async function loadPolyMollyScene() {
     const models=new Map(modelPairs.filter(x=>x[1]));
     if(!models.has('convenience-store'))throw new Error('Market modeli yüklenemedi.');
     if(garageDoorAsset)models.set('garage-rollup-door',garageDoorAsset);
+    for(const [part,gltf] of models)cartoonInk.styleModel(gltf.scene,part);
     // The original textured asphalt GLB serves both the authored road and its extension.
     const roadPlan=stationRoadPlan(layout);
     activeCharacters=characters;activeModels=models;
@@ -5760,10 +5815,12 @@ async function loadPolyMollyScene() {
         light.position.set(transform.position.x,transform.position.y+5.0,transform.position.z);
         scene.add(light);
       }
+      cartoonInk.markPart(instance,item.part,worldMapRoot);
       placed++;
     }
 
     if(MOBILE_GPU_MODE)batchMobileScenery(THREE,worldMapRoot,mobileStaticRoots);
+    cartoonInk.finish(worldMapRoot);
 
     // The authored sample delivery-pallet is intentionally omitted: paid stock cartons are delivered loose into the yellow floor bay.
 
@@ -9960,9 +10017,11 @@ function npcTalkEntries(){
     const rig=data?.instance;
     if(!rig?.parent||!rig.visible)return;
     const voice=talkBystanderVoices.has(data.characterId||rig.userData.characterId)?'f':'m';
-    const head=contactBones(rig).head;
+    const head=rig.userData.staffCourierRig?.bones.head||contactBones(rig).head;
     if(head)entries.push({key,rig,head,voice,label,collider:data.collider||rig.userData.collider});
   };
+  const courier=staffDeliveryState;
+  if(courier.courier&&courier.performance?.shipment)add('courier',{instance:courier.courier},'Kargocu');
   const customer=shiftState.customer;
   if(customer?.order?.id&&!customerStunned(customer)&&!customerPanicking(customer))
     add('shop:'+customer.order.id,customer,'Müşteri');
@@ -10026,6 +10085,19 @@ function authorizeNpcTalk(data,actor,position,now=performance.now()){
   const entry=npcTalkEntries().find(e=>e.key===data.target);
   if(!entry||!Number.isFinite(npcTalkReach(entry,position)))return false;
   const face=getNpcTalkFace(entry,talkFace);
+  if(data.target==='courier'&&data.intent==='rude'){
+    const shipment=staffDeliveryState;
+    if(shipment.phase==='courier_returning'&&!shipment.truckCargoItems.length)return false;
+    const actorRemote=online.remotePlayers.get(actor);
+    const characterId=actorRemote?.characterId||selectedCharacterId;
+    const voice=(characterId.endsWith('-f')||talkBystanderVoices.has(characterId))?'f':'m';
+    const accepted=requestCourierHurry(staffDeliveryState.performance,{
+      position:{x:position.x,y:position.y??0,z:position.z},
+      name:actorRemote?.name||online.playerName||'Oyuncu',voice
+    },now);
+    if(accepted)npcTalkByPlayer.set(actor,now+1750);
+    return accepted;
+  }
   npcTalkByPlayer.set(actor,now+1750);
   npcTalkByTarget.set(data.target,now+2700);
   if(npcTalkByTarget.size>56)for(const [id,end] of npcTalkByTarget){if(end<now)npcTalkByTarget.delete(id);}
@@ -10393,6 +10465,7 @@ function snapshotSharedWorldState(){
       phase:courier.phase,total:courier.total,delivered:courier.delivered,
       shipmentId:courier.shipmentId,assisted:courier.assisted,bedIds:courier.truckCargoItems.map(truckCargoId),
       timer:courier.timer,loadingProgress:courier.loadingProgress,
+      performance:courierPerformancePacket(courier.performance,performance.now()),
       loadingGrabbed:courier.loadingGrabbed,crouchProgress:courier.crouchProgress,
       placeProgress:courier.placeProgress,tailgateProgress:courier.tailgateProgress,
       tailgateTarget:courier.tailgateTarget,
@@ -10615,6 +10688,8 @@ function applySharedWorldState(world){
     state.total=Number(delivery.total)||0;
     state.delivered=Math.max(0,Number(delivery.delivered)||0);
     state.assisted=Math.max(0,Number(delivery.assisted)||0);
+    state.fatigueMirroredAt=performance.now();
+    state.performance=mirrorCourierPerformance(delivery.performance,delivery.shipmentId,state.fatigueMirroredAt,state.performance);
     if(Array.isArray(delivery.bedIds)){
       const active=new Set(delivery.bedIds);
       state.truckCargoItems=state.truckCargoItems.filter(parcel=>{
@@ -10665,7 +10740,7 @@ function applySharedWorldState(world){
       if(delivery.phase==='courier_loading')desiredAnimation=delivery.loadingGrabbed?'carry':'idle';
       else if(delivery.phase==='courier_to_bay')desiredAnimation='carry-walk';
       else if(delivery.phase==='courier_placing')desiredAnimation='carry';
-      else if(delivery.phase==='courier_pause')desiredAnimation='idle';
+      else if(delivery.phase==='courier_pause'||delivery.phase==='courier_fatigue')desiredAnimation='idle';
       else if(delivery.phase==='courier_returning')desiredAnimation='walk';
       if(desiredAnimation && state.sharedCourierAnimation!==desiredAnimation){
         setStaffCourierAnimation(desiredAnimation);
@@ -11380,7 +11455,7 @@ function swingJointToWorld(bone,child,target,weight){
   bone.quaternion.slerp(rotation,THREE.MathUtils.clamp(weight,0,1));
   bone.updateWorldMatrix(true,true);
 }
-function solveContactArm(root,upper,fore,hand,target,weight=1,side=1){
+function solveContactArm(root,upper,fore,hand,target,weight=1,side=1,poleLocal=null){
   if(!root||!upper||!fore||!hand||!target||weight<=.001)return null;
   const shoulder=upper.getWorldPosition(new THREE.Vector3());
   const elbow=fore.getWorldPosition(new THREE.Vector3());
@@ -11393,7 +11468,7 @@ function solveContactArm(root,upper,fore,hand,target,weight=1,side=1){
   // Choose a stable outboard elbow plane, even with a stationary target or
   // an almost straight arm. Preserve limb lengths rather than stretching.
   const q=root.getWorldQuaternion(new THREE.Quaternion());
-  const pole=new THREE.Vector3(side,-.32,.14).applyQuaternion(q);
+  const pole=(poleLocal?.clone()??new THREE.Vector3(side,-.32,.14)).applyQuaternion(q);
   pole.addScaledVector(ray,-pole.dot(ray));
   if(pole.lengthSq()<1e-6){
     pole.set(0,1,0);
@@ -14022,7 +14097,9 @@ function tickDesertRoutine(delta,enabled,render=enabled){
   const position=playerBody.position;
   desertRoutine?.tick(delta,position,{guest:isOnlineGuest(),enabled,render,hour:stationDisplayHour()});
   if(render)warmNpcTimeline(desertRoutine?.upcoming?.(position));
-  syncNpcTimeline(render?(marketWaitTimeline(position)??desertRoutine?.timeline(position)):null);
+  if(render&&staffDeliveryState.courier&&distanceTo(staffDeliveryState.courier.position)<14)
+    warmNpcTimeline(courierVoicePreview());
+  syncNpcTimeline(render?(staffCourierTimeline(position)??marketWaitTimeline(position)??desertRoutine?.timeline(position)):null);
 }
 function animate(timestamp=performance.now()) {
   requestAnimationFrame(animate);
@@ -14212,6 +14289,7 @@ function animate(timestamp=performance.now()) {
   restoreActorContact(citationOfficer);
   restoreActorContact(marketThief);
   for(const visual of marketWaitActors.values())restoreActorContact(visual);
+  staffCourierActing.restore();
   restoreActorContact(marketOfficer);
   restoreActorContact(shiftState.customer);
   for(const entry of animatedMixers)entry.mixer.update(delta);
@@ -14227,6 +14305,7 @@ function animate(timestamp=performance.now()) {
   else applyCustomerShoppingVisual(shiftState.customer,now);
   marketWaitRender();
   applyStaffCourierPose();
+  renderStaffCourierActing(now);
   updateCustomerCarriedBags();
   sendOnlineState(performance.now());
   smoothRemotePlayers(delta);

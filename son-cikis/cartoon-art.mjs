@@ -1,11 +1,11 @@
 // One camera-centered, 112-triangle sky. It draws behind the world, with no
 // extra render target, outline pass, light, shadow, or per-frame allocation.
-export const CARTOON_MESAS=[0xb96553,0xa65455,0x8f545f,0xba6c59];
+export const CARTOON_MESAS=[0xc36b4f,0xb75b4c,0x8d5273,0xc97b52];
 const PALETTES={
-  night: [0x41436c,0x202948,0x142442,0x99b7f4,0x543e68,0xb1ccfa, .92,.58],
-  dawn:  [0xffbc8f,0xcf92b0,0x779cc4,0xffdfd5,0xc59a87,0xffc190,1.36,.98],
-  day:   [0xb9e3df,0x7dc8d8,0x469eba,0xe4f9ff,0xd6a188,0xffedc7,1.42,1.65],
-  dusk:  [0xf5ac91,0xd67e96,0x635d9f,0xffd4dd,0xa57594,0xffa276,1.24,1.21],
+  night: [0x4f4079,0x302855,0x171731,0xa5a3ea,0x694978,0xb1ccfa, .90,.58],
+  dawn:  [0xffb980,0xce81a5,0x5a9cbe,0xffdfd5,0xc59a87,0xffc190,1.36,.98],
+  day:   [0xa6e0d6,0x68c8cd,0x2997b2,0xe2fbf4,0xd4a17a,0xffedc7,1.42,1.65],
+  dusk:  [0xffad85,0xe7799e,0x6a51a4,0xffd4dd,0xa57594,0xffa276,1.24,1.21],
 };
 const eased=(a,b,n)=>{const t=Math.max(0,Math.min(1,(n-a)/(b-a)));return t*t*(3-2*t);};
 export function cartoonLightWeights(rawHour,weights={}){
@@ -32,8 +32,8 @@ function cloudAtlas(THREE){
       if(Math.abs(x)>1.2||y<-.6||y>1.3)continue;
       let d=ellipse(x,y+.09,1,.38);
       for(const [px,py,rx,ry] of puffs)d=Math.min(d,ellipse(x-px,y-py,rx,ry));
-      const alpha=1-eased(.90,1.07,d);
-      if(alpha>cover){cover=alpha;shade=eased(-.27,.27,y+.055*Math.sin(x*6));}
+      const alpha=1-eased(.96,1.055,d);
+      if(alpha>cover){cover=alpha;shade=eased(-.16,-.04,y+.055*Math.sin(x*6));}
     }
     const i=(iy*w+ix)*4;
     pixels[i]=Math.round(shade*255);pixels[i+1]=Math.round(cover*255);pixels[i+3]=255;
@@ -49,7 +49,7 @@ export function createCartoonArt(THREE,scene,{ambient,key,warm,store}){
   const uniforms={edge:{value:new THREE.Color()},middle:{value:new THREE.Color()},
     zenith:{value:new THREE.Color()},clouds:{value:cloudAtlas(THREE)},
     cloudLight:{value:new THREE.Color()},cloudShade:{value:new THREE.Color()},cloudOpacity:{value:0}};
-  const cloudDay=new THREE.Color(0xfff3d7),cloudDayShadow=new THREE.Color(0xcbdfdd);
+  const cloudDay=new THREE.Color(0xfff6cf),cloudDayShadow=new THREE.Color(0xaacfc9);
   const cloudDusk=new THREE.Color(0xffd0ad),cloudDuskShadow=new THREE.Color(0xd48fa2);
   const sky=new THREE.Mesh(new THREE.SphereGeometry(115,14,5),new THREE.ShaderMaterial({
     uniforms,side:THREE.BackSide,depthWrite:false,toneMapped:false,

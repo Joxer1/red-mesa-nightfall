@@ -1,5 +1,5 @@
 import {normalizeTrafficCheckpoint,trafficDayProfile} from './traffic-day.mjs?v=1';
-import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=voice2';
+import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=courier1';
 // Lane geometry follows the authored road tiles and two sample lane offsets.
 import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=1";
 export function stationRoadPlan(layout) {

@@ -10,14 +10,14 @@ export function classifyNpcPhrase(value){
   const words=value.slice(0,240).normalize('NFC').toLocaleLowerCase('tr')
     .normalize('NFD').replace(/\p{M}/gu,'').replace(/ı/g,'i')
     .replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-  if(/(?:^| )(?:aptal|salak|gerizekali|defol|sus|lanet|siktir)(?: |$)|(?:^| )(?:cekil|cabuk ol|acele et)(?: |$)/u.test(words))return 'rude';
+  if(/(?:^| )(?:aptal|salak|gerizekali|defol|sus|lanet|siktir)(?: |$)|(?:^| )(?:cekil|cabuk ol|acele et|biraz daha hizli olabilir misin)(?: |$)/u.test(words))return 'rude';
   if(/(?:^| )(?:tesekkur\p{L}*|sag ol\p{L}*|sagol\p{L}*|eyvallah)(?: |$)/u.test(words))return 'thanks';
   if(/(?:^| )(?:kolay gelsin|iyi calismalar|iyi is|cok guzel|harika|harikasin|mukemmel|aferin)(?: |$)/u.test(words))return 'pleasant';
   if(/(?:^| )(?:merhaba|selam|selamun aleykum|gunaydin|iyi gunler|iyi aksamlar|nasilsin|buyurun)(?: |$)/u.test(words))return 'greet';
   return null;
 }
 export function validNpcTalkTarget(key){
-  return typeof key==='string'&&key.length<=96&&/^(?:cashier|shop:[a-z0-9_-]+|pump-worker:[a-z0-9_-]+|fuel-driver:[a-z0-9_-]+)$/i.test(key);
+  return typeof key==='string'&&key.length<=96&&/^(?:cashier|courier|shop:[a-z0-9_-]+|pump-worker:[a-z0-9_-]+|fuel-driver:[a-z0-9_-]+)$/i.test(key);
 }
 export const npcTalkIntent=value=>typeof value==='string'&&Object.hasOwn(NPC_TALK_LINES,value);
 export function npcTalkRequest(target,intent){
@@ -55,6 +55,7 @@ export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{}}){
   panel.innerHTML='<header><strong>Hazır replikler</strong><button class="npct-close" type="button">Kapat</button></header><div class="npct-options"><button type="button" data-intent="greet">Selam</button><button type="button" data-intent="thanks">Teşekkür et</button><button type="button" data-intent="pleasant">Kolay gelsin</button><button type="button" data-intent="rude">Acele et</button></div><form><input type="text" maxlength="120" aria-label="Hazır replik yaz" placeholder="Örn. Selam" autocomplete="off"><button type="submit">Söyle</button></form><p class="npct-status" role="status"></p>';
   document.body.append(launch,panel);
   const label=panel.querySelector('strong'),status=panel.querySelector('.npct-status'),input=panel.querySelector('input');
+  const hurry=panel.querySelector('[data-intent=rude]');
   let chosen=null;
   function submit(intent){
     if(!npcTalkIntent(intent)){status.textContent='Yukarıdaki hazır repliklerden birini seç veya aynısını yaz.';return;}
@@ -66,6 +67,7 @@ export function mountNpcTalk({chooseTarget,send,onOpen=()=>{},onClose=()=>{}}){
     chosen=chooseTarget();
     if(!chosen)return false;
     label.textContent=chosen.label+' · Hazır replikler';input.value='';status.textContent='';
+    if(hurry)hurry.textContent=chosen.key==='courier'?'Biraz daha hızlı olabilir misin?':'Acele et';
     panel.hidden=false;launch.hidden=true;onOpen();return true;
   }
   function close(relock=true){
