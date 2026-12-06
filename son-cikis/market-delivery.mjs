@@ -78,17 +78,30 @@ export function marketVisitFrame(state,age=state.age){
   return {time:t,open:t>=.63&&t<4.13,steps:step((t-.82)/.95)*(1-step((t-3.05)/1.08)),
     reach:step((t-1.65)/.48)*(1-step((t-2.77)/.73)),transfer:step((t-GIVE)/(RECEIVED-GIVE))};
 }
-function sound(ctx,kind,respond){
+export function marketPhoneVolume(distance,kind){
+  const range=kind==='call'?7.5:13;
+  if(!Number.isFinite(distance)||distance>=range)return 0;
+  return (1-clamp((distance-1.4)/(range-1.4)))**1.8;
+}
+
+function sound(ctx,kind,respond,{offset=0,volume=1,pan=0}={}){
+  if(ctx?.state!=='running')return null;
   const call=kind==='call',knock=kind==='knock';
-  if(ctx?.state!=='running')return;
-  const filter=ctx.createBiquadFilter();
-  filter.type='bandpass';filter.frequency.value=call?910:knock?254:1240;filter.Q.value=1.05;
-  filter.connect(ctx.destination);
   const times=call?[.12,.26,.50,.72,.94,1.12,1.49,1.66,1.92,2.16,2.37,2.78,2.95,3.14,3.42,3.61,3.84,4.16,4.38,4.65]:
     knock?[0,.19,.38]:[0,.12,.24,.36,.51];
   if(call&&!respond)times.splice(-3);
-  for(const [i,delay] of times.entries()){
-    const oscillator=ctx.createOscillator(),gain=ctx.createGain(),at=ctx.currentTime+delay;
+  const remaining=times.map((delay,i)=>({delay,i})).filter(note=>note.delay>=offset-.035);
+  if(!remaining.length)return null;
+  const filter=ctx.createBiquadFilter(),level=ctx.createGain(),stereo=ctx.createStereoPanner?.();
+  filter.type='bandpass';filter.frequency.value=call?910:knock?254:1240;filter.Q.value=1.05;
+  filter.connect(level);
+  level.gain.value=volume;
+  if(stereo){stereo.pan.value=pan;level.connect(stereo);stereo.connect(ctx.destination);}
+  else level.connect(ctx.destination);
+  const voices=[];
+  let ended=0,stopped=false,volumeTarget=volume,panTarget=pan;
+  for(const {i,delay} of remaining){
+    const oscillator=ctx.createOscillator(),gain=ctx.createGain(),at=ctx.currentTime+Math.max(0,delay-offset);
     const reply=respond&&call&&(delay>=1.45&&delay<2.57||delay>4.12);
     const start=reply?[129,165,213,139][i%4]:call?[180,290,225,178,332,244][i%6]:knock?154+i*21:i%2?1260:1050;
     oscillator.type=call&&!reply?'sawtooth':'triangle';
@@ -97,11 +110,61 @@ function sound(ctx,kind,respond){
     gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(call?reply?.195:.133:.085,at+.015);
     gain.gain.exponentialRampToValueAtTime(.0001,at+.128);
     oscillator.connect(gain);gain.connect(filter);oscillator.start(at);oscillator.stop(at+.135);
-    oscillator.onended=()=>{oscillator.disconnect();gain.disconnect();if(i===times.length-1)filter.disconnect();};
+    voices.push(oscillator);
+    oscillator.onended=()=>{
+      oscillator.disconnect();gain.disconnect();
+      if(++ended===voices.length){filter.disconnect();level.disconnect();stereo?.disconnect();}
+    };
   }
+  return {
+    position(gain,side){
+      if(stopped||ended===voices.length)return;
+      const t=ctx.currentTime;
+      if(Math.abs(volumeTarget-gain)>.003){
+        level.gain.setTargetAtTime(gain,t,.028);volumeTarget=gain;
+      }
+      if(stereo&&Math.abs(panTarget-side)>.012){
+        stereo.pan.setTargetAtTime(side,t,.037);panTarget=side;
+      }
+    },
+    stop(){
+      if(stopped||ended===voices.length)return;
+      stopped=true;
+      const t=ctx.currentTime;
+      level.gain.cancelScheduledValues(t);
+      level.gain.setTargetAtTime(0,t,.005);
+      for(const voice of voices)voice.stop(t+.024);
+    }
+  };
 }
 
-export function createMarketDelivery(T,{root,phoneAt,yaw,inside,threshold,exit,road,homes,ground,getAudio,carrierPose,createActor,animateActor,poseHand,poseSpeech,setDoor,getCharacters}){
+export function createMarketPhoneAudio(getAudio){
+  let current=null,lastKey='';
+  function stop(){current?.stop();current=null;}
+  return {
+    update(state,age,source,listener,yaw,audible){
+      const kind=state.phase==='ringing'?'ring':state.phase==='call'?'call':null;
+      if(!kind){stop();lastKey='';return;}
+      const cycle=kind==='ring'?Math.floor(age/3.2):0;
+      const key=state.id+':'+kind+':'+cycle;
+      if(key!==lastKey)stop();
+      const dx=source.x-listener.x,dz=source.z-listener.z;
+      const volume=audible?marketPhoneVolume(Math.hypot(dx,dz),kind):0;
+      if(!volume){stop();return;}
+      const side=Math.max(-.85,Math.min(.85,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/7));
+      if(key!==lastKey){
+        const audio=getAudio();
+        if(audio?.state!=='running')return;
+        lastKey=key;
+        current=sound(audio,kind,state.answeredBy===COURIER,{offset:age-cycle*3.2,volume,pan:side});
+      }
+      current?.position(volume,side);
+    },
+    reset(){stop();lastKey='';}
+  };
+}
+
+export function createMarketDelivery(T,{root,phoneAt,yaw,inside,threshold,exit,road,homes,ground,getAudio,viewYaw=()=>0,carrierPose,createActor,animateActor,poseHand,poseSpeech,setDoor,getCharacters}){
   const state=newMarketDelivery();
   const phone=new T.Group();phone.position.copy(phoneAt);phone.rotation.y=yaw;root.add(phone);
   const mat=color=>new T.MeshStandardMaterial({color,roughness:.82});
@@ -171,8 +234,8 @@ export function createMarketDelivery(T,{root,phoneAt,yaw,inside,threshold,exit,r
   const car=createFuelCustomerCar(T,{getCharacters});root.add(car.root);
   box(car.root,0,1.71,-.24,.71,.18,.29,teal);
   for(const z of [-.389,-.091])box(car.root,0,1.71,z,.43,.062,.013,amber);
-  const residents=new Map();
-  let courier=null,resident=null,lastSound='',lastKnock=-1,activeDoor=null,transferFrom=null,visitKey='',renderAge=0,renderPhase='';
+  const residents=new Map(),phoneAudio=createMarketPhoneAudio(getAudio);
+  let courier=null,resident=null,lastKnock=-1,activeDoor=null,transferFrom=null,visitKey='',renderAge=0,renderPhase='';
   function closeDoor(){if(activeDoor){setDoor(activeDoor,null);activeDoor=null;}}
   const pos=v(),dir=v();
   function place(object,curve,t,reverse=false){
@@ -192,11 +255,7 @@ export function createMarketDelivery(T,{root,phoneAt,yaw,inside,threshold,exit,r
     renderPhase=stageKey;
     const age=renderAge,visit=marketVisitFrame(state,age);
     const call=stage==='call',ring=stage==='ringing',auto=state.answeredBy===COURIER;
-    const key=call?state.id+':call':ring?state.id+':ring:'+Math.floor(age/3.2):'';
-    if(audible&&key&&gap(listener,phoneAt)<(call?9:30)&&key!==lastSound){
-      lastSound=key;
-      if(!call||age<.85)sound(getAudio(),call?'call':'ring',auto);
-    }
+    phoneAudio.update(state,age,phoneAt,listener,viewYaw(),audible);
     if(audible&&visit&&visit.time<.58&&lastKnock!==state.id&&gap(listener,home.outside)<13){
       lastKnock=state.id;sound(getAudio(),'knock');
     }
@@ -292,7 +351,7 @@ export function createMarketDelivery(T,{root,phoneAt,yaw,inside,threshold,exit,r
   }
   function reset(hired){
     closeDoor();
-    Object.assign(state,newMarketDelivery(hired));lastSound='';lastKnock=-1;renderPhase='';visitKey='';transferFrom=null;
+    Object.assign(state,newMarketDelivery(hired));phoneAudio.reset();lastKnock=-1;renderPhase='';visitKey='';transferFrom=null;
   }
   return {state,draw,zones,reset,get homeAt(){return destination().outside;},
     caption(position){

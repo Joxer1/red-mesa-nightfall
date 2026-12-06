@@ -64,3 +64,39 @@ test('an employed courier answers after three seconds, speaks, hangs up and prep
   assert.equal(state.phase,'ready');
   assert.equal(act(state,'take',{bag:true}),'taken');
 });
+
+test('phone volume falls with distance and speech carries less far than the bell',async()=>{
+  const {marketPhoneVolume}=await import('../son-cikis/market-delivery.mjs');
+  assert.equal(marketPhoneVolume(1,'ring'),1);
+  assert.ok(marketPhoneVolume(7,'ring')>marketPhoneVolume(11,'ring'));
+  assert.equal(marketPhoneVolume(13,'ring'),0);
+  assert.equal(marketPhoneVolume(8,'call'),0);
+});
+
+test('walking out of range and picking up cut a scheduled ring',async()=>{
+  const {createMarketPhoneAudio}=await import('../son-cikis/market-delivery.mjs');
+  const gains=[],oscillators=[];
+  const param=()=>({value:0,setValueAtTime(){},exponentialRampToValueAtTime(){},
+    cancelScheduledValues(){},setTargetAtTime(value){this.value=value;}});
+  const node=()=>({connect(){},disconnect(){}});
+  const ctx={currentTime:1,state:'running',destination:node(),
+    createBiquadFilter:()=>({...node(),frequency:param(),Q:param()}),
+    createGain(){const gain={...node(),gain:param()};gains.push(gain);return gain;},
+    createOscillator(){const osc={...node(),frequency:param(),start(){},stop(at){this.end=at;}};oscillators.push(osc);return osc;}
+  };
+  const player=createMarketPhoneAudio(()=>ctx);
+  const phone={x:0,z:0},near={x:1,z:0},far={x:30,z:0},ring={id:1,phase:'ringing'};
+  player.update(ring,0,phone,far,0,true);
+  assert.equal(oscillators.length,0);
+  player.update(ring,0,phone,near,0,true);
+  assert.equal(oscillators.length,5);
+  player.update(ring,.1,phone,{x:8,z:0},0,true);
+  assert.ok(gains[0].gain.value>0&&gains[0].gain.value<.30);
+  player.update(ring,.2,phone,far,0,true);
+  assert.equal(gains[0].gain.value,0);
+  assert.ok(oscillators.every(o=>o.end===1.024));
+  player.update(ring,3.2,phone,near,0,true);
+  assert.equal(oscillators.length,10);
+  player.update({id:1,phase:'answering'},0,phone,near,0,true);
+  assert.equal(gains[6].gain.value,0);
+});
