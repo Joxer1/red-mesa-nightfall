@@ -656,6 +656,7 @@ import {improveStoreTrashBin,storeTrashCollider,STORE_TRASH_MOUTH_Y} from './sto
 import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware,makeBusinessEgress,
   holdBusinessEgress,marketDoorManualAllowed,placardAim,stepBusinessEgress} from './business-entrance.mjs?v=1';
 
+import {stockCartonFloorY} from './stock-carton-ground.mjs?v=1';
 import {mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from './local-player-body.mjs?v=steady-arms1';
 import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing,viewSwayMode,viewSwayStrength} from './player-gait.mjs?v=sway1';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -5129,8 +5130,9 @@ function createStockSupply(models){
     const crateRoot=new THREE.Group();crateRoot.name='Paid stock carton '+(i+1)+' · '+kind;
     const world=marketPalletPoint(i);
     stockSupplyGroup.updateMatrixWorld(true);
-    if(world)crateRoot.position.copy(stockSupplyGroup.worldToLocal(world));
-    else crateRoot.position.set((i%3-1)*.98,0,Math.floor(i/3)*.8);
+    const local=stockSupplyGroup.worldToLocal(world||setStockCartonOnGround(
+      stockSupplyGroup.localToWorld(new THREE.Vector3((i%3-1)*.98,0,Math.floor(i/3)*.8)),
+      stockSupplyGroup.rotation.y));
     crateRoot.add(createOpenStockCarton(kind));
     const items=[];
     for(let slot=0;slot<6;slot++){
@@ -5147,6 +5149,7 @@ function createStockSupply(models){
       product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
       items.push({kind,mesh:product});
     }
+    crateRoot.position.copy(local);
     stockSupplyGroup.add(crateRoot);
     stockSupplyGroup.updateMatrixWorld(true);
     const crateWorld=crateRoot.getWorldPosition(new THREE.Vector3());
@@ -5987,8 +5990,62 @@ function consumeSharedStockCrate(crateId){
   updateShiftHud();
   return true;
 }
+const stockCartonFloorBounds=new WeakMap();
+function stockCartonSlabAt(floor,x,z){
+  if(!floor)return -Infinity;
+  if(!stockCartonFloorBounds.has(floor)){
+    // The map and depot slabs are stationary. Inspect actual rendered tops
+    // once, not all of the store geometry at every network snapshot.
+    const bounds=new THREE.Box3().setFromObject(floor,true);
+    stockCartonFloorBounds.set(floor,bounds.isEmpty()?null:bounds);
+  }
+  const b=stockCartonFloorBounds.get(floor);
+  return b&&x>=b.min.x&&x<=b.max.x&&z>=b.min.z&&z<=b.max.z?b.max.y:-Infinity;
+}
+let stockCartonFloorSources={},stockCartonHeightCache=new Map();
+function setStockCartonOnGround(point,yaw){
+  const store=convenienceStoreRoot,depot=staffDepotRoot,pallet=marketPalletRoot;
+  if(store!==stockCartonFloorSources.store||depot!==stockCartonFloorSources.depot||
+     pallet!==stockCartonFloorSources.pallet||desertSurface!==stockCartonFloorSources.terrain||
+     Boolean(neighborhoodView?.ready)!==stockCartonFloorSources.homesReady){
+    stockCartonFloorSources={store,depot,pallet,terrain:desertSurface,homesReady:Boolean(neighborhoodView?.ready),
+      storeFloor:store?.getObjectByName('floor'),depotFloor:depot?.getObjectByName('Depot concrete floor'),
+      threshold:depot?.getObjectByName('Depot personnel door threshold'),apron:depot?.getObjectByName('Delivery truck parking apron')};
+    stockCartonHeightCache.clear();
+  }
+  const cachedKey=point.x+','+point.z+','+(Number(yaw)||0);
+  if(stockCartonHeightCache.has(cachedKey)){
+    point.y=stockCartonHeightCache.get(cachedKey);return point;
+  }
+  const {storeFloor,depotFloor,threshold,apron}=stockCartonFloorSources;
+  point.y=stockCartonFloorY(point.x,point.z,yaw,(x,z)=>Math.max(
+    neighborhoodView?.floorAt(x,z)??-Infinity,
+    desertSurface?Math.max(desertSurface.walkHeightAt(x,z),desertSurface.heightAt(x,z)):0,
+    worldMapRoad&&x>=worldMapRoad.west&&x<=worldMapRoad.east&&Math.abs(z-worldMapRoad.z)<=worldMapRoad.width*.5
+      ?worldMapRoad.y+.011:-Infinity,
+    stockCartonSlabAt(storeFloor,x,z),stockCartonSlabAt(depotFloor,x,z),
+    stockCartonSlabAt(threshold,x,z),stockCartonSlabAt(pallet,x,z),stockCartonSlabAt(apron,x,z)
+  ));
+  if(stockCartonHeightCache.size>=256)stockCartonHeightCache.delete(stockCartonHeightCache.keys().next().value);
+  stockCartonHeightCache.set(cachedKey,point.y);
+  return point;
+}
+function groundedStockCrateData(data){
+  const position=data.position;
+  if(![position.x,position.y,position.z].every(Number.isFinite))return null;
+  const target=worldMapRoot.localToWorld(new THREE.Vector3(position.x,position.y,position.z));
+  // Shelf deliveries and saved pallet stacks already know their exact slot.
+  if(staffRoomPosition&&marketPalletIndex(target)>=0)return data;
+  setStockCartonOnGround(target,data.yaw);
+  const local=worldMapRoot.worldToLocal(target);
+  return {...data,position:{x:local.x,y:local.y,z:local.z}};
+}
 function createSharedStockCrateFromData(data){
   if(!data?.id || !data.position || !worldMapRoot)return null;
+  // A legacy save or a guest packet can still have the old feet-level Y.
+  // Normalize here for both peers as well as on solo load.
+  data=groundedStockCrateData(data);
+  if(!data)return null;
   const existingIndex=stockSupplyCrates.findIndex(entry=>entry.id===data.id);
   if(existingIndex>=0){
     const existing=stockSupplyCrates[existingIndex];
@@ -6036,8 +6093,6 @@ function buildStockCrateEntry(data){
   const root=new THREE.Group();
   root.name='Shared dropped stock carton · '+data.id;
   root.userData.stockCrateId=data.id;
-  root.position.set(data.position.x,data.position.y,data.position.z);
-  root.rotation.y=Number(data.yaw)||0;
   root.add(createOpenStockCarton(kind));
   const slots=[[-0.25,0.22,-0.17],[0,0.22,-0.17],[0.25,0.22,-0.17],[-0.25,0.22,0.16],[0,0.22,0.16],[0.25,0.22,0.16]];
   const items=[];
@@ -6055,6 +6110,10 @@ function buildStockCrateEntry(data){
     product.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
     items.push({kind:itemKind||kind,mesh:product});
   }
+  // Fit stock models to the inner liner in carton-local coordinates.
+  // Applying world height first would sink the product in an elevated box.
+  root.position.set(data.position.x,data.position.y,data.position.z);
+  root.rotation.y=Number(data.yaw)||0;
   return {root,items,kind,id:data.id};
 }
 function syncSharedStockCrates(sharedCrates){
@@ -6273,7 +6332,8 @@ function recoverUndeliveredTruckGrant(peerId,position){
   truckCargoGrants.delete(peerId);
   const drop=position?.clone()||staffDepotPoint(0,0,staffRoomDepth*.68);
   const safe=pushOutOfColliders(drop.x,drop.z);
-  addGroundStockEntry({...data,position:{x:safe.x,y:.015,z:safe.z}});
+  const point=worldMapRoot.worldToLocal(setStockCartonOnGround(new THREE.Vector3(safe.x,0,safe.z),0));
+  addGroundStockEntry({...data,position:{x:point.x,y:point.y,z:point.z}});
 }
 function updateTruckUnloadingDebug(){
   if(window.__RED_MESA_DELIVERY__){
@@ -6397,7 +6457,7 @@ function dropStockCrate(){
   const forward=new THREE.Vector3(0,0,-1)
     .applyAxisAngle(new THREE.Vector3(0,1,0),getViewYaw());
   const dropWorld=playerBody.position.clone().addScaledVector(forward,1.05);
-  dropWorld.y=playerBody.position.y+0.012;
+  setStockCartonOnGround(dropWorld,getViewYaw());
   camera.remove(root);
   worldMapRoot.add(root);
   root.position.copy(worldMapRoot.worldToLocal(dropWorld));
@@ -15780,12 +15840,12 @@ function captureShiftInventory(base){
         const i=index+offset;
         const point=depot.clone().add(new THREE.Vector3((i%7-3)*.97,.015,(Math.floor(i/7)+1)*.83));
         const safe=pushOutOfColliders(point.x,point.z);
-        const local=worldMapRoot.worldToLocal(new THREE.Vector3(safe.x,.025,safe.z));
+        const local=worldMapRoot.worldToLocal(setStockCartonOnGround(new THREE.Vector3(safe.x,0,safe.z),staffRoomRotation));
         if(!crates.some(c=>Math.hypot(c.position.x-local.x,c.position.z-local.z)<.77))
           return {position:{x:local.x,y:local.y,z:local.z},yaw:staffRoomRotation};
       }
-      const local=worldMapRoot.worldToLocal(depot.clone());
-      return {position:{x:local.x,y:.025,z:local.z},yaw:staffRoomRotation};
+      const local=worldMapRoot.worldToLocal(setStockCartonOnGround(depot.clone(),staffRoomRotation));
+      return {position:{x:local.x,y:local.y,z:local.z},yaw:staffRoomRotation};
     }});
 }
 function captureGameShiftSave(){
@@ -15880,7 +15940,7 @@ function resumeGameShift(choice='saved'){
         for(let i=index;i<160;i++){
           const point=depot.clone().add(new THREE.Vector3((i%7-3)*.97,.015,(Math.floor(i/7)+1)*.83));
           const safe=pushOutOfColliders(point.x,point.z);
-          const local=worldMapRoot.worldToLocal(new THREE.Vector3(safe.x,.025,safe.z));
+          const local=worldMapRoot.worldToLocal(setStockCartonOnGround(new THREE.Vector3(safe.x,0,safe.z),staffRoomRotation));
           if(!crates.some(c=>Math.hypot(c.position.x-local.x,c.position.z-local.z)<.77))
             return {position:{x:local.x,y:local.y,z:local.z},yaw:staffRoomRotation};
         }
