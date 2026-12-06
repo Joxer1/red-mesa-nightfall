@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const moduleUrl=new URL('../son-cikis/checkout-scanner.js',import.meta.url);
-const {checkoutScannerOwner,mayUseCheckoutScanner,barcodeDisplay,scannerTriggerContact,scannerFingerRings,sampleCheckoutScan,SCANNER_TRIGGER_TRAVEL}=await import(moduleUrl);
+const {checkoutScannerOwner,mayUseCheckoutScanner,barcodeDisplay,scannerTriggerContact,scannerFingerRings,sampleCheckoutScan,SCANNER_TRIGGER_TRAVEL,SCANNER_LCD,paintBarcode}=await import(moduleUrl);
 const root=new URL('../son-cikis/',import.meta.url);
 const page=readFileSync(new URL('index.html',root),'utf8');
 
@@ -73,4 +73,36 @@ test('pink fan shares scanner wrist pose and uses no dynamic point lights',()=>{
   assert.doesNotMatch(source,/new THREE\.(?:Point|Spot)Light/);
   assert.match(page,/scannerLastIndex=Number\.isInteger\(orderData\.scannerLastIndex\)/);
   assert.match(page,/applyRemoteCheckoutScannerPose\(remote\)/);
+});
+
+test('handheld LCD keeps big Turkish product and price at top, preserving real status / barcode / total',()=>{
+  const lines=[],context={setTransform(){},fillRect(){},measureText(s){return {width:s.length*33};},
+    fillText(s,x,y){lines.push({text:s,x,y,font:this.font});}};
+  const texture={};
+  const order={scannerLastIndex:0,scannedTotal:120.5,scanItems:[
+    {label:'Özel soğuk kahve',price:85.5,barcode:'RM-6215',scanned:true}]};
+  paintBarcode({context,texture},barcodeDisplay(order));
+  assert.ok(SCANNER_LCD.width>.19&&SCANNER_LCD.height>.11);
+  assert.equal(texture.needsUpdate,true);
+  assert.ok(lines.some(x=>x.text==='OKUTULDU'));
+  assert.equal(lines.filter(x=>x.text==='Özel soğuk'||x.text==='kahve').length,2);
+  assert.ok(lines.some(x=>x.text==='85,50 ₺'&&x.font.includes('68px')&&x.y<231));
+  assert.ok(lines.some(x=>x.text==='120,50 ₺'&&x.y>231));
+  assert.ok(lines.some(x=>x.text==='RM-6215'));
+  lines.length=0;
+  paintBarcode({context,texture},barcodeDisplay({scanItems:[{label:'Çikolata',price:25,barcode:'RM-0001',scanned:false}]}));
+  assert.ok(lines.some(x=>x.text==='HAZIR'));
+  assert.ok(!lines.some(x=>x.text==='OKUTULDU'));
+});
+
+test('scanner-only palm overlaps forearm and its trigger morph leaves the palm and other digits fixed',async()=>{
+  const {firstPersonHandData}=await import('../son-cikis/first-person-hand.mjs');
+  const atRest=firstPersonHandData('right','scanner'),atClick=firstPersonHandData('right','scanner',1);
+  assert.deepEqual(atRest.index,atClick.index);
+  assert.deepEqual(atRest.paths[0],atClick.paths[0]);
+  assert.ok(atRest.paths[0][0][2]>.06);
+  assert.deepEqual(atRest.paths.slice(2),atClick.paths.slice(2));
+  const changed=atRest.position.flatMap((v,i)=>Math.abs(v-atClick.position[i])>.000001?[i/3|0]:[]);
+  assert.ok(changed.length>10);
+  assert.ok(changed.every(i=>i>=86&&i<136));
 });

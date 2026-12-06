@@ -227,3 +227,48 @@ test('NPC feet climb steps rather than crossing the closed wall and steering res
   assert.ok(Math.abs(busSteeringAngle(3.14,-3.14))<.05);
   assert.notEqual(busSteeringAngle(0,.15),0);
 });
+
+test('opposite bus lanes can run concurrently with independent waits, reservations and host pauses',async()=>{
+  const {busMarketPassengerCue}=await import('../son-cikis/bus-passengers.mjs');
+  const toVillage=homeTravelState(),toStation=homeTravelState();
+  const blue={modelReady:true,service:true,publicService:true};
+  assert.equal(startHomeBus(toVillage,'station',blue),'waiting');
+  assert.equal(startHomeBus(toStation,'home',blue),'waiting');
+  stepHomeBus(toVillage,HOME_DURATIONS.approach);
+  stepHomeBus(toStation,HOME_DURATIONS.approach);
+  assert.equal(boardHomeBus(toVillage,true,'alice'),true);
+  assert.equal(boardHomeBus(toStation,true,'bob'),true);
+  toStation.marketMask=3;
+  stepHomeBus(toVillage,HOME_DURATIONS.departure);
+  stepHomeBus(toStation,9.25);
+  assert.equal(toVillage.phase,'riding');assert.equal(toStation.phase,'boarding');
+  assert.equal(busMarketPassengerCue(toStation,1.65,0).mode,'board');
+  assert.equal(busMarketPassengerCue(toStation,6.0,1).mode,'seated');
+  assert.equal(busPassengerCue(toStation,6.0,1).mode,'wait','ambient should wait while reserved actors use stairs');
+  assert.equal(stepHomeBus(toStation,.75).event,'departed');
+  toVillage.crossingHold=true;
+  const guests=[homeTravelState(),homeTravelState()];
+  for(const [guest,host] of [[guests[0],toVillage],[guests[1],toStation]])
+    assert.ok(syncHomeBusSnapshot(guest,JSON.parse(JSON.stringify(homeBusSnapshot(host)))));
+  assert.deepEqual(guests.map(g=>[g.from,g.seats[0],g.crossingHold,g.marketMask]),[
+    ['station','alice',true,0],['home','bob',false,3]
+  ]);
+  assert.equal(stepHomeBus(toStation,BUS_SERVICE.ride).event,'dock-arrived');
+  assert.equal(busMarketPassengerCue(toStation,1.1,0).mode,'exit');
+  assert.equal(busMarketPassengerCue(toStation,4.1,0).mode,'complete');
+  assert.equal(busMarketPassengerCue(toStation,4.1,1).mode,'exit');
+  assert.equal(stepHomeBus(toStation,BUS_SERVICE.alight).event,'final-departure');
+  assert.equal(stepHomeBus(toStation,BUS_SERVICE.leave).event,'arrived');
+  assert.equal(busMarketPassengerCue(toStation,0,0),null);
+});
+
+test('mapped departure shelters and arrival shelters are on four safe shoulders',()=>{
+  const road=[{part:'road-tile',position:[-30,-.012,18]},{part:'road-tile',position:[30,-.012,18]}];
+  const p=homePlan({items:road});
+  assert.deepEqual([p.stationStop.x,p.stationStop.z],[-40,10.9]);
+  assert.deepEqual([p.homeStop.x,p.homeStop.z],[-201,25.1]);
+  assert.ok(p.stationArrival.z>22&&p.homeArrival.z<14);
+  assert.equal(homeBusStopAt(p,p.stationArrival),null,'alighting is not mistaken for same-side departure');
+  assert.equal(homeBusStopAt(p,p.homeArrival),null);
+  assert.equal(homeBusStopAt(p,null),null);
+});

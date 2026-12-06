@@ -1,8 +1,8 @@
-import {validatedTowVisual} from './red-car-recovery.mjs?v=1';
+import {validatedTowVisual} from './red-car-recovery.mjs?v=arrival2';
 
 // Artist-authored tow truck, small fixed scene cost. All moving parts are
 // from the GLB; the only extra drawable is a two-point animated cable.
-export function createTowTruckView(THREE,root){
+export function createTowTruckView(THREE,root,{warmVisual=()=>{}}={}){
   const carrier=new THREE.Group();
   carrier.name='Station roadside assistance tow truck';
   carrier.visible=false;root.add(carrier);
@@ -21,11 +21,45 @@ export function createTowTruckView(THREE,root){
     lift=pick('underlift');extension=pick('underlift_extension');boom=pick('boom');hook=pick('hook');
     for(const bone of [lift,extension,boom,hook])if(bone){bone.userData.basePosition=bone.position.clone();bone.userData.baseRotation=bone.rotation.clone();}
     wheels=['wheel_FL','wheel_FR','wheel_RL','wheel_RR'].map(pick).filter(Boolean);
+    // Use the licensed painted geometry, but give the moving tow model
+    // baked, softly quantized lighting. It looks modeled without introducing
+    // a fresh PBR program when a truck first comes into view at night.
+    model.updateWorldMatrix(true,true);
+    const palette=new Map();
+    const shadeDirection=new THREE.Vector3(-.42,.84,.33).normalize(),n=new THREE.Vector3();
+    const matrix=new THREE.Matrix3();
+    function paint(material){
+      if(palette.has(material))return palette.get(material);
+      const glow=material.name==='beacon';
+      const color=material.color.clone();
+      if(!glow&&material.emissive?.getHex())color.lerp(material.emissive,.38);
+      const m=new THREE.MeshBasicMaterial({name:material.name,color,side:material.side,
+        vertexColors:!glow,toneMapped:!glow});
+      if(glow)beacons.push({material:m,base:color.clone()});
+      palette.set(material,m);return m;
+    }
     model.traverse(o=>{
       if(!o.isMesh)return;
       o.castShadow=false;o.receiveShadow=false;
-      if(o.material?.name==='beacon'){o.material=o.material.clone();beacons.push(o.material);}
+      const a=o.geometry?.attributes?.normal;
+      if(a&&o.material.name!=='beacon'){
+        // Geometry can be instanced by more than one wheel or fixture.
+        o.geometry=o.geometry.clone();
+        const color=new Float32Array(a.count*3);
+        matrix.getNormalMatrix(o.matrixWorld);
+        for(let i=0;i<a.count;i++){
+          n.set(a.getX(i),a.getY(i),a.getZ(i)).applyNormalMatrix(matrix);
+          const dot=n.dot(shadeDirection);
+          const light=dot<-.15?.49:dot<.37?.72:.95;
+          color.fill(light,i*3,i*3+3);
+        }
+        o.geometry.setAttribute('color',new THREE.BufferAttribute(color,3));
+      }
+      if(o.material?.color&&!Array.isArray(o.material))o.material=paint(o.material);
     });
+    // Compile with map lights and prepare visual resources in an idle slice;
+    // hooking the cable later uses the same already-prepared line material.
+    warmVisual(carrier);warmVisual(cable);
     return carrier;
   }
   function update(dt,raw,car,guest){
@@ -50,7 +84,8 @@ export function createTowTruckView(THREE,root){
     if(boom)boom.rotation.x=boom.userData.baseRotation.x+.17*f;
     if(hook)hook.position.y=hook.userData.basePosition.y-.33*f;
     clock+=Math.max(0,dt);
-    for(const mat of beacons)mat.emissiveIntensity=Math.sin(clock*14)>.1?2.2:.35;
+    const pulse=Math.sin(clock*14)>.1?1:.28;
+    for(const {material,base} of beacons)material.color.copy(base).multiplyScalar(pulse);
     if(cable.visible){
       carrier.updateWorldMatrix(true,true);
       root.updateWorldMatrix(true,false);

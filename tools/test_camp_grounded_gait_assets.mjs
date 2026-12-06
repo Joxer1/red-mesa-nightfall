@@ -87,7 +87,14 @@ async function rig(factory){
     const h=['left','right'].map(side=>shoe(rig,side));
     const b=bonesOf(rig),L=b.leftfoot.getWorldPosition(new THREE.Vector3()),R=b.rightfoot.getWorldPosition(new THREE.Vector3());
     const orient=new THREE.Vector3(last.z-fp.z,0,fp.x-last.x).normalize(),sep=L.clone().sub(R).dot(orient);
-    const min=Math.min(...h);metrics[phase.activity].push({min,sep,phase:phase.index,actor:i,progress:f/30,feet});
+    const bend=['left','right'].map(side=>{
+     const j=b[side+'leg'].getWorldPosition(new THREE.Vector3());
+     const a=b[side+'upleg'].getWorldPosition(new THREE.Vector3()).sub(j);
+     const c=b[side+'foot'].getWorldPosition(new THREE.Vector3()).sub(j);
+     return 180-a.angleTo(c)*180/Math.PI;
+    });
+    const hips=b.hips.getWorldPosition(new THREE.Vector3()).y-groundAt(rig.position.x,rig.position.z);
+    const min=Math.min(...h);metrics[phase.activity].push({min,sep,phase:phase.index,actor:i,progress:f/30,feet,bend,hips});
    }
   }
  }
@@ -97,6 +104,21 @@ async function rig(factory){
   const p95=best[Math.floor(best.length*.95)];
   const crossed=m.filter(x=>x.sep<.08).length;
   console.log(k,m.length,{worst:top?.min,lowest:bottom?.min,p95:p95?.min,crossed,worstPhase:top?.phase,worstActor:top?.actor});
+  const middle=m.filter(r=>r.progress>.15&&r.progress<.85);
+  const lightestBend=middle.map(r=>Math.min(...r.bend.filter((_,i)=>r.feet[i].plant)));
+  const percentile=(values,p)=>[...values].sort((a,b)=>a-b)[Math.floor(values.length*p)];
+  const mid=percentile(lightestBend,.5),upper=percentile(lightestBend,.75);
+  console.log(k+' planted knee flex degrees', {median:mid,p75:upper});
+  if(k==='walk'){
+    for(const id of [0,1]){
+      const perRig=middle.filter(r=>r.actor===id).map(r=>Math.min(...r.bend.filter((_,i)=>r.feet[i].plant)));
+      assert.ok(percentile(perRig,.50)<31,'this camper must extend the supporting knee: '+id);
+    }
+    assert.ok(mid>12&&mid<30&&upper<34,'walk should roll over a flexible, near-extended knee');
+    assert.ok(p95.min<.008,'new hip height does not break real foot contact');
+  }
+  if(k==='sneak')assert.ok(mid>42,'sneak must retain its deliberate posture');
+  if(k==='chase')assert.ok(mid>28&&mid<56,'running still absorbs the push-off with soft knees');
   {
    assert.ok(m.length>35,k+' did not run sufficiently');
    assert.ok(crossed===0,k+' crosses '+crossed);

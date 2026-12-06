@@ -1,4 +1,4 @@
-import {scannerFingerRings} from './checkout-scanner.js?v=grip2-pack1';
+import {scannerFingerRings} from './checkout-scanner.js?v=reader3';
 const cross=([ax,ay,az],[bx,by,bz])=>[ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx];
 const sub=(a,b)=>a.map((x,i)=>x-b[i]);
 const unit=v=>{const d=Math.hypot(...v)||1;return v.map(x=>x/d);};
@@ -99,11 +99,21 @@ export function firstPersonHandData(side='right',pose='open',press=0){
     }
   }
   // Progressive wrist-to-palm taper, asymmetric outline and knuckle pad.
-  shell([
+  if(scanner){
+    // The power grip is a compact, unbroken palm rather than retargeted
+    // fingers pulled towards a point outside their original palm weights.
+    const mirror=side==='right'?1:-1;
+    shell([
+      [0,0,.070,.031,.025,.92],[0,0,.052,.036,.029,.97],
+      [-.006,.003,.022,.040,.027,.99],[-.005,.005,-.025,.048,.028,1],
+      [-.006,.006,-.063,.050,.024,.99],[-.008,.003,-.085,.046,.020,.97],
+      [-.009,-.001,-.095,.034,.015,.95]
+    ].map(([x,...r])=>[x*mirror,...r]),12);
+  }else shell([
     [0,0,.052,.036,.026,.91],[0,0,.039,.043,.031,.96],
     [-source*.003,.006,.024,.061,.041,.99],[-source*.004,.008,-.019,.076,.045,1],
-    [-source*.005,.006,torch?-.053:scanner?-.064:-.067,torch?.068:.075,closed?.044:torch?.032:.037,.985],
-    [-source*.006,torch?-.009:.003,torch?-.069:scanner?-.082:-.083,torch?.055:.060,torch?.024:.031,.96]
+    [-source*.005,.006,torch?-.053:-.067,torch?.068:.075,closed?.044:torch?.032:.037,.985],
+    [-source*.006,torch?-.009:.003,torch?-.069:-.083,torch?.055:.060,torch?.024:.031,.96]
   ],10);
   // Index, middle, ring, little. The distal sizes and joint bends are not
   // interchangeable; the little finger is noticeably shorter and narrower.

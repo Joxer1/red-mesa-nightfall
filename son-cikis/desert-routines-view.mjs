@@ -4,7 +4,7 @@ import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
 import {campDialogueSpeechLevel} from './camp-dialogue.mjs?v=2';
 import {campFoleyCues,createCampFoley} from './camp-foley.mjs?v=water1';
 import {campWaterPoint} from './camp-douse.mjs?v=1';
-import {campBootTrack,createCampBootGrounding} from './camp-grounded-gait.mjs?v=1';
+import {campBootTrack,campMocapPhase,createCampBootGrounding} from './camp-grounded-gait.mjs?v=upright1';
 const at=(p,x,z)=>({x:p.x+x,z:p.z+z});
 const filenames={hearth:'campfire_stones',embers:'campfire_logs',seat:'log_large',pile:'log_stack',shelter:'tent_smallOpen',
   'find-east':'rock_smallD','find-west':'log_large',wood:'log_large',hare:'rabbit',cover:'rock_smallD',obstacle:'rock_smallD',torch:'torch',waterCup:'glass'};
@@ -212,9 +212,13 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
       const length=Math.max(.001,Math.hypot(current.phase.point.x-current.phase.from.x,current.phase.point.z-current.phase.from.z));
       const mode=pose.run?'run':pose.sneak?'sneak':'walk';
       track=['left','right'].map(side=>campBootTrack(from,to,pose.walkMeters/length,side,mode));
-      bootTargets=track.map(p=>p?new THREE.Vector3(p.x,terrain(p)+.086+p.height,p.z):null);
-      weight=Math.min(1,pose.plantWeight*1.80);
-      boots.settleHips(b,bootTargets,weight,remember);
+      const stanceY=boots.ankleHeight(body);
+      bootTargets=track.map(p=>p?new THREE.Vector3(p.x,terrain(p)+stanceY+p.height,p.z):null);
+      // Blend over a brief physical contact transition, not a percentage of
+      // a long route that can leave the first several steps in a crouch.
+      weight=Math.max(ease(Math.min(current.t,current.phase.duration-current.t)/.38),Math.min(1,pose.plantWeight*1.80));
+      boots.settleHips(b,bootTargets,weight,remember,mode,t?.hit,track);
+      for(const [i,side] of ['left','right'].entries())if(track[i]&&!track[i].plant)track[i].clearance=boots.guideSwing(b,side,bootTargets[i],track[i].height,mode);
     }
     for(const [i,side] of ['left','right'].entries()){
       let strength=0,dest,normalWalk=false;
@@ -236,7 +240,7 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
         }
       }
       solveFoot(b,side,dest,f,strength);
-      if(normalWalk)boots.fit(body,b,side,dest,f,strength,track[i].height,solveFoot);
+      if(normalWalk)boots.fit(body,b,side,dest,f,strength,track[i].clearance??track[i].height,solveFoot);
     }
   }
   const v3=(x,y,z)=>new THREE.Vector3(x,y,z);
@@ -437,7 +441,7 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
         const controller=body.userData.animationController,base=controller?.current;
         if(base){
           const span=base.getClip().duration;
-          if(span>0)base.time=(p.moving?p.walkMeters/(p.run?1.72:p.sneak?1.01:1.31)*span:current.age*.85+i*.31)%span;
+          if(span>0)base.time=(p.moving?campMocapPhase(p.walkMeters,p.run?'run':p.sneak?'sneak':'walk')*span:current.age*.85+i*.31)%span;
           controller.mixer.update(0);
         }
         const lookingAt={...p.look,y:terrain(p.look)+p.lookHeight};

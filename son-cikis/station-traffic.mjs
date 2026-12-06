@@ -1,6 +1,8 @@
 import {normalizeTrafficCheckpoint,trafficDayProfile} from './traffic-day.mjs?v=1';
 import {recordedDriverFace,trafficSpeechDuration} from './station-speech.mjs?v=1';
 import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=sale-farewell1';
+import {planStationCrossing,newCrossingSignal,stepCrossingSignal,crossingFrame,crossingRoadOccupied,
+  crossingVehicleOccupies,crossingVehicleNose,crossingStopGap,createStationCrossingView} from './station-crossing.mjs?v=zebra1';
 // Lane geometry follows the authored road tiles and two sample lane offsets.
 import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=1";
 export function stationRoadPlan(layout) {
@@ -16,12 +18,14 @@ export function stationRoadPlan(layout) {
   const far=find('road-pickup')?.[2]??z+width*.25;
   const extra=18, tiles=[];
   for(let n=1;n<=extra;n++)tiles.push(first-n*length,last+n*length);
-  return {
+  const plan={
     west:first-(extra+.5)*length,east:last+(extra+.5)*length,first,last,z,y,width,length,
     yaw:(road.rotY||0)*Math.PI/180,tiles,near,far,approach,
     pullStart:approach+14,pullEnd:approach+4.4,
     holdZ:near-2.9,mergeEnd:approach-12
   };
+  plan.crossing=planStationCrossing(plan);
+  return plan;
 }
 
 const CAPACITY=3, QUEUE_GAP=6.4, MAX_HIGHWAY=10;
@@ -43,7 +47,7 @@ function turnTick(car,plan,dt,merging=false){
   if(t===1){car.phase=merging?'cruise':'waiting';car.age=0;}
 }
 export function newHighwayState(){
-  return {clock:0,nextWest:2,nextEast:4,resumeDemand:0,westTrips:0,eastTrips:0,serial:0,sequence:0,queue:[],cars:[],horn:null,shout:null,skid:null,rageHit:null,voiceTurns:{blocked:0,glare:0,queue:0,departure:0},lastQueueHorn:-Infinity};
+  return {clock:0,signal:newCrossingSignal(),nextWest:2,nextEast:4,resumeDemand:0,westTrips:0,eastTrips:0,serial:0,sequence:0,queue:[],cars:[],horn:null,shout:null,skid:null,rageHit:null,voiceTurns:{blocked:0,glare:0,queue:0,departure:0},lastQueueHorn:-Infinity};
 }
 function horn(state,car,repeat,kind){
   state.horn={id:++state.sequence,x:car.x,z:car.z,repeat,...(kind?{kind}:null)};
@@ -313,10 +317,37 @@ function queryLaneAhead(state,car,x){
   return state.cars.find(other=>other!==car&&Math.abs(other.z-car.z)<1.9&&
     car.direction*(other.x-car.x)>0&&car.direction*(other.x-x)<7.3);
 }
-export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>false,actors=[],highBeam=null,day=1) {
+function followingGap(cars,car){
+  let gap=Infinity;
+  for(const lead of cars){
+    if(lead===car||!Number.isFinite(lead?.x)||!Number.isFinite(lead?.z))continue;
+    const side=lead.halfZ??1.07;
+    if(Math.abs(lead.z-car.z)>=side+1.02)continue;
+    const ahead=car.direction*(lead.x-car.x);
+    if(ahead<0)continue;
+    gap=Math.min(gap,Math.max(0,ahead-crossingVehicleNose(car)-crossingVehicleNose(lead)-1.15));
+  }
+  return gap;
+}
+function capMotion(car,motion,gap,dt){
+  if(!Number.isFinite(gap))return motion;
+  if(gap<.019)return {...motion,speed:0,travel:0};
+  const speed=car.roadSpeed??car.speed;
+  const envelope=Math.sqrt(2*5.7*gap);
+  const safeSpeed=Math.min(motion.speed,envelope);
+  const travel=Math.min(motion.travel,gap,(Math.min(speed,envelope)+safeSpeed)*.5*dt);
+  return {...motion,speed:travel>=gap-.003?0:safeSpeed,travel};
+}
+export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>false,actors=[],highBeam=null,day=1,crossingContext={}) {
   const dt=clamp(Number.isFinite(delta)?delta:0,0,1);
   if(!dt)return state;
   state.clock+=dt;
+  const crossing=plan.crossing,external=Array.isArray(crossingContext?.vehicles)?crossingContext.vehicles:[];
+  if(crossing)stepCrossingSignal(state.signal??=newCrossingSignal(),dt,{
+    occupied:Boolean(crossingContext?.occupied)||crossingRoadOccupied(crossing,actors),
+    vehiclesClear:![...state.cars,...external].some(vehicle=>crossingVehicleOccupies(crossing,vehicle))
+  });
+  const phase=state.signal?.phase;
   const profile=trafficDayProfile(day);
   if(state.clock>=state.nextEast&&state.cars.length-state.queue.length<MAX_HIGHWAY)
     spawnLane(state,plan,1,random,actors,isBlocked,profile);
@@ -325,7 +356,7 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
   // Head-to-tail order matters when remaining cars close the gap after boarding a pump.
   const cars=[...state.cars].sort((a,b)=>{
     const ai=queueIndex(state,a),bi=queueIndex(state,b);
-    return (ai<0?99:ai)-(bi<0?99:bi);
+    return (ai<0?99:ai)-(bi<0?99:bi)||a.direction-b.direction||a.direction*(b.x-a.x);
   });
   for(const car of cars){
     const q=queueIndex(state,car);
@@ -394,7 +425,11 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
       continue;
     }
     if(car.phase==='bypass'){
+      // A scripted pull-around is still a road user: pause its trajectory at
+      // a signal instead of snapping it back into the lane mid-animation.
+      const signalGap=crossingStopGap(crossing,phase==='amber'?'red':phase,{...car,z:car.bypass.z});
       const age=car.age+dt, p=trafficBypassFrame(car.bypass,age);
+      if(Math.abs(p.x-car.x)>signalGap)continue;
       const playerInLine=actors.some(a=>Number.isFinite(a?.x)&&Number.isFinite(a?.z)&&
         Math.abs(a.x-p.x)<2.7&&Math.abs(a.z-p.z)<1.45&&Math.abs(a.z-p.z)<=Math.abs(a.z-car.z));
       if(!playerInLine&&!isBlocked(car,p.x,p.z)&&!queryLaneAhead(state,car,p.x)){
@@ -404,8 +439,20 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
       continue;
     }
     const buffer=trafficFrontBuffer(car);
-    const person=frontBlockingPlayer(car,actors,trafficSensingRange(car,dt));
-    const motion=trafficBrakeMotion(car,person,dt);
+    if(phase==='amber'&&car.amberSequence!==state.signal.sequence){
+      car.amberSequence=state.signal.sequence;
+      car.amberCommitted=!Number.isFinite(crossingStopGap(crossing,phase,car));
+    }
+    const signalGap=crossingStopGap(crossing,phase!=='amber'?phase:car.amberCommitted?'green':'red',car);
+    const laneGap=followingGap(state.cars,car);
+    const vehicleGap=Math.min(laneGap,followingGap(external,car),signalGap);
+    const sight=trafficSensingRange(car,dt);
+    const observed=frontBlockingPlayer(car,actors,sight);
+    // Do not trigger the older anger/crash scene through a stopped lead car or
+    // at pedestrians protected by a signal. Actual green-light blockers still count.
+    const person=observed&&observed.gap<vehicleGap+trafficFrontBuffer(car)&&
+      !(phase!=='green'&&phase!=='amber'&&crossingRoadOccupied(crossing,[observed]))?observed:null;
+    const motion=capMotion(car,trafficBrakeMotion(car,person,dt),vehicleGap,dt);
     const speed=car.roadSpeed??car.speed;
     if(person){
       car.brakeCleared=0;
@@ -438,7 +485,7 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
     const roadHold=roadBlockTick(state,car,dt,stopped?person:null);
     const safeTravel=roadHold&&(!person||speed<.19)?0:motion.travel;
     const proposed=car.x+car.direction*safeTravel;
-    if(queryLaneAhead(state,car,proposed)||isBlocked(car,proposed+car.direction*2.3,car.z)){
+    if(isBlocked(car,proposed+car.direction*2.3,car.z)){
       car.roadSpeed=0;continue;
     }
     car.roadSpeed=safeTravel<.0001?0:motion.speed;
@@ -479,7 +526,7 @@ function currentTrafficRageHit(state){
 export function highwaySnapshot(state){
   return {cars:state.cars.map(({id,phase,age,x,z,yaw,style,appearance,advance,reaction,skid,brakeAge,crash,punch})=>({id,phase,age,x,z,yaw,style,appearance,advance,skid,brakeAge,crash:crash?{...crash}:null,punch:punch?{...punch}:null,
       reaction:reaction?{...reaction,target:reaction.target?{...reaction.target}:null}:null})),
-    queueCount:state.queue.length,horn:state.horn,shout:state.shout,skid:state.skid,rageHit:currentTrafficRageHit(state)};
+    crossing:crossingFrame(state.signal),queueCount:state.queue.length,horn:state.horn,shout:state.shout,skid:state.skid,rageHit:currentTrafficRageHit(state)};
 }
 
 export function buildRoadExtension(THREE,root,model,plan){
@@ -620,6 +667,8 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     makeVisitor,makeRoadDriver,makeCrashDriver,setCrashDriverAnimation,getAudioContext=()=>null,getListener=()=>null,isBlocked=()=>false}) {
   const state=newHighwayState(), pool=new Map(), slots=new Map();
   let currentActors=[];
+  const signals=createStationCrossingView({THREE,root,plan:plan.crossing});
+  signals.update(state.signal);
   let data=highwaySnapshot(state),remote=false,remoteInitialized=false,lastHorn=0,lastShout=0,audioWarmed=false;
   const rageCaptions=new Map(),activeVoices=new Set();
   const incident=createTrafficIncidentView({THREE,root,plan,getAudioContext,getListener,npcVoiceEnabled,
@@ -822,12 +871,12 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     }
   }
   return {
-    tick(dt,actors,highBeam,day){
+    tick(dt,actors,highBeam,day,crossingContext){
       currentActors=Array.isArray(actors)?actors:[];
       if(!audioWarmed&&npcVoiceEnabled()){warmTrafficAudio();audioWarmed=true;}
-      if(remote){lastHorn=state.sequence;lastShout=state.sequence;remote=false;}
-      stepHighway(state,plan,dt,Math.random,isBlocked,actors,highBeam,day);
-      data=highwaySnapshot(state);playNewHorn(data.horn);playNewShout(data.shout);incident.acknowledgeSkid(data.skid,false);visual();
+      if(remote){lastHorn=state.sequence;lastShout=state.sequence;state.signal=crossingFrame(data.crossing);remote=false;}
+      stepHighway(state,plan,dt,Math.random,isBlocked,currentActors,highBeam,day,crossingContext);
+      data=highwaySnapshot(state);signals.update(data.crossing);playNewHorn(data.horn);playNewShout(data.shout);incident.acknowledgeSkid(data.skid,false);visual();
     },
     checkpoint(unpaid){return trafficCheckpoint(state,unpaid);},
     restore(checkpoint,day,actors){
@@ -838,7 +887,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     sync(packet){
       if(!Array.isArray(packet?.cars))return;
       if(!audioWarmed&&npcVoiceEnabled()){warmTrafficAudio();audioWarmed=true;}
-      remote=true;data=packet;incident.acknowledgeSkid(packet.skid,true);
+      remote=true;data=packet;signals.update(packet.crossing);incident.acknowledgeSkid(packet.skid,true);
       if(remoteInitialized){playNewHorn(packet.horn);playNewShout(packet.shout);}
       else {
         if(packet.horn)lastHorn=packet.horn.id;
@@ -855,6 +904,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     interpolate(dt){if(remote)visual(dt);},
     latePose(){incident.latePose();},
     snapshot(){return data;},
+    get crossingSignal(){return data.crossing;},
     rageHit(){return remote?data.rageHit??null:currentTrafficRageHit(state);},
     waiting(){return waitingHighwayDriver(state,plan);},
     claim(){
