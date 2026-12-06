@@ -4,7 +4,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=arrival3';
 import {createTowTruckView} from './tow-truck-view.mjs?v=arrival2';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=purchased-bays1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=cull-grid1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles} from './player-car.mjs?v=handling2';
@@ -1098,6 +1098,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       intro='driving';
       finish();
     },
+    get activeService(){return serviceList.some(({sale})=>sale.phase!=='idle');},
     get saleId(){return primary().sale.id;},
     get pumpLabel(){return saleDetails().label;},
     saleDetails,

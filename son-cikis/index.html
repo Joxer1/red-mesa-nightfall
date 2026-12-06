@@ -624,13 +624,15 @@ import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware
 
 import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing} from './player-gait.mjs?v=3';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import {roomFrameDecision,unchangedCratePose,sameShelfPlacements,mergeOpaqueScenery} from './frame-optimization.mjs?v=1';
 import {fuelDriverRoster} from './fuel-customer-car.mjs?v=npc-speech1';
 import {applyProductPackaging,productPackaging} from './product-packaging.mjs?v=1';
 import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MOUNT,sampleCheckoutScan,updateBarcodeScanner,disposeBarcodeRig} from './checkout-scanner.js?v=reader3';
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=setup1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=market-upgrades1';
+import {createForecourt} from './forecourt.js?v=cull-grid1';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
@@ -665,8 +667,8 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {createMarketCleanup,syncMarketCleanup,cleanupActionFrame} from './market-cleanup.mjs?v=1';
 import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,normalizeStationProgression,restoreStationProgression,stationProgressionAction} from './station-progression.mjs?v=setup1';
-import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=home-clearance2';
-import {stationRoadPlan} from './station-traffic.mjs?v=purchased-bays1';
+import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=cull-grid1';
+import {stationRoadPlan} from './station-traffic.mjs?v=cull-grid1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=camp-episodes3';
 import {createDesertRoutineView} from './desert-routines-view.mjs?v=episodes3';
@@ -1045,14 +1047,26 @@ function setupDeliveryPallet(loader){
 }
 const marketCleanupProps=new Map(),marketTools=new Map();
 const marketCleanupNow=()=>performance.now()/1000;
+let marketCleanupCache=null,marketCleanupCacheSecond=-Infinity;
+function invalidateMarketCleanupCache(){marketCleanupCacheSecond=-Infinity;}
+
 const marketActorId=()=>online.peer?.id||'solo';
 function marketCleanupSnapshot(){return marketCleanup?.snapshot(marketCleanupNow())??null;}
-function marketCleanupDisplay(){return isOnlineGuest()?marketCleanupGuest:marketCleanupSnapshot();}
+function marketCleanupDisplay(){
+  if(isOnlineGuest())return marketCleanupGuest;
+  // Reuse the immutable render view during a frame. Authoritative sends
+  // still request fresh timings and actions always invalidate the view.
+  const time=marketCleanupNow();
+  if(time-marketCleanupCacheSecond>=.010){
+    marketCleanupCacheSecond=time;marketCleanupCache=marketCleanup?.snapshot(time)??null;
+  }
+  return marketCleanupCache;
+}
 function marketCleanupRemaining(){return marketCleanupDisplay()?.spots.filter(p=>!p.clean).length??0;}
 function marketCleanupSave(){return marketCleanup?.save();}
 function restoreMarketCleanup(world){
   marketCleanup=createMarketCleanup({fresh:false,spots:marketCleanupSpots,saved:world?.cleanup});
-  marketCleanupGuest=null;
+  marketCleanupGuest=null;invalidateMarketCleanupCache();
 }
 function applyMarketCleanupSnapshot(raw){
   marketCleanupGuest=syncMarketCleanup(marketCleanupGuest,raw,marketCleanupNow());
@@ -1107,6 +1121,7 @@ function startMarketCleanup(id,spot){
   if(!known||punchLineBlocked(pose.x,pose.z,known.x,known.z,collisionBoxes,null))return false;
   const out=marketCleanup?.start(id,spot,pose,marketCleanupNow());
   if(!out?.ok)return false;
+  invalidateMarketCleanupCache();
   if(id===marketActorId()){resetFlashlight();interactionToastText=known.kind==='trash'?'Eski kutu toplanıyor':'Zemin paspaslanıyor';interactionToastUntil=performance.now()+1300;}
   if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
   return true;
@@ -1146,7 +1161,7 @@ function setupMarketCleanup(loader){
     ['depot-dirt-1','mop',depot(.4,2.4)],['depot-box-1','trash',depot(-2.5,staffRoomDepth*.54)],
   ];
   marketCleanupSpots=locations.map(([id,kind,point])=>({id,kind,x:point.x,y:point.y,z:point.z}));
-  marketCleanup=createMarketCleanup({fresh:true,spots:marketCleanupSpots});
+  marketCleanup=createMarketCleanup({fresh:true,spots:marketCleanupSpots});invalidateMarketCleanupCache();
   const assetRoot=worldMapRoot;
   const mopURL='j-toastie-mop-bucket.glb',oldBoxURL='kenney-old-box.glb';
   void Promise.all([loadMarketSetupAsset(loader,mopURL),loadMarketSetupAsset(loader,oldBoxURL)]).then(([set,box])=>{
@@ -1165,9 +1180,15 @@ function setupMarketCleanup(loader){
     radarMarketCleanup();
   });
 }
+let lastCleanupPaint=null;
 function radarMarketCleanup(){
   const data=marketCleanupDisplay();
   if(!data||!marketCleanupAssets)return;
+  // Static remaining spots are painted only when the cleanup version changes.
+  // Animated scrubbing keeps its per-frame fade.
+  const tag=data.enabled+'|'+data.revision+'|'+data.spots.length;
+  if(!data.actions.length&&lastCleanupPaint===tag)return;
+  lastCleanupPaint=data.actions.length?null:tag;
   for(const spot of data.spots){
     let m=marketCleanupProps.get(spot.id);
     if(!m){
@@ -1255,13 +1276,16 @@ function tickMarketCleanup(){
   if(!marketCleanup||!gameActive)return;
   if(!isOnlineGuest()){
     const changes=marketCleanup.tick(marketCleanupNow(),marketCleanupActor);
+    if(changes.length)invalidateMarketCleanupCache();
     if(changes.some(c=>c.completed&&c.actorId===marketActorId()))playGameSound('accept');
     if(changes.length&&online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
   }
   const a=marketCleanupAction(marketActorId());
   if(a)marketCleanupPose(a,playerBody.position);
-  const live=new Set(marketCleanupDisplay()?.actions.map(a=>a.actorId));
-  for(const [id,item] of marketTools)if(!live.has(id)){item.root.removeFromParent();marketTools.delete(id);}
+  if(marketTools.size){
+    const actions=marketCleanupDisplay()?.actions??[];
+    for(const [id,item] of marketTools)if(!actions.some(a=>a.actorId===id)){item.root.removeFromParent();marketTools.delete(id);}
+  }
   radarMarketCleanup();
 }
 function businessNight(){const hour=stationDisplayHour();return hour>=20||hour<6;}
@@ -2416,14 +2440,20 @@ function uninstallShopShelf(slot){
   slot.shelf=null;
 }
 function syncShopShelfLayout(snapshot){
-  shopShelfLayout=normalizeMarketFixtureLayout(snapshot,marketShelfGeometry());
+  const sample=shopShelfSlots.get('shelf-0')?.entry.size_m||{x:2.4,z:.9};
+  const size={halfX:sample.x*.5,halfZ:sample.z*.5};
+  const legacyPoses={};
+  for(const [id,v] of shopShelfSlots)if(v.legacy)legacyPoses[id]=v.legacy;
+  const next=normalizeMarketFixtureLayout(snapshot,{idPool:marketShelfIds,legacyPoses});
+  if(sameShelfPlacements(shopShelfLayout,next))return;
+  shopShelfLayout=next;
   for(const [id,slot] of shopShelfSlots){
     const p=shopShelfLayout.poses[id];
     if(p){
       const differs=slot.x!==p.x||slot.z!==p.z||slot.item.rotY!==p.turn*90;
       if(slot.shelf&&differs)uninstallShopShelf(slot);
       slot.item.position=[p.x,slot.y??.15,p.z];slot.item.rotY=p.turn*90;slot.x=p.x;slot.z=p.z;
-      const b=marketFixtureBounds(p,marketShelfGeometry().size);
+      const b=marketFixtureBounds(p,size);
       if(b){slot.halfX=(b.maxX-b.minX)*.5;slot.halfZ=(b.maxZ-b.minZ)*.5;}
       if(!slot.shelf)installShopShelf(slot);
     }else if(slot.shelf)uninstallShopShelf(slot);
@@ -5594,6 +5624,7 @@ function createSharedStockCrateFromData(data){
     const oldItems=(existing.items||[]).map(item=>item.kind).join('|');
     const nextItems=(data.items||[]).join('|');
     if(oldItems===nextItems){
+      if(unchangedCratePose(existing.root,worldMapRoot,data.position,Number(data.yaw)||0))return existing;
       const targetWorld=worldMapRoot.localToWorld(new THREE.Vector3(
         data.position.x,data.position.y,data.position.z
       ));
@@ -6463,7 +6494,7 @@ async function loadPolyMollyScene() {
     for(const cast of layout.cast||[]) if(cast.replaces)castByReplacement.set(cast.replaces,cast);
 
     let placed=0,missing=0;
-    const mobileStaticRoots=[];
+    const mobileStaticRoots=[],opaqueStaticRoots=[];
     const batchableParts=new Set(['ground-tile','ground-marking','road-tile','kerb','safety-bollard','pump-island','fuel-canopy']);
     for(const item of layout.items||[]) {
       if(!ACTIVE_SCENE_PARTS.has(item.part))continue;
@@ -6487,7 +6518,11 @@ async function loadPolyMollyScene() {
       }
       const instance=gltf.scene.clone(true);
       const transform=placeModel(instance,item);
-      if(MOBILE_GPU_MODE&&batchableParts.has(item.part))mobileStaticRoots.push(instance);
+      if(batchableParts.has(item.part)){
+        opaqueStaticRoots.push(instance);
+        if(MOBILE_GPU_MODE)mobileStaticRoots.push(instance);
+      }else if(['potted-plant','price-pylon','propane-cage','ice-chest','fridge-cooler'].includes(item.part))
+        opaqueStaticRoots.push(instance);
       if(item.part==='convenience-store'){
         storePosition=transform.position.clone();
         storeRotation=transform.rotation;
@@ -6578,7 +6613,9 @@ async function loadPolyMollyScene() {
     setupMarketCleanup(polyLoader);
     setupDeliveryPallet(polyLoader);
     cartoonInk.finish(worldMapRoot);
-    if(MOBILE_GPU_MODE)batchMobileScenery(THREE,worldMapRoot,mobileStaticRoots);
+    if(MOBILE_GPU_MODE)batchMobileScenery(THREE,worldMapRoot,mobileStaticRoots,18);
+    mergeOpaqueScenery(THREE,mergeGeometries,worldMapRoot,opaqueStaticRoots,{cellSize:17});
+
 
     // The cashier stands behind the actual checkout counter and faces the queue.
     if(storePosition) {
@@ -6919,12 +6956,15 @@ if(MOBILE_GPU_MODE){
   document.getElementById('drive-radio').textContent='RADYO';
   document.getElementById('drive-skip').textContent='SAHNEYİ GEÇ';
 }
+const stableShiftHudNodes=new Map();
 function setShiftHudText(id,value){
-  const element=document.getElementById(id);
-  if(!MOBILE_GPU_MODE||element.textContent!==value)element.textContent=value;
+  let el=stableShiftHudNodes.get(id);
+  if(!el){el=document.getElementById(id);if(el)stableShiftHudNodes.set(id,el);}
+  if(el&&el.textContent!==value)el.textContent=value;
 }
+let lastShiftHudFrame=-Infinity;
 function updateShiftHud(){
-  const completed=syncShelfCompletion();
+  const completed=completedShelfCount();
   setShiftHudText('shift-cash',formatCash(shiftState.cash));
   setShiftHudText('shift-day','Gün '+stationLedger.day+' · '+stationDayPhase(stationDisplayHour()));
   setShiftHudText('shift-time',stationTimeText());
@@ -10720,7 +10760,8 @@ function updateShiftSimulation(delta){
       if(!marketWaitPromote()&&shiftState.stock>=1&&!marketWaitState.rows.some(marketCountsForLane)&&!neighborhoodCustomerReady())addCustomerCharacter();
     }
   }
-  updateShiftHud();
+  const hudNow=performance.now();
+  if(hudNow-lastShiftHudFrame>=100){lastShiftHudFrame=hudNow;updateShiftHud();}
 }
 
 let mobileSprint = false;
@@ -13632,7 +13673,7 @@ function leaveOnline(unlock=true) {
   pendingTruckCargo=null;
   pendingGroundCarton=null;
   resetCustomerCitations();
-  if(online.peer&&!online.isHost){syncGuardDog(null);storeCashierStatus='none';stationLedger=makeStationLedger();pumpWorkers={};stationLightHour=null;stationProgress=normalizeStationProgression();customerShopOpened=false;marketCleanupGuest=null;marketCleanup=createMarketCleanup({fresh:true,spots:marketCleanupSpots});businessClosed=true;updateBusinessSign();}
+  if(online.peer&&!online.isHost){syncGuardDog(null);storeCashierStatus='none';stationLedger=makeStationLedger();pumpWorkers={};stationLightHour=null;stationProgress=normalizeStationProgression();customerShopOpened=false;marketCleanupGuest=null;marketCleanup=createMarketCleanup({fresh:true,spots:marketCleanupSpots});invalidateMarketCleanupCache();businessClosed=true;updateBusinessSign();}
   else if(guardDog.leader)releaseGuardDogFollower(guardDog,guardDog.leader);
   if(isOnlineGuest()){
     thiefRemoveNPC(marketThief);thiefRemoveNPC(marketOfficer);
@@ -14271,17 +14312,30 @@ function broadcastSharedHomeBus(force=false){
   lastHomeBusBroadcast=now;
   sendToAllGuests({type:'station-home-bus-state',bus:stationHome.snapshotBus()});
 }
+function liveWorldNeedsFastSync(){
+  const customer=shiftState.customer,car=forecourt?.redCar?.pose;
+  return Boolean(customer||staffStockDeliveryPending||staffDeliveryState.phase!=='idle'||
+    marketWaitState.rows.length||marketThief||marketOfficer||citationOfficer||marketTools.size||
+    marketDelivery?.state.carrier||manualDoorForActor(manualDoorActor(),performance.now())||
+    (car&&Math.abs(car.speed)>.25)||forecourt?.activeService||redCarBoardMoves.size);
+}
 function sendOnlineState(now,force=false) {
   if(!online.peer || !online.ready || !gameActive)return;
+  if(online.isHost&&!online.connections.size)return;
   const actionToken=firstPersonHands.networkActionSeq;
   const inventoryPhase=stockInventoryPhase(firstPersonHands);
-  if(!force && now-online.lastSend<65 && actionToken===online.lastActionSent&&inventoryPhase===online.lastStockPhaseSent)return;
+  const host=online.isHost;
+  const decision=roomFrameDecision({now,lastPose:online.lastSend,lastWorld:online.lastWorldSent,
+    force,changed:actionToken!==online.lastActionSent||inventoryPhase!==online.lastStockPhaseSent,
+    host,live:host&&liveWorldNeedsFastSync()});
+  if(!decision.pose)return;
+  if(decision.world)online.lastWorldSent=now;
   online.lastSend=now;
   online.lastActionSent=actionToken;
   online.lastStockPhaseSent=inventoryPhase;
   const message={
     type:'state',player:localPlayerState(),
-    ...(online.isHost?{world:snapshotSharedWorldState()}: {})
+    ...(decision.world?{world:snapshotSharedWorldState()}: {})
   };
   if(online.isHost)sendToAllGuests(message);
   else sendConnection(online.hostConnection,message);
@@ -15393,6 +15447,7 @@ function tickDesertRoutine(delta,enabled,render=enabled){
   syncNpcTimeline(render?(checkoutFarewellTimeline(position)??staffCourierTimeline(position)??marketWaitTimeline(position)??forecourt?.dialogueTimeline?.(position)??desertRoutine?.timeline(position)):null);
   recordedNpcFaces.pose(render?currentNpcSpeechFace():null,performance.now());
 }
+const desktopIdleFrameState={next:NaN};
 function animate(timestamp=performance.now()) {
   requestAnimationFrame(animate);
   gameMusic.tick(timestamp,{
@@ -15407,6 +15462,10 @@ function animate(timestamp=performance.now()) {
   }
   let frameTime=clock.getDelta();
   if(!gameActive)npcTalkPanel.availability(false);
+  if(!MOBILE_GPU_MODE&&!gameActive&&!online.peer&&!controls.isLocked){
+    frameTime=nextMobileFrame(timestamp,desktopIdleFrameState,1000/15);
+    if(frameTime<=0)return;
+  }else desktopIdleFrameState.next=NaN;
   const mobileLandscape=!MOBILE_GPU_MODE||innerWidth>=innerHeight;
   if(MOBILE_GPU_MODE){
     const mobilePlaying=gameActive&&mobileLandscape;
