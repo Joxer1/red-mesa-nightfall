@@ -214,7 +214,15 @@ function renderSecondary(ctx,buttons,s,money){
     if(Number.isFinite(s.marketDeliveryUnlockPrice))opts.push({id:'delivery-service',price:s.marketDeliveryUnlockPrice,
       title:'Eve sipariş servisi',action:'station-delivery-service',owned:s.stationProgress?.deliveryService===true,
       ready:shop,icon:'package',detail:'Telefonu aç, sipariş taşı',lock:'ÖNCE MARKETİ AÇ'});
-    grid(ctx,buttons,opts.slice(0,6).map(o=>({...o,price:o.owned?'AKTİF':money(o.price),active:!o.owned&&o.ready&&!s.guest&&s.cash>=o.price,
+    if(Number.isFinite(s.parkingPrice))opts.unshift({id:'parking',price:s.parkingPrice,title:'Müşteri otoparkı',action:'station-parking',
+      owned:s.stationProgress?.parking===true,ready:shop,icon:'package',detail:'3 park yeri · Araçlı alışveriş',lock:'ÖNCE MARKETİ AÇ'});
+    const pages=Math.ceil(opts.length/6),page=Math.max(0,Math.min(pages-1,Number(s.growthPage)||0));
+    if(pages>1){
+      txt(ctx,(page+1)+' / '+pages,850,217,{size:18,align:'center'});
+      btn(ctx,buttons,{x:736,y:190,w:60,h:40,action:'growth-page',id:page-1},'‹',{active:page>0});
+      btn(ctx,buttons,{x:912,y:190,w:60,h:40,action:'growth-page',id:page+1},'›',{active:page+1<pages});
+    }
+    grid(ctx,buttons,opts.slice(page*6,page*6+6).map(o=>({...o,price:o.owned?'AKTİF':money(o.price),active:!o.owned&&o.ready&&!s.guest&&s.cash>=o.price,
       label:o.owned?'AKTİF':!o.ready?o.lock:s.guest?'SADECE ODA SAHİBİ':s.cash<o.price?'YETERSİZ BAKİYE':'SATIN AL'})));
   }
 }

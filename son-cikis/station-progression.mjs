@@ -6,11 +6,13 @@ export const STATION_PUMP_UPGRADES=Object.freeze([
 ]);
 export const STATION_NEIGHBORHOOD_PRICE=1800;
 export const MARKET_DELIVERY_UNLOCK_PRICE=900;
+export const STATION_PARKING_PRICE=1400;
 const IDS=STATION_PUMP_UPGRADES.map(p=>p.id);
 export function normalizeStationProgression(raw){
   const pumps=Array.isArray(raw?.pumps)?IDS.filter(id=>raw.pumps.includes(id)):[];
   const shopOpened=raw?.shopOpened===true;
   return {shopOpened,pumps,neighborhood:pumps.length>0&&raw?.neighborhood===true,
+    ...(shopOpened&&raw?.parking===true?{parking:true}:{}),
     ...(shopOpened&&raw?.deliveryService===true?{deliveryService:true}:{})};
 }
 export function restoreStationProgression(world){
@@ -28,6 +30,12 @@ export function stationProgressionAction(current,{action,id,cash,cleanupComplete
     if(cleanupComplete!==true)return result('cleanup');
     if(stockedShelf!==true)return result('stock');
     state.shopOpened=true;return result('opened');
+  }
+  if(action==='parking'){
+    if(!state.shopOpened)return result('closed');
+    if(state.parking)return result('already');
+    if(!Number.isFinite(cash)||cash<STATION_PARKING_PRICE)return result('poor');
+    state.parking=true;return result('bought',cash-STATION_PARKING_PRICE);
   }
   if(action==='delivery-service'){
     if(!state.shopOpened)return result('closed');

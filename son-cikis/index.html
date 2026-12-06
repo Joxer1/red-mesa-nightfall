@@ -683,6 +683,7 @@ import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoar
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
 import {CAMP_READY_NAMES,createCampWalkClip,stepSharedCampWalk} from './camp-ready-motion.mjs?v=shared-walk1';
+import {createParkingView} from './parking-view.mjs?v=1';
 import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
 import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=durability1';
@@ -718,8 +719,8 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {createMarketCleanup,syncMarketCleanup,cleanupActionFrame} from './market-cleanup.mjs?v=bin2';
-import {paintDepotMonitor,depotMonitorButtonAt} from './depot-monitor-ui.mjs?v=mesa-cursor1';
-import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,MARKET_DELIVERY_UNLOCK_PRICE,normalizeStationProgression,restoreStationProgression,stationProgressionAction} from './station-progression.mjs?v=delivery1';
+import {paintDepotMonitor,depotMonitorButtonAt} from './depot-monitor-ui.mjs?v=parking1';
+import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,MARKET_DELIVERY_UNLOCK_PRICE,STATION_PARKING_PRICE,normalizeStationProgression,restoreStationProgression,stationProgressionAction} from './station-progression.mjs?v=parking1';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=terrain-nav1';
 import {worldDistanceProfile} from './world-distance.mjs?v=1';
 import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=wide-road1';
@@ -1052,6 +1053,7 @@ const cartoonInk=createCartoonInk(THREE,{mobile:MOBILE_GPU_MODE});
 let stationLedger=makeStationLedger(), pumpWorkers={};
 let stationProgress=normalizeStationProgression();
 let stationHome=null,desertRoutine=null,businessClosed=true,businessSign=null,homeSeatActive=false;
+let parkingView=null;
 let neighborhoodView=null,neighborhoodShoppers=null,neighborhoodRoutes=null;
 let lastHomeView='walk',sleepWalkView=null;
 const sleepEyelids=document.getElementById('sleep-eyelids');
@@ -4561,7 +4563,7 @@ function stationDepotAction(action,id,peerId=null){
     playGameSound('cash');updateShiftHud();updateStaffStockMonitor(true);
     return 'paid';
   }
-  if(action==='pump'||action==='neighborhood'||action==='delivery-service'){
+  if(action==='pump'||action==='neighborhood'||action==='delivery-service'||action==='parking'){
     if(peerId)return 'owner';
     const result=stationProgressionAction(stationProgress,{action,id,cash:shiftState.cash});
     if(result.result==='bought'){
@@ -4971,7 +4973,7 @@ function drawStaffStockMonitor(force=false){
     shelfBuy:SHOP_SHELF_BUY,shelfSell:SHOP_SHELF_SELL,dogOwned:guardDog.owned,dogCost:GUARD_DOG_COST,
     cashierStatus:storeCashierStatus,cashierCost:CASHIER_COST,confirmFire,
     pumpSlots:PUMP_WORKER_SLOTS,pumpWorkers,stationProgress,pumpUpgrades:STATION_PUMP_UPGRADES,
-    neighborhoodPrice:STATION_NEIGHBORHOOD_PRICE,marketDeliveryUnlockPrice:MARKET_DELIVERY_UNLOCK_PRICE,guest,ledger:stationLedger,
+    growthPage:staffRoomMonitor.growthPage||0,parkingPrice:STATION_PARKING_PRICE,neighborhoodPrice:STATION_NEIGHBORHOOD_PRICE,marketDeliveryUnlockPrice:MARKET_DELIVERY_UNLOCK_PRICE,guest,ledger:stationLedger,
     electricity:STATION_ELECTRICITY,billDays:STATION_BILL_DAYS,
     baseKind:baseProductKind,drawSupplyIcon,notice:m.notice
   });
@@ -5040,7 +5042,7 @@ function findPhysicalMonitorButton(rectangles,x,y,slop=0){
   if(exact||slop<=0)return exact;
   let nearest,min=slop;
   for(const rect of rectangles){
-    if(rect.action==='station-pump'||rect.action==='station-neighborhood'||rect.action==='order'||rect.action==='pay'||rect.action==='guard-dog-buy'||rect.action==='cashier-staff'||rect.action==='station-hire'||rect.action==='station-pay')continue;
+    if(rect.action==='station-parking'||rect.action==='station-delivery-service'||rect.action==='station-pump'||rect.action==='station-neighborhood'||rect.action==='order'||rect.action==='pay'||rect.action==='guard-dog-buy'||rect.action==='cashier-staff'||rect.action==='station-hire'||rect.action==='station-pay')continue;
     const d=Math.hypot(Math.max(rect.x-x,0,x-rect.x-rect.w),Math.max(rect.y-y,0,y-rect.y-rect.h));
     if(d<min){min=d;nearest=rect;}
   }
@@ -5060,6 +5062,8 @@ function touchStaffStockMonitor(hit){
   if(button.action==='station-hire'){requestStationDepotAction('hire',button.id);return true;}
   if(button.action==='station-pump'){requestStationDepotAction('pump',button.id);return true;}
   if(button.action==='station-neighborhood'){requestStationDepotAction('neighborhood');return true;}
+  if(button.action==='growth-page'){monitor.growthPage=Number(button.id)||0;updateStaffStockMonitor(true);return true;}
+  if(button.action==='station-parking'){requestStationDepotAction('parking');return true;}
   if(button.action==='station-delivery-service'){requestStationDepotAction('delivery-service');return true;}
   if(button.action==='station-pay'){requestStationDepotAction('pay');return true;}
   if(button.action==='cashier-staff'){
@@ -7357,13 +7361,21 @@ async function loadPolyMollyScene() {
         if(outbound)neighborhoodRoutes?.link(marketStart,outbound);
       });
     }
+    if(storePosition&&roadPlan&&marketStart&&nearbyHomes?.homes.length){
+      const footGeometry=collisionBoxes.filter(c=>c!==storeDoor.blocker&&(!c.y1||c.y1>.35));
+      parkingView=createParkingView({THREE,root:worldMapRoot,store:storePosition,road:roadPlan,homes:nearbyHomes.homes,
+        market:marketStart,models:['office-worker','gas-attendant-f','yard-worker'].filter(id=>characters.has(id)),
+        groundAt,createActor:createBusServiceActor,poseActor:poseBusServiceActor,disposeActor:disposeLivingActor,collisionBoxes,
+        walkRoute:(a,b)=>planFootLink(a,b,{clear:(from,to)=>!punchLineBlocked(from.x,from.z,to.x,to.z,footGeometry,null)}),
+        obstacles:()=>[playerBody.position,...[...online.remotePlayers.values()].map(p=>p.target),...(forecourt?.snapshot()?.traffic?.cars||[])],guest:isOnlineGuest});
+    }
     desertRoutine=createDesertRoutineView({THREE,root:worldMapRoot,loader:polyLoader,map:campMap,mobile:MOBILE_GPU_MODE,
       createActor:ids=>createLivingActor(ids,{localMixer:true}),setAnimation:setCharacterAnimation,groundAt,bonesOf:contactBones,
       solveArm:solveContactArm,swingBone:swingJointToWorld,perform:(actor,frame)=>livingStoryPerformance.pose(actor,frame),
       getAudio:()=>punchAudioContext,viewYaw:()=>getViewYaw()});
     void addStationScenery({THREE,root:worldMapRoot,loader:polyLoader,layout,mobile:MOBILE_GPU_MODE,road:roadPlan,bounds:playBounds,home:desertHome,terrain:desertSurface,
       onPlacements:items=>{if(worldMapTerrain)worldMapTerrain.vegetation=items.filter(p=>/^(tree_|cactus_|grass$|plant_bush)/.test(p.kind)).map(({x,z,kind,s})=>({x,z,kind,s}));},
-      reserve:(x,z,pose)=>campSceneryClear(campMap,x,z)&&!nearbyHomes?.reserve(x,z,Math.min(3.2,(pose?.s||1)*.72))&&!dealershipContains(dealerPlan,x,z,1.75)&&(!plaza||Math.abs(x-plaza.x)>3.3||Math.abs(z-plaza.z)>10)});
+      reserve:(x,z,pose)=>campSceneryClear(campMap,x,z)&&!parkingView?.plan.contains(x,z,1.5)&&!nearbyHomes?.reserve(x,z,Math.min(3.2,(pose?.s||1)*.72))&&!dealershipContains(dealerPlan,x,z,1.75)&&(!plaza||Math.abs(x-plaza.x)>3.3||Math.abs(z-plaza.z)>10)});
     warm.position.set(mapCentre.x,5,mapCentre.z);
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
     note.textContent='Market ve kasa hazır · '+placed+' yerleşim · yol ve pompalar hazır · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
@@ -8457,6 +8469,7 @@ function confirmCashPayment(byNpc=false){
   const customer=shiftState.customer;
   clearCheckoutOrderItems();
   deliverCheckoutBagToCustomer(customer);
+  if(customer?.parkingId)customer.parkingPaid=true;
   recordSale(order.total,true);
   if(customer?.shopping)settleCustomerShopping(customer,false);
   else shiftState.stock=Math.max(0,shiftState.stock-order.units);
@@ -10899,6 +10912,20 @@ function tickNeighborhoodShopperVisuals(dt,guest){
   }
   neighborhoodView?.tick(dt,[...rows,playerBody.position,...[...online.remotePlayers.values()].map(p=>p.target)]);
 }
+function parkingCustomerReady(){
+  const visitor=parkingView?.peek(),avatar=visitor&&parkingView.actor(visitor.id);
+  if(!avatar||!addCustomerCharacter(null,null,{visitor:{...visitor,id:null},avatar}))return false;
+  shiftState.customer.parkingId=visitor.id;
+  parkingView.take(visitor.id);
+  return true;
+}
+function returnParkingCustomer(customer){
+  if(isOnlineGuest()||!customer.parkingId||!parkingView?.returnCustomer(customer))return false;
+  const controller=customer.instance.userData.animationController;
+  const index=animatedMixers.indexOf(controller);if(index>=0)animatedMixers.splice(index,1);
+  for(let i=customerCarriedBags.length-1;i>=0;i--)if(customerCarriedBags[i].userData.holder===customer.instance)customerCarriedBags.splice(i,1);
+  return true;
+}
 function neighborhoodCustomerReady(){
   const visitor=neighborhoodShoppers?.peek();
   const avatar=visitor&&neighborhoodActors.get(visitor.id);
@@ -10936,7 +10963,7 @@ function marketWaitReset(){
   for(const visual of marketWaitActors.values())marketDisposeWaitingVisual(visual);
   marketWaitActors.clear();marketWaitLayout=null;Object.assign(marketWaitState,newMarketQueue());
   for(const actor of neighborhoodActors.values())disposeLivingActor(actor);
-  neighborhoodActors.clear();neighborhoodShoppers?.reset();
+  neighborhoodActors.clear();neighborhoodShoppers?.reset();parkingView?.reset();
 }
 function marketWaitGeometry(){
   if(!storePosition||!shiftState.customerStand)return null;
@@ -11191,7 +11218,7 @@ function marketWaitTick(delta,guest){
   if(marketFrontDue(s,customer?.order?.id,waiting,day,progress,customer?.quietQueue===true))marketWaitStartFrontComplaint(customer,customer?.quietQueue===true);
   const active=Boolean(customer&&['arriving','waiting','checkout','paid-chat'].includes(customer.state));
   const shopOpen=customerShopOpened&&!businessClosed;
-  const admit=marketCanAdmit(s,{enabled:shopOpen&&shiftState.stock>0,active,day,max:MOBILE_GPU_MODE?1:2});
+  const admit=marketCanAdmit(s,{enabled:shopOpen&&shiftState.stock>0&&!parkingView?.peek(),active,day,max:MOBILE_GPU_MODE?1:2});
   const emptyVisit=shopOpen&&shiftState.stock<1&&!active&&!s.rows.length&&s.clock>=(s.nextEmptyAt??25);
   if(emptyVisit)s.nextEmptyAt=s.clock+38;
   // Collision layout is needed only by a physical movement, not an idle frame.
@@ -11336,6 +11363,7 @@ function addCustomerCharacter(sharedCustomer=null,queued=null,neighbor=null){
     instance:person,characterId,name:sharedCustomer?.name||nameMap[characterId]||'Müşteri',
     state:sharedCustomer?.state||'arriving',path:queued?[queue]:cart?[entry,aisle]:[entry,aisle,queue],exitPath:[queue,...exitPath],
     phoneCall:!sharedCustomer&&!queued?customerPhoneSchedule.next(characterId,performance.now()):null,
+    parkingId:sharedCustomer?.parkingId??null,parkingPaid:sharedCustomer?.parkingPaid===true,
     quietQueue:queued?.row.quiet===true,neighborhoodId:neighbor?.visitor?.id??queued?.row?.neighborhoodId??null,
     shopping:queued?{...queued.row.shopping,mode:'to-counter',actAt:0,target:null,transferred:false}
       :cart?{picks:cart.picks,mode:'entry',taken:0,placed:0}:null,
@@ -11362,7 +11390,7 @@ function removeShiftCustomer(){
     const index=collisionBoxes.indexOf(customer.collider);
     if(index>=0)collisionBoxes.splice(index,1);
   }
-  if(!returnNeighborhoodCustomer(customer))marketWaitDisposeAvatar(customer.instance);
+  if(!returnParkingCustomer(customer)&&!returnNeighborhoodCustomer(customer))marketWaitDisposeAvatar(customer.instance);
   if(!marketWaitState.rows.some(row=>row.moving)){storeDoor.open=false;storeDoor.target=0;}
   shiftState.customer=null;
   shiftState.nextCustomerAt=performance.now()+(marketWaitState.rows.some(row=>row.state==='queue'&&marketCanQueue(row))?MARKET_QUEUE_READY_DELAY:2800);
@@ -11478,6 +11506,7 @@ function applyCustomerPanicPose(customer,now){
 function updateShiftSimulation(delta){
   const customer=shiftState.customer;
   const guestMirror=isOnlineGuest();
+  parkingView?.tick(delta,stationProgress.parking===true,customerShopOpened&&!businessClosed&&shiftState.stock>0&&forecourt?.parked);
   tickNeighborhoodShopperVisuals(delta,guestMirror);
   marketWaitTick(delta,guestMirror);
   if(!guestMirror&&customer?.neighborhoodId&&customer.instance)
@@ -11561,7 +11590,7 @@ function updateShiftSimulation(delta){
     customerShopOpened=stationProgress.shopOpened;
     if(customerShopOpened&&performance.now()>=shiftState.nextCustomerAt){
       shiftState.nextCustomerAt=performance.now()+1000;
-      if(!marketWaitPromote()&&shiftState.stock>=1&&!marketWaitState.rows.some(marketCountsForLane)&&!neighborhoodCustomerReady())addCustomerCharacter();
+      if(!marketWaitPromote()&&shiftState.stock>=1&&!marketWaitState.rows.some(marketCountsForLane)&&!parkingCustomerReady()&&!neighborhoodCustomerReady())addCustomerCharacter();
     }
   }
   const hudNow=performance.now();
@@ -12418,7 +12447,7 @@ function snapshotSharedWorldState(){
     }),
     supplierCart:{...staffSupplyCart},
     shelfLayout:{installed:[...shopShelfLayout.installed],available:shopShelfLayout.available,drinkAvailable:shopShelfLayout.drinkAvailable||0,poses:shopShelfLayout.poses},
-    marketWaiting:marketQueuePacket(marketWaitState),neighborhoodShoppers:neighborhoodShoppers?.serialize(),theft:thiefSnapshot(),guardDog:snapshotGuardDog(guardDog),citation:snapshotCustomerCitation(),cashier:storeCashierStatus,
+    parkingShoppers:parkingView?.sim.snapshot(),marketWaiting:marketQueuePacket(marketWaitState),neighborhoodShoppers:neighborhoodShoppers?.serialize(),theft:thiefSnapshot(),guardDog:snapshotGuardDog(guardDog),citation:snapshotCustomerCitation(),cashier:storeCashierStatus,
     stationLedger,pumpWorkers,businessClosed,progression:stationProgress,cleanup:marketCleanupSnapshot(),marketDelivery:marketDelivery?{...marketDelivery.state}:null,
     shelves:shelfInteractionPoints.map(shelf=>({
       id:shelf.id,
@@ -12459,7 +12488,7 @@ function snapshotSharedWorldState(){
     checkoutSpeech:checkoutSpeechSnapshot(),
     customer:customer?{
       id:customer.instance?.userData?.sharedCustomerId||'shift-customer',
-      characterId:customer.characterId,name:customer.name,
+      parkingId:customer.parkingId,parkingPaid:customer.parkingPaid===true,characterId:customer.characterId,name:customer.name,
       state:customer.state,pathIndex:customer.pathIndex,stage:shiftState.stage,
       ...(customer.shopping?.mode==='to-counter'?{counterPace:customer.counterPace??1}:{}),
       panic:customer.panic?{age:Math.max(0,performance.now()-customer.panic.started),returning:customer.panic.returning,moving:customer.panic.moving}:null,
@@ -12589,6 +12618,7 @@ function applySharedWorldState(world){
   syncSharedStockCrates(world.stockCrates);
   marketWaitSync(world.marketWaiting);
   neighborhoodShoppers?.sync(world.neighborhoodShoppers);
+  parkingView?.sim.sync(world.parkingShoppers);
   if(world.checkoutSpeech?.event)hearStoreCashierDialogue(world.checkoutSpeech.event,world.checkoutSpeech.age);
   if(world.customer){
     const incoming=world.customer;
