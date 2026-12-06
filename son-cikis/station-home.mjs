@@ -3,7 +3,8 @@ import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin} from '
 import {BUS_SERVICE,BUS_NPCS,busRideSegment,busDoorAmount,busPassengerCue,busNpcCabinFrame} from './bus-passengers.mjs?v=1';
 export const HOME_ASSETS=Object.freeze({
   bus:'./assets/station-home/replacement-bus.glb',
-  house:'./assets/station-home/kenney-house.glb',
+  house:'./assets/station-home/kenney-ranch-house.glb',
+  houseFallback:'./assets/station-home/kenney-house.glb',
   shelter:'./assets/station-home/large-shelter.glb',
 });
 export const HOME_DURATIONS=Object.freeze({approach:4.8,board:24,departure:10,ride:21});
@@ -428,17 +429,16 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   crosswalk(plan.midHome.x-1.2);
   // Walking path, separate from asphalt lanes and bus pull-outs.
   box(homeGroup,plan.exterior.x,.010,plan.exterior.z+10.23,2.15,.04,15.30,0xa08b72);
-  box(outsideHouse,0,.045,FRONT_Z+.42,1.74,.07,.82,0xb28f6a);
+  box(outsideHouse,0,.045,FRONT_Z+.42,1.74,.07,.82,0xbc9572);
   for(const x of [-DOOR_WIDTH*.5-.076,DOOR_WIDTH*.5+.076])
-    box(outsideHouse,x,DOOR_HEIGHT*.5,FRONT_Z+.024,.145,DOOR_HEIGHT+.075,.18,0x574734);
-  box(outsideHouse,0,DOOR_HEIGHT+.055,FRONT_Z+.023,DOOR_WIDTH+.30,.13,.185,0x574734);
-  box(doorPivot,DOOR_WIDTH*.5,DOOR_HEIGHT*.5,0,DOOR_WIDTH-.040,DOOR_HEIGHT-.064,.085,0x79604a);
-  for(const x of [.25,.64,1.02])box(doorPivot,x,DOOR_HEIGHT*.52,.045,.025,DOOR_HEIGHT-.17,.024,0x69533e);
-  for(const y of [.28,1.88])box(doorPivot,DOOR_WIDTH*.50,y,.048,DOOR_WIDTH-.10,.045,.024,0x514633);
-  for(const z of [-.064,.064])box(doorPivot,DOOR_WIDTH-.20,1.02,z,.144,.059,.083,0xd5a76b);
-  label(doorPivot,'EV',DOOR_WIDTH*.50,1.66,.054,.56,.29);
+    box(outsideHouse,x,DOOR_HEIGHT*.5,FRONT_Z+.024,.145,DOOR_HEIGHT+.075,.18,0x423347);
+  box(outsideHouse,0,DOOR_HEIGHT+.055,FRONT_Z+.023,DOOR_WIDTH+.30,.13,.185,0x423347);
+  box(doorPivot,DOOR_WIDTH*.5,DOOR_HEIGHT*.5,0,DOOR_WIDTH-.040,DOOR_HEIGHT-.064,.085,0x4c8e80);
+  for(const x of [.25,.64,1.02])box(doorPivot,x,DOOR_HEIGHT*.52,.045,.025,DOOR_HEIGHT-.17,.024,0x5ba597);
+  for(const y of [.28,1.88])box(doorPivot,DOOR_WIDTH*.50,y,.048,DOOR_WIDTH-.10,.045,.024,0x315f61);
+  for(const z of [-.064,.064])box(doorPivot,DOOR_WIDTH-.20,1.02,z,.144,.059,.083,0xf0bb69);
 
-  const roomWalls=0xd4c6a3,trim=0x527769,tile=0xabbcaa;
+  const roomWalls=0xe0c6a5,trim=0x528879,tile=0xaabfba;
   function solid(px,py,pz,w,h,d,c){
     const mesh=box(interior,px,py,pz,w,h,d,c);
     collisionBoxes.push({x:plan.inside.x+px*ROOM_X,z:plan.inside.z+pz*ROOM_Z,halfX:w/2*ROOM_X,halfZ:d/2*ROOM_Z});
@@ -596,13 +596,22 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     busScale=sizes.k;
     busPhase=''; // Reattach the sampled route if a host snapshot arrived before the model.
   },undefined,()=>{busFailed=true;});
-  loader?.load(HOME_ASSETS.house,gltf=>{
+  function loadHouse(gltf,ranch){
     const sizes=fit(gltf.scene,outsideHouse,10.4,'x');
     if(!sizes)return;
+    if(ranch){
+      // The Kenney Type G facade is at Z=-.269 and its door at X=-.075 in
+      // the author's coordinates; the shipped GLB is turned to face +Z.
+      // Put that physical opening on the old door/porch/teleport plane.
+      gltf.scene.parent.position.x-=sizes.k*.075;
+      gltf.scene.parent.position.z+=FRONT_Z-sizes.k*.269;
+    }
     cutKenneyEntrance(THREE,outsideHouse,gltf.scene);
     houseModel=true;doorPivot.visible=true;
     collisionBoxes.push(doorBlock);
-  },undefined,()=>{});
+  }
+  loader?.load(HOME_ASSETS.house,gltf=>loadHouse(gltf,true),undefined,()=>
+    loader?.load(HOME_ASSETS.houseFallback,gltf=>loadHouse(gltf,false),undefined,()=>{}));
   function isHomePosition(position){
     return !!position&&Math.abs(position.x-plan.inside.x)<HOME_ZONE&&Math.abs(position.z-plan.inside.z)<2.95;
   }

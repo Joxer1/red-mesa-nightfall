@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,readManualDoorMoves,MANUAL_DOOR_MS} from '../son-cikis/rig-contact.mjs';
+import {manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,manualDoorSweepClear,readManualDoorMoves,MANUAL_DOOR_MS} from '../son-cikis/rig-contact.mjs';
 
 test('house pull steps backwards on the original interior side before collision closes',()=>{
   const plan=manualDoorRetreat({x:.10,z:-.24},{x:0,z:0},{x:0,z:1},-1);
@@ -37,7 +37,8 @@ test('host snapshots preserve one bounded closing trajectory for all players',()
   const repeated=readManualDoorMoves({staff:{...row,elapsed:250,retreat:{...retreat,x1:10.6}}},first,350);
   assert.deepEqual(repeated,first);
   assert.deepEqual(first.staff.retreat,retreat);
-  assert.equal(readManualDoorMoves({staff:{...row,open:true}},null,350).staff.retreat,undefined);
+  assert.deepEqual(readManualDoorMoves({staff:{...row,open:true}},null,350).staff.retreat,retreat);
+  assert.equal(readManualDoorMoves({home:{...row,open:true}},null,350).home.retreat,undefined);
   assert.equal(readManualDoorMoves({garage:row},null,350).garage.retreat,undefined);
   assert.equal(readManualDoorMoves({staff:{...row,retreat:{...retreat,x1:15}}},null,350).staff.retreat,undefined);
   assert.equal(readManualDoorMoves({staff:{...row,retreat:{...retreat,x1:NaN}}},null,350).staff.retreat,undefined);
@@ -66,4 +67,16 @@ test('staff leaf free edge retreat clears actual swing and can replicate a longe
   assert.ok(safe&&safe.z1<edge.z&&manualDoorSweepClear(safe,leafAt));
   const move={id:3,actor:'guest',open:false,side:-1,elapsed:525,retreat:{x0:-.5,z0:-.2,x1:.03,z1:-.82}};
   assert.deepEqual(readManualDoorMoves({staff:move},null,900).staff.retreat,move.retreat);
+});
+
+test('swing-in personnel door detects a standing visitor for either travel direction',()=>{
+  const leafAt=t=>{
+    const theta=t*Math.PI*.5;
+    return {hinge:{x:0,z:0},tip:{x:Math.cos(theta),z:Math.sin(theta)}};
+  };
+  const fixed=(x,z)=>({x0:x,x1:x,z0:z,z1:z});
+  assert.equal(manualDoorSweepClear(fixed(.6,.6),leafAt,.29,true),false);
+  assert.equal(manualDoorSweepClear(fixed(.6,.6),leafAt,.29,false),false);
+  assert.equal(manualDoorSweepClear(fixed(.6,-.6),leafAt,.29,true),true);
+  assert.equal(manualDoorSweepClear(fixed(.6,-.6),leafAt,.29,false),true);
 });

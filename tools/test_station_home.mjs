@@ -79,7 +79,8 @@ test('shelters are outside the highway carriageway and the home fits the extende
   assert.ok(Math.abs(plan.inside.x)<215&&Math.abs(plan.inside.z)<75);
   assert.deepEqual(plan.exterior,plan.inside);
   assert.match(HOME_ASSETS.bus,/replacement-bus\.glb$/);
-  assert.match(HOME_ASSETS.house,/kenney-house\.glb$/);
+  assert.match(HOME_ASSETS.house,/kenney-ranch-house\.glb$/);
+  assert.match(HOME_ASSETS.houseFallback,/kenney-house\.glb$/);
   assert.match(HOME_ASSETS.shelter,/large-shelter\.glb$/);
   assert.equal(homeBusStopAt(plan,{x:plan.stationStop.x+4,z:plan.stationStop.z}), 'station');
   assert.equal(homeBusStopAt(plan,{x:plan.homeStop.x,z:plan.homeStop.z-2.3}), 'home');

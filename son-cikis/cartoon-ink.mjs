@@ -39,6 +39,18 @@ export function createCartoonInk(THREE,{mobile=false}={}){
         float celLuma=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
         diffuseColor.rgb=max(vec3(0.),mix(vec3(celLuma),diffuseColor.rgb,${role==='actor'?'1.10':'1.21'}));
       `);
+      if(role==='facade'){
+        shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',`
+          #include <metalnessmap_fragment>
+          float paperGray=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b))-
+                          min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b));
+          float cream=(1.-smoothstep(.04,.15,paperGray))*smoothstep(.24,.50,diffuseColor.r);
+          diffuseColor.rgb*=mix(vec3(1.),vec3(1.00,.90,.78),cream*.88);
+          float rust=smoothstep(.11,.36,diffuseColor.r-diffuseColor.g)*
+                     smoothstep(.08,.25,diffuseColor.r-diffuseColor.b);
+          diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.,1.25,1.12),rust*.85);
+        `);
+      }
       if(role==='actor'){
         // Ink curves follow animated geometry. Flat face-on surfaces remain
         // untouched; grazing limbs deepen without adding skinned meshes.
@@ -168,5 +180,5 @@ export function createCartoonInk(THREE,{mobile=false}={}){
     }
   }
   return {actor(root){styleRoot(root,'actor');},material,
-    styleModel(root,part){if(ENVIRONMENT.has(part))styleRoot(root,'world');},markPart,finish};
+    styleModel(root,part){if(ENVIRONMENT.has(part))styleRoot(root,part==='convenience-store'?'facade':'world');},markPart,finish};
 }

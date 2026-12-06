@@ -639,7 +639,7 @@ import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,cour
 import {createCourierFatiguePose,fitCourierPalms} from './courier-fatigue-pose.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT,
   remoteStockPose,stockInventoryPhase,MANUAL_DOORS,MANUAL_DOOR_MS,manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,manualDoorSweepClear,readManualDoorMoves}
-  from './rig-contact.mjs?v=door-edge3';
+  from './rig-contact.mjs?v=garage-contact1';
 import {createPoliceDispatch,createPoliceResponseVisual,warmPoliceSiren,policeTransition,POLICE_TIMING} from './police-response.mjs?v=ride1';
 import {createArrivalWarmup} from './vehicle-arrival.mjs?v=1';
 import {patrolSeatFrame,patrolLocalToWorld,patrolWorldToLocal,readPatrolSeatMotion} from './patrol-seating.mjs?v=1';
@@ -667,7 +667,7 @@ import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v
 import {createFlashlightSocial,readFlashlightSocialPacket} from './flashlight-social.mjs?v=1';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose} from './station-home.mjs?v=service1';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose} from './station-home.mjs?v=ranch1-service1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=1';
 import {mountNpcTalk,npcTalkRequest,NPC_TALK_LINES,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=courier1';
 import {playNpcDialogue,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=courier1';
@@ -703,7 +703,7 @@ npcVoiceSetting.addEventListener('change',()=>setNpcVoiceEnabled(npcVoiceSetting
 import {createBusHeadLook,stationViewMode,relocateLegacyHomeSave} from './home-camera.mjs';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import {createCartoonArt,CARTOON_MESAS} from './cartoon-art.mjs?v=ink2';
-import {createCartoonInk} from './cartoon-ink.mjs?v=ink2';
+import {createCartoonInk} from './cartoon-ink.mjs?v=ink3';
 
 
 const MOBILE_GPU_MODE=document.documentElement.classList.contains('mobile-game');
@@ -2453,40 +2453,38 @@ function addRoomCollider(localCenter,size){
     halfZ:(Math.abs(s)*size.x+Math.abs(c)*size.z)*0.5
   });
 }
-function setStaffRoomDoorCollision(enabled){
-  if(!staffRoomDoor)return;
-  if(enabled){
-    if(staffRoomDoor.collider)return;
-    const yaw=staffRoomRotation,c=Math.cos(yaw),s=Math.sin(yaw);
-    const halfX=staffRoomDoor.width*0.5,halfZ=0.11;
-    staffRoomDoor.collider={
-      x:staffRoomDoor.position.x,z:staffRoomDoor.position.z,
-      halfX:Math.abs(c)*halfX+Math.abs(s)*halfZ,
-      halfZ:Math.abs(s)*halfX+Math.abs(c)*halfZ
-    };
-    collisionBoxes.push(staffRoomDoor.collider);
-  }else if(staffRoomDoor.collider){
-    const i=collisionBoxes.indexOf(staffRoomDoor.collider);
-    if(i>=0)collisionBoxes.splice(i,1);
-    staffRoomDoor.collider=null;
+function updateStaffRoomDoorCollision(leafAt){
+  const door=staffRoomDoor;
+  if(!door||!leafAt)return;
+  if(door.colliders && door.colliderAt===door.progress)return;
+  const {hinge,tip}=leafAt(door.progress);
+  if(!door.colliders){
+    door.colliders=Array.from({length:7},()=>({x:0,z:0,halfX:0,halfZ:0}));
+    collisionBoxes.push(...door.colliders);
   }
+  door.colliderAt=door.progress;
+  const dx=(tip.x-hinge.x)/door.colliders.length,dz=(tip.z-hinge.z)/door.colliders.length;
+  door.colliders.forEach((box,i)=>{
+    box.x=hinge.x+dx*(i+.5);box.z=hinge.z+dz*(i+.5);
+    box.halfX=Math.abs(dx)*.5+.035;box.halfZ=Math.abs(dz)*.5+.035;
+  });
 }
-function setStaffGarageDoorCollision(enabled){
-  if(!staffGarageDoor)return;
-  if(enabled){
-    if(staffGarageDoor.collider)return;
+function updateStaffGarageDoorCollision(){
+  const door=staffGarageDoor;
+  if(!door)return;
+  const gap=garageDoorGap(door.bar,door.progress);
+  if(gap<PLAYER_HEIGHT+.10){
+    if(door.collider)return;
     const yaw=staffRoomRotation,c=Math.cos(yaw),s=Math.sin(yaw);
-    const halfX=staffGarageDoor.width*0.5,halfZ=0.14;
-    staffGarageDoor.collider={
-      x:staffGarageDoor.position.x,z:staffGarageDoor.position.z,
+    const halfX=door.width*.5,halfZ=.078;
+    door.collider={x:door.position.x,z:door.position.z,
       halfX:Math.abs(c)*halfX+Math.abs(s)*halfZ,
-      halfZ:Math.abs(s)*halfX+Math.abs(c)*halfZ
-    };
-    collisionBoxes.push(staffGarageDoor.collider);
-  }else if(staffGarageDoor.collider){
-    const i=collisionBoxes.indexOf(staffGarageDoor.collider);
+      halfZ:Math.abs(s)*halfX+Math.abs(c)*halfZ};
+    collisionBoxes.push(door.collider);
+  }else if(door.collider){
+    const i=collisionBoxes.indexOf(door.collider);
     if(i>=0)collisionBoxes.splice(i,1);
-    staffGarageDoor.collider=null;
+    door.collider=null;
   }
 }
 let manualDoorMoves={},manualDoorSequence=0;
@@ -2495,7 +2493,7 @@ function manualDoorControl(kind){
   if(kind==='home')return stationHome?.houseDoorControl();
   const door=kind==='staff'?staffRoomDoor:kind==='garage'?staffGarageDoor:null;
   if(!door)return null;
-  const anchor=kind==='garage'?door.switchAnchor:door.leaf;
+  const anchor=door.leaf;
   door.root.updateWorldMatrix(true,false);
   const normal=new THREE.Vector3(0,0,1).transformDirection(door.root.matrixWorld);
   const signedDepth=position=>(position.x-door.position.x)*normal.x+(position.z-door.position.z)*normal.z;
@@ -2514,16 +2512,21 @@ function manualDoorControl(kind){
     };
   }
   return {position:door.position,open:door.open,normal,leafAt,
+    button:kind==='garage'?side=>{
+      const panel=door.panels[side];
+      return {point:panel.root.localToWorld(new THREE.Vector3(0,0,panel.button.position.z+.016)),
+        normal:normal.clone().multiplyScalar(side)};
+    }:null,
     // Both the shop and the depot are indoor sides of this connecting door.
     insideAt:()=>kind==='staff',
     sideAt:position=>signedDepth(position)>=0?1:-1,
     blocksClosing:position=>{
-      const at=door.root.worldToLocal(position.clone());
-      const center=door.root.worldToLocal(door.position.clone());
-      return Math.abs(at.x-center.x)<door.width*.53&&Math.abs(at.z-center.z)<.45;
+      const x=position.x-door.position.x,z=position.z-door.position.z;
+      return Math.abs(x*normal.z-z*normal.x)<door.width*.5+PLAYER_RADIUS &&
+        Math.abs(x*normal.x+z*normal.z)<(kind==='garage'?.62:.45);
     },
-    handle:side=>anchor.localToWorld(kind==='garage'?new THREE.Vector3(0,0,.08*side):
-      door.assembly?new THREE.Vector3(.83,.10,.076*side):
+    handle:side=>kind==='garage'?door.panels[side].root.localToWorld(new THREE.Vector3(0,0,.067)):
+      anchor.localToWorld(door.assembly?new THREE.Vector3(.83,.10,.076*side):
       new THREE.Vector3(door.width-.18,1.02,.091*side))};
 }
 function manualDoorReach(kind,door,position){
@@ -2531,7 +2534,7 @@ function manualDoorReach(kind,door,position){
   const pull=door.open&&kind!=='garage'&&(door.insideAt(position)||atThreshold);
   const handleDistance=Math.hypot(position.x-handle.x,position.z-handle.z);
   const throughOpening=pull&&Math.hypot(position.x-door.position.x,position.z-door.position.z)<1.17;
-  const reach=kind==='garage'?1.24:throughOpening?1.78:kind==='staff'?1.40:1.24;
+  const reach=kind==='garage'?.87:throughOpening?1.78:kind==='staff'?1.40:1.24;
   return {side,handle,atThreshold,pull,handleDistance,reachable:handleDistance<=reach};
 }
 function findStaffDoorInteraction(){
@@ -2545,6 +2548,7 @@ function findStaffDoorInteraction(){
     const reach=manualDoorReach(kind,door,playerBody.position);
     if(!reach.reachable)continue;
     const aim=reach.handle.clone().sub(eye).normalize().dot(forward);
+    if(kind==='garage'&&aim<.935)continue;
     choices.push({kind,aimed:aim>.81,score:reach.handleDistance-(aim>.81 ? .54 : 0)});
   }
   return choices.sort((a,b)=>a.score-b.score)[0]||null;
@@ -2583,14 +2587,16 @@ function beginManualDoor(kind,actor,position){
   const closing=door.open;
   const {side,atThreshold,pull,reachable}=manualDoorReach(kind,door,position);
   if(!reachable)return kind==='garage'?'switchReach':'reach';
-  const options=kind==='staff'?{diagonal:true,leafAt:door.leafAt,radius:.29}:undefined;
-  const retreat=pull?manualDoorRetreat(position,door.position,door.normal,side,(x,z)=>
+  const clearStanding=(pos,opening=false)=>!door.blocksClosing(pos)&&manualDoorSweepClear(
+    {x0:pos.x,z0:pos.z,x1:pos.x,z1:pos.z},door.leafAt,.30,opening);
+  const openingPull=kind==='staff'&&!closing&&!clearStanding(position,true);
+  const options=kind==='staff'?{diagonal:true,leafAt:door.leafAt,radius:.30,opening:!closing}:undefined;
+  const retreat=(pull||openingPull)?manualDoorRetreat(position,door.position,door.normal,side,(x,z)=>
     isBlockedAt(x,z)||x<playBounds.minX||x>playBounds.maxX||z<playBounds.minZ||z>playBounds.maxZ,options):null;
-  const clearStanding=pos=>!door.blocksClosing(pos)&&manualDoorSweepClear(
-    {x0:pos.x,z0:pos.z,x1:pos.x,z1:pos.z},door.leafAt,.29);
-  if(closing&&((!retreat&&(atThreshold||!clearStanding(position)))||
-     (actor!==manualDoorActor()&&!clearStanding(playerBody.position))||
-     [...online.remotePlayers.values()].some(player=>player.id!==actor&&!clearStanding(player.target))))return 'blocked';
+  const standingOthersClear=opening=>(actor===manualDoorActor()||clearStanding(playerBody.position,opening))&&
+    [...online.remotePlayers.values()].every(player=>player.id===actor||clearStanding(player.target,opening));
+  if(closing&&((!retreat&&(atThreshold||!clearStanding(position)))||!standingOthersClear(false)))return 'blocked';
+  if(kind==='staff'&&!closing&&((openingPull&&!retreat)||!standingOthersClear(true)))return 'blocked';
   manualDoorMoves[kind]={id:++manualDoorSequence,actor,side,open:!closing,at:now,heard:false,retreat};
   if(online.isHost)sendOnlineState(now,true);
   return 'ok';
@@ -2644,6 +2650,16 @@ function applyLocalManualDoorPose(now){
   const {kind,move,frame}=active;
   const grip=manualDoorControl(kind)?.handle(move.side);
   if(!grip||frame.hand<.004)return;
+  if(kind==='garage'){
+    const button=manualDoorControl(kind)?.button(move.side);
+    if(button){
+      const hands=firstPersonHands;
+      const base=[hands.rightAnchor,hands.rightArm].map(part=>[part,part.position.clone(),part.quaternion.clone(),part.scale.clone()]);
+      if(poseFirstPersonMonitorTouch(THREE,{hands,camera,...button,frame:{amount:frame.hand}}))
+        localMonitorTouchRestore=base;
+    }
+    return;
+  }
   camera.updateWorldMatrix(true,false);
   grip.y+=.018;
   camera.worldToLocal(grip);
@@ -2666,7 +2682,15 @@ function applyLocalManualDoorPose(now){
 function applyRemoteManualDoorPose(remote,now){
   const active=manualDoorForActor(remote.id,now);
   if(!active||active.frame.hand<.003)return;
-  const target=manualDoorControl(active.kind)?.handle(active.move.side);
+  const control=manualDoorControl(active.kind);
+  if(active.kind==='garage'){
+    const button=control?.button(active.move.side);
+    if(button&&poseRemoteMonitorTouch(THREE,{avatar:remote.avatar,bones:contactBones(remote.avatar),...button,
+      frame:{amount:active.frame.hand},solveArm:solveContactArm,skinMaterial:firstPersonHands.skinMaterial}))
+      remote.lastRemotePose='door-garage';
+    return;
+  }
+  const target=control?.handle(active.move.side);
   if(!target||!remote.bones?.rightHand)return;
   const offset=remote.group.position.clone().sub(target);
   offset.y=0;
@@ -2679,6 +2703,13 @@ function updateManualDoors(now){
     const move=manualDoorMoves[kind],frame=manualDoorFrame(kind,now,move);
     if(!frame)continue;
     if(kind==='garage'&&staffStockDeliveryPending){delete manualDoorMoves[kind];continue;}
+    if(kind==='garage'&&!move.open&&frame.t>=.22&&!isOnlineGuest()&&
+       garageDoorOccupied(manualDoorControl(kind))){
+      delete manualDoorMoves.garage;
+      staffGarageDoor.open=true;staffGarageDoor.target=1;
+      if(online.isHost)sendOnlineState(now,true);
+      continue;
+    }
     if(frame.t>=.22&&!move.heard){
       move.heard=true;
       const door=manualDoorControl(kind);
@@ -2700,30 +2731,49 @@ function updateStaffRoomDoor(delta){
   if(!manualDoorMoves.staff)staffRoomDoor.progress+=(staffRoomDoor.target-staffRoomDoor.progress)*blend;
   if(Math.abs(staffRoomDoor.progress-staffRoomDoor.target)<0.002)staffRoomDoor.progress=staffRoomDoor.target;
   staffRoomDoor.leaf.rotation.y=staffRoomDoor.baseRotation+staffRoomDoor.progress*(staffRoomDoor.openAngle||1.658063);
-  setStaffRoomDoorCollision(staffRoomDoor.progress<.57);
+  if(staffRoomDoor.colliderAt!==staffRoomDoor.progress)updateStaffRoomDoorCollision(manualDoorControl('staff')?.leafAt);
+}
+function garageDoorOccupied(control){
+  return control&&(control.blocksClosing(playerBody.position)||
+    [...online.remotePlayers.values()].some(r=>r.target&&control.blocksClosing(r.target)));
 }
 function updateStaffGarageDoor(delta){
-  if(!staffGarageDoor)return;
+  const door=staffGarageDoor;
+  if(!door)return;
+  const move=manualDoorMoves.garage;
+  const occupied=!isOnlineGuest()&&door.target===0&&door.progress>0&&garageDoorOccupied(manualDoorControl('garage'));
   const blend=1-Math.exp(-delta*3.4);
-  if(!manualDoorMoves.garage)staffGarageDoor.progress+=(staffGarageDoor.target-staffGarageDoor.progress)*blend;
-  if(Math.abs(staffGarageDoor.progress-staffGarageDoor.target)<0.001)
-    staffGarageDoor.progress=staffGarageDoor.target;
-  const progress=THREE.MathUtils.clamp(staffGarageDoor.progress,0,1);
-  for(const part of (staffGarageDoor.parts||[])){
-    part.node.position.y=THREE.MathUtils.lerp(part.closedY,part.openY,progress);
-    if(part.node.scale && Number.isFinite(part.closedScaleY) && Number.isFinite(part.openScaleY)){
-      part.node.scale.y=THREE.MathUtils.lerp(part.closedScaleY,part.openScaleY,progress);
+  if(!move&&!occupied)door.progress+=(door.target-door.progress)*blend;
+  if(!occupied&&Math.abs(door.progress-door.target)<.001)door.progress=door.target;
+  const progress=THREE.MathUtils.clamp(door.progress,0,1);
+  if(door.visualProgress!==progress){
+    door.visualProgress=progress;
+    for(const part of door.parts){
+      const height=part.closedY+door.height*progress;
+      part.node.position.y=height;
+      // Continuous rigid slats travel up the steel tracks into the roller
+      // hood; they don't shrink or poke out over the top wall.
+      if(part!==door.bar)part.node.visible=height-part.height*.5<door.height+.075;
     }
+    updateStaffGarageDoorCollision();
+    door.visiblePanelCount=door.parts.filter(part=>part.node.visible).length;
   }
-  if(staffGarageDoor.progress>0.12 && staffGarageDoor.collider)
-    setStaffGarageDoorCollision(false);
-  else if(staffGarageDoor.progress<0.12 && !staffGarageDoor.collider)
-    setStaffGarageDoorCollision(true);
+  const frame=move?manualDoorFrame('garage',performance.now(),move):null;
+  const status=progress>.98?'open':progress<.018?'closed':'moving';
+  for(const side of [-1,1]){
+    const {button,led}=door.panels[side];
+    button.position.z=.052-(move?.side===side&&frame?.hand>.97 ? .012 : 0);
+    led.material=door.ledMaterials[status];
+  }
   if(window.__RED_MESA_GARAGE__){
     window.__RED_MESA_GARAGE__.progress=progress;
-    window.__RED_MESA_GARAGE__.closedCollider=Boolean(staffGarageDoor.collider);
-    window.__RED_MESA_GARAGE__.visiblePanelCount=(staffGarageDoor.parts||[]).length;
+    window.__RED_MESA_GARAGE__.openingHeight=garageDoorGap(door.bar,progress);
+    window.__RED_MESA_GARAGE__.closedCollider=Boolean(door.collider);
+    window.__RED_MESA_GARAGE__.visiblePanelCount=door.visiblePanelCount;
   }
+}
+function garageDoorGap(bar,progress){
+  return Math.max(0,bar.closedY+bar.travel*progress-bar.height*.5);
 }
 function findPanelDoorLeaf(root){
   let leaf=null;
@@ -2816,15 +2866,15 @@ function createStaffRoom(models){
   staffDepotRoot=room;
 
   const exterior=new THREE.MeshStandardMaterial({
-    color:0xefe4c8,roughness:0.94,metalness:0,side:THREE.DoubleSide,flatShading:true
+    color:0xf0cc9f,roughness:0.94,metalness:0,side:THREE.DoubleSide,flatShading:true
   });
   const interior=new THREE.MeshStandardMaterial({
     color:0xd6d0c2,roughness:0.97,side:THREE.DoubleSide,flatShading:true
   });
-  const red=new THREE.MeshStandardMaterial({color:0xc73f35,roughness:0.92,flatShading:true});
-  const dark=new THREE.MeshStandardMaterial({color:0x353a40,roughness:0.9,flatShading:true});
-  const floorMat=new THREE.MeshStandardMaterial({color:0xbcbab2,roughness:0.98,flatShading:true});
-  const ceilingMat=new THREE.MeshStandardMaterial({color:0xc6bda9,roughness:0.98,flatShading:true});
+  const red=new THREE.MeshStandardMaterial({color:0xd55c48,roughness:0.92,flatShading:true});
+  const dark=new THREE.MeshStandardMaterial({color:0x44374f,roughness:0.9,flatShading:true});
+  const floorMat=new THREE.MeshStandardMaterial({color:0xb0a4ad,roughness:0.98,flatShading:true});
+  const ceilingMat=new THREE.MeshStandardMaterial({color:0xe0bf9d,roughness:0.98,flatShading:true});
   const add=(name,w,h,d,x,y,z,material)=>{
     // One wall shell meets one raised concrete slab; do not bury separate trim parts in it.
     if(/wall/i.test(name)){
@@ -2888,6 +2938,13 @@ function createStaffRoom(models){
   add('Depot garage opening header',garageWidth,height-garageHeight,wallThickness,
     0,garageHeight+(height-garageHeight)*0.5,rearZ,exterior);
 
+  const bayTrim=cartoonInk.material(new THREE.MeshStandardMaterial({color:0x50877f,roughness:.95}),'world');
+  for(const [span,x] of [[rearLeftWidth,(wallMinX-garageHalf)*.5],[rearRightWidth,(wallMaxX+garageHalf)*.5]]){
+    if(span<.26)continue;
+    const stripe=add('Painted loading-bay lower stripe',span-.05,.16,.04,x,.83,rearZ+wallThickness*.5+.021,bayTrim);
+    if(stripe)stripe.raycast=()=>{};
+  }
+
   // Interior is the reverse face of the same wall shell.
   // Duplicate inset sheets and buried base strips caused the visible intersections.
 
@@ -2940,7 +2997,7 @@ function createStaffRoom(models){
       open:false,progress:0,target:0,collider:null
     };
   }
-  setStaffRoomDoorCollision(true);
+  updateStaffRoomDoor(0);
 
   // Exterior loading apron and a marked parking pocket for the delivery pickup.
   const apronMat=new THREE.MeshStandardMaterial({color:0x555b59,roughness:0.98,flatShading:true});
@@ -2974,16 +3031,16 @@ function createStaffRoom(models){
   // One garage assembly only: compact frame plus one animated curtain.
   // The downloaded CC0 model includes its own static 39-panel curtain; adding
   // it behind our animated curtain caused the duplicate door seen in-game.
-  const garageFrameZ=rearZ-0.035;
+  const garageFrameZ=rearZ;
   const garageRoot=new THREE.Group();
   garageRoot.name='RED MESA single animated garage door';
   garageRoot.position.set(0,0,garageFrameZ);
   room.add(garageRoot);
   const garageFrame=new THREE.MeshStandardMaterial({
-    color:0x303b38,roughness:0.76,metalness:0.30,flatShading:true
+    color:0x283b48,roughness:0.88,metalness:0.03,flatShading:true
   });
   const garageTrack=new THREE.MeshStandardMaterial({
-    color:0x4a5550,roughness:0.72,metalness:0.34,flatShading:true
+    color:0x547a83,roughness:0.82,metalness:0.06,flatShading:true
   });
   add('Single garage left steel jamb',0.15,garageHeight+0.18,0.24,
     -garageHalf-0.075,(garageHeight+0.18)*0.5,garageFrameZ,garageFrame);
@@ -2999,31 +3056,28 @@ function createStaffRoom(models){
   const garageDoorParts=[];
 
   // Functional curtain: full-width horizontal steel sections cover the opening.
-  const curtainMaterial=new THREE.MeshStandardMaterial({
-    color:0x737e79,roughness:0.66,metalness:0.38,flatShading:true
-  });
+  const curtainMaterials=[0x5ea89f,0x559a94,0x91bdb0].map(color=>
+    cartoonInk.material(new THREE.MeshStandardMaterial({color,roughness:.91,flatShading:true}),'world'));
   const curtainRibMaterial=new THREE.MeshStandardMaterial({
-    color:0x35413d,roughness:0.78,metalness:0.26,flatShading:true
+    color:0x35515c,roughness:0.88,metalness:0.03,flatShading:true
   });
   const panelCount=26;
   const panelPitch=garageHeight/panelCount;
   const panelHeight=panelPitch*0.94;
-  const panelWidth=garageWidth-0.16;
-  const panelZ=0.235;
+  const panelWidth=garageWidth-.09;
+  const panelZ=0;
   for(let i=0;i<panelCount;i++){
     const closedY=panelPitch*(i+0.5);
-    const openY=garageHeight+0.045+i*0.018;
     const slat=new THREE.Mesh(
       new THREE.BoxGeometry(panelWidth,panelHeight,0.055),
-      curtainMaterial
+      curtainMaterials[i>=19&&i<=22?2:i%2]
     );
     slat.name='Animated garage curtain steel slat '+(i+1);
     slat.position.set(0,closedY,panelZ);
     slat.castShadow=true;slat.receiveShadow=true;
     garageRoot.add(slat);
     garageDoorParts.push({
-      node:slat,closedY,openY,
-      closedScaleY:1,openScaleY:0.34
+      node:slat,closedY,height:panelHeight
     });
     const rib=new THREE.Mesh(
       new THREE.BoxGeometry(panelWidth,0.018,0.012),
@@ -3038,28 +3092,40 @@ function createStaffRoom(models){
   }
   const bottomBar=new THREE.Mesh(
     new THREE.BoxGeometry(panelWidth,0.09,0.09),
-    new THREE.MeshStandardMaterial({color:0x424d48,roughness:0.72,metalness:0.36,flatShading:true})
+    new THREE.MeshStandardMaterial({color:0x35394d,roughness:0.86,metalness:0.06,flatShading:true})
   );
   bottomBar.name='Animated garage shutter bottom bar';
-  bottomBar.position.set(0,panelPitch*0.5,panelZ+0.015);
+  bottomBar.position.set(0,.046,panelZ);
   bottomBar.castShadow=true;bottomBar.receiveShadow=true;garageRoot.add(bottomBar);
-  garageDoorParts.push({
-    node:bottomBar,closedY:panelPitch*0.5,openY:garageHeight+0.015,
-    closedScaleY:1,openScaleY:0.52
-  });
-  const switchAnchor=new THREE.Group();
-  switchAnchor.name='Depot roll-up manual switch';
-  switchAnchor.position.set(garageHalf+.095,1.14,0.13);garageRoot.add(switchAnchor);
-  const switchPlate=new THREE.Mesh(new THREE.BoxGeometry(.14,.205,.11),garageFrame);
-  switchAnchor.add(switchPlate);
-  const switchMaterial=new THREE.MeshStandardMaterial({color:0xb58e53,roughness:.65,metalness:.2});
+  const bar={node:bottomBar,closedY:.046,travel:garageHeight,height:.09};
+  garageDoorParts.push(bar);
+  const panelCase=new THREE.MeshStandardMaterial({color:0x383f3d,roughness:.72,metalness:.28});
+  const panelGuard=new THREE.MeshStandardMaterial({color:0xad9366,roughness:.66,metalness:.25});
+  const switchRubber=new THREE.MeshStandardMaterial({color:0x576059,roughness:.92});
+  const ledMaterials=Object.fromEntries(Object.entries({closed:0xe35936,moving:0xffb743,open:0x65dc8b})
+    .map(([state,color])=>[state,new THREE.MeshBasicMaterial({color,toneMapped:false})]));
+  const panels={};
+  const panelX=garageHalf+.37;
   for(const side of [-1,1]){
-    const button=new THREE.Mesh(new THREE.BoxGeometry(.072,.075,.03),switchMaterial);
-    button.position.z=.061*side;switchAnchor.add(button);
+    const panel=new THREE.Group();
+    panel.name=side<0?'Garage inside wall control':'Garage outside wall control';
+    panel.position.set(panelX,1.21,side*(wallThickness*.5+.04));
+    panel.rotation.y=side<0?Math.PI:0;garageRoot.add(panel);
+    const part=(name,w,h,d,x,y,z,material)=>{
+      const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+      mesh.name=name;mesh.position.set(x,y,z);panel.add(mesh);return mesh;
+    };
+    part('Weatherproof control housing',.205,.272,.080,0,0,0,panelCase);
+    part('Recessed control bezel',.156,.181,.025,0,0,.040,panelGuard);
+    const button=part('Spring-loaded shutter pushbutton',.094,.087,.032,0,0,.052,switchRubber);
+    const led=part('Shutter status LED',.036,.017,.014,0,.071,.055,ledMaterials.closed);
+    for(const x of [-.075,.075])
+      for(const y of [-.105,.105])part('Panel screw',.014,.014,.008,x,y,.044,panelGuard);
+    panels[side]={root:panel,button,led};
   }
   staffGarageDoor={
-    root:garageRoot,parts:garageDoorParts,switchAnchor,
-    position:rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,garageHeight*0.5,depth-wallThickness*0.5)),
+    root:garageRoot,parts:garageDoorParts,bar,panels,ledMaterials,
+    position:rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0,garageFrameZ)),
     width:garageWidth,height:garageHeight,open:false,progress:0,target:0,collider:null
   };
   window.__RED_MESA_GARAGE__={
@@ -3067,7 +3133,7 @@ function createStaffRoom(models){
     model:'single direct animated curtain',
     duplicateStaticDoorRemoved:true
   };
-  setStaffGarageDoorCollision(true);
+  updateStaffGarageDoor(0);
 
   // Open floor only: yellow square delivery marking, no shelves or loose starter stock.
   createStaffStockFloorZone(add,width,depth);
@@ -4460,7 +4526,7 @@ function finishStaffDeliveryDeparture(){
   state.loadingParcel=null;
   finalizeStaffStockProducts(leftovers);
   state.tailgateTarget=0;
-  if(staffGarageDoor){staffGarageDoor.open=false;staffGarageDoor.target=0;setStaffGarageDoorCollision(true);}
+  if(staffGarageDoor){staffGarageDoor.open=false;staffGarageDoor.target=0;}
   state.phase=state.truck?'truck_departing':'idle';
   state.timer=0;
 }
@@ -4697,7 +4763,6 @@ function updateStaffDelivery(delta){
         window.__RED_MESA_DELIVERY__.tailgate='opening';
       }
       staffGarageDoor.open=true;staffGarageDoor.target=1;
-      setStaffGarageDoorCollision(false);
       state.phase='garage_opening';
       playGameSound('slideStart');
       showStaffSupplyNotice('ARAÇ PARK ETTİ · KASA KAPAĞI VE GARAJ AÇILIYOR');
@@ -10577,13 +10642,13 @@ function applySharedWorldState(world){
     staffRoomDoor.open=Boolean(world.staffRoomDoor.open);
     staffRoomDoor.target=Number(world.staffRoomDoor.target)||0;
     staffRoomDoor.progress=Number(world.staffRoomDoor.progress)||0;
-    setStaffRoomDoorCollision(!staffRoomDoor.open);
+    updateStaffRoomDoor(0);
   }
   if(world.staffGarageDoor && staffGarageDoor){
     staffGarageDoor.open=Boolean(world.staffGarageDoor.open);
     staffGarageDoor.target=Number(world.staffGarageDoor.target)||0;
     staffGarageDoor.progress=Number(world.staffGarageDoor.progress)||0;
-    setStaffGarageDoorCollision(staffGarageDoor.progress<0.12);
+    updateStaffGarageDoor(0);
   }
   const crateKinds=Array.isArray(world.stockCartonKinds)?world.stockCartonKinds.slice():[];
   const crateSignature=crateKinds.join('|')+'#'+(Number(world.boxCount)||0);
@@ -13653,7 +13718,7 @@ function resumeGameShift(choice='saved'){
   for(const key of SUPPLIER_IDS)staffSupplyCart[key]=world.supplier[key]??0;
   const resetDoor=(door,open)=>{if(door){door.open=open;door.progress=door.target=open?1:0;}};
   resetDoor(storeDoor,world.doors.store);updateSlidingDoor(0);applyStoreDoorCollision();
-  resetDoor(staffRoomDoor,world.doors.staff);updateStaffRoomDoor(0);setStaffRoomDoorCollision(!world.doors.staff);
+  resetDoor(staffRoomDoor,world.doors.staff);updateStaffRoomDoor(0);
   resetDoor(staffGarageDoor,world.doors.garage);updateStaffGarageDoor(0);
   forecourt.resumeParked();
   // Keep the saved fuel, but start an unoccupied resumed shift in a real
