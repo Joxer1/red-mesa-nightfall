@@ -667,7 +667,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {roomFrameDecision,unchangedCratePose,sameShelfPlacements,mergeOpaqueScenery} from './frame-optimization.mjs?v=typed1';
 import {fuelDriverRoster} from './fuel-customer-car.mjs?v=npc-speech1';
 import {applyProductPackaging,productPackaging} from './product-packaging.mjs?v=1';
-import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MOUNT,sampleCheckoutScan,updateBarcodeScanner,disposeBarcodeRig} from './checkout-scanner.js?v=reader3';
+import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MOUNT,sampleCheckoutScan,updateBarcodeScanner,disposeBarcodeRig} from './checkout-scanner.js?v=avatar-grip1';
 import {CHECKOUT_CONTACT,CHECKOUT_SPEECH_RANGE,checkoutApproachCandidates,checkoutStanceValid,checkoutHandReachable,checkoutPlacePose,checkoutVoiceCanHear} from './checkout-contact.mjs?v=1';
 import {SHOP_PICK_BONES,SHOP_PICK_CONTACT,SHOP_PICK_DURATION,shelfPickupApproachRadii,createShelfPickupRig,poseShelfPickup} from './shop-shelf-pickup.mjs?v=1';
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
@@ -703,7 +703,7 @@ import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=staged2';
 import {ARREST_BONES,ARREST_MOTIONS} from './assets/police-open/staged-arrest-data.mjs';
 import {createFirstPersonHand,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashlight,advanceFlashlight} from './first-person-hand.mjs?v=reader-grasp1';
-import {READY_HANDS_URL,installReadyHandRig,createReadyHand,createCartoonLimbMaterial,createCartoonSleeveGeometry,setReadyHandPressure} from './ready-hand-rig.mjs?v=cartoon2';
+import {createCartoonLimbMaterial,createCartoonSleeveGeometry,setReadyHandPressure} from './ready-hand-rig.mjs?v=cartoon2';
 import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,checkoutScreenDistance,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=pos-caption1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH} from './shop-shelves.mjs?v=setup1';
@@ -739,7 +739,7 @@ import {PLAYABLE_AVATARS,DEFAULT_PLAYABLE_AVATAR,PLAYER_VIEW_HEIGHT,PLAYER_RIG_H
 import {prepareQuaterniusPlayerRig} from './quaternius-player-rig.mjs?v=1';
 import {prepareQuaterniusPlayerMesh} from './quaternius-player-mesh.mjs?v=1';
 import {createPlayerFingerPose} from './quaternius-finger-pose.mjs?v=1';
-import {createQuaterniusViewmodelHands} from './quaternius-viewmodel-hands.mjs?v=1';
+import {createQuaterniusInteractionLimbs} from './quaternius-interaction-limbs.mjs?v=1';
 const playableFingerPose=createPlayerFingerPose(THREE);
 function posePlayableFingers(actor,side,shape,weight){
   if(actor?.userData.playableQuaternius)playableFingerPose.pose(actor,side,shape,weight);
@@ -1426,7 +1426,7 @@ function poseFirstPersonCleanupContacts(hands,grip,hold,tool=null){
       let wrap=hands[side+'CleanupMopHand'];
       if(shaft&&hold>.45){
         if(!wrap||wrap.parent!==anchor){
-          wrap=createReadyHand(THREE,side,'flashlight')??createFirstPersonHand(THREE,hands.skinMaterial,side,'flashlight');
+          wrap=hudPlayerHand(side,'flashlight');
           wrap.name='Cylinder grip around cleanup mop';wrap.visible=false;
           anchor.add(wrap);hands[side+'CleanupMopHand']=wrap;
         }
@@ -2044,8 +2044,10 @@ function createCheckoutScannerGrip(wrist,{avatar=null,skin=null,scale=1,bind=fal
   const native=avatar?.getObjectByName('hand_R');
   const scanner=makeBarcodeScanner(THREE);
   scanner.position.set(...SCANNER_MOUNT);
-  const material=skin??createCartoonLimbMaterial(THREE,scannerNativeSkin(native),{fallback:true});
-  const hand=createFirstPersonHand(THREE,material,'right','scanner');
+  const playerSource=avatar?.userData.playableAvatarId?
+    activeCharacters?.get(avatar.userData.playableAvatarId)?.interactionLimbs:null;
+  const hand=(playerSource||(!avatar?firstPersonHands.avatarLimbs:null))?.hand('right','scanner')??
+    createFirstPersonHand(THREE,skin??createCartoonLimbMaterial(THREE,scannerNativeSkin(native),{fallback:true}),'right','scanner');
   hand.castShadow=hand.receiveShadow=false;
   rig.add(hand,scanner);wrist.add(rig);
   rig.scale.setScalar(scale);
@@ -2080,6 +2082,38 @@ function poseCheckoutScannerGrip(rig,order,press,aim=null){
   updateBarcodeScanner(scanner,order,{press,distance,paintSpot:Boolean(aim),viewer:rig===firstPersonHands.scannerRig?camera:null});
 }
 
+function hudPlayerHand(side,pose){
+  return firstPersonHands.avatarLimbs?.hand(side,pose)??createFirstPersonHand(THREE,firstPersonHands.skinMaterial,side,pose);
+}
+const cameraHandSlots=[
+  ['leftHoldHand','left','grip'],['flashlightThumb','left','flashlight'],
+  ['rightOpenHand','right','open'],['rightGripHand','right','grip'],
+  ['rightFist','right','fist'],['rightTapHand','right','tap'],
+  ['leftCleanupMopHand','left','flashlight'],['rightCleanupMopHand','right','flashlight']
+];
+function switchCameraAvatarLimbs(limbs){
+  const hands=firstPersonHands;
+  if(hands.avatarLimbs===limbs)return;
+  hands.avatarLimbs=limbs;
+  function replace(previous,next){
+    if(!previous?.parent||!next)return previous;
+    next.position.copy(previous.position);next.quaternion.copy(previous.quaternion);next.scale.copy(previous.scale);
+    next.visible=previous.visible;next.layers.mask=previous.layers.mask;next.renderOrder=previous.renderOrder;
+    previous.parent.add(next);previous.removeFromParent();
+    if(!previous.geometry.userData.avatarSharedLimb&&!previous.geometry.userData.wradSharedGeometry)previous.geometry.dispose();
+    if(previous.isSkinnedMesh)previous.skeleton?.dispose();
+    return next;
+  }
+  for(const [key,side,pose] of cameraHandSlots)
+    if(hands[key])hands[key]=replace(hands[key],limbs.hand(side,pose));
+  for(const side of ['left','right']){
+    const key=side+'Arm';hands[key]=replace(hands[key],limbs.sleeve(side));
+  }
+  // Only the hand mesh changes. Keep the barcode device, torch, anchors,
+  // scanner hit logic, arm controller lengths, and all animation timelines.
+  const scanner=hands.scannerRig?.userData;
+  if(scanner)scanner.scannerHand=replace(scanner.scannerHand,limbs.hand('right','scanner'));
+}
 function initializeFirstPersonHands(){
   disposeBarcodeRig(firstPersonHands.scannerRig);
   firstPersonHands.root.clear();
@@ -2100,7 +2134,7 @@ function initializeFirstPersonHands(){
   firstPersonHands.rightAnchor.position.set(.34,-.37,-.78);
   firstPersonHands.root.add(firstPersonHands.leftAnchor,firstPersonHands.rightAnchor);
   const skin=firstPersonHands.skinMaterial;
-  const leftHand=createReadyHand(THREE,'left','grip')??createFirstPersonHand(THREE,skin,'left','grip');
+  const leftHand=hudPlayerHand('left','grip');
   firstPersonHands.leftAnchor.add(leftHand);
   firstPersonHands.leftHoldHand=leftHand;
   const torchHand=new THREE.Group();
@@ -2108,15 +2142,15 @@ function initializeFirstPersonHands(){
   // Aim the lens past the thumb. Roll about the lamp axis to keep the
   // knuckles visible and the fingertips wrapped away from the camera.
   torchHand.rotation.set(0,Math.PI/2,2.58,'ZYX');
-  firstPersonHands.flashlightThumb=createReadyHand(THREE,'left','flashlight')??createFirstPersonHand(THREE,skin,'left','flashlight');
+  firstPersonHands.flashlightThumb=hudPlayerHand('left','flashlight');
   torchHand.add(firstPersonHands.flashlightThumb);
   torchHand.visible=false;
   firstPersonHands.leftAnchor.add(torchHand);
   firstPersonHands.leftTorchAssembly=torchHand;
-  const open=createReadyHand(THREE,'right','open')??createFirstPersonHand(THREE,skin,'right','open');
-  const gripHand=createReadyHand(THREE,'right','grip')??createFirstPersonHand(THREE,skin,'right','grip');
-  const fist=createReadyHand(THREE,'right','fist')??createFirstPersonHand(THREE,skin,'right','fist');
-  const tap=createReadyHand(THREE,'right','tap')??createFirstPersonHand(THREE,skin,'right','tap');tap.visible=false;firstPersonHands.rightTapHand=tap;
+  const open=hudPlayerHand('right','open');
+  const gripHand=hudPlayerHand('right','grip');
+  const fist=hudPlayerHand('right','fist');
+  const tap=hudPlayerHand('right','tap');tap.visible=false;firstPersonHands.rightTapHand=tap;
   open.rotation.set(.48,.27,.08);open.scale.setScalar(.87);
   fist.rotation.set(.42,.17,.06);
   gripHand.visible=fist.visible=false;
@@ -2164,27 +2198,6 @@ function initializeFirstPersonHands(){
   firstPersonHands.flashlightRoot=torch;
 }
 initializeFirstPersonHands();
-// Fetch offline-shipped viewmodel once. Swap only visuals when it finishes;
-// held tools, active contacts, net actions and arm anchors remain untouched.
-function updateLoadedHandVisual(ref,side,mode,owner=firstPersonHands){
-  const previous=owner[ref];if(!previous?.parent||previous.userData.readyHandPose)return;
-  const next=createReadyHand(THREE,side,mode,owner.scannerNativeHand?previous.material.color:null);if(!next)return;
-  next.position.copy(previous.position);next.quaternion.copy(previous.quaternion);next.scale.copy(previous.scale);
-  next.visible=previous.visible;next.castShadow=previous.castShadow;next.receiveShadow=previous.receiveShadow;
-  setReadyHandPressure(next,previous.morphTargetInfluences?.[0]||0);
-  previous.parent.add(next);previous.removeFromParent();previous.geometry.dispose();
-  if(owner.scannerNativeHand)previous.material.dispose();
-  owner[ref]=next;
-}
-function upgradeReadyHandVisuals(gltf){
-  if(!installReadyHandRig(THREE,gltf))return;
-  for(const [ref,side,mode] of [
-    ['leftHoldHand','left','grip'],['flashlightThumb','left','flashlight'],['rightOpenHand','right','open'],
-    ['rightGripHand','right','grip'],['rightFist','right','fist'],['rightTapHand','right','tap'],
-  ])updateLoadedHandVisual(ref,side,mode);
-}
-new GLTFLoader().loadAsync(READY_HANDS_URL).then(upgradeReadyHandVisuals)
-  .catch(err=>console.warn('Optional rigged viewmodel unavailable:',err));
 let cashierPosition=null;
 let storePosition=null;
 let storeRotation=0;
@@ -3182,9 +3195,7 @@ function makePlayerAvatar(characters,id,color){
   id=playableAvatarId(id);
   const gltf=characters?.get(id);
   if(!gltf)return;
-  firstPersonHands.native?.dispose();
-  firstPersonHands.native=createQuaterniusViewmodelHands(THREE,{source:gltf.scene,cloneAvatar:SkeletonUtils.clone,
-    fingerPose:createPlayerFingerPose(THREE),hands:firstPersonHands});
+  switchCameraAvatarLimbs(gltf.interactionLimbs);
   if(playerRig.mixer)playerRig.mixer.stopAllAction();
   if(playerRig.model)playerBody.remove(playerRig.model);
   if(playerRig.carriedBox){playerRig.carriedBox.parent?.remove(playerRig.carriedBox);playerRig.carriedBox=null;}
@@ -7072,7 +7083,10 @@ async function loadPolyMollyScene() {
       if(!rig?.scene||!rig.animations?.length||!prepareQuaterniusPlayerMesh(THREE,rig.scene))
         throw new Error(choice.label+' oyuncu modeli hazırlanamadı.');
       rig.scene.userData.playableQuaternius=true;
+      rig.scene.userData.playableAvatarId=choice.id;
       cartoonInk.actor(rig.scene);
+      rig.interactionLimbs=createQuaterniusInteractionLimbs(THREE,rig.scene);
+      if(!rig.interactionLimbs)throw new Error(choice.label+' etkileşim elleri hazırlanamadı.');
       characters.set(choice.id,rig);
     }
     const models=new Map(modelPairs.filter(x=>x[1]));
@@ -17178,7 +17192,6 @@ function animate(timestamp=performance.now()) {
   }
   const now=performance.now();
   playableFingerPose.restore();
-  firstPersonHands.native?.restore();
   activeCharacterFootSupport.restoreAll();
   rescueRiseRig.restore();
   rescuePatientPose.restore();
@@ -17443,13 +17456,6 @@ function animate(timestamp=performance.now()) {
   updateOpenSceneCuffs(now);
   tickGameShiftSave(now);
   shelfFeedback.tick(now);
-  if(gameActive&&!emergency&&redCarSeat()<0&&!stationHome?.riding&&!stationHome?.sleeping){
-    const h=firstPersonHands;
-    const free=!h.scannerRig?.visible&&!h.inventoryAction&&!h.flashlightOn&&h.flashlightProgress<.01&&
-      !localMonitorTouch&&!shiftState.carryingCrate&&!shiftState.carryingBox&&!forecourt?.holdsNozzle(pumpActor())&&
-      !cleanupHasMop()&&!marketCleanupAction(marketActorId(),now/1000)&&!manualDoorForActor(manualDoorActor(),now);
-    h.native?.draw({allow:(_side,mode)=>mode==='fist'?Boolean(localPunch):free&&mode==='open'});
-  }
   if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!renderDealerShow(delta,timestamp))renderGameScene(camera,timestamp);}
 }
 animate();
