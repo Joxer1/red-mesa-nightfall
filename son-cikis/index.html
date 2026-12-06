@@ -660,7 +660,9 @@ import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware
 import {characterFloorLevel,createOriginalSoleSupport,createFittedSoleDistance} from './character-floor-support.mjs?v=1';
 import {stockCartonFloorY} from './stock-carton-ground.mjs?v=1';
 import {cartonPickupFrame,plantCleanupPickup,cleanupMopBaseY} from './market-cleanup-contact.mjs?v=1';
-import {mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from './local-player-body.mjs?v=steady-arms1';
+import {MOP_RANGES,MOP_GRIPS,garageMopDock,mopStroke,mopDropFrame,mopScrubFrame,mopTileProgress} from './mop-cleaning.mjs?v=1';
+import {buildSpongeMop,mopHandFrame} from './mop-cleaning-visual.mjs?v=1';
+import {createPlayerCrouch,mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from './local-player-body.mjs?v=crouch-shared-steady-arms1';
 import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing,viewSwayMode,viewSwayStrength} from './player-gait.mjs?v=sway1';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -678,7 +680,7 @@ import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from
 import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,nearVehicleDealerTour,DEALER_LINES} from './vehicle-dealership.mjs?v=catalogue-rework1';
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=terrain-nav1';
-import {createForecourt} from './forecourt.js?v=staged6';
+import {createForecourt} from './forecourt.js?v=avatar-control-grip1';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,selectRedCarExit,redCarBoardingStagePoint,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=staged5';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
@@ -702,7 +704,7 @@ import {createThiefFloorContact} from './thief-floor-contact.mjs?v=2';
 import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=staged2';
 import {ARREST_BONES,ARREST_MOTIONS} from './assets/police-open/staged-arrest-data.mjs';
-import {createFirstPersonHand,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashlight,advanceFlashlight} from './first-person-hand.mjs?v=reader-grasp1';
+import {createFirstPersonHand,MOP_HAND_CENTER,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashlight,advanceFlashlight} from './first-person-hand.mjs?v=mop-wrap1';
 import {createCartoonLimbMaterial,createCartoonSleeveGeometry,setReadyHandPressure} from './ready-hand-rig.mjs?v=cartoon2';
 import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,checkoutScreenDistance,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=pos-caption1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
@@ -717,7 +719,7 @@ import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSave
 import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBill,STATION_DAY_MS,
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
-import {createMarketCleanup,syncMarketCleanup,cleanupActionFrame} from './market-cleanup.mjs?v=mop-tool1';
+import {createMarketCleanup,syncMarketCleanup,cleanupActionFrame} from './market-cleanup.mjs?v=mop-strokes2';
 import {paintDepotMonitor,depotMonitorButtonAt} from './depot-monitor-ui.mjs?v=mesa-cursor1';
 import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,MARKET_DELIVERY_UNLOCK_PRICE,normalizeStationProgression,restoreStationProgression,stationProgressionAction} from './station-progression.mjs?v=delivery1';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=terrain-nav1';
@@ -727,10 +729,10 @@ import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDu
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=expedition1';
 import {createDesertRoutineView} from './desert-routines-view.mjs?v=camp-spatial1';
 import {createStoryRigPerformance} from './living-story-view.mjs?v=1';
-import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING,DEALER_RESCUE_TIMING,CHASE} from './flashlight-emergency.mjs?v=patient-first1';
-import {createRescueRiseRig,rescueRisePose} from './rescue-rise.mjs?v=patient-first1';
-import {createRescuePatientPose} from './rescue-stretcher-view.mjs?v=patient-first1';
-import {makeRescueTransportPlan,rescueTimings,rescueMarketCamera} from './rescue-transport.mjs?v=patient-first1';
+import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING,DEALER_RESCUE_TIMING,CHASE} from './flashlight-emergency.mjs?v=quaternius-contact1';
+import {createRescueRiseRig,rescueRisePose} from './rescue-rise.mjs?v=quaternius-contact1';
+import {createRescuePatientPose,createRescuePatientSupport} from './rescue-stretcher-view.mjs?v=quaternius-contact1';
+import {makeRescueTransportPlan,rescueTimings,rescueMarketCamera} from './rescue-transport.mjs?v=quaternius-contact1';
 import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v=patient-first1';
 import {createFlashlightSocial,readFlashlightSocialPacket} from './flashlight-social.mjs?v=driver2';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
@@ -739,7 +741,7 @@ import {PLAYABLE_AVATARS,DEFAULT_PLAYABLE_AVATAR,PLAYER_VIEW_HEIGHT,PLAYER_RIG_H
 import {prepareQuaterniusPlayerRig} from './quaternius-player-rig.mjs?v=1';
 import {prepareQuaterniusPlayerMesh} from './quaternius-player-mesh.mjs?v=1';
 import {createPlayerFingerPose} from './quaternius-finger-pose.mjs?v=1';
-import {createQuaterniusInteractionLimbs} from './quaternius-interaction-limbs.mjs?v=1';
+import {createQuaterniusInteractionLimbs} from './quaternius-interaction-limbs.mjs?v=mop-wrap1';
 const playableFingerPose=createPlayerFingerPose(THREE);
 function posePlayableFingers(actor,side,shape,weight){
   if(actor?.userData.playableQuaternius)playableFingerPose.pose(actor,side,shape,weight);
@@ -747,7 +749,8 @@ function posePlayableFingers(actor,side,shape,weight){
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=delivery2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=bed-leg-align1-floor1';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=home-grips1';
+import {HOME_LEADING_LIPS,homeContactBeat,homeHandheldPose,homeWashTargets} from './home-contact.mjs?v=1';
 import {homeBedMotion,createHomeBedRig} from './home-bed-motion.mjs?v=leg-align1';
 import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
@@ -803,7 +806,7 @@ let dealerShowFrame=null,dealerShowInView=false,localDealerOffer=null,localDeale
 let pendingDealerRecovery=null,lastDealerRecoveryId=0;
 let localRescueAvatar=null,localRescueAvatarTag='',rescueCameraActive=false,rescueCameraShot='';
 const rescueCam=new THREE.PerspectiveCamera(54,innerWidth/innerHeight,.12,worldDistance.cameraFar);
-const rescuePatientPose=createRescuePatientPose(THREE);
+const rescuePatientPose=createRescuePatientPose(THREE),rescuePatientSupport=createRescuePatientSupport(THREE);
 const rescueRiseRig=createRescueRiseRig(THREE,contactBones,solveContactArm);
 const rescueLook=new THREE.Vector3(),rescueEye=new THREE.Vector3(),rescueIntent=new THREE.Vector3();
 let dealerHaggleCounter=0,localHaggleSeq=0;
@@ -1041,7 +1044,13 @@ const warmVehicleVisual=createArrivalWarmup({renderer,scene,camera,schedule:sche
   prepare:()=>sceneLightBudget?.update(camera,performance.now()),primeDraw:createArrivalDrawPrimer(THREE,renderer)});
 function renderGameScene(view,now){
   sceneLightBudget?.update(view,now);
-  withLocalBodyView(view,view===camera&&playerRig.model?.visible===true,()=>renderer.render(scene,view));
+  const chair=view===camera&&staffMonitorZoomActive?staffRoomMonitor?.chair:null;
+  const chairVisible=chair?.visible;
+  // Keep the shared furniture in the world. Only the first-person monitor
+  // render omits it, including while the eye passes over the seat to sit.
+  if(chair)chair.visible=false;
+  try{withLocalBodyView(view,view===camera&&playerRig.model?.visible===true,()=>renderer.render(scene,view));}
+  finally{if(chair)chair.visible=chairVisible;}
 }
 
 const stationAmbient=new THREE.HemisphereLight(0x8293aa,0x4a3020,1);
@@ -1105,7 +1114,7 @@ function updateHomeView(mode,delta){
   return true;
 }
 let marketCleanup=null,marketCleanupGuest=null,marketCleanupSpots=[],marketCleanupAssets=null;
-let cleanupMopHome=null,cleanupMopRoot=null,cleanupBucketRoot=null;
+let cleanupMopHome=null,cleanupMopRoot=null,cleanupBucketRoot=null,cleanupMopRig=null,cleanupMopScrubSoundAt=-Infinity;
 const CLEANUP_CARTON_SECONDS=1.15;
 let marketPalletRoot=null,marketDirtTexture=null;
 const marketPalletLocalZ=()=>staffRoomDepth*.68;
@@ -1174,14 +1183,14 @@ function applyMarketCleanupSnapshot(raw){
 }
 function marketCleanupActor(id){
   if(id===marketActorId()){
-    return {x:playerBody.position.x,y:playerBody.position.y,z:playerBody.position.z,
+    return {x:playerBody.position.x,y:playerBody.position.y,z:playerBody.position.z,yaw:getViewYaw(),
       busy:!!(staffMonitorZoomActive||posZoomActive||shiftState.carryingCrate||shiftState.carryingBox||shiftState.panelMode||
         stationHome?.action||stationHome?.riding||redCarSeat()>=0||localPunch||localEmergencyDown()||
         forecourt?.holdsNozzle(pumpActor()))};
   }
   const p=online.remotePlayers.get(id);
   if(!p)return null;
-  return {x:p.target.x,y:p.target.y,z:p.target.z,busy:!!(p.seated||p.carryingCrate||p.carryingProduct||
+  return {x:p.target.x,y:p.target.y,z:p.target.z,yaw:p.targetYaw||0,busy:!!(p.seated||p.carryingCrate||p.carryingProduct||
     (p.activity&&p.activity!=='standing')||p.homeActivity||
     (forecourt?.redCar.seatOf(id)??-1)>=0||forecourt?.holdsNozzle(id))};
 }
@@ -1221,6 +1230,11 @@ function applyCleanupMopVerb(id,verb){
   const pose=marketCleanupActor(id),tool=cleanupMopState();
   if(!tool||!pose||(verb==='take'&&!cleanupMopUseNear(pose,tool))||
      (verb==='return'&&!cleanupMopUseNear(pose,cleanupMopHome)))return false;
+  if(verb==='drop'){
+    const yaw=pose.yaw||0,x=pose.x-Math.sin(yaw)*.43,z=pose.z-Math.cos(yaw)*.43;
+    if(!isBlockedAt(x,z)&&!punchLineBlocked(pose.x,pose.z,x,z,collisionBoxes,null))
+      pose.dropTarget={x,y:stockCartonSupportY(x,z),z};
+  }
   if(!marketCleanup?.useMop(id,verb,pose,marketCleanupNow()))return false;
   invalidateMarketCleanupCache();
   if(id===marketActorId()&&verb==='take')resetFlashlight();
@@ -1250,7 +1264,8 @@ function findMarketCleanupTarget(){
   for(const s of list){
     if((s.kind==='mop')!==holdsMop)continue;
     const d=Math.hypot(s.x-pose.x,s.z-pose.z),yaw=getViewYaw();
-    if(s.clean||reserved.has(s.id)||d>=(s.kind==='trash'?1.02:1.28)||d>=dist||(d>.44&&-(Math.sin(yaw)*(s.x-pose.x)+Math.cos(yaw)*(s.z-pose.z))/d<.45))continue;
+    if(s.clean||reserved.has(s.id)||d>=(s.kind==='trash'?1.02:MOP_RANGES.far)||
+      (s.kind==='mop'&&d<MOP_RANGES.near)||d>=dist||(d>.44&&-(Math.sin(yaw)*(s.x-pose.x)+Math.cos(yaw)*(s.z-pose.z))/d<.45))continue;
     if(punchLineBlocked(pose.x,pose.z,s.x,s.z,collisionBoxes,null))continue;
     best=s;dist=d;
   }
@@ -1297,7 +1312,8 @@ function startMarketCleanup(id,spot){
   const pose=marketCleanupActor(id);
   if(!pose||stationProgress.shopOpened)return false;
   const known=marketCleanupSpots.find(s=>s.id===spot);
-  if(!known||Math.hypot(known.x-pose.x,known.z-pose.z)>=(known.kind==='trash'?1.02:1.28)||
+  const range=known?Math.hypot(known.x-pose.x,known.z-pose.z):Infinity;
+  if(!known||range>=(known.kind==='trash'?1.02:MOP_RANGES.far)||known.kind==='mop'&&range<MOP_RANGES.near||
     punchLineBlocked(pose.x,pose.z,known.x,known.z,collisionBoxes,null))return false;
   const out=marketCleanup?.start(id,spot,pose,marketCleanupNow());
   if(!out?.ok)return false;
@@ -1326,10 +1342,49 @@ function marketDirtProp(){
       new URL('./assets/station-scenery/market-setup/floor-footpath.png',location.href).href);
     marketDirtTexture.colorSpace=THREE.SRGBColorSpace;
   }
-  const mat=new THREE.MeshBasicMaterial({map:marketDirtTexture,color:0xa7a197,opacity:.62,
+  const canvas=document.createElement('canvas');canvas.width=128;canvas.height=96;
+  const context=canvas.getContext('2d');
+  const paint=new THREE.CanvasTexture(canvas);paint.colorSpace=THREE.SRGBColorSpace;
+  const mat=new THREE.MeshBasicMaterial({map:marketDirtTexture,color:0xb4ada1,opacity:.72,
     transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
-  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(.98,.77),mat);
-  mesh.rotation.x=-Math.PI/2;return mesh;
+  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(.64,.46),mat);
+  mesh.rotation.x=-Math.PI/2;mesh.userData.dirt={canvas,context,paint,phase:-1,token:null};return mesh;
+}
+function paintMopStain(mesh,spot,action,frame){
+  const d=mesh.userData.dirt;
+  const img=marketDirtTexture?.image;
+  if(!d||!img?.complete||!img.naturalWidth)return;
+  if(!action||!frame||!action.origin){
+    if(mesh.material.map!==marketDirtTexture){mesh.material.map=marketDirtTexture;mesh.material.needsUpdate=true;}
+    d.token=null;return;
+  }
+  const step=Math.floor(frame.progress*58);
+  if(d.token===action.token&&d.phase===step)return;
+  d.token=action.token;d.phase=step;
+  if(mesh.material.map!==d.paint){mesh.material.map=d.paint;mesh.material.needsUpdate=true;}
+  const {context:ctx,canvas}=d,W=canvas.width,H=canvas.height;
+  ctx.clearRect(0,0,W,H);ctx.drawImage(img,0,0,W,H);
+  mesh.updateWorldMatrix(true,false);
+  const samples=[];
+  for(let y=0;y<7;y++)for(let x=0;x<9;x++){
+    const u=(x+.5)/9,v=(y+.5)/7;
+    const world=mesh.localToWorld(new THREE.Vector3((u-.5)*.64,(.5-v)*.46,0));
+    const cleaned=mopTileProgress(action.origin,spot,world.x,world.z,frame.progress);
+    if(cleaned>.01)samples.push([u*W,v*H,cleaned]);
+  }
+  ctx.globalCompositeOperation='destination-out';
+  for(const [x,y,cleaned] of samples){
+    const g=ctx.createRadialGradient(x,y,3,x,y,15);
+    g.addColorStop(0,'rgba(0,0,0,'+Math.min(1,.33+cleaned*.75)+')');g.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=g;ctx.fillRect(x-15,y-15,30,30);
+  }
+  ctx.globalCompositeOperation='destination-over';
+  for(const [x,y,cleaned] of samples){
+    const g=ctx.createRadialGradient(x,y,1,x,y,17);
+    g.addColorStop(0,'rgba(132,181,196,'+(.17*cleaned)+')');g.addColorStop(1,'rgba(132,181,196,0)');
+    ctx.fillStyle=g;ctx.fillRect(x-17,y-17,34,34);
+  }
+  ctx.globalCompositeOperation='source-over';d.paint.needsUpdate=true;
 }
 function setupMarketCleanup(loader){
   if(!storePosition||!staffDepotRoot)return;
@@ -1340,25 +1395,26 @@ function setupMarketCleanup(loader){
     ['market-box-1','trash',market(-4.45,2.5)],['market-box-2','trash',market(-4.1,-2.7)],
     ['depot-dirt-1','mop',depot(.4,2.4)],['depot-box-1','trash',depot(-2.5,staffRoomDepth*.54)],
   ];
-  cleanupMopHome=market(-3.12,.73);
+  // In the loading bay, the wall on the viewer's right when facing
+  // the shutter is local -X. Place the dock clear of both wall colliders.
+  const left=staffDepotRoot.getObjectByName('Depot left side wall');
+  const dock=garageMopDock(left.position.x,staffGarageDoor.root.position.z);
+  cleanupMopHome=depot(dock.x,dock.z);
   cleanupMopHome.y=stockCartonSupportY(cleanupMopHome.x,cleanupMopHome.z)+.003;
   marketCleanupSpots=locations.map(([id,kind,point])=>({id,kind,x:point.x,y:point.y,z:point.z}));
   marketCleanup=createMarketCleanup({fresh:true,spots:marketCleanupSpots,mopHome:cleanupMopHome});invalidateMarketCleanupCache();
-  const mopURL='j-toastie-mop-bucket.glb',oldBoxURL='kenney-old-box.glb';
-  void Promise.all([loadMarketSetupAsset(loader,mopURL),loadMarketSetupAsset(loader,oldBoxURL)]).then(([set,box])=>{
-    if(!set||!box)return;
-    let mop=null;
-    set.traverse(n=>{
-      if(!mop&&/^Broom_Cylinder/i.test(n.name))mop=n;
-    });
-    if(!mop)return;
+  void Promise.all(['sponge-floor-mop.glb','mop-wringer-bucket.glb','kenney-old-box.glb']
+    .map(name=>loadMarketSetupAsset(loader,name))).then(([mop,bucket,box])=>{
+    if(!mop||!bucket||!box)return;
+    cleanupMopRig=buildSpongeMop(THREE,mop);
+    if(!cleanupMopRig)return;
     marketCleanupAssets={mop,box};
-    const bucket=set.clone(true);
-    const omitted=bucket.getObjectByName(mop.name);omitted?.removeFromParent();
-    cleanupBucketRoot=fitMarketProp(bucket,.48);cleanupBucketRoot.name='Cleanup mop station · actual bucket';
-    cleanupBucketRoot.position.copy(cleanupMopHome).add(new THREE.Vector3(-.24,0,.03));
+    cleanupBucketRoot=fitMarketProp(bucket,.46);cleanupBucketRoot.name='Depot garage corner · wringer bucket';
+    cleanupBucketRoot.position.copy(cleanupMopHome);
+    cleanupBucketRoot.rotation.y=staffRoomRotation;
+    cleanupBucketRoot.traverse(o=>{if(o.isMesh)o.castShadow=false;});
     worldMapRoot.add(cleanupBucketRoot);
-    cleanupMopRoot=makeMarketCleanupTool('mop',mop);cleanupMopRoot.name='Shared cleanup mop';
+    cleanupMopRoot=cleanupMopRig.root;
     cleanupMopRoot.visible=false;worldMapRoot.add(cleanupMopRoot);
     radarMarketCleanup();
   });
@@ -1385,37 +1441,57 @@ function radarMarketCleanup(){
     const a=data.actions.find(a=>a.spotId===spot.id);
     const frame=a&&cleanupActionFrame(a,a.elapsed+Math.max(0,data.receivedAt===undefined?0:marketCleanupNow()-data.receivedAt));
     m.visible=!spot.clean&&!(frame&&spot.kind==='trash'&&(a.phase||frame.progress>=.43));
-    if(spot.kind==='mop')m.material.opacity=.62*(frame?Math.max(.03,1-frame.progress*.98):1);
+    if(spot.kind==='mop'&&m.visible)paintMopStain(m,spot,a,frame);
   }
   for(const [id,m] of marketCleanupProps)if(!data.spots.some(s=>s.id===id))m.visible=false;
 }
-function makeMarketCleanupTool(kind,model){
-  if(kind!=='mop')return fitMarketProp(model,.51);
-  const raw=model.clone(true),root=new THREE.Group();
-  root.add(raw);raw.updateMatrixWorld(true);
-  const bounds=new THREE.Box3().setFromObject(raw),size=bounds.getSize(new THREE.Vector3());
-  const k=1.46/Math.max(.01,size.y);
-  // Original broom GLB: handle center z=.83665, bristles at minimum y.
-  // Keep grip coordinates on the shaft, not on the center of all bristles.
-  raw.scale.multiplyScalar(k);
-  raw.position.multiplyScalar(k).add(new THREE.Vector3(0,-bounds.min.y*k,-.83665*k));
-  root.updateMatrixWorld(true);
-  const samples=[],point=new THREE.Vector3();
-  root.traverse(obj=>{
-    const vertices=obj.geometry?.attributes.position;if(!vertices)return;
-    for(let i=0;i<vertices.count;i++){
-      point.fromBufferAttribute(vertices,i).applyMatrix4(obj.matrixWorld);
-      // Preserve the actual bristles as well as the butt/cap for a dropped tool.
-      if(point.y<.31||point.y>1.35)samples.push(point.clone());
-    }
-  });
-  root.userData.floorSamples=samples;
-  return root;
+function makeMarketCleanupTool(kind,model){return kind==='mop'?cleanupMopRoot:fitMarketProp(model,.51);}
+function cleanupMopVisualMotion(){
+  const data=marketCleanupDisplay(),motion=data?.mop?.motion;
+  return motion?{...motion,age:motion.age+(data.receivedAt===undefined?0:Math.max(0,marketCleanupNow()-data.receivedAt))}:null;
+}
+function dockMopAt(root,center=cleanupMopHome){
+  const yaw=staffRoomRotation;
+  return new THREE.Vector3(center.x+Math.sin(yaw)*.080,center.y+.142,center.z+Math.cos(yaw)*.080);
+}
+function resetRemoteMopHands(remote){
+  if(remote?.mopBaseYaw!==undefined&&remote.avatar){remote.avatar.rotation.y=remote.mopBaseYaw;remote.mopBaseYaw=undefined;}
+  if(!remote?.mopHands)return;
+  for(const held of Object.values(remote.mopHands)){
+    held.wrapper.visible=false;for(const [mesh,visible] of held.originals)mesh.visible=visible;
+  }
+}
+function poseRemoteMopHand(remote,side,grip,shaft){
+  const avatar=remote.avatar,b=remote.bones,elbow=b?.[side+'ForeArm'];
+  if(!avatar||!elbow||!b?.[side+'Hand'])return;
+  const pole=elbow.getWorldPosition(new THREE.Vector3());
+  if(b[side+'Arm'])pole.lerp(b[side+'Arm'].getWorldPosition(new THREE.Vector3()),.72);
+  const frame=mopHandFrame(THREE,shaft,grip,pole,side,MOP_HAND_CENTER);
+  setRemoteContactArm(remote,side,frame.wrist,1);
+  const source=activeCharacters?.get(avatar.userData.playableAvatarId)?.interactionLimbs;
+  if(!source){posePlayableFingers(avatar,side,'grip',1);return;}
+  if(!remote.mopHands)remote.mopHands={};
+  if(!remote.mopHands[side]||remote.mopHands[side].avatar!==avatar){
+    const wrapper=source.hand(side,'mop');
+    if(!wrapper)return;
+    avatar.add(wrapper);
+    const originals=[];
+    avatar.traverse(o=>{
+      if(o.userData.quaterniusPart==='hand_'+(side==='right'?'R':'L'))originals.push([o,o.visible]);
+    });
+    remote.mopHands[side]={wrapper,originals,avatar};
+  }
+  const {wrapper,originals}=remote.mopHands[side];
+  for(const [mesh] of originals)mesh.visible=false;
+  wrapper.position.copy(avatar.worldToLocal(frame.wrist.clone()));
+  wrapper.quaternion.copy(frame.rotation).premultiply(avatar.getWorldQuaternion(new THREE.Quaternion()).invert());
+  wrapper.scale.setScalar(1/Math.max(.1,avatar.getWorldScale(new THREE.Vector3()).x));
+  wrapper.visible=true;
 }
 function poseFirstPersonCleanupContacts(hands,grip,hold,tool=null){
     camera.updateWorldMatrix(true,false);
     hands.root.visible=true;
-    const shaft=tool?new THREE.Vector3(0,1,0).transformDirection(tool.matrixWorld)
+    const shaft=tool?new THREE.Vector3(0,1,0).transformDirection(cleanupMopRig?.shaft?.matrixWorld||tool.matrixWorld)
       .transformDirection(camera.matrixWorldInverse):null;
     for(const side of ['right','left']){
       const anchor=hands[side+'Anchor'],arm=hands[side+'Arm'];
@@ -1426,17 +1502,13 @@ function poseFirstPersonCleanupContacts(hands,grip,hold,tool=null){
       let wrap=hands[side+'CleanupMopHand'];
       if(shaft&&hold>.45){
         if(!wrap||wrap.parent!==anchor){
-          wrap=hudPlayerHand(side,'flashlight');
+          wrap=hudPlayerHand(side,'mop');
           wrap.name='Cylinder grip around cleanup mop';wrap.visible=false;
           anchor.add(wrap);hands[side+'CleanupMopHand']=wrap;
         }
-        const toElbow=elbow.clone().sub(touch).addScaledVector(shaft,-elbow.clone().sub(touch).dot(shaft)).normalize();
-        if(toElbow.lengthSq()>.00001){
-          const axis=shaft.clone().multiplyScalar(sign);
-          wrap.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(axis,
-            toElbow.clone().cross(axis).normalize(),toElbow));
-        }
-        touch.sub(new THREE.Vector3(...FLASHLIGHT_GRIP.center).applyQuaternion(wrap.quaternion));
+        const fit=mopHandFrame(THREE,shaft,touch,elbow,side,MOP_HAND_CENTER);
+        anchor.quaternion.copy(fit.rotation);wrap.quaternion.identity();
+        touch.copy(fit.wrist);
         wrap.visible=true;
       }else if(wrap)wrap.visible=false;
       // Once gripped, the visual hand follows the real held point, not a
@@ -1475,14 +1547,38 @@ function marketCleanupPose(action,actorPosition,avatar=null,remote=null){
   const f=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw)),sideAxis=new THREE.Vector3(-f.z,0,f.x);
   const m=item.root;
   m.rotation.order='YXZ';
+  let mopFacing=null;
   if(kind==='mop'){
-    const held=action.phase==='mop-held',reach=held?.48:THREE.MathUtils.clamp(Math.hypot(dx,dz),.52,.72);
-    const sweep=held?.10:frame.stroke*.10;
+    if(!cleanupMopRig)return;
+    const held=action.phase==='mop-held',origin=action.origin||actorPosition;
+    const flow=mopStroke(origin,spot,held?mopScrubFrame(.5):frame,look+Math.PI,held);
+    mopFacing=flow.yaw;
     m.visible=true;
-    m.position.copy(actorPosition).addScaledVector(f,reach).addScaledVector(sideAxis,sweep);
-    m.rotation.set(held?-.27:-.57,yaw,held?-.12:.14*frame.stroke,'YXZ');
-    m.position.y=held?stockCartonSupportY(actorPosition.x,actorPosition.z)+.20:
-      cleanupMopBaseY(THREE,m.userData.floorSamples,m.position,m.quaternion,stockCartonSupportY);
+    m.position.set(flow.x,stockCartonSupportY(flow.x,flow.z)+.003+flow.lift,flow.z);
+    m.rotation.set(0,flow.yaw,0,'YXZ');
+    cleanupMopRig.head.rotation.y=flow.headYaw-flow.yaw;
+    cleanupMopRig.shaft.rotation.set(-flow.tilt,0,flow.roll,'YXZ');
+    if(!held){
+      const c=Math.cos(flow.headYaw),q=Math.sin(flow.headYaw);
+      let contactY=stockCartonSupportY(flow.x,flow.z);
+      for(const x of [-.16,.16])for(const z of [-.05,.05]){
+        contactY=Math.max(contactY,stockCartonSupportY(flow.x+x*c+z*q,flow.z-x*q+z*c));
+      }
+      m.position.y=contactY+.003+flow.lift;
+      if(frame.tracks&&performance.now()-cleanupMopScrubSoundAt>360&&
+         Math.hypot(playerBody.position.x-flow.x,playerBody.position.z-flow.z)<5){
+        cleanupMopScrubSoundAt=performance.now();playGameSound('mopScrub');
+      }
+    }
+    const motion=cleanupMopVisualMotion();
+    if(held&&motion?.kind==='take'&&motion.actorId===action.actorId&&motion.age<.41){
+      const u=THREE.MathUtils.smoothstep(motion.age,0,.41);
+      const lift=motion.fromState==='home'?dockMopAt(m,motion.from):
+        new THREE.Vector3(motion.from.x,motion.from.y+.06,motion.from.z);
+      m.position.lerp(lift,1-u);
+      m.position.y+=Math.sin(u*Math.PI)*.29;
+      if(motion.fromState==='dropped')m.rotation.x=-(1-u)*Math.PI*.5;
+    }
   }else{
     const lift=frame.lift;
     const handPoint=new THREE.Vector3(actorPosition.x+f.x*.35,actorPosition.y+.85,actorPosition.z+f.z*.35);
@@ -1506,9 +1602,9 @@ function marketCleanupPose(action,actorPosition,avatar=null,remote=null){
       m.rotation.set(-.07*lift,yaw+Math.PI,.06*lift,'YXZ');
     }
   }
-  m.updateWorldMatrix(true,false);
+  m.updateWorldMatrix(true,true);
   const grip=(side)=>{
-    if(kind==='mop')return m.localToWorld(new THREE.Vector3(0,side==='right'?1.14:.96,0));
+    if(kind==='mop')return cleanupMopRig.shaft.localToWorld(new THREE.Vector3(0,MOP_GRIPS[side],0));
     return m.localToWorld(new THREE.Vector3(side==='right'?.25:-.25,.29,.115));
   };
   const hold=kind==='mop'?1:
@@ -1528,29 +1624,21 @@ function marketCleanupPose(action,actorPosition,avatar=null,remote=null){
   if(kind==='trash'&&frame.bend>.001&&b)
     plantedRemoteCleanup(remote,f,frame.bend);
   if(kind==='mop'&&b){
-    const mid=m.localToWorld(new THREE.Vector3(0,1.02,0));
-    // A modest stable lean toward the shaft before both hand contacts.
-    const direction=mid.clone().sub(actorPosition).setY(0).normalize();
-    plantedRemoteCleanup(remote,direction,action.phase==='mop-held'?.06:.18,true);
-  }
-  for(const side of ['right','left']){
-    const target=grip(side);
-    if(kind==='mop'){
-      // Wrist sits just beside the shaft (the palm, not the joint, wraps it).
-      target.addScaledVector(sideAxis,side==='right'?.034:-.034);
-      target.addScaledVector(f,-.035);
-      const upper=b?.[side+'Arm'],fore=b?.[side+'ForeArm'],hand=b?.[side+'Hand'];
-      if(upper&&fore&&hand){
-        const shoulder=upper.getWorldPosition(new THREE.Vector3()),elbow=fore.getWorldPosition(new THREE.Vector3());
-        const reach=shoulder.distanceTo(elbow)+elbow.distanceTo(hand.getWorldPosition(new THREE.Vector3()))-.01;
-        const axis=new THREE.Vector3(0,1,0).transformDirection(m.matrixWorld),d=shoulder.clone().sub(target);
-        const line=d.dot(axis),perp=d.lengthSq()-line*line,span=Math.sqrt(Math.max(0,reach*reach-perp));
-        const slide=line<0?Math.min(0,line+span):Math.max(0,line-span);
-        // Stay on the handle segment and keep the left hand beneath the right.
-        target.addScaledVector(axis,THREE.MathUtils.clamp(slide,side==='right'?-.045:-.07,side==='right'?.09:.095));
-      }
+    if(action.phase!=='mop-held'&&Number.isFinite(mopFacing)){
+      remote.mopBaseYaw??=avatar.rotation.y;
+      const diff=mopFacing-remote.group.rotation.y-remote.mopBaseYaw;
+      const turn=Math.atan2(Math.sin(diff),Math.cos(diff));
+      avatar.rotation.y=remote.mopBaseYaw+turn*THREE.MathUtils.smoothstep(frame.progress,0,.13);
+      avatar.updateWorldMatrix(true,true);
     }
-    setRemoteContactArm(remote,side,target,hold);
+    const mid=grip('left');
+    const direction=mid.sub(actorPosition).setY(0).normalize();
+    const range=Math.hypot(spot.x-actorPosition.x,spot.z-actorPosition.z);
+    plantedRemoteCleanup(remote,direction,action.phase==='mop-held'?.17:.31+.10*THREE.MathUtils.smoothstep(range,.74,.99),true);
+    const shaft=new THREE.Vector3(0,1,0).transformDirection(cleanupMopRig.shaft.matrixWorld);
+    for(const side of ['right','left'])poseRemoteMopHand(remote,side,grip(side),shaft);
+  }else for(const side of ['right','left']){
+    setRemoteContactArm(remote,side,grip(side),hold);
     posePlayableFingers(avatar,side,'grip',hold);
   }
 
@@ -1569,10 +1657,26 @@ function tickMarketCleanup(){
   if(cleanupMopRoot){
     cleanupMopRoot.visible=Boolean(tool)&&!tool.owner&&!stationProgress.shopOpened;
     if(cleanupMopRoot.visible){
-      const m=cleanupMopRoot,dropped=tool.state==='dropped';
-      m.position.set(tool.x,tool.y,tool.z);
-      m.rotation.set(dropped?-Math.PI*.5:-.12,storeRotation,0,'YXZ');
-      m.position.y=cleanupMopBaseY(THREE,m.userData.floorSamples,m.position,m.quaternion,stockCartonSupportY);
+      const m=cleanupMopRoot,dropped=tool.state==='dropped',motion=cleanupMopVisualMotion();
+      cleanupMopRig.head.rotation.y=0;
+      cleanupMopRig.shaft.rotation.set(0,0,0);
+      if(dropped){
+        const elapsed=Math.max(0,10-tool.remaining+(marketCleanupDisplay()?.receivedAt===undefined?0:marketCleanupNow()-marketCleanupDisplay().receivedAt));
+        const fall=mopDropFrame(elapsed);
+        m.position.set(tool.x,tool.y,tool.z);
+        m.rotation.set(-fall.tilt,(tool.yaw??staffRoomRotation)+fall.yawOffset,0,'YXZ');
+        m.position.y=cleanupMopBaseY(THREE,m.userData.floorSamples,m.position,m.quaternion,stockCartonSupportY)+fall.lift;
+      }else{
+        m.position.copy(dockMopAt(m));m.rotation.set(0,staffRoomRotation,0,'YXZ');
+        cleanupMopRig.shaft.rotation.x=-.13;
+        if(motion?.kind==='return'&&motion.age<.45){
+          const u=THREE.MathUtils.smoothstep(motion.age,0,.45);
+          const old=new THREE.Vector3(motion.from.x-Math.sin(motion.yaw)*.44,
+            motion.from.y+.20,motion.from.z-Math.cos(motion.yaw)*.44);
+          m.position.lerp(old,1-u);m.position.y+=Math.sin(u*Math.PI)*.26;
+        }
+      }
+
     }
   }
   const a=marketCleanupAction(id)||cleanupIdleMopAction(id,playerBody.position);
@@ -2089,7 +2193,7 @@ const cameraHandSlots=[
   ['leftHoldHand','left','grip'],['flashlightThumb','left','flashlight'],
   ['rightOpenHand','right','open'],['rightGripHand','right','grip'],
   ['rightFist','right','fist'],['rightTapHand','right','tap'],
-  ['leftCleanupMopHand','left','flashlight'],['rightCleanupMopHand','right','flashlight']
+  ['leftCleanupMopHand','left','mop'],['rightCleanupMopHand','right','mop']
 ];
 function switchCameraAvatarLimbs(limbs){
   const hands=firstPersonHands;
@@ -4330,6 +4434,20 @@ function getStaffMonitorFrontView(maxDistance=4.8){
     ?normal.dot(toScreen)<-0.45&&facing.dot(toScreen)>0.42
     :normal.dot(toScreen)<-0.72&&facing.dot(toScreen)>0.72;
 }
+function depotSeatMonitorView(){
+  const {screen,chairSeatCamera:position,seatedLookTarget}=staffRoomMonitor;
+  const {width,height}=screen.geometry.parameters;
+  const distance=position.distanceTo(seatedLookTarget);
+  const aspect=Math.max(.45,camera.aspect);
+  // Fit via the lens, not by backing the camera into the chair backrest.
+  const fov=THREE.MathUtils.radToDeg(2*Math.atan(Math.max(
+    height/(2*distance*.76),width/(2*distance*aspect*.86)
+  )));
+  const quaternion=new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().lookAt(position,seatedLookTarget,camera.up)
+  );
+  return {position:position.clone(),quaternion,fov};
+}
 function enterStaffMonitorZoom(lockGranted=false){
   if(staffMonitorZoomActive || !staffRoomMonitor?.screen || !gameActive)return;
   if(!getStaffMonitorFrontView(4.8)){
@@ -4340,7 +4458,6 @@ function enterStaffMonitorZoom(lockGranted=false){
   if(!lockGranted && online.peer && !requestMonitorLock('depot'))return;
   const screen=staffRoomMonitor.screen;
   screen.updateWorldMatrix(true,false);
-  const lookTarget=staffRoomMonitor.seatedLookTarget.clone();
   camera.updateMatrixWorld(true);
   const startPosition=camera.getWorldPosition(new THREE.Vector3());
   const startQuaternion=camera.getWorldQuaternion(new THREE.Quaternion());
@@ -4353,24 +4470,11 @@ function enterStaffMonitorZoom(lockGranted=false){
   markPlayerNetworkAction('sit-down',0.58);
   if(!isTouchDevice() && controls.isLocked)controls.unlock();
 
-  // Sit the player on the office chair: eye height is aligned with the chair
-  // cushion, and the fixed target is the supplier screen.
-  const fov=47,screenSize=screen.geometry.parameters;
-  const outward=new THREE.Vector3(0,0,1).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion()));
-  const seatPosition=lookTarget.clone().addScaledVector(outward,checkoutScreenDistance(screenSize.width,screenSize.height,camera.aspect,fov));
-  seatPosition.y=staffRoomMonitor.chairSeatCamera.y;
-  // Cameras look along local -Z; Object3D.lookAt looks along +Z.
-  // Set the real camera at the seat and use Camera.lookAt so its view direction
-  // faces the monitor instead of turning the player away from the desk.
-  const targetQuaternion=new THREE.Quaternion().setFromRotationMatrix(
-    new THREE.Matrix4().lookAt(seatPosition,lookTarget,camera.up)
-  );
-  staffMonitorZoomView={
-    position:seatPosition.clone(),quaternion:targetQuaternion.clone(),fov
-  };
+  staffMonitorZoomView=depotSeatMonitorView();
+  const {position,quaternion,fov}=staffMonitorZoomView;
   staffMonitorSeatTransition={
     startPosition,startQuaternion,
-    targetPosition:seatPosition.clone(),targetQuaternion:targetQuaternion.clone(),
+    targetPosition:position.clone(),targetQuaternion:quaternion.clone(),
     progress:0,duration:0.58
   };
   camera.fov=fov;camera.updateProjectionMatrix();
@@ -4445,25 +4549,25 @@ function createStaffStockMonitor(){
   for(let row=0;row<4;row++)
     addBox('Keyboard key row '+row,0.61,0.009,0.012,0,0.834,0.19+row*0.045,keyMaterial);
   addBox('PC mouse',0.13,0.045,0.18,0.57,0.82,0.27,dark);
-  addBox('Supplier PC tower',0.34,0.56,0.49,0.72,1.10,-0.02,black);
-  addBox('PC tower front panel',0.25,0.39,0.018,0.72,1.10,0.236,dark);
-  addBox('PC tower power LED',0.035,0.035,0.02,0.72,1.29,0.25,
+  addBox('Supplier PC tower',0.29,0.56,0.34,0.755,1.10,-0.16,black);
+  addBox('PC tower front panel',0.23,0.39,0.018,0.755,1.10,0.019,dark);
+  addBox('PC tower power LED',0.035,0.035,0.02,0.755,1.29,0.038,
     new THREE.MeshBasicMaterial({color:0x77c89a}));
 
   const chair=new THREE.Group();chair.name='Supplier workstation office chair';
-  chair.position.set(0,0,.83);root.add(chair);
+  chair.position.set(0,0.02,.92);root.add(chair);
   const chairBox=(name,w,h,d,x,y,z,material=dark)=>{
     const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
     mesh.name=name;mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;chair.add(mesh);return mesh;
   };
-  const chairLeg=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.055,0.38,8),black);
-  chairLeg.position.y=0.35;chair.add(chairLeg);
-  chairBox('Office chair seat',0.72,0.14,0.68,0,0.59,0,dark);
-  chairBox('Office chair back',0.68,0.72,0.15,0,0.98,0.29,dark);
-  chairBox('Office chair back cushion',0.54,0.48,0.055,0,1.00,0.205,trim);
+  const chairLeg=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.055,0.34,8),black);
+  chairLeg.position.y=0.32;chair.add(chairLeg);
+  chairBox('Office chair seat',0.59,0.09,0.48,0,0.51,0.018,dark);
+  chairBox('Office chair back',0.58,0.58,0.09,0,0.81,0.235,dark);
+  chairBox('Office chair back cushion',0.49,0.47,0.038,0,0.82,0.179,trim);
   for(const side of [-1,1]){
-    chairBox('Office chair arm support',0.055,0.29,0.055,side*0.39,0.77,0.02,black);
-    chairBox('Office chair arm pad',0.13,0.055,0.42,side*0.40,0.91,-0.02,dark);
+    chairBox('Office chair arm support',0.045,0.21,0.045,side*0.31,0.64,0.035,black);
+    chairBox('Office chair arm pad',0.085,0.042,0.31,side*0.32,0.75,-0.02,dark);
     const spoke=new THREE.Mesh(new THREE.BoxGeometry(0.46,0.045,0.055),black);
     spoke.position.set(side*0.22,0.16,0);chair.add(spoke);
     const wheel=new THREE.Mesh(new THREE.SphereGeometry(0.09,8,6),black);
@@ -4484,14 +4588,14 @@ function createStaffStockMonitor(){
   worldMapRoot.add(root);
   root.updateMatrixWorld(true);
   chair.updateWorldMatrix(true,false);
-  // Calculate the eye position from the actual chair seat, not a guessed room
-  // coordinate. The seat cushion top is Y=0.66; add 0.66 m for seated eye height.
-  // Local -Z is the front of this chair (the backrest is on its +Z side).
-  const chairSeatCamera=chair.localToWorld(new THREE.Vector3(0,1.32,-0.08));
+  // Both playable 1.73m rigs share this sitting fixture: the eye is just
+  // ahead of the pelvis, the cushion is below the hips, feet on depot concrete.
+  const chairSeatCamera=chair.localToWorld(new THREE.Vector3(0,1.25,-0.06));
+  const chairCushion=chair.localToWorld(new THREE.Vector3(0,.555,.035));
   screen.updateWorldMatrix(true,false);
   const seatedLookTarget=screen.getWorldPosition(new THREE.Vector3());
   staffRoomMonitor={
-    root,screen,chair,chairSeatCamera,seatedLookTarget,
+    root,screen,chair,chairSeatCamera,chairCushion,seatedLookTarget,
     canvas,ctx,texture,buttonRects:[],lastSignature:'',tab:'products',
     notice:'',noticeUntil:0
   };
@@ -7323,7 +7427,8 @@ async function loadPolyMollyScene() {
         const model=activeCharacters?.get(characterId)||activeCharacters?.get(DEFAULT_PLAYABLE_AVATAR);
         const look=isLocal?redCarFrameLook:remote?.activity==='red-car'
           ?{yaw:remote.targetHeadYaw,pitch:remote.targetPitch}:null;
-        return {model,outfitColor,look,poseVoiceFace:actor=>roomAvatarVoice.pose(id,actor,performance.now())};
+        return {model,outfitColor,look,poseFingers:posePlayableFingers,
+          clearFingers:actor=>playableFingerPose.restore(actor),poseVoiceFace:actor=>roomAvatarVoice.pose(id,actor,performance.now())};
       },
       clonePlayerCarOccupant:(gltf,color)=>{
         const object=SkeletonUtils.clone(gltf.scene);
@@ -13056,6 +13161,7 @@ function clearRemoteHomeProp(remote){
   remote.homePropKey=null;
 }
 function disposeRemoteAvatar(remote){
+  resetRemoteMopHands(remote);remote.mopHands=null;
   clearRemoteHomeProp(remote);
   for(const {shoe:boot} of remote.footwear||[]){
     boot.parent?.remove(boot);
@@ -13270,6 +13376,7 @@ function updateRemoteFootwearGrounding(remote){
 
 function buildRemoteAvatar(remote,state){
   disposeRemoteAvatar(remote);
+  remote.nativeCrouch=null;
   remote.mixerPose=null;
   remote.activeAnimationName=null;
   const requestedId=String(state.characterId||DEFAULT_PLAYABLE_AVATAR);
@@ -13364,6 +13471,7 @@ function buildRemoteAvatar(remote,state){
       remote.restBones[key]=bone.quaternion.clone();
       remote.restBonePositions[key]=bone.position.clone();
     }
+    remote.nativeCrouch=gltf.scene.userData.playableQuaternius?createPlayerCrouch(THREE,avatar,remote.bones):null;
     const missingSeatedBones=['hips','leftUpLeg','rightUpLeg','leftLeg','rightLeg']
       .filter(key=>!remote.bones[key]);
     if(missingSeatedBones.length)
@@ -13828,27 +13936,31 @@ function applyRemotePlayerPose(remote){
     bone.quaternion.multiply(offset).normalize();
   };
   if(crouch>0.001){
-    // Full crouch: drop the pelvis, fold both legs, pitch the torso forward,
-    // then place both hands lower and slightly ahead of the knees.
-    const hips=remote.bones.hips;
-    if(hips){
-      // This character rig faces +Z in avatar-local space. Move the pelvis
-      // slightly forward, never backward, while lowering it for the crouch.
-      hips.position.y-=0.28*crouch;
-      hips.position.z+=0.07*crouch;
+    const moving=remote.activeAnimationName==='walk'||remote.activeAnimationName==='run'||remote.activeAnimationName==='carry-walk';
+    if(!remote.nativeCrouch?.(crouch,moving)){
+      // Full crouch: drop the pelvis, fold both legs, pitch the torso forward,
+      // then place both hands lower and slightly ahead of the knees.
+      const hips=remote.bones.hips;
+      if(hips){
+        // This character rig faces +Z in avatar-local space. Move the pelvis
+        // slightly forward, never backward, while lowering it for the crouch.
+        hips.position.y-=0.28*crouch;
+        hips.position.z+=0.07*crouch;
+      }
+      // Positive local X pitches the Mixamo torso toward the character's
+      // forward (+Z) direction. The previous negative values leaned backward.
+      overlay('hips',0.18,0,0,crouch);
+      overlay('spine',0.36,0,0,crouch);
+      overlay('spine1',0.24,0,0,crouch);
+      overlay('spine2',0.12,0,0,crouch);
+      overlay('leftUpLeg',-0.98,0,0,crouch);
+      overlay('rightUpLeg',-0.98,0,0,crouch);
+      overlay('leftLeg',1.50,0,0,crouch);
+      overlay('rightLeg',1.50,0,0,crouch);
+      overlay('leftFoot',-0.34,0,0,crouch);
+      overlay('rightFoot',-0.34,0,0,crouch);
+
     }
-    // Positive local X pitches the Mixamo torso toward the character's
-    // forward (+Z) direction. The previous negative values leaned backward.
-    overlay('hips',0.18,0,0,crouch);
-    overlay('spine',0.36,0,0,crouch);
-    overlay('spine1',0.24,0,0,crouch);
-    overlay('spine2',0.12,0,0,crouch);
-    overlay('leftUpLeg',-0.98,0,0,crouch);
-    overlay('rightUpLeg',-0.98,0,0,crouch);
-    overlay('leftLeg',1.50,0,0,crouch);
-    overlay('rightLeg',1.50,0,0,crouch);
-    overlay('leftFoot',-0.34,0,0,crouch);
-    overlay('rightFoot',-0.34,0,0,crouch);
 
     // IK keeps the hands in front of the thighs instead of leaving the arms
     // hanging in the standing pose while the pelvis and chest move down.
@@ -15465,7 +15577,20 @@ function applyRemoteRedCarBoardPose(remote,frame){
     const f=frame.feet[i];
     // The floor target denotes the sole, not the ankle pivot.
     const ankle=new THREE.Vector3(f.x,f.y+.094,f.z);
-    solvePatrolLeg(bones,side,ankle,forward,frame.weight);
+    // While a boot is planted, a fractional FK/IK blend can sink it
+    // through the floor when the torso leans into the door. Blend its
+    // horizontal contact instead, enforcing the ground as a lower bound
+    // with the leg solved at full weight.
+    if(f.sweep<.001&&frame.weight>.001){
+      const boot=bones[side+'foot'];
+      if(boot){
+        const current=boot.getWorldPosition(new THREE.Vector3());
+        ankle.x=THREE.MathUtils.lerp(current.x,ankle.x,frame.weight);
+        ankle.z=THREE.MathUtils.lerp(current.z,ankle.z,frame.weight);
+        ankle.y=Math.max(ankle.y,THREE.MathUtils.lerp(current.y,ankle.y,frame.weight));
+      }
+      solvePatrolLeg(bones,side,ankle,forward,1);
+    }else solvePatrolLeg(bones,side,ankle,forward,frame.weight);
   }
   if(grip&&frame.grip>.006){
     setRemoteContactArm(remote,gripHand,grip,frame.grip);
@@ -15722,6 +15847,32 @@ function resetRemoteHomeRoot(remote){
   remote.group.rotation.y=remote.homeRootReturn.yaw;
   remote.homeRootReturn=null;
 }
+const homeWristGuides=new WeakMap();
+function orientHomeWrist(group,joints,side,weight,tilt,roll=0){
+  const wrist=joints[side+'hand'];
+  if(!wrist?.parent||weight<.003)return;
+  let guide=homeWristGuides.get(wrist);
+  if(guide===undefined){
+    const knuckles=['index','middle','ring','pinky'].map(d=>joints[side+'hand'+d+'1']);
+    guide=null;
+    if(knuckles.every(Boolean)){
+      const sample=b=>wrist.worldToLocal(b.getWorldPosition(new THREE.Vector3()));
+      const points=knuckles.map(sample);
+      const z=points.reduce((v,p)=>v.add(p),new THREE.Vector3()).normalize().negate();
+      const x=points[0].clone().sub(points[3]).multiplyScalar(side==='right'?-1:1);
+      x.addScaledVector(z,-x.dot(z)).normalize();
+      const y=z.clone().cross(x).normalize();
+      if(y.lengthSq()>.5)guide=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z)).invert();
+    }
+    homeWristGuides.set(wrist,guide);
+  }
+  if(!guide)return;
+  const q=group.getWorldQuaternion(new THREE.Quaternion())
+    .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt,0,roll)))
+    .multiply(guide)
+    .premultiply(wrist.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+  wrist.quaternion.slerp(q,weight);wrist.updateWorldMatrix(true,true);
+}
 function applyRemoteHomePose(remote,frame){
   if(!frame||!remote.avatar||!remote.bones){
     if(remote.homeProp)clearRemoteHomeProp(remote);
@@ -15755,40 +15906,72 @@ function applyRemoteHomePose(remote,frame){
     remote.lastRemotePose='home-toilet';return;
   }
   const wash=key==='wash',eat=key==='eat';
-  const weight=wash?frame.scooping:frame.reach;
-  const mouth=remote.head?.getWorldPosition(new THREE.Vector3())||group.position.clone().add(new THREE.Vector3(0,1.5,0));
-  const faceRotation=group.getWorldQuaternion(new THREE.Quaternion());
-  mouth.add(new THREE.Vector3(0,-.085,-.14).applyQuaternion(faceRotation));
-  const drink=!wash&&!eat;
-  const cup=drink?homeCupSipPose(group.worldToLocal(fixture.clone()),group.worldToLocal(mouth.clone()),frame.mouth):null;
-  if(weight>.005){
-    const right=cup?group.localToWorld(new THREE.Vector3(cup.wrist.x,cup.wrist.y,cup.wrist.z)):
-      fixture.clone().add(new THREE.Vector3(.055,.005,.055))
-        .lerp(mouth.clone().add(new THREE.Vector3(.07,-.068,.012)),frame.mouth);
-    setRemoteContactArm(remote,'right',right,weight);
-    if(wash){
-      const left=fixture.clone().add(new THREE.Vector3(-.073,.025,.05))
-        .lerp(mouth.clone().add(new THREE.Vector3(-.07,-.078,.025)),frame.mouth);
-      setRemoteContactArm(remote,'left',left,weight);
-    }
+  const beat=homeContactBeat(key,frame.t);
+  const joints=contactBones(avatar);
+  // Lean at the hips only near the actual counter hand-off. The supporting
+  // feet stay planted; no temporary translation of the entire avatar.
+  const counterLean=beat.reach*(1-frame.mouth)*(1-.96*(wash?beat.transfer:beat.lift));
+  const feet=['left','right'].map(side=>{
+    const bone=joints[side+'foot'];
+    return bone?{position:bone.getWorldPosition(new THREE.Vector3()),rotation:bone.getWorldQuaternion(new THREE.Quaternion())}:null;
+  });
+  if(joints.hips&&counterLean>.005){
+    const hips=joints.hips,q=group.getWorldQuaternion(new THREE.Quaternion());
+    const forward=new THREE.Vector3(0,-.061,-(wash?.119:.158)).applyQuaternion(q);
+    const target=hips.getWorldPosition(new THREE.Vector3()).addScaledVector(forward,counterLean);
+    hips.position.copy(hips.parent.worldToLocal(target));
   }
-  if(!wash&&frame.grip>.56&&frame.t<(eat?.80:.85)&&bones.rightHand){
+  joints.spine?.rotateX((wash?.219:.352)*counterLean);
+  joints.head?.rotateX((wash?.115:eat?.115:-.074)*frame.mouth);
+  avatar.updateWorldMatrix(true,true);
+  if(counterLean>.005)for(const [i,side] of ['left','right'].entries()){
+    const foot=joints[side+'foot'],shin=joints[side+'leg'],thigh=joints[side+'upleg'],mark=feet[i];
+    if(!foot||!shin||!thigh||!mark)continue;
+    solveContactArm(avatar,thigh,shin,foot,mark.position,1,side==='left'?1:-1,
+      new THREE.Vector3(side==='left'?.20:-.2,-.16,1));
+    foot.quaternion.copy(mark.rotation).premultiply(foot.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+    foot.updateWorldMatrix(true,true);
+  }
+  const headJoint=joints.head||remote.head;
+  const calibrated=HOME_LEADING_LIPS[avatar.userData.playableAvatarId];
+  const p=calibrated??{x:0,y:.025,z:.109};
+  const mouth=headJoint?headJoint.localToWorld(new THREE.Vector3(p.x,p.y,p.z)):
+    group.localToWorld(new THREE.Vector3(0,1.51,-.113));
+  const sample=v=>group.worldToLocal(v.clone());
+  const world=v=>group.localToWorld(new THREE.Vector3(v.x,v.y,v.z));
+  const fixtureLocal=sample(fixture),mouthLocal=sample(mouth);
+  const cup=wash?null:homeHandheldPose(key,fixtureLocal,mouthLocal,frame);
+  remote.homeRinse=null;
+  if(wash){
+    const w=homeWashTargets(fixtureLocal,mouthLocal,frame);
+    setRemoteContactArm(remote,'right',world(w.right),w.reach);
+    setRemoteContactArm(remote,'left',world(w.left),w.reach);
+    orientHomeWrist(group,joints,'right',w.scoop,-.72,-.52);
+    orientHomeWrist(group,joints,'left',w.scoop,-.77,.53);
+    posePlayableFingers(avatar,'right','grip',w.scoop*.55);
+    posePlayableFingers(avatar,'left','grip',w.scoop*.53);
+    const lh=bones.leftHand?.getWorldPosition(new THREE.Vector3()),rh=bones.rightHand?.getWorldPosition(new THREE.Vector3());
+    if(lh&&rh){
+      const projected=group.localToWorld(new THREE.Vector3(0,.025,-.055)).sub(group.getWorldPosition(new THREE.Vector3()));
+      remote.homeRinse={point:lh.lerp(rh,.5).add(projected),mouth};
+    }
+  }else if(cup){
+    setRemoteContactArm(remote,'right',world(cup.wrist),cup.taking?1:cup.reach);
+    orientHomeWrist(group,joints,'right',cup.taking?1:cup.reach,cup.angle*.62);
+    posePlayableFingers(avatar,'right','grip',cup.taking?1:cup.reach*.34);
+  }
+  if(cup?.taking&&bones.rightHand){
     if(remote.homePropKey!==key){
       clearRemoteHomeProp(remote);
       remote.homeProp=stationHome.createRemoteActivityProp(key);
       if(remote.homeProp){remote.homePropKey=key;group.add(remote.homeProp);}
     }
     if(remote.homeProp){
-      const grip=group.worldToLocal(bones.rightHand.getWorldPosition(new THREE.Vector3()));
-      if(cup){
-        // Between reaches it rides the actual hand, but during the sip the
-        // near edge is pinned to the lips even if the elbow solver clamps.
-        const handToCenter=new THREE.Vector3(cup.center.x-cup.wrist.x,cup.center.y-cup.wrist.y,cup.center.z-cup.wrist.z);
-        const lipLocked=new THREE.Vector3(cup.center.x,cup.center.y,cup.center.z);
-        remote.homeProp.position.copy(grip.add(handToCenter).lerp(lipLocked,frame.mouth));
-      }else remote.homeProp.position.copy(grip.add(new THREE.Vector3(-.05,.057,-.036)));
-      remote.homeProp.scale.setScalar(eat?(frame.t>.72?.42:frame.t>.44?.72:1):1);
-      remote.homeProp.rotation.set(cup?cup.angle:.23*frame.mouth,0,0);
+      const offset=cup.centerFromWrist;
+      remote.homeProp.position.copy(sample(bones.rightHand.getWorldPosition(new THREE.Vector3())))
+        .add(new THREE.Vector3(offset.x,offset.y,offset.z));
+      remote.homeProp.scale.setScalar(cup.scale);
+      remote.homeProp.rotation.set(cup.angle,0,0);
     }
   }else if(remote.homeProp)clearRemoteHomeProp(remote);
   remote.lastRemotePose='home-'+key;
@@ -15824,7 +16007,9 @@ function smoothRemotePlayers(delta) {
   let sharedHomeFixture=null,guestMealTaken=false,guestCupTaken=false;
   for(const remote of online.remotePlayers.values()){
     restoreRemoteMonitorTouch(remote.avatar);
+    resetRemoteMopHands(remote);
     resetRemoteHomeRoot(remote);
+    if(remote.depotSeatRoot){remote.group.position.copy(remote.depotSeatRoot);remote.depotSeatRoot=null;}
     restoreRedCarBoardRoot(remote);
     remote.group.rotation.x=remote.group.rotation.z=0;
     const boarding=redCarBoardFrame(remote.id,now);
@@ -15850,8 +16035,8 @@ function smoothRemotePlayers(delta) {
     const homeFrame=!busSeat&&!remote.seated?remoteHomeActivityFrame(remote.homeActivity,now):null;
     if((homeFrame?.key==='toilet'||homeFrame?.key==='wash')&&
         (!sharedHomeFixture||homeFrame.key==='toilet'))sharedHomeFixture=homeFrame;
-    if(homeFrame?.key==='eat'&&homeFrame.t>.19)guestMealTaken=true;
-    if(homeFrame?.key==='drink'&&homeFrame.t>.19&&homeFrame.t<.84)guestCupTaken=true;
+    if(homeFrame?.key==='eat'&&homeFrame.t>=.22)guestMealTaken=true;
+    if(homeFrame?.key==='drink'&&homeContactBeat('drink',homeFrame.t).taking)guestCupTaken=true;
     const usingToilet=homeFrame?.key==='toilet'&&homeFrame.seat>.35;
     const activeRescue=flashlightEmergencyView.state(remote.id,now);
     const seatedVisual=!activeRescue&&!boarding&&(remote.seated||Boolean(busSeat)||usingToilet);
@@ -15969,7 +16154,10 @@ function smoothRemotePlayers(delta) {
     }else if(cleaning||cleanupHasMop(remote.id))
       marketCleanupPose(cleaning||cleanupIdleMopAction(remote.id,remote.group.position),remote.group.position,remote.avatar,remote);
     else if(boarding)applyRemoteRedCarBoardPose(remote,boarding);
-    else if(homeFrame)applyRemoteHomePose(remote,homeFrame);
+    else if(homeFrame){
+      applyRemoteHomePose(remote,homeFrame);
+      if(homeFrame.key==='wash'&&sharedHomeFixture===homeFrame)sharedHomeFixture.rinse=remote.homeRinse;
+    }
     else{
       if(remote.homeProp)clearRemoteHomeProp(remote);
       applyRemoteRunActing(remote);
@@ -15983,6 +16171,17 @@ function smoothRemotePlayers(delta) {
       applyRemoteCheckoutScannerPose(remote);
       if(!busSeat)applyRemoteManualDoorPose(remote,now);
       if(busSeat)plantBusPassenger(remote,busSeat);
+      else if(seatedVisual&&remote.activity==='supplier-seat'&&staffRoomMonitor?.chairCushion&&remote.bones?.hips){
+        // Align after the native sitting clip; correct the pelvis not the
+        // workstation. This is a rendered root correction, not network drift.
+        remote.depotSeatRoot=remote.group.position.clone();
+        const hips=remote.bones.hips.getWorldPosition(new THREE.Vector3());
+        const cushion=staffRoomMonitor.chairCushion;
+        remote.group.position.addScaledVector(new THREE.Vector3(
+          cushion.x-hips.x,cushion.y+.117-hips.y,cushion.z-hips.z
+        ),remote.seatBlend);
+        remote.group.updateWorldMatrix(true,true);
+      }
       if(!busSeat&&dogPet)poseGuardDogPetHand(dogPet,remote);
     }
     // Apply look pitch after the animation mixer so the selected rig keeps it.
@@ -16033,7 +16232,7 @@ function smoothRemotePlayers(delta) {
     const emergency=activeRescue;
     if(emergency){
       const patient=emergency.position||emergency.victim;
-      if(patient)remote.group.position.set(patient.x,patient.y+(emergency.stretcher?-.015:.19)*emergency.blend,patient.z);
+      if(patient)remote.group.position.set(patient.x,patient.y+(emergency.stretcher?0:.19*emergency.blend),patient.z);
       if(emergency.hidden)remote.group.visible=false;
       if(emergency.stretcher){
         remote.group.rotation.order='YXZ';
@@ -16042,6 +16241,8 @@ function smoothRemotePlayers(delta) {
         remote.group.rotation.x=posture.pitch;remote.group.rotation.z=posture.roll;
         rescuePatientPose.apply(skin,posture.tuck);
         rescueRiseRig.pose(skin,emergency,posture);
+        rescuePatientSupport.align(skin,remote.group,emergency);
+        if(rescueRiseRig.braceAfterSupport(skin,emergency,posture))rescuePatientSupport.align(skin,remote.group,emergency);
       }else remote.group.rotation.z=-1.53*emergency.blend;
       remote.nameSprite.visible=false;
       remote.remoteLamp.intensity=0;
@@ -16636,6 +16837,8 @@ function renderRescueCamera(record,down,delta,timestamp){
     actor.userData.rescueBaseMixer?.update(delta*.32);
     rescuePatientPose.apply(actor,posture.tuck);
     rescueRiseRig.pose(actor,frame,posture);
+    rescuePatientSupport.align(actor,actor,frame);
+    if(rescueRiseRig.braceAfterSupport(actor,frame,posture))rescuePatientSupport.align(actor,actor,frame);
   }
   const timing=rescueTimings(incident);
   const dealerFocus=incident.source==='dealer'&&age<Math.min(4250,timing?.driveTo??4250);
@@ -16931,6 +17134,7 @@ const GAME_SOUND_FILES={
   pickup:['cc0/paper_01.ogg','cc0/paper_02.ogg','kenney-rpg-audio/cloth1.ogg'],
   place:['kenney-rpg-audio/bookPlace1.ogg','kenney-rpg-audio/bookPlace2.ogg'],
   trash:['cc0/paper_02.ogg','cc0/paper_03.ogg'],
+  mopScrub:['kenney-rpg-audio/cloth1.ogg'],
   scan:['cc0/checkout_scanner.wav'],
   button:['cc0/ui_click_01.ogg','cc0/ui_click_02.ogg','cc0/ui_click_03.ogg'],
   cash:['kenney-rpg-audio/handleCoins.ogg','kenney-rpg-audio/handleCoins2.ogg'],
@@ -16946,7 +17150,7 @@ const GAME_SOUND_FILES={
   delivery:['cc0/metal_button_01.ogg','cc0/metal_button_02.ogg']
 };
 const GAME_SOUND_VOLUME={
-  walk:0.17,run:0.12,pickup:0.30,place:0.34,trash:0.34,scan:0.75,
+  walk:0.17,run:0.12,pickup:0.30,place:0.34,trash:0.34,mopScrub:0.16,scan:0.75,
   button:0.22,cash:0.38,doorOpen:0.28,doorClose:0.28,
   slideStart:0.24,slideStop:0.20,switch:0.20,accept:0.24,
   deny:0.22,bag:0.28,order:0.24,delivery:0.32
@@ -17467,6 +17671,7 @@ function resizeGameViewport(){
   const width=Math.max(1,Math.round(window.innerWidth||document.documentElement.clientWidth));
   const height=Math.max(1,Math.round(window.innerHeight||document.documentElement.clientHeight));
   camera.aspect=width/height;
+  if(staffMonitorZoomActive&&staffMonitorZoomView&&staffRoomMonitor)staffMonitorZoomView=depotSeatMonitorView();
   if(posZoomView&&checkoutTerminal3D?.screen){
     const {center,outward,fov,position,quaternion}=posZoomView;
     const size=checkoutTerminal3D.screen.geometry.parameters;

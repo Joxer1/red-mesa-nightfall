@@ -12,7 +12,7 @@ import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
 import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=1';
 import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=1';
-import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=staged6';
+import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=avatar-control-grip1';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
 import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=npc-speech1';
 

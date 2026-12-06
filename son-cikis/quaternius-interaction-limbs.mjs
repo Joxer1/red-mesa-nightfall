@@ -1,8 +1,8 @@
-import {firstPersonHandData} from './first-person-hand.mjs?v=reader-grasp1';
+import {firstPersonHandData} from './first-person-hand.mjs?v=mop-wrap1';
 
 const DIGITS=['index','middle','ring','pinky','thumb'];
 const axes=['getX','getY','getZ','getW'];
-const modes=['open','grip','fist','tap','scanner','flashlight'];
+const modes=['open','grip','fist','tap','scanner','flashlight','mop'];
 const norm=name=>String(name||'').toLowerCase().replace(/^mixamorig[:_]?/,'').replace(/[^a-z0-9]/g,'');
 
 // The camera has its own hand/arm animation space. Preserve every existing
@@ -71,7 +71,7 @@ export function createQuaterniusInteractionLimbs(T,scene,{sleeveHeight=.62}={}){
     });
     // Keep the wrist stationary. Very near the knuckles lightly spread the
     // palm into the authored grip so different models don't leave a web gap.
-    const width=mode==='scanner'?.91:1;
+    const width=mode==='scanner'?.91:mode==='mop'?.94:1;
     const scratch=v(),result=[];
     for(const [i,point] of rig.points.entries()){
       const out=v();let total=0;

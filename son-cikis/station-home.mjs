@@ -1,3 +1,4 @@
+import {HOME_VIEW_LIPS,homeContactBeat,homeHandheldPose,homeWashTargets} from './home-contact.mjs?v=1';
 import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=leg-align1';
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
@@ -625,7 +626,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     if(key==='sleep')return bedLayout;
     if(key==='toilet')return {cushion:bowl.clone().setY(.535),front:bowl.clone().add(new THREE.Vector3(0,0,.57)).setY(0)};
     const prop=targetForAction(key);
-    return {prop,front:new THREE.Vector3(prop.x,0,prop.z+.60)};
+    return {prop,front:new THREE.Vector3(prop.x,.021,prop.z+.60)};
   }
   function fit(source,target,len,axis,isBus=false){
     source.updateMatrixWorld(true);
@@ -798,7 +799,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     if(key==='wash')return basin;
     if(key==='toilet')return bowl;
     const {at:[x,y,z],size:[,h]}=layoutAssets[key==='eat'?'meal':'cup'];
-    return gridToWorld(x,y+h*.55,z);
+    return gridToWorld(x,y+h*.50,z);
   }
   function updateActivityCamera(){
     const {key,time,start,yaw,pitch}=busy;
@@ -831,8 +832,9 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     anchor.position.copy(target);
     const along=target.clone().sub(elbow);
     arm.position.copy(elbow).lerp(target,.5);
-    arm.scale.y=along.length()/arm.geometry.parameters.height;
-    arm.quaternion.setFromUnitVectors(bodyUp,along.normalize());
+    const span=arm.geometry.parameters?.height??.62;
+    arm.scale.y=Math.max(.016,along.length())/span;
+    if(along.lengthSq()>1e-6)arm.quaternion.setFromUnitVectors(bodyUp,along.normalize());
   }
   function updateActivityVisual(){
     const key=busy?.key;
@@ -845,86 +847,79 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const rightRest=new THREE.Vector3(.37,-.65,-.49),leftRest=new THREE.Vector3(-.36,-.66,-.49);
     const rightElbow=new THREE.Vector3(.51,-.80,-.41),leftElbow=new THREE.Vector3(-.51,-.80,-.41);
     const right=rightRest.clone(),left=leftRest.clone();
-    const mouth=new THREE.Vector3(.015,-.19,-.29);
+    const mouth=new THREE.Vector3(HOME_VIEW_LIPS.x,HOME_VIEW_LIPS.y,HOME_VIEW_LIPS.z);
     const reach=camera.worldToLocal(target.clone());
-    let palmGrip=0;
+    let pose=null,rinse=null,palmGrip=0;
     if(key==='eat'||key==='drink'){
       const object=furnishings.get(key==='eat'?'meal':'cup');
-      const grasp=reach.clone().add(new THREE.Vector3(.059,-.067,.029));
-      const fetch=rangeLift(f.t,.055,.19,.85,.98);
-      right.lerp(grasp,fetch);
-      const cup=key==='drink'?homeCupSipPose(
-        right.clone().add(new THREE.Vector3(-.054,.032,-.029)),
-        new THREE.Vector3(.014,-.151,-.238),f.mouth):null;
-      if(cup)right.set(cup.wrist.x,cup.wrist.y,cup.wrist.z);
-      else right.lerp(mouth.clone().add(new THREE.Vector3(.086,-.058,-.022)),f.mouth);
-      palmGrip=f.grip;
-      if(object&&f.grip>.62&&!heldHouseProp){
-        heldHouseProp=object.clone(true);
-        heldHouseProp.name=key==='eat'?'Food lifted in the right hand':'Cup lifted in the right hand';
-        camera.add(heldHouseProp);hiddenHouseProp=object;object.visible=false;heldHouseProp.visible=true;
-      }
-      if(heldHouseProp){
-        const bounds=busy.propBounds??=new THREE.Box3().setFromObject(object);
-        const biteScale=key==='eat'?(f.t>.72?.42:f.t>.44?.72:1):1;
-        const scale=object.scale.clone().multiplyScalar(biteScale);
-        heldHouseProp.scale.copy(scale);
-        heldHouseProp.rotation.set(cup?cup.angle:.29*f.mouth,cup?0:-.28,cup?0:.12);
-        const rawCentre=bounds.getCenter(new THREE.Vector3()).sub(object.position).divide(object.scale);
-        if(cup)heldHouseProp.position.set(cup.center.x,cup.center.y,cup.center.z);
-        else heldHouseProp.position.copy(right).add(new THREE.Vector3(-.054,.061,-.043));
-        heldHouseProp.position.sub(rawCentre.multiply(scale).applyEuler(heldHouseProp.rotation));
-        if(key==='eat'&&f.t>.80)heldHouseProp.visible=false;
-        if(key==='drink'&&f.t>.84){
-          heldHouseProp.visible=false;
-          object.visible=true;
+      pose=homeHandheldPose(key,reach,mouth,f);
+      const wrist=new THREE.Vector3(pose.wrist.x,pose.wrist.y,pose.wrist.z);
+      // At the hand-off use the same centered/grounded, authored mesh as
+      // observers. From that frame onward only the hand owns its transform.
+      right.lerp(wrist,pose.taking?1:pose.reach);
+      palmGrip=pose.taking?1:pose.reach*.36;
+      if(object&&pose.taking&&!heldHouseProp){
+        heldHouseProp=createRemoteActivityProp(key);
+        if(heldHouseProp){
+          heldHouseProp.name=key==='eat'?'Food lifted in the right hand':'Cup lifted in the right hand';
+          camera.add(heldHouseProp);hiddenHouseProp=object;object.visible=false;
         }
       }
+      if(heldHouseProp){
+        const offset=pose.centerFromWrist;
+        heldHouseProp.position.copy(right).add(new THREE.Vector3(offset.x,offset.y,offset.z));
+        heldHouseProp.scale.setScalar(pose.scale);
+        heldHouseProp.rotation.set(pose.angle,0,0);
+        heldHouseProp.visible=pose.taking;
+        if(key==='drink'&&object&&!pose.taking)object.visible=true;
+      }
     }else if(key==='wash'){
-      const cupped=reach.clone().add(new THREE.Vector3(0,.08,.07));
-      right.lerp(cupped.clone().add(new THREE.Vector3(.086,0,.01)),f.scooping);
-      left.lerp(cupped.clone().add(new THREE.Vector3(-.088,0,.01)),f.scooping);
-      right.lerp(mouth.clone().add(new THREE.Vector3(.085,-.103,-.07)),f.mouth);
-      left.lerp(mouth.clone().add(new THREE.Vector3(-.086,-.103,-.07)),f.mouth);
-      palmGrip=f.scooping;
+      const wash=homeWashTargets(reach,mouth,f);
+      right.lerp(new THREE.Vector3(wash.right.x,wash.right.y,wash.right.z),wash.reach);
+      left.lerp(new THREE.Vector3(wash.left.x,wash.left.y,wash.left.z),wash.reach);
+      palmGrip=wash.scoop;
+      rinse={point:camera.localToWorld(right.clone().lerp(left,.5).add(new THREE.Vector3(0,.025,-.055))),
+        mouth:camera.localToWorld(mouth.clone())};
     }
     wristArm(hands.rightAnchor,hands.rightArm,right,rightElbow);
     wristArm(hands.leftAnchor,hands.leftArm,left,leftElbow);
-    hands.rightAnchor.rotation.set(0,0,key==='wash'?-.55*f.scooping:-.22*f.mouth);
-    hands.leftAnchor.rotation.set(key==='wash'?-1.05*f.scooping:0,0,key==='wash'?.53*f.scooping:0);
+    hands.rightAnchor.rotation.set(pose?pose.angle*.62:key==='wash'?-.51*palmGrip:0,0,key==='wash'?-.58*palmGrip:0);
+    hands.leftAnchor.rotation.set(key==='wash'?-.66*palmGrip:0,0,key==='wash'?.56*palmGrip:0);
     if(hands.rightGripHand&&hands.rightOpenHand){
       hands.rightGripHand.visible=palmGrip>.32;
       hands.rightOpenHand.visible=palmGrip<=.32;
-      hands.rightGripHand.rotation.set(key==='wash'?-1.18*palmGrip:.08,0,.04);
+      hands.rightGripHand.rotation.set(key==='wash'?-.77*palmGrip:0,0,0);
     }
-    if(hands.leftHoldHand&&key==='wash')hands.leftHoldHand.rotation.set(-.42*f.scooping,.13,-.10);
+    if(hands.leftHoldHand&&key==='wash')hands.leftHoldHand.rotation.set(-.46*palmGrip,.16,0);
     fxRoot.visible=key==='wash'||key==='toilet';
-    stream.visible=key==='wash'&&f.stream;
-    const heldWater=key==='wash'&&f.t>.29&&f.t<.62;
+    if(key==='wash')paintRinse(f,rinse);
+    else{stream.visible=false;for(const drop of droplets)drop.visible=false;}
+    if(key==='toilet')paintToilet(f);
+  }
+  function paintRinse(f,rinse){
+    waste.visible=flowRing.visible=false;
+    const beat=homeContactBeat('wash',f.t);
+    stream.visible=f.stream;
+    const streamEnd=rinse?.point&&beat.catchWater?rinse.point:basin;
     if(stream.visible){
-      const streamEnd=heldWater&&f.mouth<.25
-        ?camera.localToWorld(right.clone().lerp(left,.5).add(new THREE.Vector3(0,.025,-.018))):basin;
       const axis=streamEnd.clone().sub(faucet);
-      stream.quaternion.setFromUnitVectors(bodyUp,axis.clone().normalize());
-      stream.scale.y=axis.length();
-      stream.position.copy(faucet).lerp(streamEnd,.5);
+      if(axis.lengthSq()>1e-7){
+        stream.quaternion.setFromUnitVectors(bodyUp,axis.clone().normalize());
+        stream.scale.y=axis.length();stream.position.copy(faucet).lerp(streamEnd,.5);
+      }
     }
     for(const [i,drop] of droplets.entries()){
-      const spitting=key==='wash'&&f.spit>0&&f.spit<1;
-      drop.visible=heldWater||spitting;
-      if(heldWater){
-        const p=right.clone().lerp(left,.5);
-        p.add(new THREE.Vector3(Math.sin(i*2.4)*.048,.024+(i%3)*.012,Math.cos(i*2.4)*.041));
-        drop.position.copy(camera.localToWorld(p));
-      }else if(spitting){
-        const q=clamp(f.spit*1.48-i*.065,0,1);
-        drop.visible=q>0&&q<1;
-        drop.position.copy(camera.localToWorld(mouth.clone())).lerp(basin,q);
+      drop.visible=false;
+      if(rinse?.point&&beat.water){
+        drop.visible=true;drop.position.copy(rinse.point).add(new THREE.Vector3(
+          Math.sin(i*2.4)*.037,(i%3)*.011,Math.cos(i*2.4)*.033));
+      }else if(rinse?.mouth&&beat.spit>0&&beat.spit<1){
+        const q=clamp(beat.spit*1.48-i*.065,0,1);
+        drop.visible=q>0&&q<1;drop.position.copy(rinse.mouth).lerp(basin,q);
         drop.position.y+=Math.sin(q*Math.PI)*.17;
         drop.position.x+=Math.sin(i*2.1)*.058*q;
       }
     }
-    if(key==='toilet')paintToilet(f);
   }
   function paintToilet(f){
     if(toiletLid){
@@ -965,10 +960,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     }else{
       if(toiletLid)toiletLid.node.quaternion.copy(toiletLid.rest);
       waste.visible=flowRing.visible=false;
-      stream.visible=f.stream;
-      const axis=basin.clone().sub(faucet);
-      stream.quaternion.setFromUnitVectors(bodyUp,axis.clone().normalize());
-      stream.scale.y=axis.length();stream.position.copy(faucet).lerp(basin,.5);
+      paintRinse(f,f.rinse);
     }
   }
   function rangeLift(t,inStart,inEnd,outStart,outEnd){

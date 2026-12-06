@@ -20,40 +20,21 @@ function getArm(mesh){
   return null;
 }
 
-export function mountFirstPersonBody(THREE,model,{groundAt}={}){
+// One lower-body crouch on both peers. It keeps the mixer’s original
+// ankle targets and uses world-space units regardless of character scale.
+export function createPlayerCrouch(THREE,model,bones){
   const V=THREE.Vector3,Q=THREE.Quaternion;
-  const bones={},arms=[],touched=new Map();
+  const normalized=Object.fromEntries(Object.entries(bones).map(([key,bone])=>[key.toLowerCase(),bone]));
+  bones=normalized;
   const forward=new V(),target=new V(),ray=new V(),pole=new V(),kneeTarget=new V(),ankleTarget=new V();
   const hip=new V(),joint=new V(),p=new V(),q=new Q(),parentQ=new Q();
   const turn=new Q(),ax=new V(1,0,0),armSpin=new Q();
   const from=new V(),to=new V(),origin=new V();
-  const baseY=model.position.y;
-  const boots=groundAt?createCampBootGrounding(THREE,groundAt):null;
-  model.name='Yerel birinci şahıs bedeni';
-  model.traverse(obj=>{
-    if(obj.isBone)bones[nameOf(obj)]=obj;
-    if(!obj.isMesh)return;
-    // Do not alter source GLB geometry, materials, or avatar visibility.
-    // Poly Molly uses separate head/neck, torso, arm and footwear meshes.
-    if(HEAD.test(nameOf(obj))){obj.visible=false;return;}
-    obj.layers.set(LOCAL_BODY_LAYER);
-    obj.castShadow=false;obj.receiveShadow=false;
-    if(obj.isSkinnedMesh)obj.frustumCulled=false;
-    if(getArm(obj))arms.push([obj,obj.visible]);
-  });
   const legs=['left','right'].flatMap((side,i)=>{
     const upper=bones[side+'upleg'],shin=bones[side+'leg'],foot=bones[side+'foot'];
     return upper&&shin&&foot?[{upper,shin,foot,side:i?-1:1,end:new V(),rotation:new Q()}]:[];
   });
-  function remember(bone){
-    if(!bone||touched.has(bone))return;
-    touched.set(bone,{position:bone.position.clone(),rotation:bone.quaternion.clone()});
-  }
-  function restore(){
-    for(const [bone,state] of touched){bone.position.copy(state.position);bone.quaternion.copy(state.rotation);}
-    touched.clear();
-  }
-  function aim(bone,child,wanted){
+  function aim(bone,child,wanted,remember){
     bone.getWorldPosition(origin);
     child.getWorldPosition(from).sub(origin);
     to.copy(wanted).sub(origin);
@@ -66,9 +47,9 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
   }
   // Keep the base clip's weighted foot positions, with a slight ankle
   // spread and toe-forward motion. The planted shoes don't sink with hips.
-  function crouch(weight,moving){
+  function crouch(weight,moving,remember=()=>{}){
     const hips=bones.hips;
-    if(!hips||legs.length!==2||weight<.001)return;
+    if(!hips||legs.length!==2||weight<.001)return false;
     model.updateWorldMatrix(true,true);
     forward.set(0,0,1).applyQuaternion(model.getWorldQuaternion(q)).setY(0).normalize();
     for(const l of legs){l.foot.getWorldPosition(l.end);l.foot.getWorldQuaternion(l.rotation);}
@@ -107,12 +88,44 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
       const along=(a*a-b*b+d*d)/(2*d);
       kneeTarget.copy(hip).addScaledVector(ray,along).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-along*along)));
       ankleTarget.copy(hip).addScaledVector(ray,d);
-      aim(upper,shin,kneeTarget);aim(shin,foot,ankleTarget);
+      aim(upper,shin,kneeTarget,remember);aim(shin,foot,ankleTarget,remember);
       remember(foot);
       foot.quaternion.copy(foot.parent.getWorldQuaternion(parentQ).invert().multiply(rotation));
       foot.updateWorldMatrix(true,false);
     }
+    return true;
   }
+
+  return crouch;
+}
+
+export function mountFirstPersonBody(THREE,model,{groundAt}={}){
+  const V=THREE.Vector3;
+  const bones={},arms=[],touched=new Map();
+  const target=new V();
+  const baseY=model.position.y;
+  const boots=groundAt?createCampBootGrounding(THREE,groundAt):null;
+  model.name='Yerel birinci şahıs bedeni';
+  model.traverse(obj=>{
+    if(obj.isBone)bones[nameOf(obj)]=obj;
+    if(!obj.isMesh)return;
+    // Do not alter source GLB geometry, materials, or avatar visibility.
+    // Poly Molly uses separate head/neck, torso, arm and footwear meshes.
+    if(HEAD.test(nameOf(obj))){obj.visible=false;return;}
+    obj.layers.set(LOCAL_BODY_LAYER);
+    obj.castShadow=false;obj.receiveShadow=false;
+    if(obj.isSkinnedMesh)obj.frustumCulled=false;
+    if(getArm(obj))arms.push([obj,obj.visible]);
+  });
+  function remember(bone){
+    if(!bone||touched.has(bone))return;
+    touched.set(bone,{position:bone.position.clone(),rotation:bone.quaternion.clone()});
+  }
+  function restore(){
+    for(const [bone,state] of touched){bone.position.copy(state.position);bone.quaternion.copy(state.rotation);}
+    touched.clear();
+  }
+  const crouch=createPlayerCrouch(THREE,model,bones);
 
   function pose({visible=false,turnYaw=0,crouchAmount=0,moving=false,campWalking=false,handsBusy=false}={}){
     // Keep the same physical rig at every pitch. Its geometry naturally
@@ -141,7 +154,7 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
         }
       }
     }
-    crouch(amount,moving);
+    crouch(amount,moving,remember);
     return worldArms;
   }
   return {restore,pose,campWalk:()=>createCampWalkClip(THREE,bones)};

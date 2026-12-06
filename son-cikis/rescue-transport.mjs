@@ -251,9 +251,16 @@ export function sharedRescueFrame(packet,age){
     transferPhase=age<t.place+1180?'slide':age<t.grounded?'lower':age<t.getUp?'grounded':'get-up';
   }
   if(goingBack)position=destination;
+  // Reference surface for the skinned patient. While loading or lowering,
+  // move the virtual contact plane with the body so the authored lift,
+  // short drop and bounce are not flattened by contact correction.
+  const surfaceY=transferPhase==='get-up'||transferPhase==='grounded'?destination.y:
+    dropping?position.y-bed.patientRoot:
+    returning||intoMarket||lifting&&age>=t.settled?stretcher.y:
+    lifting?position.y-bed.patientRoot*ease(u(loading,0,.42)):position.y;
   const doorOpen=age>=t.park&&age<t.crewExit&&
     (flat(center,plan.door)<7||dropping||flat(destination,plan.door)<7&&age<t.stand);
-  return {phase,position,yaw,blend,contact,hidden:onRoad,transport:onRoad,stretcher,medics,van,
+  return {phase,position,surfaceY,yaw,blend,contact,hidden:onRoad,transport:onRoad,stretcher,medics,van,
     destination,recoveryYaw,recovering:dropping,standProgress:dropping?standProgress:goingBack?1:0,transferPhase,treated:age>=t.reach,recovery:goingBack,doorOpen,sceneEnd:t.end,remaining:Math.max(0,t.stand-age)};
 }
 

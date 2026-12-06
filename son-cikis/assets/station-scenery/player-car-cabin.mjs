@@ -529,14 +529,17 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
       for(const [i,r] of riders.entries()){
         const id=seatIds[i];
         if(!id){
-          r.seatGroup.visible=false;r.id=null;r.model=null;r.lookYaw=r.lookPitch=0;r.rig?.dispose();r.rig=null;continue;
+          r.seatGroup.visible=false;r.id=null;r.model=null;r.lookYaw=r.lookPitch=0;
+          if(r.rig){r.clearFingers?.(r.rig.avatar);r.rig.dispose();}
+          r.rig=null;continue;
         }
         r.seatGroup.visible=!boardingFrames[i]?.shown;
         if(id!==r.id)r.lookYaw=r.lookPitch=0;
         const visual=visualFor(id), color=visual?.outfitColor;
         const model=visual?.model??null;
         if(id!==r.id||model!==r.model||color!==r.color){
-          r.rig?.dispose();r.rig=null;r.model=model;r.color=color;
+          if(r.rig){r.clearFingers?.(r.rig.avatar);r.rig.dispose();}
+          r.rig=null;r.model=model;r.color=color;
           if(model&&clonePlayerCarOccupant){
             const cloned=clonePlayerCarOccupant(model,color);
             r.rig=fitCarAvatar(T,model,cloned,RED_CAR_CABIN_SEATS[i],i===0);
@@ -548,7 +551,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
         if(r.rig)for(const node of r.rig.heads)node.visible=i!==viewer;
         if(!r.rig&&typeof color==='string'&&/^#[a-f0-9]{6}$/i.test(color))r.shirt.color.set(color);
         else if(r.id!==id)r.shirt.color.setHex(0x935e40);
-        r.id=id;
+        r.id=id;r.clearFingers=visual?.clearFingers;
         if(i===0&&r.rig?.torso){
           const t=r.rig.torso;
           t.quaternion.copy(r.rig.baseTorso);
@@ -610,6 +613,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
               solveCabinChain(T,arm,fore,hand,palmWorld.sub(offset),bendWorld);
               hand.quaternion.copy(hand.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(handWorld));
               hand.updateWorldMatrix(true,true);
+              visual?.poseFingers?.(r.rig.avatar,side===1?'left':'right',finger>.58?'point':'grip',1);
             }
             continue;
           }
