@@ -630,12 +630,13 @@ import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MO
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,premiumProduct,baseProductKind,isStoreProduct,premiumLabelKind,premiumCart} from './store-economy.mjs?v=sale-farewell1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=neighborhood-glass2';
+import {createForecourt} from './forecourt.js?v=red-car-boarding2';
+import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=1';
 import {createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
-import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=headlook1';
+import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=handling1';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
 import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,courierGaitScale,
   startCourierRest,tickCourierPerformance,requestCourierHurry,courierPerformancePacket,mirrorCourierPerformance,
@@ -2169,6 +2170,7 @@ function pumpNozzleGrip(actor){
   return remote?{position:remote.target.clone().add(new THREE.Vector3(.36,1,-.12))}:null;
 }
 function interactWithWorld() {
+  if(redCarBoardFrame(redCarId()))return;
   if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch||stationHome?.riding||stationHome?.action||localEmergencyDown())return;
   if(manualDoorForActor(manualDoorActor(),performance.now()))return;
   if(homeInteractionAvailable()){
@@ -10984,7 +10986,7 @@ function snapshotSharedWorldState(){
   const courierPosition=courier.courier?.position;
   const parcelPosition=courier.parcel?.position;
   return {
-    flashlightNpcs:flashlightNpcView,flashlightSocial:flashlightSocial.snapshot(performance.now()),flashlightEmergency:flashlightEmergency.snapshot(performance.now()),fuel:forecourt?.snapshot(),redCar:forecourt?.redCar.snapshot(),homeBus:stationHome?.snapshotBus(),desertRoutine:desertRoutine?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
+    flashlightNpcs:flashlightNpcView,flashlightSocial:flashlightSocial.snapshot(performance.now()),flashlightEmergency:flashlightEmergency.snapshot(performance.now()),fuel:forecourt?.snapshot(),redCar:redCarSharedSnapshot(),homeBus:stationHome?.snapshotBus(),desertRoutine:desertRoutine?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
     stage:shiftState.stage,boxCount:shiftState.boxCount,
     stockCartonKinds:[...(shiftState.stockCartonKinds||[])],
     stockCrates:stockSupplyCrates.map(crate=>{
@@ -11104,7 +11106,7 @@ function applySharedWorldState(world){
   flashlightEmergencyView.sync(world.flashlightEmergency,performance.now());
   forecourt?.sync(world.fuel);
   applyRoadRageHit(world.fuel?.traffic?.rageHit);
-  forecourt?.redCar.sync(world.redCar);
+  syncRedCarShared(world.redCar);
   stationHome?.syncBus(world.homeBus);
   desertRoutine?.sync(world.desertRoutine);
   syncManualDoorSnapshot(world.manualDoors);
@@ -12535,6 +12537,7 @@ function updateRemotePlayer(state) {
 }
 function removeRemotePlayer(id) {
   npcTalkByPlayer.delete(id);
+  redCarBoardMoves.delete(id);
   const remote=online.remotePlayers.get(id);
   if(!remote)return;
   scene.remove(remote.group);
@@ -12542,7 +12545,7 @@ function removeRemotePlayer(id) {
   if(online.isHost){forecourt?.releaseCustomerPump(id);releaseThiefCarrier(id,remote.target);recoverUndeliveredTruckGrant(id,remote.target);restoreGroundCartonGrant(id);releaseGuardDogFollower(guardDog,id);}
   if(online.isHost&&forecourt&&forecourt.redCar.seatOf(id)>=0){
     forecourt.redCar.remove(id);
-    sendToAllGuests({type:'red-car-state',car:forecourt.redCar.snapshot()},id);
+    sendToAllGuests({type:'red-car-state',car:redCarSharedSnapshot()},id);
   }
   disposeRemoteAvatar(remote);
   disposeRemoteHeldItem(remote.carryCrateVisual);
@@ -12876,16 +12879,17 @@ function handleGuestMessage(message) {
   } else if(message.type==='stock-crate-result'){
     settleGroundCartonGrant(message);
   } else if(message.type==='red-car-result'){
-    forecourt?.redCar.sync(message.car);
+    syncRedCarShared(message.car);
     redCarRequestUntil=0;
-    if(message.position)placeOutsideRedCar(message.position);
+    if(redCarBoardFrame(redCarId())){redCarCockpitView=true;resetFlashlight();}
+    if(message.position){redCarBoardMoves.delete(redCarId());placeOutsideRedCar(message.position);}
     if(message.status!=='ok')showRedCarStatus(message.status);
   } else if(message.type==='red-car-fuel-result'){
-    forecourt?.redCar.sync(message.car);
+    syncRedCarShared(message.car);
     redCarRequestUntil=0;
     if(message.status!=='ok')showRedCarStatus(message.status);
   } else if(message.type==='red-car-state'){
-    forecourt?.redCar.sync(message.car);
+    syncRedCarShared(message.car);
   } else if(message.type==='monitor-touch-visual'){
     if(online.ready&&!online.isHost)acceptRemoteMonitorTouch(message.id,message.packet);
   } else if(message.type==='monitor-locks'){
@@ -13308,8 +13312,25 @@ function syncObjective() {
   else sendConnection(online.hostConnection,message);
 }
 const redCarId=()=>online.peer?.id||'local';
+let redCarBoardMoves=new Map(),redCarBoardSerial=0;
+function redCarBoardFrame(id,now=performance.now()){
+  const move=redCarBoardMoves.get(id);
+  return move&&forecourt?.parked&&now-move.at<RED_CAR_BOARD_MS?
+    redCarBoardingFrame(move,forecourt.redCar.shown,now):null;
+}
+function redCarSharedSnapshot(now=performance.now()){
+  const car=forecourt?.redCar;
+  return car?{...car.snapshot(),boarding:snapshotRedCarBoardings(redCarBoardMoves,now)}:null;
+}
+function syncRedCarShared(packet){
+  const car=forecourt?.redCar;
+  if(!car||!packet)return;
+  car.sync(packet);
+  if(Array.isArray(packet.boarding))
+    redCarBoardMoves=readRedCarBoardings(packet.boarding,redCarBoardMoves,performance.now(),car.occupants());
+}
 function redCarSeat(){
-  return forecourt?.parked?forecourt.redCar.seatOf(redCarId()):-1;
+  return forecourt?.parked&&!redCarBoardFrame(redCarId())?forecourt.redCar.seatOf(redCarId()):-1;
 }
 function redCarInstrumentText(seat=redCarSeat()){
   if(seat!==0||!forecourt?.parked)return '';
@@ -13346,6 +13367,7 @@ function showRedCarStatus(status){
     'not-ready':'ARABA PARK EDİNCE BİNEBİLİRSİN',
     far:'ARABANIN KAPISINA YAKLAŞ',
     moving:'ÖNCE ARACIN TAM DURMASINI BEKLE',
+    doorSide:'BOŞ KOLTUĞUN KAPISINA YAKLAŞ',
     blocked:'BURADA İNMEK İÇİN YER YOK',
     full:'KIRMIZI ARABA DOLU · 4/4',
     busy:'ÖNCE ELİNDEKİ EŞYAYI BIRAK',
@@ -13366,11 +13388,26 @@ function placeOutsideRedCar(pos){
 }
 function handleRedCarUse(id,position,freeHands,connection=null){
   const car=forecourt?.redCar;
-  if(!car)return;
+  if(!car||redCarBoardFrame(id))return;
   let result;
   if(car.seatOf(id)>=0)result=car.leave(id,redCarExitClear);
-  else result={status:freeHands?car.enter(id,position):'busy'};
-  const state=car.snapshot();
+  else if(!freeHands)result={status:'busy'};
+  else{
+    const seats=car.occupants();
+    const remote=connection?online.remotePlayers.get(id):null;
+    const yaw=remote?(remote.targetYaw||0)+(remote.targetHeadYaw||0):getViewYaw();
+    const now=performance.now();
+    const move=selectRedCarBoarding(car.pose,{x:position.x,y:position.y,z:position.z,yaw,pitch:remote?.targetPitch??pitchPivot.rotation.x},seats,id,redCarBoardSerial+1,now);
+    let status=!car.ready?'not-ready':!seats.includes(null)?'full':!car.near(position)?'far':
+      Math.abs(car.pose.speed)>.08?'moving':!move?'doorSide':car.enter(id,position,move.slot);
+    if(status==='ok'){
+      redCarBoardSerial++;
+      redCarBoardMoves.set(id,move);
+      if(!connection){redCarCockpitView=true;resetFlashlight();}
+    }
+    result={status};
+  }
+  const state=redCarSharedSnapshot();
   if(connection){
     sendConnection(connection,{type:'red-car-result',...result,car:state});
     if(result.status==='ok')sendToAllGuests({type:'red-car-state',car:state},id);
@@ -13392,10 +13429,11 @@ function evacuateRedCarForTow(){
       ![...online.remotePlayers.values()].some(p=>p.id!==id&&car.seatOf(p.id)<0&&p.target&&Math.hypot(p.target.x-pos.x,p.target.z-pos.z)<.70);
     const out=car.leave(id,clear);
     if(!out.position)continue;
-    if(connection)sendConnection(connection,{type:'red-car-result',status:'ok',position:out.position,car:car.snapshot()});
+    redCarBoardMoves.delete(id);
+    if(connection)sendConnection(connection,{type:'red-car-result',status:'ok',position:out.position,car:redCarSharedSnapshot()});
     else placeOutsideRedCar(out.position);
   }
-  if(online.isHost)sendToAllGuests({type:'red-car-state',car:car.snapshot()});
+  if(online.isHost)sendToAllGuests({type:'red-car-state',car:redCarSharedSnapshot()});
 }
 function canUsePlayerCarFuel(){
   return forecourt?.parked&&redCarSeat()<0&&!staffMonitorZoomActive&&!posZoomActive&&
@@ -13404,7 +13442,7 @@ function canUsePlayerCarFuel(){
 }
 function handlePlayerCarFuel(id,position,connection=null){
   if(!forecourt?.parked)return;
-  const status=forecourt.startPlayerFuel(id,position),car=forecourt.redCar.snapshot();
+  const status=forecourt.startPlayerFuel(id,position),car=redCarSharedSnapshot();
   if(connection){
     sendConnection(connection,{type:'red-car-fuel-result',status,car});
     if(status==='ok')sendToAllGuests({type:'red-car-state',car},id);
@@ -13426,6 +13464,7 @@ function tryPlayerCarFuel(){
 }
 function tryRedCarInteraction(){
   if(!forecourt?.parked||staffMonitorZoomActive||posZoomActive)return false;
+  if(redCarBoardFrame(redCarId()))return true;
   const car=forecourt.redCar,seat=redCarSeat();
   if(seat<0&&(!car.near(playerBody.position)||shiftState.carryingCrate||shiftState.carryingBox||thiefCarryLocal()))return false;
   if(online.peer&&!online.isHost){
@@ -13439,7 +13478,8 @@ function tryRedCarInteraction(){
   return true;
 }
 function clearRedCarRoom(){
-  const car=forecourt?.redCar,seat=redCarSeat();
+  const car=forecourt?.redCar,seat=car?.seatOf(redCarId())??-1;
+  redCarBoardMoves.clear();
   if(!car)return;
   if(seat>=0){
     const pos=redCarExitPosition(car.shown,seat,redCarExitClear)||redCarOffset(car.shown,0,-3.5);
@@ -13452,7 +13492,7 @@ function clearRedCarRoom(){
 function applyRedCarAccessory(actor,action){
   const car=forecourt?.redCar;
   if(!forecourt?.parked||!car?.accessory(actor,action,performance.now()))return false;
-  if(online.isHost)sendToAllGuests({type:'red-car-state',car:car.snapshot()});
+  if(online.isHost)sendToAllGuests({type:'red-car-state',car:redCarSharedSnapshot()});
   return true;
 }
 function requestRedCarAccessory(action){
@@ -13496,6 +13536,9 @@ function readRedCarControls(){
 }
 function updateRedCarSession(delta,now){
   const car=forecourt.redCar,seat=redCarSeat(),guest=Boolean(online.peer&&!online.isHost);
+  for(const [id,move] of redCarBoardMoves)if(now-move.at>=RED_CAR_BOARD_MS||car.seatOf(id)!==move.slot)redCarBoardMoves.delete(id);
+  const frames=car.occupants().map(id=>redCarBoardFrame(id,now));
+  const local=redCarBoardFrame(redCarId(),now);
   if(!guest&&!car.ready)car.activate();
   if(seat!==lastRedCarSeat){
     for(const key in keys)keys[key]=false;
@@ -13518,23 +13561,60 @@ function updateRedCarSession(delta,now){
   // Sample once; the identical frame supplies the avatar, packet and camera.
   redCarFrameLook=seat>=0?redCarLook.step(delta):{yaw:0,pitch:0};
   if(seat===0){
-    const input=readRedCarControls();
+    const input=frames.some(Boolean)?{gas:0,steer:0,brake:true}:readRedCarControls();
     if(!guest)car.input(redCarId(),input,now);
     else if(now-redCarSendAt>=50&&isOnlineGuest()){
       redCarSendAt=now;
       sendConnection(online.hostConnection,{type:'red-car-control',...input});
     }
   }
-  forecourt.setRedCarViewer(redCarCockpitView?seat:-1);
+  if(!guest&&frames.some(Boolean)&&car.occupants()[0])car.input(car.occupants()[0],{gas:0,steer:0,brake:true},now);
+  forecourt.setRedCarViewer(redCarCockpitView?(local&&local.settled>.45?redCarBoardMoves.get(redCarId()).slot:seat):-1);
   const nearbyPlayers=guest?[]:[playerBody.position];
   if(!guest)for(const remote of online.remotePlayers.values())if(remote.target)nearbyPlayers.push(remote.target);
-  forecourt.updateRedCar(delta,guest,playBounds,now,nearbyPlayers);
+  forecourt.updateRedCar(delta,guest,playBounds,now,nearbyPlayers,frames);
   updateRedCarAccessoryUI(seat,car.pose.headlights,car.pose.windowsOpen);
-  if(car.seatOf(redCarId())>=0){
+  if(local){
+    const q=local.pose;playerBody.position.set(q.x,q.y,q.z);playerBody.rotation.y=q.yaw;
+    lookYawPivot.rotation.set(0,0,0);pitchPivot.rotation.x=0;
+  }else if(car.seatOf(redCarId())>=0){
     const p=redCarSeatPosition(car.shown,car.seatOf(redCarId()));
     playerBody.position.set(p.x,0,p.z);
     playerBody.rotation.y=car.shown.yaw+Math.PI;
   }
+}
+function applyRemoteRedCarBoardPose(remote,frame){
+  const b=remote.bones;if(!b||!remote.avatar)return;
+  if(frame.seated<=.41)applyRemotePlayerPose(remote);
+  else{
+    b.spine?.rotateX(.28*frame.duck);
+  }
+  const move=redCarBoardMoves.get(remote.id),grip=move?forecourt.redCarBoardGrip(move.slot):null;
+  if(grip&&frame.grip>.006){
+    const hand=frame.side>0?'right':'left';
+    setRemoteContactArm(remote,hand,grip,frame.grip);
+  }
+  remote.lastRemotePose='red-car-boarding';
+}
+function applyLocalRedCarBoardHand(frame){
+  const move=redCarBoardMoves.get(redCarId()),target=move&&forecourt?.redCarBoardGrip(move.slot);
+  if(!target||frame.grip<.006||frame.duck>.5){firstPersonHands.root.visible=frame.t<.44;return;}
+  camera.updateWorldMatrix(true,false);
+  const grip=camera.worldToLocal(target),elbow=new THREE.Vector3(.46,-.62,-.34);
+  if(grip.z>-.025)return;
+  const hands=firstPersonHands,arm=hands.rightArm,anchor=hands.rightAnchor;
+  grip.sub(elbow).clampLength(0,.80).add(elbow);
+  anchor.position.lerp(grip,frame.grip);
+  const along=anchor.position.clone().sub(elbow);
+  arm.position.copy(elbow).lerp(anchor.position,.5);arm.scale.y=along.length()/arm.geometry.parameters.height;
+  if(along.lengthSq()>.00001)arm.quaternion.setFromUnitVectors(doorSleeveAxis,along.normalize());
+  if(hands.rightGripHand)hands.rightGripHand.visible=frame.grip>.29;
+  if(hands.rightOpenHand)hands.rightOpenHand.visible=frame.grip<=.29;
+}
+function setRedCarBoardCamera(frame){
+  const {eye}=frame,position=new THREE.Vector3(eye.x,eye.y,eye.z);
+  const face=new THREE.Euler(eye.pitch,eye.yaw,0,'YXZ');
+  setLockedSeatCameraPose(position,new THREE.Quaternion().setFromEuler(face));
 }
 function updateRedCarCamera(){
   const car=forecourt.redCar.shown;
@@ -13857,7 +13937,8 @@ function smoothRemotePlayers(delta) {
     restoreRemoteMonitorTouch(remote.avatar);
     resetRemoteHomeRoot(remote);
     remote.group.rotation.z=0;
-    remote.group.visible=(forecourt?.redCar.seatOf(remote.id)??-1)<0;
+    const boarding=redCarBoardFrame(remote.id,now);
+    remote.group.visible=boarding?boarding.shown:(forecourt?.redCar.seatOf(remote.id)??-1)<0;
     if(!remote.group.visible)continue;
     // Undo procedural pose and look overlays without overwriting tracks
     // the mixer may leave unchanged this frame.
@@ -13872,12 +13953,15 @@ function smoothRemotePlayers(delta) {
     if(homeFrame?.key==='eat'&&homeFrame.t>.19)guestMealTaken=true;
     if(homeFrame?.key==='drink'&&homeFrame.t>.19&&homeFrame.t<.84)guestCupTaken=true;
     const usingToilet=homeFrame?.key==='toilet'&&homeFrame.seat>.35;
-    const seatedVisual=remote.seated||Boolean(busSeat)||usingToilet;
-    remote.nameSprite.visible=!busSeat&&!(homeFrame?.key==='sleep'&&homeFrame.lying>.75);
+    const seatedVisual=remote.seated||Boolean(busSeat)||usingToilet||Boolean(boarding&&boarding.seated>.41);
+    remote.nameSprite.visible=!busSeat&&!boarding&&!(homeFrame?.key==='sleep'&&homeFrame.lying>.75);
     const doorPull=manualDoorForActor(remote.id,now);
     const doorStance=!busSeat&&applyRemoteDoorStance(remote,doorPull,now,delta);
     const oldX=remote.group.position.x,oldZ=remote.group.position.z;
-    if(busSeat){
+    if(boarding){
+      const q=boarding.pose;
+      remote.group.position.set(q.x,q.y,q.z);remote.group.rotation.y=q.yaw;
+    }else if(busSeat){
       remote.group.position.copy(busSeat.floor);
       remote.group.rotation.y=busSeat.yaw;
     }else if(!doorStance){
@@ -13903,7 +13987,7 @@ function smoothRemotePlayers(delta) {
     const lowShelf=shelfTarget&&!remote.seated
       ?easeContact((1.23-(shelfTarget.y-remote.group.position.y))/.92)*
         contactWindow(remote.actionProgress,STOCK_PLACE_CONTACT,.045)*.85:0;
-    remote.stockBend=lowShelf;
+    remote.stockBend=boarding?boarding.duck*.86:lowShelf;
     remote.renderCrouch=remoteStockCrouch(remote);
     const dropping=remote.action && ['drop-crate','trash-crate'].includes(remote.action.type) && remote.actionProgress<0.88;
     const carrying=remote.carryingCrate || remote.carryingProduct || dropping;
@@ -13911,7 +13995,7 @@ function smoothRemotePlayers(delta) {
     // A stationary carrier must not play the full-body Carry clip if it
     // contains a walk cycle. Keep the lower body on Idle and only blend the
     // Carry upper-body tracks; use Carry-Walk only while actually moving.
-    const desiredAnimation=homeFrame?'idle':carrying?(moving?'carry-walk':'carry-idle'):
+    const desiredAnimation=boarding?(boarding.t>.02&&boarding.t<.25?'walk':'idle'):homeFrame?'idle':carrying?(moving?'carry-walk':'carry-idle'):
       (doorStance?'idle':remote.animation||'idle');
 
     if(seatedVisual){
@@ -13959,7 +14043,8 @@ function smoothRemotePlayers(delta) {
     remote.animationClock=(remote.animationClock||0)+delta;
     captureRemoteMixerPose(remote);
     syncRemoteHeldItems(remote);
-    if(homeFrame)applyRemoteHomePose(remote,homeFrame);
+    if(boarding)applyRemoteRedCarBoardPose(remote,boarding);
+    else if(homeFrame)applyRemoteHomePose(remote,homeFrame);
     else{
       if(remote.homeProp)clearRemoteHomeProp(remote);
       applyRemoteRunActing(remote);
@@ -14729,7 +14814,8 @@ function animate(timestamp=performance.now()) {
   tickDesertRoutine(Math.min(frameTime,.50),gameActive,gameActive&&mobileLandscape);
   const viewMode=gameActive&&stationHome?.actionCamera?'home-action':
     stationViewMode({sleeping:gameActive&&stationHome?.sleeping,bus:gameActive&&stationHome?.riding,redCar:redCarSeat()>=0});
-  const riding=viewMode==='bus'||viewMode==='red-car';
+  const localBoarding=redCarBoardFrame(redCarId(),now);
+  const riding=viewMode==='bus'||viewMode==='red-car'||Boolean(localBoarding);
   const homeSleeping=viewMode==='sleep'||viewMode==='home-action';
   let frameTravel=0;
   let frameSprinting=false;
@@ -14850,6 +14936,7 @@ function animate(timestamp=performance.now()) {
       firstPersonHands.root.visible=false;
     }
   }
+  if(localBoarding)setRedCarBoardCamera(localBoarding);
   updatePunch(now);
   restoreLocalMonitorTouch();
   updateFirstPersonInventoryAnimation(delta,gait);
@@ -14857,6 +14944,7 @@ function animate(timestamp=performance.now()) {
   if(gameActive){
     stationHome?.updateActivityVisual();
     applyLocalManualDoorPose(now);
+    if(localBoarding)applyLocalRedCarBoardHand(localBoarding);
   }
   updateCustomerStunVisual(shiftState.customer,now);
   thiefVisual(now,delta);

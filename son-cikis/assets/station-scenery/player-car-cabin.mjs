@@ -1,4 +1,5 @@
-import {RED_CAR_CABIN_SEATS,redCarShiftFrame,normalizeRedCarHeadLook} from '../../player-car.mjs?v=headlook1';
+import {buildRedCarBoardingDoors} from './red-car-boarding.mjs?v=hinge2';
+import {RED_CAR_CABIN_SEATS,redCarShiftFrame,normalizeRedCarHeadLook} from '../../player-car.mjs?v=handling1';
 
 export function isCabinBeltCap(vertices){
   return vertices.length===3&&vertices.every(({x,y,z,swatch})=>
@@ -261,6 +262,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
     });
     for(const o of toSplit)usedAuthoredGlass=separateGlass(T,o,o.name==='cabin'?'cabin':'door',sidePanes)||usedAuthoredGlass;
   }
+  const boarding=buildRedCarBoardingDoors(T,owner,sidePanes);
   const cockpit=new T.Group();cockpit.name='Red car driving cockpit';owner.add(cockpit);
   const tone=color=>new T.MeshStandardMaterial({color,roughness:.87,flatShading:true});
   const dash=tone(0x2e393d),charcoal=tone(0x232629),seat=tone(0x4b3e37),seatInset=tone(0x67564b);
@@ -339,11 +341,14 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
   const shifterGrip=box(shifterPivot,'Gear shift knob',[0,.073,0],[.050,.033,.038],charcoal);
   const windowButton=box(cockpit,'Power window button',[.756,.937,.049],[.046,.017,.056],charcoal);
   windowButton.rotation.z=.095;
+  boarding.addTrim(0,windowButton);
   for(const side of [-1,1]){
-    box(cockpit,'Interior door card',[side*.831,.795,-.269],[.089,.332,2.035],dash);
-    box(cockpit,'Padded door armrest',[side*.782,.907,-.192],[.121,.067,.535],trim);
-    box(cockpit,'Interior door release',[side*.778,.969,.342],[.048,.036,.105],metal);
-    box(cockpit,'Interior rear door release',[side*.778,.959,-.688],[.048,.035,.105],metal);
+    const front=side>0?0:1,rear=front+2;
+    boarding.addTrim(front,box(cockpit,'Front interior door card',[side*.831,.795,.38],[.089,.332,.92],dash));
+    boarding.addTrim(rear,box(cockpit,'Rear interior door card',[side*.831,.795,-.53],[.089,.332,.83],dash));
+    boarding.addTrim(front,box(cockpit,'Padded door armrest',[side*.782,.907,.29],[.121,.067,.425],trim));
+    boarding.addTrim(front,box(cockpit,'Interior door release',[side*.778,.969,.342],[.048,.036,.105],metal));
+    boarding.addTrim(rear,box(cockpit,'Interior rear door release',[side*.778,.959,-.688],[.048,.035,.105],metal));
   }
   const mirror=new T.Group();mirror.position.set(0,1.305,.407);mirror.name='Interior rear-view mirror';cockpit.add(mirror);
   box(mirror,'Mirror stem',[0,.023,.039],[.021,.078,.022],trim).rotation.x=-.4;
@@ -446,7 +451,9 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
   let viewer=-1,seatIds=[];
   return {
     setViewer(slot){viewer=slot;},
-    update(dt,pose,seats,visualFor){
+    boarding,
+    update(dt,pose,seats,visualFor,boardingFrames=[]){
+      boarding.apply(boardingFrames);
       if(pose.windowSerial!==prevWindow){prevWindow=pose.windowSerial;windowAge=0;}
       const step=Math.max(0,dt);windowAge+=step;
       const gazeWeight=1-Math.exp(-Math.min(.25,step)*16);
@@ -465,6 +472,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant){
       seatIds=seats||[];
       for(const [i,r] of riders.entries()){
         const id=seatIds[i];
+        if(id&&boardingFrames[i]?.shown){r.seatGroup.visible=false;continue;}
         if(!id){
           r.seatGroup.visible=false;r.id=null;r.model=null;r.lookYaw=r.lookPitch=0;r.rig?.dispose();r.rig=null;continue;
         }

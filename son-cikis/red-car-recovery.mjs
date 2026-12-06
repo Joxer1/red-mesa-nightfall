@@ -1,4 +1,4 @@
-import {redCarCollides} from './player-car.mjs?v=recovery1';
+import {redCarCollides} from './player-car.mjs?v=handling1';
 
 export const TOW_TRUCK_URL=new URL('./assets/station-scenery/tow/tevy-tow-truck.glb?v=1',import.meta.url).href;
 const finite=n=>typeof n==='number'&&Number.isFinite(n), clamp=(n,a,b)=>Math.min(b,Math.max(a,n));

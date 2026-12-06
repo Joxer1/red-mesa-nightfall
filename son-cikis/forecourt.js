@@ -1,14 +1,14 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=arrival2';
+import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=arrival3';
 import {createTowTruckView} from './tow-truck-view.mjs?v=arrival2';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
 import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=station-zebra2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=recovery1';
-import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=room-face1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=handling1';
+import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=hinge-boarding2';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
 import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=station-face1';
 
@@ -498,7 +498,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     playerHose.geometry.dispose();
     playerHose.geometry=new THREE.TubeGeometry(line,12,.04,5,false);
   }
-  function updateRedCar(dt,guest,bounds,now,players=[]){
+  function updateRedCar(dt,guest,bounds,now,players=[],boardingFrames=[]){
     if(intro!=='parked')return;
     towBounds=bounds;
     if(!guest&&!(towReady&&recovery.tick(dt,now,players)))redCar.step(dt,now,bounds,collisionBoxes,ownerBlock,players);
@@ -508,7 +508,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     owner.rotation.set(0,pose.yaw,pose.roll,'YXZ');
     towView.update(dt,redCar.pose.tow,pose,guest);
     setPlayerBeam(pose.headlights);
-    cockpit.update(dt,pose,redCar.occupants(),getPlayerCarOccupant);
+    cockpit.update(dt,pose,redCar.occupants(),getPlayerCarOccupant,boardingFrames);
     updatePlayerHorn(redCar.horn);
     Object.assign(ownerBlock,{x:pose.x,z:pose.z,...redCarExtent(pose.yaw)});
     // Use the exact host position so a just-received guest fill cannot hook
@@ -979,7 +979,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     get parked() { return intro==='parked'; },
     get crossingSignal(){return traffic.crossingSignal;},
     get camera() { return shot; },
-    redCar,updateRedCar,clearRedCarTow:recovery.clear,setRedCarViewer:slot=>cockpit.setViewer(slot),
+    redCar,updateRedCar,redCarBoardGrip:slot=>cockpit.boarding.grip(slot),clearRedCarTow:recovery.clear,setRedCarViewer:slot=>cockpit.setViewer(slot),
     restoreRedCar(saved,bounds,players=[]){recovery.clear();return redCar.restore(saved,bounds,collisionBoxes,ownerBlock,players);},
     playerFuelPump(position){return redCarFuelPump(redCar.pose,position,availablePlayerPumps());},
     startPlayerFuel(id,position){return redCar.startFuel(id,position,availablePlayerPumps());},
