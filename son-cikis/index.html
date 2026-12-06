@@ -657,8 +657,7 @@ import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware
   holdBusinessEgress,marketDoorManualAllowed,placardAim,stepBusinessEgress} from './business-entrance.mjs?v=1';
 
 import {stockCartonFloorY} from './stock-carton-ground.mjs?v=1';
-import {mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from './local-player-body.mjs?v=turn-steps1';
-import {createTurnSteps} from './player-turn-steps.mjs?v=1';
+import {mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from './local-player-body.mjs?v=steady-arms1';
 import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing,viewSwayMode,viewSwayStrength} from './player-gait.mjs?v=sway1';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -12879,7 +12878,6 @@ function disposeRemoteAvatar(remote){
   }
   if(remote.avatar){roomAvatarVoice.dispose(remote.avatar);remote.group.remove(remote.avatar);}
   remote.avatar=null;remote.mixer=null;remote.actions={};remote.currentAction=null;
-  remote.turnSteps=null;remote.turnLook=0;
   remote.head=null;remote.neck=null;
   remote.headLookOffset?.identity();remote.neckLookOffset?.identity();
   if(remote.fallbackVisual){
@@ -13088,8 +13086,6 @@ function buildRemoteAvatar(remote,state){
     });
     remote.group.add(avatar);
     remote.avatar=avatar;
-    remote.turnSteps=createTurnSteps(THREE,avatar,{groundAt:(x,z)=>neighborhoodView?.floorAt(x,z)??desertSurface?.walkHeightAt(x,z)??remote.group.position.y});
-    remote.turnLook=0;
     remote.mixer=new THREE.AnimationMixer(avatar);
     const selectedClips=gltf.animations||[];
     const clipKey=name=>String(name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -15470,13 +15466,11 @@ function smoothRemotePlayers(delta) {
   let sharedHomeFixture=null,guestMealTaken=false,guestCupTaken=false;
   for(const remote of online.remotePlayers.values()){
     restoreRemoteMonitorTouch(remote.avatar);
-    remote.turnSteps?.restore();
-    if(remote.turnLook&&remote.avatar){remote.avatar.rotation.y-=remote.turnLook;remote.turnLook=0;}
     resetRemoteHomeRoot(remote);
     remote.group.rotation.x=remote.group.rotation.z=0;
     const boarding=redCarBoardFrame(remote.id,now);
     remote.group.visible=boarding?boarding.shown:(forecourt?.redCar.seatOf(remote.id)??-1)<0;
-    if(!remote.group.visible){remote.turnSteps?.reset();continue;}
+    if(!remote.group.visible)continue;
     // Undo procedural pose and look overlays without overwriting tracks
     // the mixer may leave unchanged this frame.
     homeBedRig.restore(remote.avatar);
@@ -15535,17 +15529,6 @@ function smoothRemotePlayers(delta) {
     const dropping=remote.action && ['drop-crate','trash-crate'].includes(remote.action.type) && remote.actionProgress<0.88;
     const carrying=remote.carryingCrate || remote.carryingProduct || dropping;
     const moving=remote.animation==='walk'||remote.animation==='run';
-    const canTurn=remote.avatar&&!moving&&!seatedVisual&&!boarding&&!homeFrame&&!activeRescue&&!cleaning&&!dogPet&&!doorPull&&
-      (remote.activity||'standing')==='standing'&&!remote.targetCrouching&&remote.renderCrouch<.025&&
-      !carrying&&(!remote.action||remote.actionProgress>=1)&&!remote.monitorTouch&&!remote.flashlightOn&&
-      !remote.scannerVisual?.visible&&remote.gaitSpeed<.15;
-    if(canTurn){
-      // Let the hips join a wide head turn without altering the network yaw
-      // or adding any aim/body effects to the movement camera.
-      const head=remote.currentHeadYaw||0;
-      remote.turnLook=Math.sign(head)*Math.max(0,Math.abs(head)-.18);
-      remote.avatar.rotation.y+=remote.turnLook;
-    }else remote.turnSteps?.reset();
     // A stationary carrier must not play the full-body Carry clip if it
     // contains a walk cycle. Keep the lower body on Idle and only blend the
     // Carry upper-body tracks; use Carry-Walk only while actually moving.
@@ -15622,7 +15605,6 @@ function smoothRemotePlayers(delta) {
       applyRemoteRunActing(remote);
       applyRemotePlayerPose(remote);
       updateRemoteFootwearGrounding(remote);
-      if(canTurn)remote.turnSteps?.pose(delta);
       applyRemoteStockContact(remote,delta);
       updateRemoteHeldPropTransforms(remote);
       applyRemoteCheckoutScannerPose(remote);
@@ -15635,7 +15617,7 @@ function smoothRemotePlayers(delta) {
       // Smoothly apply replicated horizontal and vertical head look on top of
       // the current GLTF animation pose.
       const pitch=-THREE.MathUtils.clamp(remote.currentHeadPitch,-MAX_HEAD_PITCH,MAX_HEAD_PITCH);
-      const yaw=THREE.MathUtils.clamp((remote.currentHeadYaw||0)-(remote.turnLook||0),-MAX_HEAD_YAW,MAX_HEAD_YAW);
+      const yaw=THREE.MathUtils.clamp(remote.currentHeadYaw,-MAX_HEAD_YAW,MAX_HEAD_YAW);
       if(remote.neck){
         const neckOffset=remote.neckLookOffset||new THREE.Quaternion();
         const neckTarget=new THREE.Quaternion().setFromEuler(
@@ -16759,7 +16741,7 @@ function updatePlayerRig(delta,moving,sprinting) {
     playerRig.mixer.update(0);
   }else playerRig.mixer.update(delta);
 }
-function drawLocalFirstPersonBody(gait,{visible,moving,now,delta}){
+function drawLocalFirstPersonBody(gait,{visible,moving,now}){
   if(!playerRig.localBody)return;
   const bed=gameActive&&stationHome?.sleeping?stationHome.sleepBody:null;
   if(bed&&playerRig.model){
@@ -16779,7 +16761,7 @@ function drawLocalFirstPersonBody(gait,{visible,moving,now,delta}){
     localPunch||localMonitorTouch||shiftState.carryingCrate||shiftState.carryingBox||h.crateCarryProgress>.025||thiefCarryLocal()||
     forecourt?.holdsNozzle(pumpActor())||marketCleanupAction(marketActorId(),now/1000)||
     manualDoorForActor(manualDoorActor(),now)||marketShelfPlacement||guardDogPetFrame(guardDogId()));
-  const worldArms=playerRig.localBody.pose({visible,turnYaw:lookYawPivot.rotation.y,crouchAmount:crouchBlend,moving,campWalking,handsBusy,delta,turningAllowed:!handsBusy&&!shiftState.panelMode&&!npcTalkPanel.isOpen()&&!roomChat.isOpen()&&!worldMinimap.isExpanded()});
+  const worldArms=playerRig.localBody.pose({visible,turnYaw:lookYawPivot.rotation.y,crouchAmount:crouchBlend,moving,campWalking,handsBusy});
   if(worldArms)h.root.visible=false;
 }
 const livingStoryPerformance=createStoryRigPerformance({THREE,bonesOf:contactBones,solveArm:solveContactArm});
@@ -17023,7 +17005,7 @@ function animate(timestamp=performance.now()) {
   restoreLocalMonitorTouch();
   updateFirstPersonInventoryAnimation(delta,gait);
   renderLocalMonitorTouch(now);
-  drawLocalFirstPersonBody(gait,{now,delta,moving:frameTravel>.0005,visible:gameActive&&viewMode==='walk'&&
+  drawLocalFirstPersonBody(gait,{now,moving:frameTravel>.0005,visible:gameActive&&viewMode==='walk'&&
     !localBoarding&&!emergency&&!forecourt?.driving&&!posZoomActive&&!staffMonitorZoomActive&&!vehicleDealership?.isOpen()});
   if(gameActive){
     stationHome?.updateActivityVisual();

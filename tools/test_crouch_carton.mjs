@@ -17,5 +17,5 @@ test('first-person and remote carry both use actual carton grip frames, not fixe
 });
 
 test('remote arms re-establish carton and shelf contact after grounding',()=>{
-  assert.match(s,/applyRemotePlayerPose\(remote\);\s*updateRemoteFootwearGrounding\(remote\);\s*(?:if\(canTurn\)remote.turnSteps\?\.pose\(delta\);\s*)?applyRemoteStockContact\(remote,delta\);\s*updateRemoteHeldPropTransforms\(remote\);/);
+  assert.match(s,/applyRemotePlayerPose\(remote\);\s*updateRemoteFootwearGrounding\(remote\);\s*applyRemoteStockContact\(remote,delta\);\s*updateRemoteHeldPropTransforms\(remote\);/);
 });
