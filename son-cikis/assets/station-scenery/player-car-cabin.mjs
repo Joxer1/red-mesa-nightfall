@@ -1,4 +1,4 @@
-import {buildRedCarBoardingDoors} from './red-car-boarding.mjs?v=hinge2';
+import {buildRedCarBoardingDoors} from './red-car-boarding.mjs?v=staged5';
 import {RED_CAR_CABIN_SEATS,redCarShiftFrame,normalizeRedCarHeadLook} from '../../player-car.mjs?v=handling1';
 
 export function isCabinBeltCap(vertices){
@@ -36,16 +36,71 @@ export function isCabinBodyCap(vertices){
   return vertices.every(v=>near(v.z,-.095)||near(v.z,-.093))&&vertices.some(v=>v.y>=.968-.0008);
 }
 
-function openPlayerBody(mesh){
+// The source GLB is built as a closed showroom mesh: large opaque side
+// sheets are baked into the stationary body, behind the real hinged
+// meshes. Those sheets are a second door when a hinge opens. Match the
+// actual authored planes, not arbitrary paint or outer pillar vertices.
+export function cabinDoorBacking(vertices){
+  const side=Math.sign(vertices[0]?.x),near=(a,b)=>Math.abs(a-b)<.0013;
+  if(!side||vertices.length!==3||!vertices.every(v=>Math.sign(v.x)===side))return null;
+  const all=fn=>vertices.every(v=>fn(Math.abs(v.x),v.y,v.z,v.swatch));
+  const three=(x,values)=>values.some(v=>near(x,v));
+  if(all((x,y,z,slot)=>slot===4&&three(x,[.82,.83])&&three(y,[.29,.968])&&three(z,[-.095,.90])))
+    return 'duplicate';
+  if(all((x,y,z,slot)=>slot===7&&near(x,.917)&&three(y,[.29,.945])&&three(z,[-.097,-.92])))
+    return 'duplicate';
+  if(all((x,y,z,slot)=>slot===3&&near(x,.91)&&three(y,[.212,.237,.768])&&three(z,[-.095,-.96])))
+    return 'rear-sill';
+  if(all((x,y,z,slot)=>slot===3&&three(x,[.908,.912,.878,.882])&&three(y,[.76,.79,.94,.97])&&three(z,[-1.423,-1.453,-.123,-.093])))
+    return 'rear-quarter';
+  return null;
+}
+function clipBacking(face,axis,limit){
+  const clipped=[];
+  for(let i=0;i<face.length;i++){
+    const a=face[i],b=face[(i+1)%face.length];
+    const da=a.position[axis]-limit,db=b.position[axis]-limit;
+    if(da<=0)clipped.push(a);
+    if((da<=0)!==(db<=0)){
+      const t=da/(da-db),v={};
+      for(const [key,row] of Object.entries(a))v[key]=row.map((value,k)=>value+(b[key][k]-value)*t);
+      clipped.push(v);
+    }
+  }
+  return clipped;
+}
+function openPlayerBody(T,mesh){
   const g=mesh.geometry,uv=g?.attributes.uv,p=g?.attributes.position;
   if(!g?.index||!uv||!p)return;
+  const attrs=Object.entries(g.attributes),arrays=Object.fromEntries(attrs.map(([name,attr])=>[name,Array.from(attr.array)]));
   const keep=[];
+  let next=p.count,touched=false;
+  const attrRow=(att,i)=>Array.from({length:att.itemSize},(_,k)=>att.array[i*att.itemSize+k]);
+  function addClipped(ids,axis,limit){
+    const raw=ids.map(i=>Object.fromEntries(attrs.map(([name,att])=>[name,attrRow(att,i)])));
+    const clean=clipBacking(raw,axis,limit);
+    const base=next;
+    for(const v of clean){for(const [key,row] of Object.entries(v))arrays[key].push(...row);next++;}
+    for(let i=1;i+1<clean.length;i++)keep.push(base,base+i,base+i+1);
+  }
   for(let i=0;i<g.index.count;i+=3){
     const f=[g.index.getX(i),g.index.getX(i+1),g.index.getX(i+2)];
-    if(!isCabinBodyCap(f.map(v=>({x:p.getX(v),y:p.getY(v),z:p.getZ(v),swatch:Math.floor(uv.getX(v)*32)}))))keep.push(...f);
+    const triangle=f.map(v=>({x:p.getX(v),y:p.getY(v),z:p.getZ(v),swatch:Math.floor(uv.getX(v)*32)}));
+    if(isCabinBodyCap(triangle)){touched=true;continue;}
+    const blocker=cabinDoorBacking(triangle);
+    if(blocker){
+      touched=true;
+      if(blocker==='rear-sill')addClipped(f,1,.306);
+      if(blocker==='rear-quarter')addClipped(f,2,-.914);
+      continue;
+    }
+    keep.push(...f);
   }
-  if(keep.length===g.index.count)return;
-  const opened=g.clone();opened.setIndex(keep);opened.clearGroups();mesh.geometry=opened;
+  if(!touched)return;
+  const opened=g.clone();opened.setIndex(keep);opened.clearGroups();
+  for(const [name,att] of attrs)if(arrays[name].length!==att.array.length)
+    opened.setAttribute(name,new T.BufferAttribute(new att.array.constructor(arrays[name]),att.itemSize,att.normalized));
+  mesh.geometry=opened;
 }
 
 // Poly Molly paints its glazing into a shared palette texture. Split only
@@ -252,7 +307,7 @@ export function redCarRimGrip(side,steering){
 export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{externalShell=false,sidePanes=[],automatic=false}={}){
   let usedAuthoredGlass=externalShell;
   if(hasModel&&!externalShell){
-    const body=owner.getObjectByName('body');if(body?.isMesh)openPlayerBody(body);
+    const body=owner.getObjectByName('body');if(body?.isMesh)openPlayerBody(T,body);
     // Traverse a snapshot: it avoids splitting the newly added child meshes.
     const toSplit=[];
     owner.traverse(o=>{
@@ -452,6 +507,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
   return {
     setViewer(slot){viewer=slot;},
     boarding,
+    fittedBoardActor:slot=>riders[slot]?.rig?.avatar??null,
     update(dt,pose,seats,visualFor,boardingFrames=[]){
       boarding.apply(boardingFrames);
       if(pose.windowSerial!==prevWindow){prevWindow=pose.windowSerial;windowAge=0;}
@@ -472,11 +528,10 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
       seatIds=seats||[];
       for(const [i,r] of riders.entries()){
         const id=seatIds[i];
-        if(id&&boardingFrames[i]?.shown){r.seatGroup.visible=false;continue;}
         if(!id){
           r.seatGroup.visible=false;r.id=null;r.model=null;r.lookYaw=r.lookPitch=0;r.rig?.dispose();r.rig=null;continue;
         }
-        r.seatGroup.visible=true;
+        r.seatGroup.visible=!boardingFrames[i]?.shown;
         if(id!==r.id)r.lookYaw=r.lookPitch=0;
         const visual=visualFor(id), color=visual?.outfitColor;
         const model=visual?.model??null;
@@ -507,7 +562,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
           t.updateWorldMatrix(true,true);
         }
         aimSeatHead(r,visual?.look,gazeWeight);
-        if(r.rig&&i!==viewer)visual?.poseVoiceFace?.(r.rig.avatar);
+        if(r.rig&&i!==viewer&&r.seatGroup.visible)visual?.poseVoiceFace?.(r.rig.avatar);
         for(const a of r.arms){
           const side=a.side,driver=i===0;
           const outfitArm=r.rig?.arms.get(side);

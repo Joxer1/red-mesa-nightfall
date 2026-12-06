@@ -8,11 +8,11 @@ import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,redCarStationBay,DEFAULT_PLAYER_VEHICLE} from './player-car.mjs?v=durability1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,redCarStationBay,DEFAULT_PLAYER_VEHICLE} from './player-car.mjs?v=steering1';
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
 import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=1';
 import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=1';
-import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=hinge-boarding2';
+import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=staged6';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
 import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=npc-speech1';
 
@@ -1159,7 +1159,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     get parked() { return intro==='parked'; },
     get crossingSignal(){return traffic.crossingSignal;},
     get camera() { return shot; },
-    redCar,updateRedCar,redCarBoardGrip:slot=>drawnCar.cockpit.boarding.grip(slot),clearRedCarTow:recovery.clear,
+    redCar,updateRedCar,redCarBoardGrip:(slot,inside)=>drawnCar.cockpit.boarding.grip(slot,inside),
+    redCarBoardFitted:slot=>drawnCar.cockpit.fittedBoardActor(slot),redCarOwnCollider:box=>box===ownerBlock,
+    clearRedCarTow:recovery.clear,
     setRedCarViewer(slot){viewerSeat=slot;drawnCar.cockpit.setViewer(slot);},
     prepareGarageVehicle,selectGarageVehicle:garageSelectResult,
     restoreRedCar(saved,bounds,players=[]){recovery.clear();return redCar.restore(saved,bounds,collisionBoxes,ownerBlock,players);},
