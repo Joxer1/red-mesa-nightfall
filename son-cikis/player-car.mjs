@@ -232,7 +232,7 @@ export function createRedCar(park,otherParks=[]){
     return true;
   }
   function observeParking(elapsed,bounds,blocks,ignore,players){
-    if(fueling||seats.some(Boolean)||pose.recoveryBusy||pose.recoveryHold||pose.roll||rollTarget||(fuel<=.00001&&!parkPending)||Math.abs(pose.speed)>STOPPED_SPEED){parkAge=0;return false;}
+    if(fueling||seats.some(Boolean)||pose.recoveryBusy||pose.recoveryHold||pose.roll||rollTarget||fuel<=.00001||Math.abs(pose.speed)>STOPPED_SPEED){parkAge=0;return false;}
     const inBay=parks.some(p=>Math.hypot(pose.x-p.x,pose.z-p.z)<1.1);
     parkCheck+=elapsed;
     if(parkCheck>=.4){
@@ -297,6 +297,12 @@ export function createRedCar(park,otherParks=[]){
       Object.assign(pose,{x:where.x,z:where.z,yaw:where.yaw,roll:clamp(roll,-Math.PI,Math.PI),lift:clamp(lift,0,1),speed:0});
     },
     setRecoveryVisual(tow){pose.tow=tow;},
+    roadsideReserve(){
+      if(fuel>.00001||pose.recoveryBusy||pose.roll||fueling||seats.some(Boolean))return false;
+      fuel=3;
+      pose.recoveryHold=false;parkPending=false;parkAge=0;
+      return true;
+    },
     finishRecovery(reason){
       pose.recoveryBusy=false;pose.recoveryHold=reason==='fuel';pose.roll=pose.lift=rollTarget=0;
       setEngine(false);resetGear();clearControl();parkPending=false;parkAge=0;

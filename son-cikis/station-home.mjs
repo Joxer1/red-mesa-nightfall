@@ -1,6 +1,6 @@
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
-import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin} from './bus-cabin.mjs?v=fleet1';
+import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin} from './bus-cabin.mjs?v=arrival-budget1';
 import {BUS_SERVICE,BUS_NPCS,busRideSegment,busDoorAmount,busPassengerCue,busNpcCabinFrame,busMarketPassengerCue} from './bus-passengers.mjs?v=fleet1';
 export const HOME_ASSETS=Object.freeze({
   bus:'./assets/station-home/replacement-bus.glb',
@@ -336,7 +336,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     cabin.position.set(.04,2.47,.56);
     const road=lamps.add(new THREE.SpotLight(0xffeed2,mobile?24:38,33,Math.PI*.19,.58,1.68));
     road.position.set(0,.65,2.97);road.target.position.set(0,.05,14);
-    return [from,{from,state:homeTravelState(),group,lamps,elapsed:0,idle:0,loadAt:0,scale:1,ready:false,
+    return [from,{from,docks:busDocks(plan,from),state:homeTravelState(),group,lamps,elapsed:0,idle:0,loadAt:0,scale:1,ready:false,
       crowd:BUS_NPCS.map(()=>null),wheelTravel:0,wheelX:null,wheelZ:null}];
   }));
   const fleet=Object.values(units);
@@ -599,7 +599,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const prop=targetForAction(key);
     return {prop,front:new THREE.Vector3(prop.x,0,prop.z+.60)};
   }
-  function fit(source,target,len,axis){
+  function fit(source,target,len,axis,isBus=false){
     source.updateMatrixWorld(true);
     const bounds=new THREE.Box3().setFromObject(source);
     if(bounds.isEmpty())return false;
@@ -609,7 +609,13 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const pivot=new THREE.Group();target.add(pivot);pivot.add(source);
     pivot.scale.setScalar(k);
     pivot.position.set(-center.x*k,-bounds.min.y*k,-center.z*k);
-    source.traverse(o=>{if(o.isMesh){o.receiveShadow=true;if(!mobile)o.castShadow=true;}});
+    source.traverse(o=>{
+      if(!o.isMesh)return;
+      // Transparent glass must not draw an opaque shadow or request the
+      // receive-shadow shader permutation. Keep the bus shell photometric.
+      const opaque=!isBus||!o.material?.transparent;
+      o.receiveShadow=opaque;o.castShadow=opaque&&!mobile;
+    });
     return {halfZ:dimensions.z*k*.5,halfX:dimensions.x*k*.5,height:dimensions.y*k,k};
   }
   loader?.load(HOME_ASSETS.bus,gltf=>{
@@ -621,11 +627,11 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     warmBusRoutes();
     for(const unit of fleet){
       const source=unit.from==='station'?gltf.scene:returning;
-      const sizes=fit(source,unit.group,6.10,'z');
+      const sizes=fit(source,unit.group,6.10,'z',true);
       if(!sizes)continue;
       unit.cabin=unit.from==='station'?cabin:bindBusCabin(THREE,source);
       unit.scale=sizes.k;unit.halfWidth=sizes.halfX;unit.halfLength=sizes.halfZ;unit.ready=Boolean(unit.cabin);
-      warmVisual(unit.group);
+      warmVisual(unit.group,{urgent:true});
     }
     busModel=fleet.every(unit=>unit.ready);
     if(!busModel)busFailed=true;
@@ -997,7 +1003,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     }
   }
   function frameActor(unit,cue,index){
-    const docks=busDocks(plan,unit.from),{group,scale}=unit,seat=BUS_NPCS[index].seat;
+    const {docks,group,scale}=unit,seat=BUS_NPCS[index].seat;
     const worldBus={x:group.position.x,z:group.position.z,yaw:group.rotation.y};
     const dock={...(docks[cue.dock]||docks.origin),yaw:docks.toward*Math.PI/2};
     const pose=busNpcCabinFrame(seat,cue.mode==='complete'?{mode:'exit',amount:1}:cue,index);
@@ -1039,9 +1045,11 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     if(!(unit.state.marketMask&mask)){unit.state.marketMask|=mask;onBusChange();}
     return true;
   }
+  let nextBusClone=0;
   function lateBusPose(now,dt,viewer){
     for(const unit of fleet){
-      if(unit.ready&&now>=unit.loadAt&&unit.crowd.some(o=>!o)){
+      if(unit.ready&&now>=nextBusClone&&now>=unit.loadAt&&unit.crowd.some(o=>!o)){
+        nextBusClone=now+100;
         unit.loadAt=now+680;
         const i=unit.crowd.findIndex(o=>!o), actor=createBusActor(BUS_NPCS[i].ids);
         if(actor){actor.name=BUS_NPCS[i].name+' · '+unit.from;actor.visible=false;unit.crowd[i]=actor;warmVisual(actor);}
@@ -1051,8 +1059,16 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         const reserved=i>=2&&(unit.state.marketMask&(1<<(i-2)));
         const cue=unit.group.visible&&!reserved?busPassengerCue(unit.state,unit.elapsed,i):null;
         if(!cue){actor.visible=false;continue;}
+        const radius=mobile?34:65;
+        const docks=cue.mode==='seated'?null:unit.docks;
+        const anchor=docks?(docks[cue.dock]||docks.origin):unit.group.position;
+        // All rider paths are within 20m of their dock/bus. Skip pose math
+        // before terrain sampling or steering-wheel transforms when far away.
+        if(viewer&&(Math.abs(viewer.x-anchor.x)>radius+20||Math.abs(viewer.z-anchor.z)>radius+20)){
+          actor.visible=false;continue;
+        }
         const frame=frameActor(unit,cue,i);
-        const near=!viewer||Math.hypot(viewer.x-frame.x,viewer.z-frame.z)<(mobile?34:65);
+        const near=!viewer||Math.hypot(viewer.x-frame.x,viewer.z-frame.z)<radius;
         actor.visible=near;
         if(near)poseBusActor(actor,frame,dt);
       }

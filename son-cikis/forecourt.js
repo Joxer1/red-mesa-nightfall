@@ -1,14 +1,14 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=arrival3';
-import {createTowTruckView} from './tow-truck-view.mjs?v=arrival2';
+import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=fuel-tow1';
+import {createTowTruckView} from './tow-truck-view.mjs?v=fuel-tow1';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
 import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=wide-road1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles} from './player-car.mjs?v=engine-audio1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles} from './player-car.mjs?v=fuel-tow1';
 import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=1';
 import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=hinge-boarding2';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
@@ -412,9 +412,13 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   const pumpOrder=['pump-b1','pump-a1','pump-b2','pump-a2'].filter(id=>fuelStops.has(id));
   for(const id of fuelStops.keys())if(!pumpOrder.includes(id))pumpOrder.push(id);
   const playerPumps=[...fuelStops.values()].map(({id,pump})=>({id,x:pump.x,z:pump.z}));
-  function availablePlayerPumps(){
-    return playerPumps.filter(p=>enabledPumps().includes(p.id)&&sites.get(p.id)?.sale.phase==='idle');
+  function availablePlayerPumps({rescue=false}={}){
+    const enabled=enabledPumps();
+    // The service progression applies to customers, not an empty-tank
+    // recovery. An unused pre-opening pump may rescue the player's car.
+    return playerPumps.filter(p=>(rescue||enabled.includes(p.id))&&sites.get(p.id)?.sale.phase==='idle');
   }
+  const usablePlayerPumps=()=>availablePlayerPumps({rescue:redCar.fuel<=.00001||redCar.pose.recoveryHold});
 
   const owner = sedan(models.get('passenger-car'),0x814334);
   const updateOwnerWheels=buildRedCarWheelRig(owner);
@@ -502,7 +506,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   const recovery=createRedCarRecovery({redCar,bounds:()=>towBounds,blocks:()=>collisionBoxes,ignored:ownerBlock,
     evacuate:evacuateRedCar,announce:notice,targets(){
       const fuel=[];
-      for(const pump of availablePlayerPumps()){
+      for(const pump of availablePlayerPumps({rescue:true})){
         for(const z of [2.65,-2.65])for(const yaw of [-Math.PI/2,Math.PI/2]){
           fuel.push({x:pump.x,z:pump.z+z,yaw,pumpId:pump.id});
         }
@@ -1081,8 +1085,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     get camera() { return shot; },
     redCar,updateRedCar,redCarBoardGrip:slot=>cockpit.boarding.grip(slot),clearRedCarTow:recovery.clear,setRedCarViewer:slot=>cockpit.setViewer(slot),
     restoreRedCar(saved,bounds,players=[]){recovery.clear();return redCar.restore(saved,bounds,collisionBoxes,ownerBlock,players);},
-    playerFuelPump(position){return redCarFuelPump(redCar.pose,position,availablePlayerPumps());},
-    startPlayerFuel(id,position){return redCar.startFuel(id,position,availablePlayerPumps());},
+    playerFuelPump(position){return redCarFuelPump(redCar.pose,position,usablePlayerPumps());},
+    startPlayerFuel(id,position){return redCar.startFuel(id,position,usablePlayerPumps());},
     begin() {
       if (intro!=='new') return;
       intro='driving';

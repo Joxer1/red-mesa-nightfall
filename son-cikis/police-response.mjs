@@ -10,11 +10,24 @@ const outbound=[[.95,8.65],[-2,8.65],[-6,10.1],[-9,14.2],[-11.8,19.4],
   [-13.5,25.2],[-14.5,30],[-17.7,32.65],[-25,32.65],[-36.5,32.65]];
 export const POLICE_TIMING=Object.freeze({arrive:5650,exit:PATROL_EXIT_MS,enter:PATROL_ENTER_MS,leave:5600});
 
-export function createPoliceDispatch(THREE,position,rotation,now){
+// A map owns the route geometry, not a particular response. Warm both curves'
+// arc-length tables before any arrest/citation dispatch needs to sample them.
+const routesByThree=new WeakMap();
+export function primePoliceDispatchRoute(THREE,position,rotation){
+  const cached=routesByThree.get(THREE);
+  if(cached&&cached.x===position.x&&cached.z===position.z&&cached.rotation===rotation)return cached;
   const c=Math.cos(rotation),s=Math.sin(rotation);
   const toPoint=([x,z])=>new THREE.Vector3(position.x+x*c+z*s,.025,position.z-x*s+z*c);
   const make=pts=>new THREE.CatmullRomCurve3(pts.map(toPoint),false,'centripetal');
-  const inboundRoute=make(inbound),outboundRoute=make(outbound),p=new THREE.Vector3(),d=new THREE.Vector3();
+  const inboundRoute=make(inbound),outboundRoute=make(outbound);
+  inboundRoute.getLengths?.();outboundRoute.getLengths?.();
+  const routes={x:position.x,z:position.z,rotation,inboundRoute,outboundRoute};
+  routesByThree.set(THREE,routes);
+  return routes;
+}
+export function createPoliceDispatch(THREE,position,rotation,now){
+  const {inboundRoute,outboundRoute}=primePoliceDispatchRoute(THREE,position,rotation);
+  const p=new THREE.Vector3(),d=new THREE.Vector3();
   function sample(path,t){
     path.getPointAt(clamp(t),p);path.getTangentAt(clamp(t),d);
     return {x:p.x,z:p.z,yaw:Math.atan2(d.x,d.z)};
@@ -228,10 +241,10 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
     if(redLight){redLight.position.set(.35,1.53,.16);blueLight.position.set(-.35,1.53,.16);}
     placeholder.visible=false;
     authored={front,rear,redLens,blueLens,rolling};
-    warmVisual(fitted);
+    warmVisual(fitted,{urgent:true});
   }
   if(patrolScene)installPatrol(patrolScene);
-  else {warmVisual(placeholder);void preloadPatrol().then(installPatrol);}
+  else {warmVisual(placeholder,{urgent:true});void preloadPatrol().then(installPatrol);}
   const camPos=new THREE.Vector3(),camRot=new THREE.Quaternion(),right=new THREE.Vector3();
   let siren=null,lastAt=null,shown=false,spin=0,lastSirenContext=null;
   function stop(){

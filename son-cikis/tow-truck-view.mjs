@@ -1,4 +1,4 @@
-import {validatedTowVisual} from './red-car-recovery.mjs?v=arrival2';
+import {validatedTowVisual} from './red-car-recovery.mjs?v=fuel-tow1';
 
 // Artist-authored tow truck, small fixed scene cost. All moving parts are
 // from the GLB; the only extra drawable is a two-point animated cable.
@@ -59,7 +59,7 @@ export function createTowTruckView(THREE,root,{warmVisual=()=>{}}={}){
     });
     // Compile with map lights and prepare visual resources in an idle slice;
     // hooking the cable later uses the same already-prepared line material.
-    warmVisual(carrier);warmVisual(cable);
+    warmVisual(carrier,{urgent:true});warmVisual(cable,{urgent:true});
     return carrier;
   }
   function update(dt,raw,car,guest){
@@ -87,8 +87,8 @@ export function createTowTruckView(THREE,root,{warmVisual=()=>{}}={}){
     const pulse=Math.sin(clock*14)>.1?1:.28;
     for(const {material,base} of beacons)material.color.copy(base).multiplyScalar(pulse);
     if(cable.visible){
-      carrier.updateWorldMatrix(true,true);
-      root.updateWorldMatrix(true,false);
+      // These conversion helpers already refresh the ancestors they use.
+      // Do not walk every carrier mesh to place a two-point cable.
       if(hook)root.worldToLocal(hook.getWorldPosition(anchor));
       else anchor.copy(carrier.localToWorld(holder.set(0,.83,-2.65))),root.worldToLocal(anchor);
       front.set(car.x+Math.sin(car.yaw)*2.08,.50+car.lift,car.z+Math.cos(car.yaw)*2.08);
