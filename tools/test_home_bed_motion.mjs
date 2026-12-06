@@ -14,7 +14,7 @@ test('bed trajectory steps, plants, sits and then lies, without pivot inversion'
   assert.equal(local(1.68).sit,1);
   assert.equal(local(1.68).lean,Math.PI/2);
   assert.equal(local(1.68).pivot.x,bed.x);
-  assert(local(1.07).feet[0].y>local(1.07).feet[1].y,'asymmetric swing');
+  assert(local(1.07).feet[1].y>local(1.07).feet[0].y,'asymmetric swing');
   for(let i=0;i<100;i++){
     const f=local(HOME_SLEEP.lying*i/100);
     assert(f.lean<=Math.PI/2+.001&&Math.abs(f.asym)<.21);
@@ -45,7 +45,7 @@ test('local eye and observer sample the same shape through fade and a reversible
   assert.equal(end.pitch,-.1);
 });
 
-test('actual Poly Molly hips, head and boots stay near the mattress instead of flying', {skip:!process.env.SON_CIKIS_CHARACTER_ASSETS},async()=>{
+test('actual Poly Molly rigs keep the face up and both resting legs straight in their own lanes', {skip:!process.env.SON_CIKIS_CHARACTER_ASSETS},async()=>{
   const {createHomeBedRig}=await import('../son-cikis/home-bed-motion.mjs');
   const {readFile}=await import('node:fs/promises');
   const {resolve}=await import('node:path');
@@ -81,13 +81,29 @@ test('actual Poly Molly hips, head and boots stay near the mattress instead of f
       driver.apply(actor,f);actor.updateMatrixWorld(true);
       const h=hips(),g=head();
       assert(h.y<=before.y+.061,character+' hips should never launch upward');
+      const kneeAngles=[],boots=[];
+      for(const side of ['left','right']){
+        const where=(part)=>boneMap[side+part].getWorldPosition(new T.Vector3());
+        const thigh=where('upleg'),knee=where('leg'),ankle=where('foot'),toe=where('toebase');
+        kneeAngles.push(knee.clone().sub(thigh).angleTo(ankle.clone().sub(knee))*180/Math.PI);
+        boots.push({thigh,knee,ankle,toe:toe.sub(ankle).normalize()});
+      }
+      if(f.t>.56&&f.t<.94){
+        assert(kneeAngles.every(deg=>deg<106),character+' avoids the old reversed knee fold during the swing');
+      }
       if(t>1.62&&t<HOME_SLEEP.stand){
         assert(Math.abs(h.y-f.pivot.y)<.002);
         assert(g.z<h.z-.42&&g.y<.81);
         assert(Math.abs(g.x-bed.x)<.18);
-        for(const side of ['left','right']){
-          const foot=mapped[side+'Foot'].getWorldPosition(new T.Vector3());
-          assert(foot.z>h.z+.32&&foot.y>.43);
+        assert(new T.Vector3(0,0,1).applyQuaternion(boneMap.head.getWorldQuaternion(new T.Quaternion())).y>.90,
+          character+' face points up, never toward the mattress');
+        assert(boots[0].ankle.x-boots[1].ankle.x>.11,character+' left ankle stays on its thigh side');
+        assert(boots[0].knee.x-boots[1].knee.x>.11,character+' knees do not cross');
+        assert(kneeAngles.every(deg=>deg<12),character+' both knees rest nearly straight');
+        for(const {thigh,ankle,toe} of boots){
+          assert(Math.abs(ankle.x-thigh.x)<.05);
+          assert(ankle.z>h.z+.32&&ankle.y>.43);
+          assert(toe.y>.76&&toe.z>0&&Math.abs(toe.x)<.18,character+' toes point up and slightly toward bed foot');
         }
       }
       driver.restore(actor);

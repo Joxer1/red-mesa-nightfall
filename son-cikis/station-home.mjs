@@ -1,4 +1,4 @@
-import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=1';
+import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=leg-align1';
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';
