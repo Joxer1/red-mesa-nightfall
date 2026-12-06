@@ -1,6 +1,7 @@
 import {CAMPERS,campFrame,createCampRoutine,campObserverNear,campPhaseNear,campDiscoveryPoint,campStashPoint,campRabbitStash} from './desert-routines.mjs?v=expedition1';
 import {campRabbitPoints,ease,preferAnimalClip} from './camp-motion.mjs?v=1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
+import {CAMP_DIALOGUE_RANGE} from './assets/station-scenery/npc-dialogue.mjs?v=camp-spatial1';
 import {campDialogueSpeechLevel} from './camp-dialogue.mjs?v=2';
 import {campFoleyCues,createCampFoley} from './camp-foley.mjs?v=water1';
 import {campWaterPoint} from './camp-douse.mjs?v=1';
@@ -503,17 +504,17 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
     },
     upcoming(listener){
       if(!current?.frame||!current?.next||!stage.visible||!listener||current.phase.duration-current.t>4.5)return [];
-      if(!current.next.lines.length||!current.frame.actors.some(p=>Math.hypot(p.pos.x-listener.x,p.pos.z-listener.z)<20))return [];
+      if(!current.next.lines.length||!current.frame.actors.some(p=>Math.hypot(p.pos.x-listener.x,p.pos.z-listener.z)<CAMP_DIALOGUE_RANGE+3))return [];
       return current.next.lines;
     },
-    timeline(listener){
-      if(!stage.visible||!current?.frame||!current.phase.lines.length)return null;
+    timeline(listener,earHeight=1.66){
+      if(!listener||!stage.visible||!current?.frame||!current.phase.lines.length)return null;
       const {phase,t,id}=current;
+      const ear={x:listener.x,y:listener.y+earHeight,z:listener.z};
       const a=anchor(0),b=anchor(1);
-      if(!a||!b)return null;
-      const x=(a.x+b.x)*.5,z=(a.z+b.z)*.5;
-      if(Math.hypot(listener.x-x,listener.z-z)>=12)return null;
-      return {id,elapsed:t,x,z,range:12,listener,
+      const close=[a,b].find(p=>p&&Math.hypot(p.x-ear.x,p.y-ear.y,p.z-ear.z)<CAMP_DIALOGUE_RANGE);
+      if(!close)return null;
+      return {id:'camp-'+id,elapsed:t,x:close.x,z:close.z,worldVoice:'camp',listener:ear,
         lines:phase.lines.map(({who,...line})=>({...line,anchor:()=>anchor(who)}))};
     },
     applyPoses(){
