@@ -651,7 +651,7 @@ import {improveStoreTrashBin,storeTrashCollider,STORE_TRASH_MOUTH_Y} from './sto
 import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware,makeBusinessEgress,
   holdBusinessEgress,marketDoorManualAllowed,placardAim,stepBusinessEgress} from './business-entrance.mjs?v=1';
 
-import {mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from './local-player-body.mjs?v=1';
+import {mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from './local-player-body.mjs?v=steady-arms1';
 import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing} from './player-gait.mjs?v=local-body1';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -16587,11 +16587,10 @@ function drawLocalFirstPersonBody(gait,{visible,moving,now}){
   }
   const h=firstPersonHands;
   const handsBusy=Boolean(h.scannerRig?.visible||h.inventoryAction||h.flashlightOn||h.flashlightRequested||h.flashlightProgress>.002||
-    localPunch||localMonitorTouch||shiftState.carryingCrate||shiftState.carryingBox||thiefCarryLocal()||
+    localPunch||localMonitorTouch||shiftState.carryingCrate||shiftState.carryingBox||h.crateCarryProgress>.025||thiefCarryLocal()||
     forecourt?.holdsNozzle(pumpActor())||marketCleanupAction(marketActorId(),now/1000)||
     manualDoorForActor(manualDoorActor(),now)||marketShelfPlacement||guardDogPetFrame(guardDogId()));
-  const worldArms=playerRig.localBody.pose({visible,lookDown:-pitchPivot.rotation.x,
-    turnYaw:lookYawPivot.rotation.y,crouchAmount:crouchBlend,moving,campWalking,handsBusy});
+  const worldArms=playerRig.localBody.pose({visible,turnYaw:lookYawPivot.rotation.y,crouchAmount:crouchBlend,moving,campWalking,handsBusy});
   if(worldArms)h.root.visible=false;
 }
 const livingStoryPerformance=createStoryRigPerformance({THREE,bonesOf:contactBones,solveArm:solveContactArm});
