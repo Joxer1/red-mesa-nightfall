@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {shiftResumeMode,SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,cleanShiftSave,readShiftSave,writeShiftSave,shiftSaveBlocker,projectShiftInventory} from '../son-cikis/shift-save.mjs';
+import {shiftResumeMode,SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,cleanShiftSave,readShiftSave,writeShiftSave,shiftSaveBlocker,projectShiftInventory,listShiftSaves,createShiftSave,deleteShiftSave,isShiftSaveKey} from '../son-cikis/shift-save.mjs';
 const state=()=>({
   version:SHIFT_SAVE_VERSION,savedAt:1700000000000,
   player:{position:{x:1,y:0,z:2},yaw:.5,pitch:-.2,character:'office-worker',color:'#012AbC'},
@@ -15,7 +15,8 @@ const state=()=>({
 });
 const storage=()=>{
   const values=new Map();
-  return {getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)};
+  return {get length(){return values.size;},key:i=>[...values.keys()][i]??null,
+    getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
 };
 test('save round trip preserves market, partial and empty cartons, character and parked car',()=>{
   const s=storage();assert.equal(readShiftSave(s).status,'empty');
@@ -124,4 +125,41 @@ test('garage ownership and independent fuel survive a shift without allowing uno
   const rejected=cleanShiftSave(initial);
   assert.equal(rejected.world.redCar.vehicleId,'station-sedan');
   assert.equal(rejected.world.redCar.fuel,7);
+});
+
+test('several save slots coexist with the original local save and are selectable independently',()=>{
+  const s=storage(),legacy=writeShiftSave(s,state(),null);
+  const a=createShiftSave(s,{...state(),slotName:' İlk vardiya '},()=> '111111111111');
+  const second=state();second.world.cash=777;second.savedAt+=500;
+  const b=createShiftSave(s,{...second,slotName:'Arkadaşlarla'},()=> '222222222222');
+  assert.equal(a.status,'ok');assert.equal(b.status,'ok');
+  assert.equal(readShiftSave(s).raw,legacy.raw);
+  assert.equal(readShiftSave(s,a.key).data.slotName,'İlk vardiya');
+  assert.equal(readShiftSave(s,b.key).data.world.cash,777);
+  assert.deepEqual(listShiftSaves(s).slots.map(x=>x.key).sort(),[SHIFT_SAVE_KEY,a.key,b.key].sort());
+  const changed=writeShiftSave(s,{...second,slotName:'Güncellendi'},a.raw,a.key);
+  assert.equal(changed.status,'ok');assert.equal(readShiftSave(s,b.key).raw,b.raw);
+});
+test('deletion checks exactly the selected save, and a stale update cannot recreate it',()=>{
+  const s=storage(),legacy=writeShiftSave(s,state(),null);
+  const a=createShiftSave(s,state(),()=> '111111111111');
+  const changed=writeShiftSave(s,{...state(),slotName:'Changed'},a.raw,a.key);
+  assert.equal(deleteShiftSave(s,a.key,a.raw).status,'conflict');
+  assert.equal(deleteShiftSave(s,a.key,changed.raw).status,'ok');
+  assert.equal(readShiftSave(s,a.key).status,'empty');
+  assert.equal(writeShiftSave(s,state(),changed.raw,a.key).status,'conflict');
+  assert.equal(readShiftSave(s).raw,legacy.raw);
+  assert.equal(deleteShiftSave(s,'unrelated',legacy.raw).status,'invalid');
+  assert.equal(isShiftSaveKey('red-mesa.friends'),false);
+});
+test('slot creation never overwrites after a key collision or storage failure',()=>{
+  const s=storage(),a=createShiftSave(s,state(),()=> '111111111111');
+  assert.equal(createShiftSave(s,{...state(),slotName:'Tries overwrite'},()=> '111111111111').status,'conflict');
+  assert.equal(readShiftSave(s,a.key).raw,a.raw);
+  s.setItem=()=>{throw new Error('storage full');};
+  assert.equal(createShiftSave(s,state(),()=> '222222222222').status,'unavailable');
+  assert.equal(listShiftSaves(s).slots.length,1);
+  assert.equal(listShiftSaves({get length(){throw new Error('no access');}}).status,'unavailable');
+  s.removeItem=()=>{throw new Error('no access');};
+  assert.equal(deleteShiftSave(s,a.key,a.raw).status,'unavailable');
 });

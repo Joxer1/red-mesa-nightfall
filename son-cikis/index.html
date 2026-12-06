@@ -282,6 +282,18 @@
 #start #shift-save-menu .save-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px}
 #start #shift-save-menu .save-actions .menu-button{margin:0;min-height:44px;font-size:12px;padding:6px}
 #start #shift-save-status{font:13px/1.45 system-ui,sans-serif;margin:12px 0;color:var(--menu-muted)}
+#start .shift-slot-list{list-style:none;padding:0;margin:0 0 10px;display:grid;gap:6px;max-height:260px;overflow-y:auto}
+#start .shift-slot-row{width:100%;display:flex;gap:6px;justify-content:space-between;align-items:center;text-align:left}
+#start .shift-slot-row[aria-pressed=true]{border-color:#e9b87d;background:#503520}
+#start .shift-slot-row span{min-width:0;overflow-wrap:anywhere}
+#start .shift-slot-row small{display:block;margin-top:3px;color:#ead4b9;font-size:11px}
+#start .shift-slot-mark{font-size:10px;color:#f4c58b;flex:none}
+#start .shift-slot-remove-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+#start #shift-save-confirm-line{font-size:12px;margin:0;color:#ecc3a8;flex:1 0 100%}
+#start .shift-slot-create{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin:9px 0}
+#start .shift-slot-create input{min-width:0;max-width:100%;padding:9px 7px;color:#f4e5d2;background:#12110f;border:1px solid #956b49;font:12px system-ui,sans-serif}
+#start #shift-save-menu [hidden]{display:none}
+@media(max-width:520px){#start .shift-slot-create{grid-template-columns:1fr}}
 #start .menu-credits{display:inline-block;margin-top:10px;color:#eac498;font-size:11px;text-underline-offset:3px}
 #start .menu-menu-status{border-top:1px solid var(--menu-line);padding:9px 13px;display:flex;align-items:center;gap:8px;min-height:34px;background:#111418}
 #start .menu-menu-status #note{margin:0;font:11px/1.3 system-ui,sans-serif;color:#dad4c9}
@@ -420,6 +432,7 @@
         <p class="menu-help menu-new-copy">Tek başına oyna veya arkadaşlarınla aynı istasyonu işlet.</p>
         <p class="menu-help menu-pause-copy">Kaldığın yerden devam edebilirsin.</p>
         <button id="play" disabled>Tek oyunculu oyna</button>
+        <button id="menu-world-map" class="menu-button" type="button" aria-haspopup="dialog" disabled>Dünya haritası</button>
         <div id="online-controls">
           <p id="online-title">Arkadaşlarla oyna <span aria-hidden="true">·</span> <span>4 oyuncuya kadar</span></p>
           <label class="menu-field" for="player-name">Oyuncu adı</label>
@@ -449,12 +462,24 @@
       </section>
       <section class="menu-view" id="menu-view-save" role="tabpanel" aria-labelledby="menu-tab-save" hidden>
         <h2>Kayıtlar</h2><p class="menu-help">Vardiya kayıtların bu tarayıcıda saklanır.</p>
-        <details id="shift-save-menu"><summary>Vardiya kaydı</summary>
+        <details id="shift-save-menu"><summary>Vardiya kayıtları</summary>
+          <ul id="shift-save-slots" class="shift-slot-list" aria-label="Vardiya kayıtları"></ul>
+          <div class="shift-slot-remove-row">
+            <button id="shift-save-delete" class="menu-button" type="button" hidden>Kaydı sil</button>
+            <p id="shift-save-confirm-line" hidden></p>
+            <button id="shift-save-delete-yes" class="menu-button" type="button" hidden>Sil</button>
+            <button id="shift-save-delete-no" class="menu-button" type="button" hidden>Vazgeç</button>
+          </div>
           <div class="save-actions">
             <button id="shift-save-resume" class="menu-button menu-primary" type="button" disabled>Kayıttan devam</button>
             <button id="shift-save-host" class="menu-button" type="button" disabled>Arkadaşlarla devam</button>
             <button id="shift-save-now" class="menu-button" type="button" disabled>Kaydet</button>
+            <button id="shift-save-restart" class="menu-button" type="button" hidden>Vardiyadan çık</button>
           </div>
+          <form id="shift-save-new-form" class="shift-slot-create" autocomplete="off" hidden>
+            <input id="shift-save-name" type="text" maxlength="40" placeholder="Kayıt adı (isteğe bağlı)" aria-label="Yeni kaydın adı">
+            <button id="shift-save-new" class="menu-button" type="submit">Yeni kayıt oluştur</button>
+          </form>
           <p id="shift-save-status" role="status">Kayıtlar bu tarayıcıda saklanır.</p>
         </details>
       </section>
@@ -641,7 +666,7 @@ import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSeg
 import {createCustomerPhoneSchedule,createCustomerPhoneView,customerPhonePacket,readCustomerPhone,phoneCallFrame} from './customer-phone.mjs?v=1';
 import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from './vehicle-garage.mjs?v=1';
 import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,DEALER_LINES} from './vehicle-dealership.mjs?v=1';
-import {createWorldMinimap} from './world-minimap.mjs?v=1';
+import {createWorldMinimap} from './world-minimap.mjs?v=birdview2';
 import {planFarMechanic,addFarMechanic} from './far-mechanic.mjs?v=1';
 import {createForecourt} from './forecourt.js?v=full-release1';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge2';
@@ -675,7 +700,8 @@ import {MAX_MARKET_SHELVES,MAX_PALLET_BOXES,normalizeMarketFixtureLayout,marketF
 import {DRINK_SHELF_BUY,DRINK_SHELF_SELL,MAX_DRINK_SHELVES,DRINK_SHELF_IDS,shelfIdType,productShelfType,
   acceptsShelfProduct,availableShelfCount,installedShelfCount,ownsShelfType,drinkShelfSupports,recoverMismatchedShelfStock} from './market-shelf-types.mjs?v=typed1';
 import {GUARD_DOG_COST,GUARD_DOG_REACH,GUARD_DOG_PET_SECONDS,createGuardDogState,buyGuardDog,commandGuardDog,releaseGuardDogFollower,stepGuardDog,snapshotGuardDog,createGuardDogVisual} from './guard-dog.mjs?v=shepherd1';
-import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker,shiftResumeMode,projectShiftInventory} from './shift-save.mjs?v=garage1';
+import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSaveBlocker,shiftResumeMode,projectShiftInventory,
+  listShiftSaves,createShiftSave,deleteShiftSave,isShiftSaveKey,cleanShiftSaveName} from './shift-save.mjs?v=slots1';
 import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBill,STATION_DAY_MS,
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
@@ -760,6 +786,7 @@ let generatorWorldPosition = null;
 let shopDoorWorldPosition = null;
 let cashierWorldPosition = null;
 let vehicleGarage=normalizeGarage(null),vehicleDealership=null,dealerPlan=null,farMechanicPlan=null,worldMapRoad=null;
+let worldMapFootprints=[];
 const garageReplies=new Map();
 let garageToken=0,garagePresentationAt=-Infinity;
 const remoteGaragePresentation=new Map();
@@ -7086,6 +7113,20 @@ async function loadPolyMollyScene() {
     dealerPlan=planVehicleDealership(roadPlan);
     farMechanicPlan=planFarMechanic(roadPlan,{bounds:playBounds,groundAt,surfaceAt:desertSurface?.heightAt||groundAt,blocked:isBlockedAt,
       reserve:(x,z)=>!campSceneryClear(campMap,x,z)||!!nearbyHomes?.reserve(x,z,2)||homeTravelPoints.some(p=>Math.hypot(p.x-x,p.z-z)<10)});
+    // Geometry for the overview is built once from the same site layout as gameplay.
+    worldMapFootprints=(layout.items||[]).flatMap(item=>{
+      if(!['fuel-canopy','convenience-store'].includes(item.part)||!models.has(item.part))return [];
+      const shape=manifest.parts?.[item.part]?.size_m;
+      if(!shape||!item.position)return [];
+      return [{x:item.position[0],z:item.position[2],width:shape.x,depth:shape.z,height:shape.y,
+        yaw:(item.rotY||0)*Math.PI/180,tone:item.part==='fuel-canopy'?'canopy':'station'}];
+    });
+    if(desertHome?.exterior)worldMapFootprints.push({...desertHome.exterior,width:11,depth:10,height:4,tone:'home'});
+    for(const h of nearbyHomes?.homes||[])
+      worldMapFootprints.push({x:h.x,z:h.z+h.width*.14,width:h.width,depth:h.width/1.45,height:h.width*.40,yaw:h.yaw,tone:'home'});
+    if(dealerPlan)worldMapFootprints.push({x:dealerPlan.x,z:dealerPlan.z-3,width:19.9,depth:12.9,height:5.7,tone:'dealer'});
+    if(farMechanicPlan)worldMapFootprints.push({x:farMechanicPlan.x,z:farMechanicPlan.z,width:farMechanicPlan.width,
+      depth:farMechanicPlan.depth,height:5.1,yaw:farMechanicPlan.yaw,tone:'mechanic'});
     void addFarMechanic({THREE,root:worldMapRoot,loader:polyLoader,plan:farMechanicPlan,collisionBoxes});
     vehicleDealership?.dispose();
     vehicleDealership=createVehicleDealership({THREE,root:worldMapRoot,road:roadPlan,plan:dealerPlan,loader:polyLoader,collisionBoxes,
@@ -7177,7 +7218,7 @@ async function loadPolyMollyScene() {
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
     note.textContent='Market ve kasa hazır · '+placed+' yerleşim · yol ve pompalar hazır · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
     mapReady=true;
-    for(const id of ['play','create-room','join-room'])document.getElementById(id).disabled=false;
+    for(const id of ['play','create-room','join-room','menu-world-map'])document.getElementById(id).disabled=false;
     updateShiftSaveMenu();
     // Menu and gameplay no longer await the rest of the 3D character library.
     setTimeout(()=>{
@@ -15413,11 +15454,23 @@ const shiftSaveStatus=document.getElementById('shift-save-status');
 const shiftSaveNowButton=document.getElementById('shift-save-now');
 const shiftSaveResumeButton=document.getElementById('shift-save-resume');
 const shiftSaveHostButton=document.getElementById('shift-save-host');
+const shiftSlotList=document.getElementById('shift-save-slots');
+const shiftSaveNewForm=document.getElementById('shift-save-new-form');
+const shiftSaveName=document.getElementById('shift-save-name');
+const shiftSaveRestart=document.getElementById('shift-save-restart');
+const shiftSaveDelete=document.getElementById('shift-save-delete');
+const shiftSaveDeleteYes=document.getElementById('shift-save-delete-yes');
+const shiftSaveDeleteNo=document.getElementById('shift-save-delete-no');
+const shiftSaveConfirmLine=document.getElementById('shift-save-confirm-line');
 const shiftSaveStorage={
+  get length(){return window.localStorage.length;},
+  key:index=>window.localStorage.key(index),
   getItem:key=>window.localStorage.getItem(key),
-  setItem:(key,value)=>window.localStorage.setItem(key,value)
+  setItem:(key,value)=>window.localStorage.setItem(key,value),
+  removeItem:key=>window.localStorage.removeItem(key)
 };
-let currentShiftSlot=readShiftSave(shiftSaveStorage);
+let shiftSaveCatalog=listShiftSaves(shiftSaveStorage),selectedShiftSaveKey=null,activeShiftSaveKey=null;
+let shiftSaveNameActive='',shiftSaveDeleteTarget=null,shiftSaveRendered='';
 let shiftSaveRole=null,shiftSaveExpected=null,shiftSaveAllowed=false,shiftLoadedFromSave=false;
 let savedRoomConnecting=false,savedRoomTimer=null;
 let shiftSaveFingerprint='',shiftNextSaveAt=0,shiftSaveMessage='',shiftSharedInventoryAt=-Infinity;
@@ -15438,11 +15491,10 @@ function markShiftSaveSession(mode){
   if(mode==='guest'){
     shiftSaveRole='guest';shiftSaveAllowed=false;shiftSaveMessage='';
   }else if(!shiftSaveRole){
-    currentShiftSlot=readShiftSave(shiftSaveStorage);
     shiftSaveRole=mode;
-    shiftSaveExpected=currentShiftSlot.raw;
-    // Starting a new shift never replaces a preexisting record by itself.
-    shiftSaveAllowed=currentShiftSlot.status==='empty';
+    activeShiftSaveKey=null;shiftSaveNameActive='';shiftSaveExpected=null;
+    // The first automatic save claims a fresh key, even if older shifts exist.
+    shiftSaveAllowed=true;
     shiftSaveMessage='';
     shiftNextSaveAt=performance.now()+11000;
   }else if(shiftSaveRole!=='guest'){
@@ -15454,29 +15506,76 @@ function shiftSaveTimestamp(data){
   try{return new Intl.DateTimeFormat('tr-TR',{dateStyle:'short',timeStyle:'short'}).format(data.savedAt);}
   catch{return '';}
 }
-function updateShiftSaveMenu(){
-  const blocker=shiftSaveRole?gameShiftSaveBlocker():'start';
-  const canRestore=mapReady&&!shiftSaveRole&&currentShiftSlot.status==='ok';
-  const canOpenLoadedRoom=mapReady&&shiftLoadedFromSave&&shiftSaveRole!=='guest'&&!online.ready&&!savedRoomConnecting;
-  shiftSaveResumeButton.disabled=!canRestore||savedRoomConnecting;
-  shiftSaveHostButton.disabled=(!canRestore&&!canOpenLoadedRoom)||savedRoomConnecting;
-  const hostRecord=canRestore&&currentShiftSlot.data?.mode==='host';
-  shiftSaveResumeButton.textContent=hostRecord?'KAYITTAN ODAYA DEVAM':'KAYITTAN DEVAM';
-  shiftSaveHostButton.textContent=hostRecord?'TEK BAŞINA DEVAM':'ARKADAŞLARLA DEVAM';
-  shiftSaveNowButton.disabled=savedRoomConnecting||!shiftSaveRole||shiftSaveRole==='guest'||Boolean(online.peer&&!online.isHost);
-  let message=shiftSaveMessage;
-  if(!message){
-    const saved=currentShiftSlot.status==='ok'?'Son kayıt: '+shiftSaveTimestamp(currentShiftSlot.data)+'. ':
-      currentShiftSlot.status==='corrupt'?'Önceki kayıt okunamadı. ':
-      currentShiftSlot.status==='unavailable'?'Bu tarayıcıda kayıt depolama kapalı. ':'Kayıt yok. ';
-    message=saved+(shiftSaveRole==='guest'?SHIFT_SAVE_MESSAGES.guest:
-      shiftSaveRole?(blocker?SHIFT_SAVE_MESSAGES[blocker]:
-        shiftSaveAllowed?'Vardiya otomatik kaydolur.':'Önceki kaydın korunuyor. Bu vardiyayı kaydetmek için Kaydet’e bas.'):
-        currentShiftSlot.status==='ok'?(currentShiftSlot.data?.mode==='host'?
-          'Bu vardiya çevrimiçi kaydedildi. Devam edince yeni oda kodu verilir.':
-          'Arkadaşlarınla oynamak için Arkadaşlarla devam düğmesini kullan. Yeni oda kodu verilir.'):'Kayıtlar yalnız bu tarayıcıda saklanır.');
+function shiftSlotTitle(slot){
+  if(slot.status==='corrupt')return 'Okunamayan kayıt';
+  if(slot.data?.slotName)return slot.data.slotName;
+  return slot.key===SHIFT_SAVE_KEY?'Önceki vardiya':'Vardiya';
+}
+function refreshShiftSaveCatalog(){
+  shiftSaveCatalog=listShiftSaves(shiftSaveStorage);
+  if(!shiftSaveCatalog.slots.some(slot=>slot.key===selectedShiftSaveKey))
+    selectedShiftSaveKey=shiftSaveCatalog.slots.find(slot=>slot.status==='ok')?.key??shiftSaveCatalog.slots[0]?.key??null;
+}
+function selectShiftSave(key,focus=false){
+  selectedShiftSaveKey=key;shiftSaveMessage='';shiftSaveDeleteTarget=null;updateShiftSaveMenu();
+  if(focus)shiftSlotList.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+}
+function renderShiftSlots(){
+  const selected=shiftSaveCatalog.slots.find(slot=>slot.key===selectedShiftSaveKey);
+  const stamp=JSON.stringify([selectedShiftSaveKey,activeShiftSaveKey,
+    shiftSaveCatalog.slots.map(slot=>[slot.key,slot.status,slot.data?.savedAt,slot.data?.slotName,slot.data?.mode,slot.data?.world.stationLedger?.day])]);
+  if(stamp!==shiftSaveRendered){
+    shiftSaveRendered=stamp;
+    const list=document.createDocumentFragment();
+    for(const slot of shiftSaveCatalog.slots){
+      const item=document.createElement('li'),button=document.createElement('button'),title=document.createElement('span');
+      button.type='button';button.className='menu-button shift-slot-row';button.setAttribute('aria-pressed',String(slot.key===selectedShiftSaveKey));
+      title.textContent=shiftSlotTitle(slot);
+      if(slot.data){
+        const meta=document.createElement('small');
+        meta.textContent=[shiftSaveTimestamp(slot.data),slot.data.mode==='host'?'Oda vardiyası':'Tek oyunculu',
+          slot.data.world.stationLedger?.day?slot.data.world.stationLedger.day+'. gün':''].filter(Boolean).join(' · ');
+        title.append(meta);
+      }
+      button.append(title);
+      if(slot.key===activeShiftSaveKey){
+        const mark=document.createElement('span');mark.className='shift-slot-mark';mark.textContent='AKTİF';button.append(mark);
+      }
+      button.addEventListener('click',()=>selectShiftSave(slot.key,true));item.append(button);list.append(item);
+    }
+    shiftSlotList.replaceChildren(list);
   }
-  shiftSaveStatus.textContent=message;
+  const confirming=Boolean(selected&&shiftSaveDeleteTarget?.key===selected.key);
+  shiftSaveDelete.hidden=!selected||confirming||savedRoomConnecting;
+  shiftSaveConfirmLine.hidden=shiftSaveDeleteYes.hidden=shiftSaveDeleteNo.hidden=!confirming;
+  if(confirming)shiftSaveConfirmLine.textContent=shiftSlotTitle(selected)+' silinsin mi?';
+  return selected;
+}
+function updateShiftSaveMenu(){
+  const selected=renderShiftSlots(),blocker=shiftSaveRole?gameShiftSaveBlocker():'start';
+  const canRestore=mapReady&&!shiftSaveRole&&selected?.status==='ok';
+  const canOpenLoadedRoom=mapReady&&shiftLoadedFromSave&&shiftSaveRole!=='guest'&&!online.ready&&!savedRoomConnecting;
+  const canSave=Boolean(shiftSaveRole)&&shiftSaveRole!=='guest'&&!Boolean(online.peer&&!online.isHost)&&!savedRoomConnecting;
+  const hostRecord=canRestore&&selected?.data?.mode==='host';
+  shiftSaveResumeButton.hidden=Boolean(shiftSaveRole);
+  shiftSaveResumeButton.disabled=!canRestore||savedRoomConnecting;
+  shiftSaveHostButton.hidden=Boolean(shiftSaveRole)&&!canOpenLoadedRoom;
+  shiftSaveHostButton.disabled=(!canRestore&&!canOpenLoadedRoom)||savedRoomConnecting;
+  shiftSaveResumeButton.textContent=hostRecord?'Kayıttan odaya devam':'Kayıttan devam';
+  shiftSaveHostButton.textContent=hostRecord?'Tek başına devam':'Arkadaşlarla devam';
+  shiftSaveNowButton.hidden=!canSave;
+  shiftSaveNowButton.disabled=!canSave;
+  shiftSaveNowButton.textContent=activeShiftSaveKey?'Aktif kaydı güncelle':'Kaydet';
+  shiftSaveNewForm.hidden=!canSave;
+  shiftSaveRestart.hidden=!shiftSaveRole||savedRoomConnecting;
+  shiftSaveStatus.textContent=shiftSaveMessage||(
+    shiftSaveCatalog.status==='unavailable'?'Bu tarayıcıda kayıt depolaması kapalı.':
+    shiftSaveRole?(blocker?SHIFT_SAVE_MESSAGES[blocker]:
+      selected?.key&&selected.key!==activeShiftSaveKey?'Başka bir kayda geçmek için bu vardiyadan çık.':
+      activeShiftSaveKey?'Aktif kayıt otomatik güncellenir. Yeni kayıt ayrı bir kopya oluşturur.':
+      'Yeni kayıt eski kayıtların üzerine yazmaz.'):
+    selected?.status==='ok'?'Devam etmek istediğin kaydı seç.':
+    selected?.status==='corrupt'?'Bu kayıt okunamadı. Diğer kayıtların etkilenmez.':'Henüz kayıt yok.');
 }
 // Store a safe re-entry state without altering the current shift. Unpaid
 // baskets return to stock, held/delivery cartons land in the depot, and
@@ -15543,34 +15642,39 @@ function captureGameShiftSave(){
     }
   };
 }
-function saveGameShift(manual=false){
+function saveGameShift(manual=false,forceNew=false,newName=''){
   if(!manual&&!shiftSaveAllowed)return false;
   const blocker=gameShiftSaveBlocker();
   if(blocker){
     if(manual){shiftSaveMessage=SHIFT_SAVE_MESSAGES[blocker];updateShiftSaveMenu();}
     return false;
   }
-  const latest=readShiftSave(shiftSaveStorage);
-  if(latest.status==='unavailable'){
-    if(manual){shiftSaveMessage='Tarayıcı depolaması kapalı veya dolu.';updateShiftSaveMenu();}
-    return false;
-  }
-  if(latest.raw!==shiftSaveExpected||!shiftSaveAllowed){
-    if(!manual){shiftSaveAllowed=false;currentShiftSlot=latest;return false;}
-    if(latest.raw!==null&&!window.confirm('Bu vardiya mevcut tarayıcı kaydının üzerine yazılsın mı?'))return false;
-  }
   const saved=captureGameShiftSave();
   const fingerprint=JSON.stringify({...saved,savedAt:0});
-  if(!manual&&fingerprint===shiftSaveFingerprint)return false;
-  const result=writeShiftSave(shiftSaveStorage,saved,latest.raw);
+  if(!manual&&activeShiftSaveKey&&fingerprint===shiftSaveFingerprint)return false;
+  // Save updates always use the active record, never whatever row is selected.
+  // A stale or deleted active record can be saved manually as a fresh copy.
+  let result;
+  if(forceNew||!activeShiftSaveKey||!shiftSaveAllowed){
+    result=createShiftSave(shiftSaveStorage,{...saved,slotName:forceNew?cleanShiftSaveName(newName):shiftSaveNameActive});
+  }else{
+    result={key:activeShiftSaveKey,...writeShiftSave(shiftSaveStorage,{...saved,slotName:shiftSaveNameActive},shiftSaveExpected,activeShiftSaveKey)};
+    if(result.status==='conflict'){
+      shiftSaveAllowed=false;
+      if(manual)result=createShiftSave(shiftSaveStorage,{...saved,slotName:shiftSaveNameActive});
+    }
+  }
   if(result.status!=='ok'){
-    if(manual){shiftSaveMessage=result.status==='conflict'?'Kayıt başka sekmede değişti. Yeniden dene.':
-      'Kayıt yazılamadı. Önceki kayıt değiştirilmedi.';updateShiftSaveMenu();}
+    if(manual){shiftSaveMessage='Kayıt yazılamadı. Önceki kayıtlar değiştirilmedi.';refreshShiftSaveCatalog();updateShiftSaveMenu();}
     return false;
   }
-  currentShiftSlot=result;shiftSaveExpected=result.raw;shiftSaveAllowed=true;shiftSaveFingerprint=fingerprint;
-  shiftSaveMessage=manual?'Vardiya kaydedildi · '+shiftSaveTimestamp(result.data):'';
-  if(manual||shiftSaveMenu.open)updateShiftSaveMenu();
+  const newSlot=activeShiftSaveKey!==result.key;
+  activeShiftSaveKey=result.key;shiftSaveNameActive=result.data.slotName||'';shiftSaveExpected=result.raw;
+  shiftSaveAllowed=true;shiftSaveFingerprint=fingerprint;
+  if(manual||newSlot)selectedShiftSaveKey=result.key;
+  if(manual)shiftSaveDeleteTarget=null;
+  if(manual)shiftSaveMessage=(newSlot?'Yeni kayıt oluşturuldu':'Aktif kayıt güncellendi')+' · '+shiftSaveTimestamp(result.data);
+  if(manual||shiftSaveMenu.open){refreshShiftSaveCatalog();updateShiftSaveMenu();}
   return true;
 }
 function resumeGameShift(choice='saved'){
@@ -15579,14 +15683,15 @@ function resumeGameShift(choice='saved'){
     if(choice==='host'&&shiftLoadedFromSave&&shiftSaveRole!=='guest'&&!online.ready)openSavedRoom();
     return;
   }
-  const slot=readShiftSave(shiftSaveStorage),data=slot.data;
+  if(!selectedShiftSaveKey)return;
+  const slot=readShiftSave(shiftSaveStorage,selectedShiftSaveKey),data=slot.data;
   const asHost=shiftResumeMode(data,choice)==='host';
   if(asHost&&typeof window.Peer!=='function'){
     shiftSaveMessage='Çok oyunculu bağlantı yüklenmedi; kaydı tek oyunculu açabilirsin.';
     updateShiftSaveMenu();return;
   }
   if(!data){
-    currentShiftSlot=slot;shiftSaveMessage='Kayıt okunamadı. Yeni vardiya açabilirsin.';
+    refreshShiftSaveCatalog();shiftSaveMessage='Kayıt okunamadı. Yeni vardiya açabilirsin.';
     updateShiftSaveMenu();return;
   }
   const {world,player}=data;
@@ -15661,7 +15766,7 @@ function resumeGameShift(choice='saved'){
   populateCharacterSelection(activeCharacters,false);
   makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   updateStaffStockMonitor(true);
-  currentShiftSlot=slot;shiftSaveExpected=slot.raw;shiftSaveAllowed=true;
+  activeShiftSaveKey=selectedShiftSaveKey;shiftSaveNameActive=data.slotName||'';shiftSaveExpected=slot.raw;shiftSaveAllowed=true;
   shiftSaveRole=asHost?'host':'solo';shiftLoadedFromSave=true;
   shiftSaveFingerprint=JSON.stringify({...captureGameShiftSave(),savedAt:0});
   shiftNextSaveAt=performance.now()+14000;
@@ -15683,20 +15788,58 @@ function tickGameShiftSave(now){
   if(saveGameShift())shiftNextSaveAt=now+12000;
 }
 shiftSaveMenu.addEventListener('toggle',()=>{
-  if(shiftSaveMenu.open){currentShiftSlot=readShiftSave(shiftSaveStorage);shiftSaveMessage='';updateShiftSaveMenu();}
+  shiftSaveDeleteTarget=null;
+  if(shiftSaveMenu.open){refreshShiftSaveCatalog();updateShiftSaveMenu();}
 });
 shiftSaveNowButton.addEventListener('click',()=>saveGameShift(true));
+shiftSaveNewForm.addEventListener('submit',event=>{
+  event.preventDefault();
+  if(saveGameShift(true,true,shiftSaveName.value))shiftSaveName.value='';
+});
 shiftSaveResumeButton.addEventListener('click',()=>resumeGameShift());
 shiftSaveHostButton.addEventListener('click',()=>resumeGameShift(
-  !shiftSaveRole&&currentShiftSlot.data?.mode==='host'?'solo':'host'));
-window.addEventListener('storage',event=>{
-  if(event.key===SHIFT_SAVE_KEY){
-    currentShiftSlot=readShiftSave(shiftSaveStorage);
-    if(currentShiftSlot.raw!==shiftSaveExpected)shiftSaveAllowed=false;
-    if(shiftSaveMenu.open){shiftSaveMessage='';updateShiftSaveMenu();}
+  !shiftSaveRole&&shiftSaveCatalog.slots.find(slot=>slot.key===selectedShiftSaveKey)?.data?.mode==='host'?'solo':'host'));
+shiftSaveRestart.addEventListener('click',()=>{
+  if(shiftSaveRole!=='guest'&&shiftSaveAllowed&&forecourt?.parked){
+    if(gameShiftSaveBlocker()){
+      shiftSaveMessage=SHIFT_SAVE_MESSAGES[gameShiftSaveBlocker()];updateShiftSaveMenu();return;
+    }
+    const saved=saveGameShift();
+    if(!saved&&shiftSaveFingerprint!==JSON.stringify({...captureGameShiftSave(),savedAt:0})){
+      shiftSaveMessage='Vardiya kaydedilemedi. Çıkmadan önce yeni bir kayıt oluştur.';updateShiftSaveMenu();return;
+    }
   }
+  window.location.reload();
+});
+shiftSaveDelete.addEventListener('click',()=>{
+  const target=shiftSaveCatalog.slots.find(slot=>slot.key===selectedShiftSaveKey);
+  if(!target)return;
+  shiftSaveDeleteTarget={key:target.key,raw:target.raw};updateShiftSaveMenu();shiftSaveDeleteNo.focus();
+});
+shiftSaveDeleteNo.addEventListener('click',()=>{
+  shiftSaveDeleteTarget=null;updateShiftSaveMenu();shiftSaveDelete.focus();
+});
+shiftSaveDeleteYes.addEventListener('click',()=>{
+  const target=shiftSaveDeleteTarget;shiftSaveDeleteTarget=null;
+  if(!target||target.key!==selectedShiftSaveKey){updateShiftSaveMenu();return;}
+  const result=deleteShiftSave(shiftSaveStorage,target.key,target.raw);
+  if(result.status==='ok'&&target.key===activeShiftSaveKey){
+    activeShiftSaveKey=null;shiftSaveNameActive='';shiftSaveExpected=null;shiftSaveAllowed=false;
+  }
+  refreshShiftSaveCatalog();
+  shiftSaveMessage=result.status==='ok'?'Kayıt silindi. Diğer kayıtlar korunuyor.':
+    result.status==='conflict'?'Kayıt başka sekmede değişti. Silmek için tekrar seç.':'Kayıt silinemedi.';
+  updateShiftSaveMenu();
+  (shiftSlotList.querySelector('[aria-pressed="true"]')||document.getElementById('menu-tab-save')).focus({preventScroll:true});
+});
+window.addEventListener('storage',event=>{
+  if(event.key!==null&&!isShiftSaveKey(event.key))return;
+  if(activeShiftSaveKey&&(event.key===null||event.key===activeShiftSaveKey)&&
+    readShiftSave(shiftSaveStorage,activeShiftSaveKey).raw!==shiftSaveExpected)shiftSaveAllowed=false;
+  if(shiftSaveMenu.open){refreshShiftSaveCatalog();updateShiftSaveMenu();}
 });
 window.addEventListener('pagehide',()=>saveGameShift());
+refreshShiftSaveCatalog();
 updateShiftSaveMenu();
 
 playButton.addEventListener('click', () => startGame('solo',Boolean(shiftSaveRole)));
@@ -15784,15 +15927,24 @@ function requestGaragePresentation(key){
     sendOnlineState(now,true);sendSharedAction('vehicle-dealer-present',{key});
   }else relayGaragePresentation(key,playerBody.position);
 }
+function sampleWorldMinimap(){
+  const vehicle=redCarSeat()>=0?forecourt?.redCar?.shown:null;
+  const position=vehicle||playerBody.position;
+  const heading=vehicle?vehicle.yaw+Math.PI:getViewYaw();
+  return {x:position.x,z:position.z,yaw:heading,heading,mode:vehicle||stationHome?.riding?'vehicle':'walk',
+    bounds:playBounds,road:worldMapRoad,footprints:worldMapFootprints,landmarks:[
+      storeDoor?.position&&{x:storeDoor.position.x,z:storeDoor.position.z,id:'fuel',label:'Benzinlik'},
+      stationHome?.points?.entry&&{...stationHome.points.entry,id:'home',label:'Ev'},
+      dealerPlan?.dealer&&{...dealerPlan.dealer,id:'dealer',label:'Araç galerisi'},
+      farMechanicPlan?.waypoint&&{...farMechanicPlan.waypoint,id:'repair',label:'Tamirci'},
+    ].filter(Boolean)};
+}
 const worldMinimap=createWorldMinimap({settingsMount:document.getElementById('menu-view-settings'),
   canOpen:()=>gameActive&&Boolean(forecourt?.parked)&&(!MOBILE_GPU_MODE||innerWidth>=innerHeight)&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()&&!shiftState.panelMode&&!staffMonitorZoomActive&&!posZoomActive&&!marketShelfPlacement&&!localEmergencyDown()&&!stationHome?.action&&!vehicleDealership?.isOpen(),
-  onOpen:openWorldOverlay,onClose:closeWorldOverlay,
-  sample:()=>({x:playerBody.position.x,z:playerBody.position.z,yaw:getViewYaw(),bounds:playBounds,road:worldMapRoad,landmarks:[
-    storeDoor?.position&&{x:storeDoor.position.x,z:storeDoor.position.z,id:'fuel',label:'Benzinlik'},
-    stationHome?.points?.entry&&{...stationHome.points.entry,id:'home',label:'Ev'},
-    dealerPlan?.dealer&&{...dealerPlan.dealer,id:'dealer',label:'Araç galerisi'},
-    farMechanicPlan?.waypoint&&{...farMechanicPlan.waypoint,id:'repair',label:'Tamirci'},
-  ].filter(Boolean)})});
+  onOpen:openWorldOverlay,onClose:closeWorldOverlay,sample:sampleWorldMinimap});
+document.getElementById('menu-world-map').addEventListener('click',()=>{
+  if(mapReady)worldMinimap.openFromMenu();
+});
 document.getElementById('drive-radio').onclick=()=>forecourt?.tune();
 document.getElementById('drive-skip').onclick=()=>forecourt?.finish();
 document.addEventListener('keydown', event => {

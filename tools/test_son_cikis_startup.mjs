@@ -38,10 +38,10 @@ test('startup asset batches keep their order without starting every request at o
 });
 
 test('start controls are disabled in markup and enabled after world initialization',()=>{
-  for(const id of ['play','create-room','join-room']){
-    assert.match(page,new RegExp(`<button id="${id}" disabled>`));
+  for(const id of ['play','create-room','join-room','menu-world-map']){
+    assert.match(page,new RegExp(`<button id="${id}"[^>]*\\sdisabled(?:\\s|>)`));
   }
-  assert.match(page,/mapReady=true;\s*for\(const id of \['play','create-room','join-room'\]\)document.getElementById\(id\).disabled=false;/);
+  assert.match(page,/mapReady=true;\s*for\(const id of \['play','create-room','join-room','menu-world-map'\]\)document.getElementById\(id\).disabled=false;/);
   assert.match(page,/if\(!characters.size\)throw new Error/);
   assert.match(page,/if\(!models.has\('convenience-store'\)\)throw new Error/);
 });
@@ -73,7 +73,7 @@ test('an unavailable remote character keeps one fallback until its own asset arr
 
 test('the menu exposes real tab panels while retaining all game bindings',()=>{
   for(const id of ['play','create-room','join-room','player-name','join-code','character-choice',
-    'outfit-color','open-friends','shift-save-resume','shift-save-host','shift-save-now','retry-startup']){
+    'outfit-color','open-friends','shift-save-resume','shift-save-host','shift-save-now','shift-save-slots','shift-save-new','shift-save-delete','menu-world-map','retry-startup']){
     assert.equal((page.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
   }
   for(const tab of ['play','character','save','settings']){
