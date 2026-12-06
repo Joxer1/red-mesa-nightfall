@@ -329,7 +329,8 @@
 }
 @media (prefers-reduced-motion:reduce){#start .menu-button{transition:none}}
 </style>
-</head><body><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross"></div><div id="prompt" role="status" hidden></div><output id="red-car-instruments" aria-label="Araç göstergeleri" aria-live="off" hidden></output><aside id="game-hud-dock" aria-label="Oyun bilgileri">
+<link rel="stylesheet" href="./assets/station-scenery/mesa-cursor.css?v=1">
+</head><body><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross" aria-hidden="true"></div><div id="prompt" role="status" hidden></div><output id="red-car-instruments" aria-label="Araç göstergeleri" aria-live="off" hidden></output><aside id="game-hud-dock" aria-label="Oyun bilgileri">
   <div id="net-hud" class="net-hud-collapsed">
     <button id="net-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="net-hud-content" aria-expanded="false" aria-label="Odayı göster" aria-keyshortcuts="J"><span class="hud-dock-icon" aria-hidden="true">▸</span> ODA</button>
     <div id="net-hud-content">
@@ -671,7 +672,7 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {createMarketCleanup,syncMarketCleanup,cleanupActionFrame} from './market-cleanup.mjs?v=bin2';
-import {paintDepotMonitor,depotMonitorButtonAt} from './depot-monitor-ui.mjs?v=typed1';
+import {paintDepotMonitor,depotMonitorButtonAt} from './depot-monitor-ui.mjs?v=mesa-cursor1';
 import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,MARKET_DELIVERY_UNLOCK_PRICE,normalizeStationProgression,restoreStationProgression,stationProgressionAction} from './station-progression.mjs?v=delivery1';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=wide-road1';
 import {worldDistanceProfile} from './world-distance.mjs?v=1';
@@ -891,6 +892,7 @@ controls.unlock = () => {
 
 function onPointerLockChange() {
   controls.isLocked = document.pointerLockElement === renderer.domElement;
+  document.documentElement.classList.toggle('mesa-pointer-locked',controls.isLocked);
   controls.dispatchEvent(new Event(controls.isLocked ? 'lock' : 'unlock'));
 }
 document.addEventListener('pointerlockchange', onPointerLockChange);
@@ -921,7 +923,6 @@ function onMouseMove(event) {
 }
 document.addEventListener('mousemove', onMouseMove, { passive: true });
 renderer.domElement.addEventListener('pointerdown',handleCheckoutWorldPointerDown);
-renderer.domElement.addEventListener('pointermove',handleStaffStockPointerMove,{passive:true});
 renderer.domElement.addEventListener('click',()=>{
   if(checkoutPointerHandled){checkoutPointerHandled=false;return;}
   if(gameActive && !npcTalkPanel.isOpen() && !roomChat.isOpen() && !posZoomActive && !staffMonitorZoomActive && !shiftState.panelMode && !isTouchDevice() && !controls.isLocked)controls.lock();
@@ -4137,7 +4138,6 @@ function enterStaffMonitorZoom(lockGranted=false){
   };
   camera.fov=fov;camera.updateProjectionMatrix();
   for(const key in keys)keys[key]=false;
-  staffRoomMonitor.cursorInside=false;
   updateStaffStockMonitor(true);
 }
 function exitStaffMonitorZoom(relock=true){
@@ -4256,7 +4256,7 @@ function createStaffStockMonitor(){
   staffRoomMonitor={
     root,screen,chair,chairSeatCamera,seatedLookTarget,
     canvas,ctx,texture,buttonRects:[],lastSignature:'',tab:'products',
-    cursorInside:false,cursorX:512,cursorY:384,notice:'',noticeUntil:0
+    notice:'',noticeUntil:0
   };
   updateStaffStockMonitor(true);
 }
@@ -4827,7 +4827,7 @@ function drawStaffStockMonitor(force=false){
     PUMP_WORKER_SLOTS.map(slot=>+Boolean(pumpWorkers[slot.id])).join(''),
     m.tab,guest,stationProgress.shopOpened,...stationProgress.pumps,stationProgress.neighborhood,stationProgress.deliveryService,
     shopShelfLayout.available,shopShelfLayout.drinkAvailable,installedShelfCount(shopShelfLayout,'food'),installedShelfCount(shopShelfLayout,'drink'),guardDog.owned,
-    m.notice,m.cursorInside?Math.round(m.cursorX):'out',m.cursorInside?Math.round(m.cursorY):'out'
+    m.notice
   ].join('|');
   if(!force&&signature===m.lastSignature)return;
   m.lastSignature=signature;
@@ -4847,8 +4847,7 @@ function drawStaffStockMonitor(force=false){
     pumpSlots:PUMP_WORKER_SLOTS,pumpWorkers,stationProgress,pumpUpgrades:STATION_PUMP_UPGRADES,
     neighborhoodPrice:STATION_NEIGHBORHOOD_PRICE,marketDeliveryUnlockPrice:MARKET_DELIVERY_UNLOCK_PRICE,guest,ledger:stationLedger,
     electricity:STATION_ELECTRICITY,billDays:STATION_BILL_DAYS,
-    baseKind:baseProductKind,drawSupplyIcon,notice:m.notice,
-    cursorInside:m.cursorInside,cursorX:m.cursorX,cursorY:m.cursorY
+    baseKind:baseProductKind,drawSupplyIcon,notice:m.notice
   });
   m.texture.needsUpdate=true;
 }
@@ -4962,18 +4961,6 @@ function touchStaffStockMonitor(hit){
   if(button.action==='order'){playGameSound('button');requestStaffStockDelivery();return true;}
   return true;
 }
-function handleStaffStockPointerMove(event){
-  if(!staffMonitorZoomActive || !staffRoomMonitor?.screen)return;
-  setCheckoutRayFromPointer(event);
-  const hits=checkoutRaycaster.intersectObject(staffRoomMonitor.screen,false);
-  const m=staffRoomMonitor;
-  if(hits.length && hits[0].distance<3.5 && hits[0].uv){
-    m.cursorInside=true;m.cursorX=hits[0].uv.x*m.canvas.width;m.cursorY=(1-hits[0].uv.y)*m.canvas.height;
-  }else m.cursorInside=false;
-  updateStaffStockMonitor();
-}
-
-
 const premiumMaterialCache=new WeakMap();
 function cloneStockProduct(source,kind,label){
   const product=source.scene.clone(true),premium=specialtyProduct(kind);
