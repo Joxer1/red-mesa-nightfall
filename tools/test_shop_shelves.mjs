@@ -1,3 +1,4 @@
+import {SUPPLIER_SHIPPING} from '../son-cikis/store-economy.mjs';
 import {marketFixtureAction} from '../son-cikis/market-fixture-placement.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -13,9 +14,7 @@ function perform(layout,action,opts={}){
 test('new shift has no racks, and a shelf and three replenishment cartons fit the ₺500 budget',()=>{
   assert.match(html,/let shopShelfLayout=\{installed:\[\],available:0,poses:\{\}\}/);
   const carton=Math.min(...[...html.matchAll(/kind:'product-(?:bottle|bag|box)',name:[^\n]+?price:(\d+)/g)].map(match=>+match[1]));
-  const shipping=html.match(/shipping:cartons\?(\d+):0/);
-  assert.ok(shipping);
-  assert.ok(SHOP_SHELF_BUY+3*carton+Number(shipping[1])<=500);
+  assert.ok(SHOP_SHELF_BUY+3*carton+SUPPLIER_SHIPPING<=500);
   assert.deepEqual(perform(initial,'buy'),{code:'buy',layout:{available:1,installed:[]},cash:500-SHOP_SHELF_BUY});
 });
 test('racks can be removed, moved to a second stable slot, and resold without duplicating value',()=>{
@@ -49,7 +48,7 @@ test('host uses depot lock and reachable world slot; rejects stuffed and reserve
     shopShelfSlots:new Map([[slot.shelf.id,slot]]),
     shopShelfLayout:{available:0,installed:[slot.shelf.id],poses:{'shelf-1':{x:0,z:0,turn:1}}},
     marketFixtureAction,marketCleanupRemaining:()=>0,marketShelfGeometry:()=>({size:{halfX:.45,halfZ:.62},idPool:['shelf-1']}),
-    staffRoomMonitor:{},forecourt:null,stolenItem:null,shiftState:{cash:500},customerShelfInUse:()=>true,
+    staffRoomMonitor:{},staffFirstStockReserve:()=>85,forecourt:null,stolenItem:null,shiftState:{cash:500},customerShelfInUse:()=>true,
     online:{monitorLocks:{depot:null},remotePlayers:new Map([['guest',remote]])},
     syncShopShelfLayout(){throw new Error('denied action should not mutate layout')},
     updateShiftHud(){},updateStaffStockMonitor(){}
