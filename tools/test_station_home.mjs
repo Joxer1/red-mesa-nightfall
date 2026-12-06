@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BUS_SERVICE,BUS_NPCS,busRideSegment,busPassengerCue,busNpcCabinFrame,busDoorAmount} from '../son-cikis/bus-passengers.mjs';
-import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle} from '../son-cikis/bus-cabin.mjs';
+import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,makeBusRenderMaterials} from '../son-cikis/bus-cabin.mjs';
 import {HOME_DURATIONS,HOME_ASSETS,homePlan,homeTravelState,startHomeBus,
-  boardHomeBus,stepHomeBus,homeBusStopAt,homeBusSnapshot,syncHomeBusSnapshot,releaseHomeBusSeat,normalizeHomeNeeds,applyHomeAction,sleepFrame,HOME_SLEEP,completeHomeSleep,homeActivityFrame,HOME_BUS_SEATS} from '../son-cikis/station-home.mjs';
+  boardHomeBus,stepHomeBus,homeBusStopAt,homeBusSnapshot,syncHomeBusSnapshot,releaseHomeBusSeat,normalizeHomeNeeds,applyHomeAction,sleepFrame,HOME_SLEEP,completeHomeSleep,homeActivityFrame,HOME_BUS_SEATS,prepareBusActorCulling} from '../son-cikis/station-home.mjs';
 
 test('station departures need night, closed shop and an actually loaded bus',()=>{
   const state=homeTravelState();
@@ -296,4 +296,42 @@ test('mapped departure shelters and arrival shelters are on four safe shoulders'
   assert.equal(homeBusStopAt(p,p.stationArrival),null,'alighting is not mistaken for same-side departure');
   assert.equal(homeBusStopAt(p,p.homeArrival),null);
   assert.equal(homeBusStopAt(p,null),null);
+});
+
+
+test('new bus rider clones reuse conservative anatomy-independent bounds before first render',()=>{
+  let builds=0;
+  const geo={computeBoundingSphere(){
+    builds++;
+    this.boundingSphere={radius:1,clone(){return {...this};}};
+  }};
+  const meshes=Array.from({length:2},()=>({isSkinnedMesh:true,geometry:geo}));
+  const actorFor=mesh=>({traverse(fn){fn(mesh);}});
+  for(const mesh of meshes)assert.ok(prepareBusActorCulling(actorFor(mesh)));
+  assert.equal(builds,1);
+  assert.equal(meshes[0].boundingSphere,meshes[1].boundingSphere);
+  assert.equal(meshes[0].boundingSphere.radius,1.8);
+  assert.equal(geo.boundingSphere.radius,1);
+});
+
+
+test('bus keeps its authored texture and single-pass window transparency without dynamic light shaders',()=>{
+  class Basic{constructor(opts){Object.assign(this,opts);}}
+  class Attribute{constructor(array){this.array=array;}}
+  const T={MeshBasicMaterial:Basic,BufferAttribute:Attribute};
+  const normal={count:2,getX:()=>0,getY:i=>i?1:-1,getZ:()=>0};
+  const makeGeo=()=>{const attrs={normal};return {
+    getAttribute:k=>attrs[k],setAttribute:(k,value)=>{attrs[k]=value;}
+  };};
+  const map={},original={map,color:{},side:2,opacity:1,transparent:false,depthWrite:true};
+  const opaque={isMesh:true,material:original,geometry:makeGeo(),castShadow:true,receiveShadow:true};
+  const window={isMesh:true,material:{...original,opacity:.265,transparent:true,depthWrite:false},geometry:makeGeo()};
+  makeBusRenderMaterials(T,{traverse(fn){fn(opaque);fn(window);}});
+  assert.equal(opaque.material.map,map);
+  assert.equal(opaque.material.vertexColors,true);
+  assert.ok(opaque.geometry.getAttribute('color').array[0]<opaque.geometry.getAttribute('color').array[4]);
+  assert.equal(opaque.castShadow,false);
+  assert.equal(window.material.opacity,.265);
+  assert.equal(window.material.depthWrite,false);
+  assert.equal(window.material.forceSinglePass,true);
 });

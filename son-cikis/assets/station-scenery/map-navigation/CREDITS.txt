@@ -1,0 +1,6 @@
+Nine fixed, prerecorded Turkish game navigation prompts.
+They are original generic prompts, not Google Maps sounds or voices.
+Generated offline with Enpe AI TTS v1 Turbo 6 using the model's kadin_1 voice.
+Model Apache 2.0: https://huggingface.co/Enpeai/enpe-ai-tts/tree/daee1703cd9c8b7bdb2307b75448073a8e35bc3d
+See the linked model card for the source data and third-party component notices.
+The shipped game uses only these local clips (or an installed local voice as fallback).
