@@ -883,7 +883,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     }
     wristArm(hands.rightAnchor,hands.rightArm,right,rightElbow);
     wristArm(hands.leftAnchor,hands.leftArm,left,leftElbow);
-    hands.rightAnchor.rotation.set(pose?pose.angle*.62:key==='wash'?-.51*palmGrip:0,0,key==='wash'?-.58*palmGrip:0);
+    hands.rightAnchor.rotation.set(pose?pose.angle*(key==='drink'?1:.62):key==='wash'?-.51*palmGrip:0,0,key==='wash'?-.58*palmGrip:0);
     hands.leftAnchor.rotation.set(key==='wash'?-.66*palmGrip:0,0,key==='wash'?.56*palmGrip:0);
     if(hands.rightGripHand&&hands.rightOpenHand){
       hands.rightGripHand.visible=palmGrip>.32;

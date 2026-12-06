@@ -36,7 +36,7 @@ export function homeHandheldPose(key,fixture,mouth,frame){
   const center=mix(home,sub(mouth,contact),amount);
   // The wrist, not the prop's center, is the inverse palm contact; the
   // original grip guides extend towards -Z from this same anchor.
-  const offset=rotateHomeX(drink?v(.066,-.024,.077):v(.048,-.026,.072),angle*.62);
+  const offset=rotateHomeX(drink?v(.102,-.004,.111):v(.048,-.026,.072),drink?angle:angle*.62);
   return {angle,center,wrist:add(center,offset),centerFromWrist:sub(center,add(center,offset)),contact,scale,...beat};
 }
 export function homeWashTargets(fixture,mouth,frame){

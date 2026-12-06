@@ -15957,7 +15957,7 @@ function applyRemoteHomePose(remote,frame){
     }
   }else if(cup){
     setRemoteContactArm(remote,'right',world(cup.wrist),cup.taking?1:cup.reach);
-    orientHomeWrist(group,joints,'right',cup.taking?1:cup.reach,cup.angle*.62);
+    orientHomeWrist(group,joints,'right',cup.taking?1:cup.reach,cup.angle*(key==='drink'?1:.62));
     posePlayableFingers(avatar,'right','grip',cup.taking?1:cup.reach*.34);
   }
   if(cup?.taking&&bones.rightHand){
