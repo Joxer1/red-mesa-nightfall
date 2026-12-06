@@ -1,10 +1,10 @@
-import {marketFixturePose} from './market-fixture-placement.mjs';
-import {normalizeStationProgression} from './station-progression.mjs';
+import {marketFixturePose} from './market-fixture-placement.mjs?v=typed1';
+import {normalizeStationProgression} from './station-progression.mjs?v=delivery1';
 import {normalizeTrafficCheckpoint} from './traffic-day.mjs?v=1';
 import {normalizeHomeNeeds} from './station-home.mjs?v=walkin2';
 import {makeStationLedger} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
-import {isStoreProduct,cashierStatus,SUPPLIER_IDS} from './store-economy.mjs';
+import {isStoreProduct,cashierStatus,SUPPLIER_IDS} from './store-economy.mjs?v=typed1';
 export const SHIFT_SAVE_KEY='red-mesa.shift-save.v1';
 export const SHIFT_SAVE_VERSION=1;
 // Legacy v1 saves do not declare a mode. They remain readable and can be
@@ -92,6 +92,7 @@ export function cleanShiftSave(raw){
         ...(w.houseNeeds===undefined?{}:{houseNeeds:normalizeHomeNeeds(w.houseNeeds)}),
         ...(w.homeRevision===undefined?{}:{homeRevision:number(w.homeRevision,1,2,true)}),
         shelfLayout:{installed,available:number(l.available,0,80,true),
+          ...(l.drinkAvailable===undefined?{}:{drinkAvailable:number(l.drinkAvailable,0,2,true)}),
           ...(object(l.poses)?{poses:Object.fromEntries(installed.flatMap(key=>{
             const pose=marketFixturePose(l.poses[key]);return pose?[[key,pose]]:[];
           }))}:{})},shelves,crates,
@@ -149,7 +150,7 @@ export function projectShiftInventory({shelves,crates,stock,returns,held,locate}
     const rack=racks.find(s=>s.id===item.shelfId);
     if(rack&&!rack.products.some(p=>p.slot===item.slot)){
       rack.products.push({slot:item.slot,kind:item.kind});
-      stock=Math.min(30,stock+1);
+      stock++;
     }else add({kind:item.kind,items:[item.kind]});
   }
   return {shelves:racks,crates:cartons,stock};

@@ -58,7 +58,7 @@ test('four graphics levels adapt and leave the default desktop rendering intact'
   assert.equal(quality.ratio,1);
   assert.equal(mobileBudgetRatio(mobileFrameBudget('high'),1.1),1.1);
   assert.match(page,/renderer\.setPixelRatio\(MOBILE_GPU_MODE\?mobileCurrentPixelRatio:desktopGraphicsRatio\(desktopGraphicsMode,devicePixelRatio\)\)/);
-  assert.match(page,/MOBILE_GPU_MODE\?160:220/);
+  assert.match(page,/worldDistanceProfile\(MOBILE_GPU_MODE\)/);
   assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)renderGameScene\(camera,timestamp\)/);
   assert.equal(desktopGraphicsRatio('auto',1.8),1.5);
   assert.equal(desktopGraphicsRatio('high',1),1);

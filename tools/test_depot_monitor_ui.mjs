@@ -20,12 +20,12 @@ function render(state){
   const buttons=paintDepotMonitor(ctx,{...base,drawSupplyIcon:(_,kind)=>art.push(kind),...state});
   return {words,art,buttons};
 }
-test('all eight tabs have a single visible exact hit area per active button, within monitor and clear of notices',()=>{
-  for(const tab of ['products','premium','shelves','security','staff','pumps','billing','growth']){
+test('all nine tabs have a single visible exact hit area per active button, within monitor and clear of notices',()=>{
+  for(const tab of ['products','drinks','premium','shelves','security','staff','pumps','billing','growth']){
     const {buttons}=render({tab});
-    assert.equal(buttons.filter(r=>r.action==='tab').length,8);
+    assert.equal(buttons.filter(r=>r.action==='tab').length,9);
     assert.equal(buttons.filter(r=>r.action==='close').length,1);
-    const noticeTop=['products','premium'].includes(tab)?650:633;
+    const noticeTop=['products','drinks','premium'].includes(tab)?650:633;
     const noticeBottom=noticeTop+33;
     for(const r of buttons){
       assert.ok(r.x>=0&&r.x+r.w<=1024&&r.y>=0&&r.y+r.h<=768);
@@ -50,14 +50,14 @@ test('controls match actual ownership, balances, quantities and receipt state',(
   assert.equal(actions({tab:'products',totals:{cartons:10,total:800}}).some(r=>r.action==='qty'&&r.delta>0),false);
   assert.deepEqual(actions({tab:'pumps'}).map(r=>r.id),['b']);
   assert.deepEqual(actions({tab:'growth',guest:true}),[]);
-  assert.equal(actions({tab:'shelves',available:0,installed:5}).length,0);
+  assert.equal(actions({tab:'shelves',available:0,installed:5,drinkInstalled:2}).length,0);
   assert.equal(actions({tab:'security',dogOwned:true}).length,0);
   assert.equal(actions({tab:'billing',ledger:{due:0}}).length,0);
   assert.deepEqual(actions({tab:'staff'}).map(r=>r.id),['pause','fire']);
 });
 
-test('the first-shelf gate keeps both catalogs locked, with a single reachable link to buy a rack',()=>{
-  for(const tab of ['products','premium']){
+test('the first-shelf gate keeps all three catalogs locked, with a single reachable link to buy a rack',()=>{
+  for(const tab of ['products','drinks','premium']){
     const {buttons,words}=render({tab,stockUnlocked:false});
     assert.ok(words.some(x=>x[0]==='Önce bir raf satın al'));
     assert.ok(buttons.some(r=>r.action==='tab'&&r.id==='shelves'&&r.y>175));

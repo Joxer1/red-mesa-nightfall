@@ -1,0 +1,17 @@
+Camp character motions (RED MESA: SON ÇIKIŞ)
+
+Quaternius — Universal Animation Library, CC0 1.0 Universal
+Creator: https://quaternius.com/packs/universalanimationlibrary.html
+License: https://creativecommons.org/publicdomain/zero/1.0/
+Original source mirror used by this game for its existing arrest animation too:
+https://raw.githubusercontent.com/tilakpatell/tilakverse-assets/main/quaternius/universal-animation-library/Unreal-Godot/UAL1.glb
+Verified source SHA-256: d1cb4537efa4c06a953ca951e5935062f88c2580ac68e45045592d587bddb43d
+Selected original clips: Walk_Loop, Jog_Fwd_Loop, Crouch_Fwd_Loop, PickUp_Kneeling.
+Only these keyframes were converted into a lightweight game format; no new movement was authored.
+Regenerate: python tools/bake_camp_library.py path/to/directory/containing/UAL1.glb
+
+Poly Molly — ready-made Camper and Camper (woman) rigs; native Carry clip from
+each character's own game GLB, not re-exported or redistributed separately.
+https://polymolly.dev/characters/camper
+https://polymolly.dev/characters/camper-f
+https://polymolly.dev/license

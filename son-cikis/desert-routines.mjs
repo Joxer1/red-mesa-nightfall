@@ -16,9 +16,33 @@ const mix=(a,b,t)=>({x:lerp(a.x,b.x,t),z:lerp(a.z,b.z,t)});
 const valid=p=>Number.isFinite(p?.x)&&Number.isFinite(p?.z);
 const v=n=>Number.isFinite(n)?n:0;
 const DAY_LIMIT=86400;
-export function planCampMap(road,blocked=()=>false,grade=()=>0){
+function baseLinks(map){
+  return [[map.camp,map.junction],[map.junction,map.east],[map.east,map.finds[0]],
+    [map.junction,map.west],[map.west,map.finds[1]],[map.west,map.trail],
+    [map.trail,map.brush],[map.brush,map.hide],[map.hide,map.finish]];
+}
+const pathLinks=path=>path.slice(1).map((p,i)=>[path[i],p]);
+const distanceToLink=(q,a,b)=>{
+  const dx=b.x-a.x,dz=b.z-a.z;
+  const t=unit(((q.x-a.x)*dx+(q.z-a.z)*dz)/Math.max(.01,dx*dx+dz*dz));
+  return near(mix(a,b,t),q);
+};
+export function planCampMap(road,blocked=()=>false,grade=()=>0,{bounds,reserve=()=>false}={}){
   if(!Number.isFinite(road?.z)||!Number.isFinite(road?.width)||road.width<=0)return null;
   const seedX=Number.isFinite(road.approach)?road.approach:0;
+  const safe=(a,b,far=false)=>{
+    const count=Math.max(1,Math.ceil(near(a,b)/.65));
+    let last=null;
+    for(let i=0;i<=count;i++){
+      const p=mix(a,b,i/count),h=grade(p.x,p.z);
+      if(!Number.isFinite(h)||last!=null&&Math.abs(h-last)>(far?.29:.35))return false;
+      last=h;
+      if(bounds&&(p.x<bounds.minX+2||p.x>bounds.maxX-2||p.z<bounds.minZ+2||p.z>bounds.maxZ-2))return false;
+      for(const d of [-1.07,0,1.07])if(blocked(p.x+d,p.z)||blocked(p.x,p.z+d))return false;
+      if(far&&reserve(p.x,p.z))return false;
+    }
+    return true;
+  };
   for(const dx of [-13,8,-33,25,-55,47,-80,65]){
     const camp={x:seedX+dx,z:road.z+road.width/2+11};
     const site={camp,junction:at(camp,-2,-5), east:at(camp,8,-5),west:at(camp,-12,-4),
@@ -26,33 +50,48 @@ export function planCampMap(road,blocked=()=>false,grade=()=>0){
       finds:[at(camp,11,-1),at(camp,-10,1)]};
     site.tripFrom=mix(site.west,site.trail,.24);site.tripTo=mix(site.west,site.trail,.79);
     site.obstacle=at(mix(site.tripFrom,site.tripTo,.54),-.68,0);
-    const links=[[camp,site.junction],[site.junction,site.east],[site.east,site.finds[0]],
-      [site.junction,site.west],[site.west,site.finds[1]],[site.west,site.trail],[site.trail,site.brush],
-      [site.brush,site.hide],[site.hide,site.finish]];
-    if(links.every(([a,b])=>{
-      const count=Math.ceil(near(a,b)/.65);
-      for(let i=0;i<=count;i++){
-        const p=mix(a,b,i/count),h=grade(p.x,p.z);
-        for(const d of [-1,.0,1])if(blocked(p.x+d,p.z)||blocked(p.x,p.z+d)||!Number.isFinite(h))return false;
-        if(i&&Math.abs(h-grade(mix(a,b,(i-1)/count).x,mix(a,b,(i-1)/count).z))>.35)return false;
+    const lines=baseLinks(site);
+    if(!lines.every(([a,b])=>safe(a,b)))continue;
+    // The original staging for discoveries, falls, and rabbit interaction is
+    // untouched. These surveyed detours leave each branch at its trailhead,
+    // choose the furthest safe ridge each side, and come back on foot.
+    site.expeditions=[1,-1].map(sign=>{
+      const head=sign===1?site.east:site.west,paths=[];
+      for(const [bend,rise,span] of [[17,13,84],[24,27,72],[20,38,60],[12,18,51],[16,5,47],[12,25,39]]){
+        if(paths.length>=2)break;
+        const p=at(camp,sign*bend,rise*.42);
+        const q=at(camp,sign*(span*.53),rise*.81);
+        const r=at(camp,sign*(span*.76),rise+3);
+        const end=at(camp,sign*span,rise+5);
+        const outward=[head,p,q,r,end];
+        if(pathLinks(outward).every(([a,b])=>safe(a,b,true))&&!paths.some(path=>near(path.at(-1),end)<9))
+          paths.push(outward);
       }
-      return true;
-    }))return site;
+      return paths;
+    });
+    site.footprint=[...lines,...site.expeditions.flat(1).flatMap(pathLinks)];
+    return site;
   }
   return null;
 }
-// Reserve the campsite and thin walking lanes from decorative scenery only;
+// Reserve the campsite and all surveyed lanes without claiming the surrounding scenery.
 export function campSceneryClear(map,x,z){
   if(!map)return true;
   const q={x,z};
   if(near(q,map.camp)<4.25||map.finds.some(p=>near(q,p)<2.05))return false;
-  const links=[[map.camp,map.junction],[map.junction,map.east],[map.east,map.finds[0]],
-    [map.junction,map.west],[map.west,map.finds[1]],[map.west,map.trail],[map.trail,map.brush],[map.brush,map.hide],[map.hide,map.finish]];
-  return links.every(([a,b])=>{
-    const dx=b.x-a.x,dz=b.z-a.z;
-    const t=unit(((x-a.x)*dx+(z-a.z)*dz)/Math.max(.01,dx*dx+dz*dz));
-    return near(mix(a,b,t),q)>1.40;
-  });
+  return (map.footprint||baseLinks(map)).every(([a,b])=>distanceToLink(q,a,b)>1.42);
+}
+export const CAMP_ACTIVE_RANGE=62;
+export function campObserverNear(map,observer,range=CAMP_ACTIVE_RANGE){
+  if(!map||!valid(observer)||!Number.isFinite(range)||range<=0)return false;
+  return near(observer,map.camp)<range||(map.footprint||baseLinks(map)).some(([a,b])=>distanceToLink(observer,a,b)<range);
+}
+export function campPhaseNear(phase,time,observer,range){
+  if(!phase?.point||!valid(observer))return false;
+  const u=unit(time/phase.duration);
+  const t=phase.activity==='trip'?tripMotion(time,phase.duration).curve:easeTravel(u);
+  const location=phase.from?mix(phase.from,phase.point,t):phase.point;
+  return near(location,observer)<range+1.5;
 }
 const random=(seed,turn,salt)=>{let n=(seed+Math.imul(turn+1,0x9e3779b9)+salt)>>>0;n=Math.imul(n^(n>>>16),0x21f0aaad);n=Math.imul(n^(n>>>15),0x735a2d97);return ((n^(n>>>15))>>>0)/4294967296;};
 function phaseBuilder(dialogueFor){
@@ -125,6 +164,15 @@ export function createCampDay(map,seed,day,{surveyMode=0,profile=1,used=blankUse
     add(story.key,point,story.time,{...extra,episode:story});
   }
   const survey=(point,here=waypoint)=>add('survey',here,17,{target:point,fixed:true,dialogue:surveyMode===2?'dark_torch':surveyMode===1?'dark_no_torch':null,lead:1.02});
+  function expedition(branch,extra={},short=false){
+    const paths=map.expeditions?.[branch];
+    if(!paths?.length)return;
+    const route=paths[(day+Math.floor(random(seed,day,129)*paths.length))%paths.length];
+    const points=short?route.slice(0,3):route;
+    for(let i=1;i<points.length;i++)walk(points[i-1],points[i],short?1.14:1.36,'walk',{...extra,expedition:true});
+    episode(points.at(-1),2,{...extra,target:points.at(-2),expedition:true});
+    for(let i=points.length-1;i>0;i--)walk(points[i],points[i-1],short?1.14:1.32,'walk',{...extra,expedition:true});
+  }
   const finish=()=>{
     const detach=b.phases.findIndex(p=>p.activity==='tracks');
     return b.phases.map((p,index)=>({...p,index,torch,backgroundHare:detach>=0&&index<detach}));
@@ -136,7 +184,9 @@ export function createCampDay(map,seed,day,{surveyMode=0,profile=1,used=blankUse
     add('dusk-prep',map.camp,4,{target:map.junction});
     episode(map.camp,0);
     walk(map.camp,map.junction,1.11);walk(map.junction,homeward,1.11);
-    survey(site);walk(homeward,site,1.04);
+    survey(site);
+    if(random(seed,day,772)>.42)expedition(branch,{},true);
+    walk(homeward,site,1.04);
     add('gather',site,7,{target:site,found:true,branch,wood:true,dialogue:'dusk_gather',lead:1.5});
     const bundled={found:true,branch,wood:true};
     walk(site,homeward,1.11,'walk',bundled);walk(homeward,map.junction,1.12,'walk',bundled);
@@ -177,6 +227,7 @@ export function createCampDay(map,seed,day,{surveyMode=0,profile=1,used=blankUse
   add('search',site,5,{dialogue:found?(branch===0?'find_a':'find_b'):'empty',found,branch,lead:1.00});
   walk(site,waypoint,1.28,'walk',{found,branch});
   episode(waypoint,1,{found,branch});
+  expedition(branch,{found,branch});
   if(hunt){
     if(waypoint!==map.west){
       walk(waypoint,map.junction,1.35,'walk',{found,branch});walk(map.junction,map.west,1.35,'walk',{found,branch});
@@ -207,7 +258,7 @@ const campSeats=[[-.94,1.06],[.97,1.04]], wideFeet=[[-.61,0],[.61,.05]];
 export function campDiscoveryPoint(point){return at(point,-.45,.35);}
 export function campStashPoint(map){return at(map.camp,-1.25,.34);}
 export function campRabbitStash(map){return at(map.camp,1.63,.43);}
-export function campFrame(map,phase,t,{dark=false}={}){
+export function campFrame(map,phase,t,{dark=false,sampleActors=true}={}){
   const u=unit(t/phase.duration),p=phase.point,gait=phase.from!=null,action=phase.activity;
   const trip=action==='trip'?tripMotion(t,phase.duration):null;
   const d=trip?trip.curve:easeTravel(u),a=gait?mix(phase.from,p,d):p;
@@ -224,7 +275,7 @@ export function campFrame(map,phase,t,{dark=false}={}){
   const line=phase.lines.find(l=>t>=l.at&&t<l.at+l.duration)??null;
   const heading=gait?bearing(phase.from,p):bearing(p,phase.target??map.junction);
   const pitchSpot=at(map.camp,-.14,.65);
-  const actors=CAMPERS.map((_,i)=>{
+  const actors=sampleActors?CAMPERS.map((_,i)=>{
     const campFactor=gait?lerp(phase.from===map.camp?1:0,p===map.camp?1:0,d):p===map.camp?1:0;
     const startOff=phase.from===map.camp?campSeats[i]:wideFeet[i],endOff=p===map.camp?campSeats[i]:wideFeet[i];
     // Root and planted feet use the same per-actor lane, including the
@@ -273,7 +324,7 @@ export function campFrame(map,phase,t,{dark=false}={}){
       carryProgress:searching?grab:1-deposit,stowed:action==='stow'?ease((t-.18)/1.46):phase.packStow?(action==='light'?1-ease(t/1.43):1):0,
       gameBag:i===0&&phase.caught&&action!=='chase'&&(hunt?t>=1.02:!camp||action==='light'&&t<3.55),
       gameCarry:action==='light'?1-ease((t-2.35)/1.2):catchLift};
-  });
+  }):[];
   const fire=action==='light'?ease((t-2.86)/.94):(action==='rest'||action==='stargaze')?1:douse?.fire||0;
   return {actors,fire,douse,rabbit,episode:phase.episode?.notice??null,deposit:camp&&phase.found&&deposit>=1?phase.wood?'wood':phase.branch:null,line,activity:action,
     gameAtCamp:camp&&phase.caught&&action!=='bank-fire'&&(action!=='light'||t>=3.55),
@@ -287,17 +338,20 @@ export function readCampPacket(raw){
   const mode=raw.mode??0;
   const profile=raw.profile??1,used=raw.used==null?blankUses():normalizedUses(raw.used);
   if(!Number.isInteger(mode)||mode<0||mode>3||!Number.isInteger(profile)||profile<1||profile>3||!used)return null;
-  return {seed:raw.seed,day:raw.day,ageMs:raw.ageMs,mode,profile,used,dark:raw.dark===true};
+  if(raw.active!=null&&typeof raw.active!=='boolean')return null;
+  return {seed:raw.seed,day:raw.day,ageMs:raw.ageMs,mode,profile,used,dark:raw.dark===true,active:raw.active!==false};
 }
 export function createCampRoutine({map,makeSeed=()=>Math.floor(Math.random()*4294967296)}={}){
-  let seed=0,day=0,age=0,seen=false,phases=null,dark=false,mode=0,profile=0,used=blankUses();
+  let seed=0,day=0,age=0,seen=false,phases=null,dark=false,mode=0,profile=0,active=false,used=blankUses();
   const create=()=>createCampDay(map,seed,day,{surveyMode:mode,profile,used});
-  const reset=()=>{seed=makeSeed()>>>0;day=0;age=0;seen=false;phases=null;dark=false;mode=0;profile=0;used=blankUses();};
+  const reset=()=>{seed=makeSeed()>>>0;day=0;age=0;seen=false;phases=null;dark=false;mode=0;profile=0;active=false;used=blankUses();};
   reset();
   return {
     reset,
-    tick(dt,{guest=false,enabled=true,hour}={}){
-      if(!map||!enabled||guest&&!seen)return null;
+    tick(dt,{guest=false,enabled=true,observed=true,sample=true,hour}={}){
+      if(!map||guest&&!seen)return null;
+      if(!guest)active=Boolean(enabled&&observed);
+      if(!enabled||!active)return null;
       if(!guest){dark=campDark(hour);profile||=campProfile(hour);}
       phases??=create();
       age+=Math.min(1,Math.max(0,v(dt)));
@@ -317,10 +371,11 @@ export function createCampRoutine({map,makeSeed=()=>Math.floor(Math.random()*429
         phases=create();phase=phases[phase.index];
       }
       const t=age-phase.start;
-      return {frame:campFrame(map,phase,t,{dark:phase.activity==='survey'&&mode?mode!==3:dark}),
+      const shouldSample=typeof sample==='function'?sample(phase,t):sample;
+      return {frame:shouldSample?campFrame(map,phase,t,{dark:phase.activity==='survey'&&mode?mode!==3:dark,sampleActors:shouldSample!=='props'}):null,
         phase,next:phases[phase.index+1]??null,t,age,id:'camp-'+seed+'-'+day+'-'+phase.index+'-'+phase.activity};
     },
-    snapshot(){return map&&profile?{seed,day,ageMs:Math.round(age*1000),mode,profile,used:[...used],dark}:null;},
+    snapshot(){return map&&profile?{seed,day,ageMs:Math.round(age*1000),mode,profile,used:[...used],dark,active}:null;},
     sync(raw){
       if(!map)return false;
       const p=readCampPacket(raw);
@@ -334,7 +389,9 @@ export function createCampRoutine({map,makeSeed=()=>Math.floor(Math.random()*429
         const delta=p.ageMs/1000-age;
         if(Math.abs(delta)>.44)age=p.ageMs/1000;
         else age+=Math.max(-.065,Math.min(.065,delta*.26));
-      }
+        if(!p.active||!active)age=p.ageMs/1000;
+      }else return false;
+      active=p.active;
       return true;
     }
   };

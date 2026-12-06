@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MARKET_COURIER_PRICE,newMarketDelivery,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery,marketVisitFrame} from '../son-cikis/market-delivery.mjs';
-const tick=(state,seconds,driver=null)=>tickMarketDelivery(state,seconds,{open:true,driver});
-const act=(state,action,options)=>marketDeliveryAction(state,action,{actor:'host',...options});
+const tick=(state,seconds,driver=null)=>tickMarketDelivery(state,seconds,{open:true,driver,unlocked:true});
+const act=(state,action,options)=>marketDeliveryAction(state,action,{actor:'host',unlocked:true,...options});
 function order(state){
   tick(state,20);
   assert.equal(state.phase,'ringing');
@@ -99,4 +99,57 @@ test('walking out of range and picking up cut a scheduled ring',async()=>{
   assert.equal(oscillators.length,10);
   player.update({id:1,phase:'answering'},0,phone,near,0,true);
   assert.equal(gains[6].gain.value,0);
+});
+
+test('locked delivery never rings, pays, or accepts even a valid phone action',()=>{
+  const state=newMarketDelivery();
+  assert.equal(tickMarketDelivery(state,120,{open:true,unlocked:false}),false);
+  assert.equal(state.phase,'idle');assert.equal(state.age,0);
+  assert.equal(act(state,'hire',{phone:true,cash:MARKET_COURIER_PRICE,unlocked:false}),'locked');
+  tick(state,20);
+  assert.equal(act(state,'answer',{phone:true,unlocked:false}),'locked');
+  assert.equal(tickMarketDelivery(state,120,{open:true,unlocked:false}),false);
+  assert.equal(state.phase,'idle');assert.equal(state.carrier,null);
+});
+
+test('the door knocks at the house with directional pan, a cutoff, and no replay',async()=>{
+  const {createMarketDoorAudio,marketDoorSoundPosition}=await import('../son-cikis/market-delivery.mjs');
+  const source={x:0,z:0};
+  assert.ok(marketDoorSoundPosition(source,{x:-3,z:0}).pan>.4);
+  assert.ok(marketDoorSoundPosition(source,{x:3,z:0}).pan<-.4);
+  assert.ok(marketDoorSoundPosition(source,{x:1,z:0}).volume>marketDoorSoundPosition(source,{x:8,z:0}).volume);
+  assert.equal(marketDoorSoundPosition(source,{x:11,z:0}).volume,0);
+  const oscillators=[],panners=[],param=()=>({value:0,setValueAtTime(){},exponentialRampToValueAtTime(){},
+    cancelScheduledValues(){},setTargetAtTime(value){this.value=value;}});
+  const node=()=>({connect(){},disconnect(){}});
+  const ctx={currentTime:1,state:'running',destination:node(),createBiquadFilter:()=>({...node(),frequency:param(),Q:param()}),
+    createGain:()=>({...node(),gain:param()}),createStereoPanner(){const p={...node(),pan:param()};panners.push(p);return p;},
+    createOscillator(){const o={...node(),frequency:param(),start(at){this.at=at;},stop(){}};oscillators.push(o);return o;}};
+  const door=createMarketDoorAudio(()=>ctx);
+  door.update('visit-1',0,source,{x:17,z:0},0,true);
+  assert.equal(oscillators.length,0);
+  door.update('visit-1',0,source,{x:-3,z:0},0,true);
+  assert.deepEqual(oscillators.map(o=>o.at),[1,1.19,1.38]);
+  assert.ok(panners[0].pan.value>0);
+  door.update('visit-1',.15,source,{x:3,z:0},0,true);
+  assert.ok(panners[0].pan.value<0);
+  door.update('visit-1',.15,source,{x:18,z:0},0,true);
+  door.update('visit-1',.25,source,{x:3,z:0},0,true);
+  assert.equal(oscillators.length,3);
+  door.update('visit-2',.30,source,{x:3,z:0},0,true);
+  assert.equal(oscillators.length,4); // late observer hears the remaining knock only
+  door.update('visit-3',.55,source,{x:3,z:0},0,true);
+  assert.equal(oscillators.length,4);
+});
+
+test('the resident uses a matching recorded thanks that ends before closing the delivery scene',async()=>{
+  const {marketDeliveryResidentVoice}=await import('../son-cikis/market-delivery.mjs');
+  const {selectNpcClip}=await import('../son-cikis/assets/station-scenery/npc-dialogue.mjs');
+  const fs=await import('node:fs');
+  for(const voice of ['f','m']){
+    const cue=marketDeliveryResidentVoice(voice),clip=selectNpcClip(cue,'visit');
+    assert.equal(cue.voice,voice);assert.equal(cue.name,'Ev sahibi');
+    assert.match(clip.text,/Teşekkür ederim/);assert.ok(cue.at+clip.duration<4.65);
+    assert.ok(fs.existsSync(new URL('../son-cikis/assets/station-scenery/voices/'+clip.bank+'.mp3',import.meta.url)));
+  }
 });

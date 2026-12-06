@@ -203,7 +203,7 @@ export function redCarStationBay(parks,bounds,blocks,ignore,players=[]){
 export function createRedCar(park,otherParks=[]){
   const parks=[park,...otherParks];
   const pose={x:park.x,z:park.z,yaw:park.yaw,speed:0,steering:0,braking:0,windowsOpen:false,windowSerial:0,
-    gear:'N',shiftSerial:0,shift:null,turnGrip:0,parkSerial:0,roll:0,lift:0,recoveryBusy:false,recoveryHold:false,tow:null,headlights:RED_CAR_HEADLIGHTS.OFF};
+    gear:'N',shiftSerial:0,shift:null,turnGrip:0,engineOn:false,engineCue:0,engineCueLeft:0,engineLoad:0,parkSerial:0,roll:0,lift:0,recoveryBusy:false,recoveryHold:false,tow:null,headlights:RED_CAR_HEADLIGHTS.OFF};
   const shown={...pose},seats=Array(4).fill(null);
   let fuel=RED_CAR_INITIAL_FUEL,fueling=null,horn=null,hornSequence=0,lastHonk=-Infinity,lastLampSwitch=-Infinity,lastWindowSwitch=-Infinity,clock=0;
   let ready=false,control={gas:0,steer:0,brake:false,at:-Infinity},candidate=null,candidateAge=0,shiftWait=0;
@@ -211,6 +211,11 @@ export function createRedCar(park,otherParks=[]){
   let renderedSerial=0,renderedAge=0,rollTarget=0;
   let pedal=0,yawRate=0,momentumYaw=park.yaw;
   const clearControl=()=>{control={gas:0,steer:0,brake:false,at:-Infinity};};
+  const setEngine=on=>{
+    if(pose.engineOn===on)return;
+    pose.engineOn=on;pose.engineCue++;pose.engineCueLeft=.85;
+    if(!on)pose.engineLoad=0;
+  };
   const resetGear=()=>{
     pose.gear='N';pose.shift=null;pose.turnGrip=0;
     pose.steering=pose.braking=0;pedal=yawRate=0;momentumYaw=pose.yaw;candidate=null;candidateAge=0;shiftWait=0;cornerSign=0;cornerAge=0;restActive=false;
@@ -221,7 +226,7 @@ export function createRedCar(park,otherParks=[]){
     const moved=Math.hypot(target.x-pose.x,target.z-pose.z)>.025||Math.abs(yawDelta(pose.yaw,target.yaw))>.025;
     Object.assign(pose,{x:target.x,z:target.z,yaw:target.yaw,speed:0,headlights:RED_CAR_HEADLIGHTS.OFF});
     if(moved){pose.parkSerial++;exactPose=true;}
-    resetGear();clearControl();parkPending=false;parkAge=0;ready=true;
+    setEngine(false);resetGear();clearControl();parkPending=false;parkAge=0;ready=true;
     pose.roll=pose.lift=0;rollTarget=0;
     pose.recoveryBusy=pose.recoveryHold=false;pose.tow=null;
     return true;
@@ -277,14 +282,14 @@ export function createRedCar(park,otherParks=[]){
     activate(){ready=true;},
     restore(saved,bounds,blocks=[],ignore,players=[]){
       if(Number.isFinite(saved?.fuel))fuel=clamp(saved.fuel,0,RED_CAR_TANK);
-      ready=true;fueling=null;seats.fill(null);horn=null;resetGear();clearControl();
+      ready=true;fueling=null;seats.fill(null);horn=null;setEngine(false);resetGear();clearControl();
       if(pose.windowsOpen){pose.windowsOpen=false;pose.windowSerial++;}
       parkPending=true;
       return parkAtStation(bounds,blocks,ignore,players);
     },
     near(pos){return ready&&redCarNear(pose,pos);},
     beginRecovery(){
-      pose.recoveryBusy=true;clearControl();resetGear();
+      pose.recoveryBusy=true;setEngine(false);clearControl();resetGear();
       pose.speed=0;pose.headlights=0;rollTarget=0;
     },
     recoveryPose(where,roll,lift){
@@ -294,7 +299,7 @@ export function createRedCar(park,otherParks=[]){
     setRecoveryVisual(tow){pose.tow=tow;},
     finishRecovery(reason){
       pose.recoveryBusy=false;pose.recoveryHold=reason==='fuel';pose.roll=pose.lift=rollTarget=0;
-      resetGear();clearControl();parkPending=false;parkAge=0;
+      setEngine(false);resetGear();clearControl();parkPending=false;parkAge=0;
     },
     snapshot(){return {ready,...pose,tow:pose.tow?{...pose.tow}:null,shift:pose.shift?{...pose.shift}:null,fuel,fueling,seats:[...seats],
       horn:horn?{id:horn.id,x:horn.x,z:horn.z}:null};},
@@ -321,6 +326,10 @@ export function createRedCar(park,otherParks=[]){
       momentumYaw=pose.yaw;pedal=yawRate=0;
       pose.windowsOpen=packet.windowsOpen===true;
       pose.windowSerial=serial(packet.windowSerial);
+      pose.engineOn=packet.engineOn===true&&typeof packet.seats[0]==='string'&&packet.seats[0].length>0&&ready&&!pose.recoveryBusy;
+      pose.engineCue=serial(packet.engineCue);
+      pose.engineCueLeft=clamp(number(packet.engineCueLeft),0,.85);
+      pose.engineLoad=pose.engineOn?clamp(number(packet.engineLoad),0,1):0;
       pose.gear=RED_CAR_GEARS.includes(packet.gear)?packet.gear:'N';
       const shiftSerial=serial(packet.shiftSerial),incoming=packet.shift;
       const nextShift=shiftSerial>0&&incoming&&RED_CAR_GEARS.includes(incoming.from)&&RED_CAR_GEARS.includes(incoming.to)&&incoming.from!==incoming.to&&
@@ -362,12 +371,12 @@ export function createRedCar(park,otherParks=[]){
       const seat=seatOf(id);
       if(seat<0)return;
       seats[seat]=null;
-      if(seat===0){pose.speed=0;pose.headlights=RED_CAR_HEADLIGHTS.OFF;resetGear();clearControl();}
+      if(seat===0){setEngine(false);pose.speed=0;pose.headlights=RED_CAR_HEADLIGHTS.OFF;resetGear();clearControl();}
     },
     clear(){
       fueling=null;
       pose.roll=pose.lift=rollTarget=0;pose.recoveryBusy=pose.recoveryHold=false;pose.tow=null;
-      seats.fill(null);pose.speed=0;
+      seats.fill(null);pose.speed=0;setEngine(false);
       if(pose.windowsOpen){pose.windowsOpen=false;pose.windowSerial++;}
       pose.headlights=RED_CAR_HEADLIGHTS.OFF;horn=null;resetGear();clearControl();parkPending=true;parkAge=0;parkCheck=.4;
     },
@@ -409,8 +418,9 @@ export function createRedCar(park,otherParks=[]){
     step(dt,now,bounds,blocks=[],ignore,players=[]){
       clock=Math.max(clock,number(now));
       if(horn&&clock-lastHonk>HORN_PACKET_WINDOW)horn=null;
-      if(!ready||pose.recoveryBusy)return;
       const elapsed=clamp(number(dt),0,.15);
+      if(!ready||pose.recoveryBusy)return;
+      pose.engineCueLeft=Math.max(0,pose.engineCueLeft-elapsed);
       if(rollTarget){
         pose.roll=approach(pose.roll,rollTarget,elapsed*3.2);
         pose.lift=.46*Math.sin(Math.abs(pose.roll))+.34*Math.abs(pose.roll)/Math.PI;
@@ -433,6 +443,8 @@ export function createRedCar(park,otherParks=[]){
       const active=seats[0]!==null&&now-control.at<=TIMEOUT;
       const steer=active?control.steer:0,brake=!active||control.brake;
       const rawGas=active&&fuel>0&&Math.abs(control.gas)>=.085?control.gas:0;
+      if(!brake&&rawGas)setEngine(true);
+      pose.engineLoad=approach(pose.engineLoad,pose.engineOn&&!brake?Math.abs(rawGas):0,elapsed*3.5);
       if(seats[0]!==null)updateGear(elapsed,rawGas,brake);
       const gas=rawGas<0&&pose.gear==='R'||rawGas>0&&pose.gear.startsWith('D')?rawGas:0;
       const H=RED_CAR_HANDLING;
@@ -494,7 +506,7 @@ export function createRedCar(park,otherParks=[]){
           if(redCarCollides({...straight,yaw:pose.yaw},bounds,blocks,ignore)){
             if(!brake)fuel=Math.max(0,fuel-Math.abs(gas)*THROTTLE_FUEL*h);
             rollTarget=seats[0]!==null?redCarImpactRollover(previousSpeed,steer):0;
-            if(rollTarget){pose.roll=Math.sign(rollTarget)*.001;pose.headlights=0;resetGear();clearControl();}
+            if(rollTarget){setEngine(false);pose.roll=Math.sign(rollTarget)*.001;pose.headlights=0;resetGear();clearControl();}
             pose.speed=0;pedal=yawRate=0;momentumYaw=pose.yaw;break;
           }
           yawRate=0;momentumYaw=pose.yaw;
@@ -502,10 +514,12 @@ export function createRedCar(park,otherParks=[]){
         }else Object.assign(pose,next);
         if(!stopping&&gas)fuel=Math.max(0,fuel-Math.hypot(pose.x-previousX,pose.z-previousZ)*DISTANCE_FUEL-Math.abs(gas)*THROTTLE_FUEL*h);
       }
+      if(fuel<=.00001)setEngine(false);
       if(seats[0]!==null)updateCorner(elapsed,steer,brake);
     },
     render(dt,guest){
       const elapsed=Math.max(0,number(dt)),t=guest&&!exactPose?1-Math.exp(-18*elapsed):1;
+      if(!guest&&pose.recoveryBusy)pose.engineCueLeft=Math.max(0,pose.engineCueLeft-elapsed);
       exactPose=false;
       shown.x+=(pose.x-shown.x)*t;shown.z+=(pose.z-shown.z)*t;
       shown.yaw+=yawDelta(shown.yaw,pose.yaw)*t;shown.speed=pose.speed;shown.headlights=pose.headlights;

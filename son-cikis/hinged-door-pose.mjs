@@ -1,4 +1,4 @@
-import {easeContact,manualDoorRetreatFrame,manualDoorSweepClear} from './rig-contact.mjs?v=door-grip1';
+import {easeContact,manualDoorRetreatFrame,manualDoorSweepClear} from './rig-contact.mjs?v=door-approach1';
 
 export function hingedDoorCoordinates(THREE,leaf,{base=0,angle,span,grab},side,progress){
   const parent=leaf.parent;
@@ -41,4 +41,49 @@ export function doorRetreatFit(path,handleAt,opening){
     cost+=over*over*(i<3?4:1);
   }
   return cost;
+}
+
+// Door-side floor planner: one short authored walk pose is fitted to this
+// segment. The leaning torso may reach through an open doorway, never the feet.
+export function planHingedDoorApproach({start,center,normal,side,handle,blocked,finish,max=.82}){
+  if(![start?.x,start?.z,center?.x,center?.z,normal?.x,normal?.z,handle?.x,handle?.z].every(Number.isFinite)||
+     typeof blocked!=='function'||typeof finish!=='function'||![1,-1].includes(side))return null;
+  const n=Math.hypot(normal.x,normal.z);
+  if(n<.001)return null;
+  const nx=normal.x/n*side,nz=normal.z/n*side;
+  const depth=(x,z)=>(x-center.x)*nx+(z-center.z)*nz;
+  const minimum=Math.max(.012,Math.min(.045,depth(start.x,start.z)));
+  let best=null,cost=Infinity;
+  for(let ring=1;ring<=8;ring++)for(let i=0;i<24;i++){
+    const d=.10*ring;
+    if(d>max||d>=cost)continue;
+    const yaw=Math.atan2(handle.x-start.x,handle.z-start.z)+i*Math.PI/12;
+    const x=start.x+Math.sin(yaw)*d,z=start.z+Math.cos(yaw)*d;
+    if(depth(x,z)<minimum||Math.hypot(x-handle.x,z-handle.z)>Math.hypot(start.x-handle.x,start.z-handle.z)-.035)continue;
+    let safe=true;
+    for(let j=1;j<=Math.ceil(d/.035);j++){
+      const t=j/Math.ceil(d/.035),px=start.x+(x-start.x)*t,pz=start.z+(z-start.z)*t;
+      if(depth(px,pz)<minimum||blocked(px,pz)){safe=false;break;}
+    }
+    if(!safe)continue;
+    const result=finish({x,z});
+    if(!result)continue;
+    const c=d+result.lean*.34+Math.hypot(x-handle.x,z-handle.z)*.18;
+    if(c<cost){cost=c;best={...result,approach:{x0:start.x,z0:start.z,x1:x,z1:z}};}
+  }
+  return best;
+}
+
+// Hips stay over the same feet. Translate the shoulders forward and downward
+// by a bend animation, and solve the wrist without lengthening either arm.
+export function manualDoorLeanForGrip(point,handle,groundY,arm=.72){
+  if(![point?.x,point?.z,handle?.x,handle?.y,handle?.z,groundY].every(Number.isFinite))return null;
+  const horizontal=Math.hypot(handle.x-point.x,handle.z-point.z);
+  for(let i=0;i<=12;i++){
+    const lean=i/12,forward=.51*lean,drop=.25*lean;
+    const horizontalFromShoulder=Math.hypot(Math.max(.06,horizontal-forward-.055),.18);
+    const distance=Math.hypot(horizontalFromShoulder,groundY+1.33-drop-handle.y)-.095;
+    if(distance<=arm-.035)return lean;
+  }
+  return null;
 }

@@ -73,7 +73,7 @@ test('host uses depot lock and reachable world slot; rejects stuffed and reserve
 });
 test('guest mirrors layout before product state and mobile uses the same world interaction',()=>{
   assert.match(html,/if\(world\.shelfLayout\)syncShopShelfLayout\(world\.shelfLayout\);\s*syncSharedShelfProducts/);
-  assert.match(html,/if\(!sendSharedAction\('shop-shelf',\{action,id,pose\}\)\)/);
+  assert.match(html,/sendSharedAction\('shop-shelf',\{action,id,pose,\.\.\..*shelfType/);
   assert.match(html,/\[ KULLAN \].*\[ E \]/);
   assert.match(html,/function tryInteract\(\)\s*{\s*interactWithWorld\(\)/);
   assert.match(html,/if\(item\.part==='shelf-unit'\)\{\s*registerShopShelfSlot\(item,entry,gltf\)/);

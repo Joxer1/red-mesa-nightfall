@@ -1,17 +1,20 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {stationRoadPlan,newHighwayState,stepHighway,waitingHighwayDriver,
+import {stationRoadPlan,stationDriveBounds,newHighwayState,stepHighway,waitingHighwayDriver,
   claimHighwayDriver,highwaySnapshot,waitingDriverTarget,queueDriverFrame,QUEUE_MELTDOWN} from '../son-cikis/station-traffic.mjs';
+import {createRedCar,redCarCollides} from '../son-cikis/player-car.mjs';
 const input={items:[...Array.from({length:7},(_,i)=>({part:'road-tile',
   position:[10*i-30,-.012,18],params:{length:10,width:8},rotY:90})),
   {id:'road-sedan',position:[-4,0,16]}, {id:'road-pickup',position:[26,0,20]},
   {id:'kerb-4',position:[10,0,14]}]};
 const road=stationRoadPlan(input);
 const next=(state,seconds,rng=()=>.59)=>{for(let i=0;i<seconds*10;i++)stepHighway(state,road,.1,rng);};
-test('the extended lanes use the authored tile transform with 18 slabs beyond each end and no overlap',()=>{
-  assert.deepEqual([road.west,road.east,road.near,road.far],[-215,215,16,20]);
-  assert.equal(road.tiles.length,36);
-  assert.deepEqual([road.tiles[0],road.tiles[1],road.tiles.at(-2),road.tiles.at(-1)],[-40,40,-210,210]);
+test('the extended lanes use the authored tile transform, 43 slabs per end and the original station anchors',()=>{
+  assert.deepEqual([road.west,road.east,road.near,road.far],[-465,465,16,20]);
+  assert.deepEqual([road.stationWest,road.stationEast,road.first,road.last,road.approach],[-215,215,-30,30,10]);
+  assert.equal(road.crossing.x,-56);
+  assert.equal(road.tiles.length,86);
+  assert.deepEqual([road.tiles[0],road.tiles[1],road.tiles.at(-2),road.tiles.at(-1)],[-40,40,-460,460]);
   assert.ok(road.tiles.every(x=>x<road.first||x>road.last));
   assert.ok(road.holdZ<road.near-2);
 });
@@ -239,4 +242,61 @@ test('only headlights pointed at a nearby oncoming vehicle honk and anger it; gl
     assert.equal(other.state.horn,null);
     assert.equal(other.state.shout,null);
   }
+});
+
+
+test('a red car can drive beyond the old edge and reach the new sandy turnaround',()=>{
+  const old={minX:-222,maxX:222,minZ:-121,maxZ:132};
+  const bounds=stationDriveBounds(old,road);
+  assert.deepEqual(bounds,{minX:-495,maxX:495,minZ:-121,maxZ:132});
+  assert.equal(old.maxX,222);
+  assert.equal(redCarCollides({x:470,z:20,yaw:Math.PI/2},bounds,[]),false);
+  const car=createRedCar({x:150,z:road.far,yaw:Math.PI/2});
+  car.activate();assert.equal(car.enter('driver',car.pose),'ok');
+  for(let i=0;i<60*34;i++){
+    const now=i*1000/60;
+    car.input('driver',{gas:1,steer:0},now);
+    car.step(1/60,now,bounds,[]);
+  }
+  assert.ok(car.pose.x>road.east+15&&car.pose.x<bounds.maxX-2);
+  assert.ok(car.fuel>0);
+});
+
+test('only a nearby room observer activates distant road traffic; no latent offsite ticking',()=>{
+  const state=newHighwayState(),host={id:'host',x:5,z:road.z},guest={id:'guest',x:338,z:road.z};
+  const run=(observers,secs=4)=>{for(let i=0;i<secs*10;i++)stepHighway(state,road,.1,()=>.52,()=>false,[host],null,1,{observers});};
+  run([host],15);
+  assert.deepEqual(state.outerCars,[]);
+  assert.equal(state.outerLanes.size,0);
+  assert.ok(state.cars.length);
+  run([host,{...guest,z:road.z+58}]);
+  assert.equal(state.outerLanes.size,0);
+  run([host,guest]);
+  assert.equal(state.outerLanes.size,1);
+  assert.equal(state.outerLanes.has('east'),true);
+  assert.ok(state.outerCars.length<=2);
+  assert.ok(state.outerCars.some(c=>c.direction===1)&&state.outerCars.some(c=>c.direction===-1));
+  assert.ok(state.outerCars.every(c=>c.x>road.stationEast&&c.x<road.east&&!c.join));
+  const view=highwaySnapshot(state);
+  assert.equal(view.cars.filter(c=>c.outer).length,state.outerCars.length);
+  assert.equal(view.queueCount,state.queue.length);
+  run([host],.2);
+  assert.equal(state.outerLanes.size,0);
+  assert.equal(highwaySnapshot(state).cars.filter(c=>c.outer).length,0);
+});
+
+test('two remote observer areas share bounded outer traffic without spawns on top of players',()=>{
+  const state=newHighwayState(),eyes=[{id:'west',x:-335,z:road.z},{id:'east',x:343,z:road.z}];
+  const step=(observers,blocks=()=>false)=>stepHighway(state,road,.1,()=>.52,blocks,eyes,null,1,{observers});
+  for(let i=0;i<120;i++)step(eyes);
+  assert.ok(state.outerCars.some(c=>c.x<road.stationWest));
+  assert.ok(state.outerCars.some(c=>c.x>road.stationEast));
+  assert.ok(state.outerCars.length<=4);
+  for(const car of state.outerCars){
+    assert.ok(Math.min(...eyes.map(p=>Math.hypot(car.x-p.x,car.z-p.z)))>2.7);
+    assert.ok(car.id>1e6);
+  }
+  const still=new Map(state.outerCars.map(c=>[c.id,c.x]));
+  step(eyes,()=>true);
+  assert.ok(state.outerCars.every(c=>still.get(c.id)===c.x));
 });
