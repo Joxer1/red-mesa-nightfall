@@ -3411,6 +3411,7 @@ function applyRemoteManualDoorPose(remote,now){
     const shoulder=arm.getWorldPosition(new THREE.Vector3());
     if(active.frame.lean>.002){
       const body=remote.avatar,weight=active.frame.lean;
+      remote.doorRootReturn??=body.position.clone();
       const forward=grip.center.clone().sub(shoulder).setY(0).normalize();
       const hipLean=body.getWorldPosition(new THREE.Vector3()).addScaledVector(forward,.36*weight);
       hipLean.y-=.08*weight;
@@ -14885,6 +14886,9 @@ function smoothRemotePlayers(delta) {
     // Undo procedural pose and look overlays without overwriting tracks
     // the mixer may leave unchanged this frame.
     restoreRemoteMixerPose(remote);
+    if(remote.doorRootReturn&&remote.avatar){
+      remote.avatar.position.copy(remote.doorRootReturn);remote.doorRootReturn=null;
+    }
     resetContactRoot(remote);
     // Every rider is rendered from the shared chassis and their allocated
     // seat, not from a delayed stream of points following the bus.
