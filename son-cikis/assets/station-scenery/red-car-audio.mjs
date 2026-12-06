@@ -4,6 +4,7 @@ const smooth=v=>{const t=clamp(v);return t*t*(3-2*t);};
 export const RED_CAR_SOUND_RANGE=42;
 const soundProfiles=Object.freeze({
   'station-sedan':Object.freeze({idle:1,drive:1,ignition:1,rumble:1,roar:1,tone:22000}),
+  'mesa-comfort':Object.freeze({idle:.92,drive:1.09,ignition:1.03,rumble:.75,roar:.86,tone:4200}),
   'rally-hatch':Object.freeze({idle:1.31,drive:1.37,ignition:1.21,rumble:.80,roar:1.22,tone:7600}),
   'utility-pickup':Object.freeze({idle:.66,drive:.75,ignition:.77,rumble:1.34,roar:.84,tone:1650}),
   'desert-suv':Object.freeze({idle:.85,drive:.93,ignition:.90,rumble:1.08,roar:1.05,tone:3020}),

@@ -922,6 +922,19 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       hands.rightGripHand.rotation.set(key==='wash'?-.77*palmGrip:0,0,0);
     }
     if(hands.leftHoldHand&&key==='wash')hands.leftHoldHand.rotation.set(-.46*palmGrip,.16,0);
+    hands.nativeHome={key,scoop:palmGrip,held:Boolean(pose?.taking),prop:heldHouseProp};
+    if(key==='wash'&&hands.nativeArms){
+      // The source target was inside the basin. Keep the wrist behind and
+      // above the lip while the cupped fingers dip under the running water.
+      const fwd=camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+      const lift=.11*(1-(f.mouth||0));
+      for(const anchor of [hands.leftAnchor,hands.rightAnchor]){
+        const world=camera.localToWorld(anchor.position.clone());
+        world.y=Math.max(world.y,basin.y+lift);
+        world.addScaledVector(fwd,-.044*(1-(f.mouth||0)));
+        anchor.position.copy(camera.worldToLocal(world));
+      }
+    }
     fxRoot.visible=key==='wash'||key==='toilet';
     if(key==='wash')paintRinse(f,rinse);
     else{stream.visible=false;for(const drop of droplets)drop.visible=false;}

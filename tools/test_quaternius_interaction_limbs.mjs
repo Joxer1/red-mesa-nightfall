@@ -44,7 +44,7 @@ test('the character switch replaces the interaction sleeves, all hand slots and 
   assert.match(source,/wrap=hudPlayerHand\(side,'mop'\)/);
   assert.match(source,/limbs.sleeve\(side\)/);
   assert.match(source,/scanner.scannerHand=replace\(scanner.scannerHand,limbs.hand\('right','scanner'\)\)/);
-  assert.doesNotMatch(source,/createReadyHand\(|firstPersonHands\.native|installReadyHandRig\(/);
+  assert.doesNotMatch(source,/createReadyHand\(|firstPersonHands\.nativeReadyHand|installReadyHandRig\(/);
 });
 for(const sex of ['female','male'])test(sex+' actual wardrobe and fingers provide every interaction shape and a real screen contact',{skip:!installed},async()=>{
   const T=THREE,scene=await load(sex),sourceRight=scene.getObjectByName('hand_R');

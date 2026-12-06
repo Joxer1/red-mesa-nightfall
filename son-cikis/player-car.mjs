@@ -51,6 +51,8 @@ export const PLAYER_VEHICLES=Object.freeze(Object.fromEntries([
     torque:1.17,fuelUse:1.05,grip:1.13,brake:1.09},
   {id:'utility-pickup',name:'Arazi Pikapı',automatic:true,tank:82,initialFuel:30,maxForward:16.5,maxReverse:5.5,
     torque:.96,fuelUse:1.19,grip:.89,brake:.93},
+  {id:'mesa-comfort',name:'Mesa Comfort',automatic:true,tank:64,initialFuel:26,maxForward:17.9,maxReverse:5.6,
+    torque:1.08,fuelUse:.92,grip:1.12,brake:1.11},
   {id:'desert-suv',name:'Çöl SUV',automatic:true,tank:100,initialFuel:36,maxForward:17.4,maxReverse:5.8,
     torque:1.03,fuelUse:1.28,grip:.98,brake:1.00},
 ].map(profile=>[profile.id,Object.freeze(profile)])));

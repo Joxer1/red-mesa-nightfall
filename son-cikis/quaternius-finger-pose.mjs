@@ -6,6 +6,10 @@ const SIDES=['left','right'];
 const SHAPES={
   open:[[.040,.050,.018],[.055,.073,.026],[.077,.090,.035],[.102,.110,.040],[.07,.09,.04]],
   grip:[[.63,.91,.43],[.72,1.00,.47],[.82,1.08,.54],[.90,1.11,.59],[.51,.30,.20]],
+  cup:[[.33,.45,.22],[.40,.50,.27],[.47,.59,.32],[.57,.64,.32],[.27,.19,.13]],
+  torch:[[.66,.90,.66],[.73,.97,.73],[.80,1.02,.80],[.86,1.09,.87],[.22,.15,.20]],
+  torchPress:[[.66,.90,.66],[.73,.97,.73],[.80,1.02,.80],[.86,1.09,.87],[.39,.31,.29]],
+  wheel:[[.50,1.15,.83],[.57,1.21,.87],[.67,1.27,.93],[.73,1.32,.94],[.49,.38,.21]],
   point:[[.006,.018,.009],[.95,1.19,.53],[1.00,1.27,.57],[1.04,1.30,.62],[.48,.35,.22]],
   fist:[[.96,1.61,.94],[1.02,1.66,.96],[1.05,1.69,1.00],[1.09,1.72,.99],[.66,.42,.28]]
 };
@@ -76,12 +80,12 @@ export function createPlayerFingerPose(THREE){
     }
     if(!current.left&&!current.right)active.delete(actor);
   }
-  function pose(actor,side='both',mode='open',weight=1){
+  function pose(actor,side='both',mode='open',weight=1,blend=null){
     if(!actor?.traverse||!Object.hasOwn(SHAPES,mode)||!(side==='both'||SIDES.includes(side)))return false;
     const w=clamp01(weight);
     restore(actor,side);
     if(w<=.001)return false;
-    const rig=mapRig(actor),angles=SHAPES[mode];
+    const rig=mapRig(actor),angles=SHAPES[mode],alternate=SHAPES[blend?.mode],mix=clamp01(blend?.weight);
     let changed=false;
     for(const direction of side==='both'?SIDES:[side]){
       const digits=rig[direction];
@@ -91,7 +95,7 @@ export function createPlayerFingerPose(THREE){
       active.get(actor)[direction]=entries;
       digits.forEach((joints,digit)=>joints.forEach(({bone,axis},joint)=>{
         entries.push({bone,base:bone.quaternion.clone()});
-        bone.quaternion.multiply(q.setFromAxisAngle(axis,angles[digit][joint]*w)).normalize();
+        bone.quaternion.multiply(q.setFromAxisAngle(axis,(angles[digit][joint]*(alternate?1-mix:1)+(alternate?.[digit]?.[joint]??0)*mix)*w)).normalize();
       }));
       changed=true;
     }
