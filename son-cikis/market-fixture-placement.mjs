@@ -115,7 +115,7 @@ function routeExists(route,blocks){
 // size = {halfX,halfZ}; regions = market spans; blockers = permanent walls,
 // counters, etc.; corridors = mandatory door/walking zones; actors = current
 // positions/props. Optional route validates named paths still connect.
-export function marketPlacementValid(raw,{size,regions=[],blockers=[],corridors=[],fixtures=[],actors=[],route=null,margin=.10}={}){
+export function marketPlacementValid(raw,{size,regions=[],blockers=[],corridors=[],fixtures=[],actors=[],route=null,margin=.10,shelfType=null,requiredFaces=[]}={}){
   const candidate=marketFixtureBounds(raw,size,margin);
   if(!candidate)return {ok:false,code:'invalid'};
   if(!regions.some(r=>{const b=staticBox(r);return b&&inside(candidate,b);}))return {ok:false,code:'outside'};
@@ -130,6 +130,19 @@ export function marketPlacementValid(raw,{size,regions=[],blockers=[],corridors=
   }
   const routeWalls=Array.isArray(route?.blockers)?route.blockers.map(staticBox).filter(Boolean):walls;
   if(route&&!routeExists(route,[...routeWalls,...shelves,candidate]))return {ok:false,code:'path'};
+  if(shelfType&&route?.links?.[0]?.from){
+    const angle=raw.turn*Math.PI/2,s=Math.sin(angle),c=Math.cos(angle);
+    const faceChecks=face=>[0,-.55,.55].flatMap(column=>[.38,.57].map(gap=>{
+      const side=column*size.halfX,d=face*(size.halfZ+gap);
+      return {x:raw.x+c*side+s*d,z:raw.z-s*side+c*d};
+    }));
+    // A shelf can fit physically but still face a wall. Test one standing
+    // point on a real selling face, not merely the doorway-to-till path.
+    const blocks=[...routeWalls,...shelves,candidate];
+    const reaches=face=>faceChecks(face).some(to=>routeExists({...route,links:[{from:route.links[0].from,to}]},blocks));
+    if(requiredFaces.length?!requiredFaces.every(reaches):!reaches(1)&&(shelfType!=='food'||!reaches(-1)))
+      return {ok:false,code:'face-blocked'};
+  }
   return {ok:true,code:'ok'};
 }
 
@@ -169,7 +182,7 @@ export function marketFixtureAction(previous,request={},geometry={}){
       if(!wanted)return reject('invalid');
       if(marketFixtureDistance(wanted,configuredSize,actor)>(geometry.placeReach??3.2))return reject('distance');
       const fixtures=layout.installed.filter(k=>action!=='move'||k!==id).map(k=>marketFixtureBounds(layout.poses[k],sizeForId(k))).filter(Boolean);
-      const verdict=marketPlacementValid(wanted,{...geometry,size:configuredSize,fixtures:[...(geometry.fixtures||[]),...fixtures]});
+      const verdict=marketPlacementValid(wanted,{...geometry,size:configuredSize,shelfType:geometry.checkStockFace?type:null,requiredFaces:action==='move'?geometry.requiredFaces||[]:[],fixtures:[...(geometry.fixtures||[]),...fixtures]});
       if(!verdict.ok)return reject(verdict.code);
       const key=action==='move'?id:[...new Set([...(geometry.idPool||[]),...Object.keys(geometry.legacyPoses||{})])].find(
         k=>typeof k==='string'&&SHELF_ID.test(k)&&shelfIdType(k)===type&&!layout.installed.includes(k)

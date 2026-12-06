@@ -1,3 +1,4 @@
+import {shelfSlotLimit,chooseShelfStockSlot} from '../son-cikis/market-shelf-face.mjs';
 import {remoteStockPose,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT} from "../son-cikis/rig-contact.mjs";
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -53,7 +54,7 @@ test('the previous sampled pose is restored even when the mixer skips a constant
   assert.equal(remote.mixerPose.length,1);
 });
 test('host selects an actual empty slot even if another player just used the requested slot',()=>{
-  const choose=runInNewContext('('+production('nextAvailableShelfSlot')+')',{PRODUCTS_PER_SHELF:6,thiefReservedSlot:()=>false,customerShelfSlotReserved:()=>false});
+  const choose=runInNewContext('('+production('nextAvailableShelfSlot')+')',{shelfSlotLimit,chooseShelfStockSlot,stockFaceAt:()=>1,thiefReservedSlot:()=>false,customerShelfSlotReserved:()=>false});
   const shelf={generatedProducts:[0,2,3,4,5].map(sharedShelfSlot=>({userData:{sharedShelfSlot}}))};
   assert.equal(choose(shelf),1);
   shelf.generatedProducts.push({userData:{sharedShelfSlot:1}});
@@ -78,7 +79,7 @@ test('a rejected shelf placement restores the original held product',()=>{
 
 test('host preserves the animated shelf slot if it is still free',()=>{
   const choose=runInNewContext('('+production('nextAvailableShelfSlot')+')',{
-    PRODUCTS_PER_SHELF:6,thiefReservedSlot:(_s,slot)=>slot===3,customerShelfSlotReserved:()=>false
+    shelfSlotLimit,chooseShelfStockSlot,stockFaceAt:()=>1,thiefReservedSlot:(_s,slot)=>slot===3,customerShelfSlotReserved:()=>false
   });
   const shelf={generatedProducts:[{userData:{sharedShelfSlot:2}}]};
   assert.equal(choose(shelf,4),4);

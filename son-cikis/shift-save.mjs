@@ -1,3 +1,5 @@
+import {shelfIdType} from './market-shelf-types.mjs?v=typed1';
+import {shelfSlotLimit} from './market-shelf-face.mjs?v=1';
 import {normalizeGarage,garageFuelCheckpoint} from './vehicle-garage.mjs?v=1';
 import {marketFixturePose} from './market-fixture-placement.mjs?v=typed1';
 import {normalizeStationProgression} from './station-progression.mjs?v=delivery1';
@@ -67,7 +69,7 @@ export function cleanShiftSave(raw){
       if(!installed.includes(shelfId))throw new TypeError('uninstalled shelf');
       return {id:shelfId,products:unique(array(shelf.products,6,item=>{
         if(!object(item))throw new TypeError('shelf product');
-        return {slot:number(item.slot,0,5,true),kind:product(item.kind)};
+        return {slot:number(item.slot,0,shelfSlotLimit(shelfIdType(shelfId))-1,true),kind:product(item.kind)};
       }),item=>item.slot)};
     }),shelf=>shelf.id);
     if(shelves.length!==installed.length)return null;
