@@ -29,7 +29,7 @@ test('parking rack, analog stick and high-speed steering all share the visible w
   for(const dir of [-1,1]){
     const {car,advance}=runAt(4.0);
     const first=advance(1/60,{gas:4/17,steer:dir});
-    assert.ok(dir*first.steering>0&&Math.abs(first.steering)<.12,'first input snaps rack');
+    assert.ok(dir*first.steering>.13&&Math.abs(first.steering)<=H.rackTurn/60+1e-6,'rack responds quickly but does not snap to full lock');
     assert.ok(Math.sign(redCarSteeringWheelAngle(car.render(1/60,false).steering))===-dir);
     const lower=advance(.5,{gas:4/17,steer:dir});
     assert.ok(dir*lower.yaw>.25&&dir*lower.x>.12);

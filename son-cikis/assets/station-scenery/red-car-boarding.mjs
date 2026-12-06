@@ -1,5 +1,8 @@
 import {RED_CAR_CABIN_SEATS,redCarOffset} from '../../player-car.mjs';
-export const RED_CAR_BOARD_MS=1850;
+export const RED_CAR_BOARD_MS=2540;
+export const RED_CAR_BOARD_BEATS=Object.freeze({
+  approach:.20,grasp:.22,open:.42,through:.72,sit:.78,close:.83,latch:.975
+});
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
 const ease=n=>{n=clamp(n);return n*n*(3-2*n);};
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -8,15 +11,22 @@ const land=(car,x,z,y)=>({...redCarOffset(car,x,z),y});
 const finite=(n,b=2000)=>Number.isFinite(n)&&Math.abs(n)<=b;
 export function redCarBoardSide(slot){return slot%2===0?1:-1;}
 const front=slot=>slot<2;
-const doorZ=slot=>front(slot)?.28:-.54;
+const doorZ=slot=>front(slot)?.21:-.64;
+const stagingX=1.46;
+const phase=(t,a,b)=>ease((t-a)/(b-a));
+const toward=(from,to)=>Math.atan2(from.x-to.x,from.z-to.z);
+const pointAlong=(car,p)=>{
+  const dx=p.x-car.x,dz=p.z-car.z,c=Math.cos(car.yaw),s=Math.sin(car.yaw);
+  return {x:c*dx-s*dz,z:s*dx+c*dz};
+};
 export function makeRedCarBoarding(car,start,slot,actor,serial,now){
   if(!RED_CAR_CABIN_SEATS[slot]||!car||!start||![car.x,car.z,car.yaw,start.x,start.z,start.y??0,start.yaw].every(n=>finite(n)))return null;
-  const dx=start.x-car.x,dz=start.z-car.z,c=Math.cos(car.yaw),s=Math.sin(car.yaw);
-  const x=c*dx-s*dz,z=s*dx+c*dz,sign=redCarBoardSide(slot);
+  const {x,z}=pointAlong(car,start),sign=redCarBoardSide(slot);
   // No ghost path through the opposite fender/door. Repositioning a little
   // along the correct side (including along the rear/front quarter) is fine.
   if(x*sign<.94||Math.abs(z-doorZ(slot))>1.72||Math.abs(x)>2.39)return null;
-  return {id:serial,actor,slot,at:now,x:start.x,z:start.z,y:start.y??0,yaw:start.yaw,pitch:clamp(finite(start.pitch)?start.pitch:0,-1.1,1.1)};
+  return {id:serial,actor,slot,at:now,kind:'enter',x:start.x,z:start.z,y:start.y??0,
+    ground:finite(start.ground)?start.ground:start.y??0,yaw:start.yaw,pitch:clamp(finite(start.pitch)?start.pitch:0,-1.1,1.1)};
 }
 export function selectRedCarBoarding(car,start,seats,actor,serial,now){
   if(!Array.isArray(seats)||seats.length!==4)return null;
@@ -31,40 +41,75 @@ export function selectRedCarBoarding(car,start,seats,actor,serial,now){
   const mark=slot=>Math.abs(forward-doorZ(slot))-(slot===0?.22:0);
   return free.sort((a,b)=>mark(a.slot)-mark(b.slot))[0];
 }
+export function redCarBoardingStagePoint(car,slot){
+  return redCarOffset(car,redCarBoardSide(slot)*stagingX,doorZ(slot));
+}
+export function selectRedCarExit(car,slot,actor,serial,now,clear,groundAt=()=>0){
+  if(!RED_CAR_CABIN_SEATS[slot]||!car||typeof clear!=='function')return null;
+  const stage=redCarBoardingStagePoint(car,slot), side=redCarBoardSide(slot);
+  const space=[stage,redCarOffset(car,side*1.73,doorZ(slot)),
+    redCarOffset(car,side*1.91,doorZ(slot)+.22),redCarOffset(car,side*1.91,doorZ(slot)-.24)];
+  // Do not move a passenger through the opposite door or an occupied wall.
+  if(!clear(stage))return null;
+  const exit=space.slice(1).find(p=>clear(p)&&clear({x:mix(stage.x,p.x,.5),z:mix(stage.z,p.z,.5)}))??stage;
+  const ground=groundAt(stage.x,stage.z),floor=groundAt(exit.x,exit.z);
+  return {id:serial,actor,slot,at:now,kind:'exit',x:exit.x,z:exit.z,
+    y:finite(floor)?floor:0,ground:finite(ground)?ground:0,yaw:toward(stage,car),pitch:0};
+}
 export function redCarBoardingFrame(move,car,now){
   const anchor=RED_CAR_CABIN_SEATS[move?.slot];
   if(!anchor||!car||!finite(now,1e16)||!finite(move.at,1e16))return null;
-  const t=clamp((now-move.at)/RED_CAR_BOARD_MS),side=redCarBoardSide(move.slot);
-  const approach=ease(t/.25), duck=ease((t-.33)/.19)*(1-ease((t-.74)/.18)),cross=ease((t-.43)/.37);
-  const seated=ease((t-.58)/.24),settled=ease((t-.73)/.13);
-  const standing=land(car,side*1.28,doorZ(move.slot),0);
-  const pose={x:mix(move.x,standing.x,approach),z:mix(move.z,standing.z,approach),y:mix(move.y,0,approach)};
-  const target=land(car,anchor.x,anchor.z,0);
-  pose.x=mix(pose.x,target.x,cross);pose.z=mix(pose.z,target.z,cross);
-  const face=Math.atan2(standing.x-target.x,standing.z-target.z),forward=car.yaw+Math.PI;
-  pose.yaw=move.yaw+gap(move.yaw,face)*ease(t/.24);
-  pose.yaw+=gap(pose.yaw,forward)*ease((t-.53)/.25);
-  // The walk camera follows the person before ducking under the actual roof,
-  // then lands on the existing fitted eye. Both paths meet in the same slot.
-  const walkEye={x:pose.x,y:pose.y+1.65-.52*duck,z:pose.z};
+  const t=clamp((now-move.at)/RED_CAR_BOARD_MS),exiting=move.kind==='exit',u=exiting?1-t:t;
+  const side=redCarBoardSide(move.slot),beats=RED_CAR_BOARD_BEATS;
+  const approach=phase(u,0,beats.approach),ground=move.ground??move.y??0;
+  const seat=land(car,anchor.x,anchor.z,0),standing=land(car,side*stagingX,doorZ(move.slot),ground);
+  const jamb=land(car,side*.94,doorZ(move.slot),0),threshold=phase(u,beats.open,.57);
+  const across=phase(u,.52,beats.through),seated=phase(u,.55,beats.sit);
+  const duck=phase(u,.365,.50)*(1-phase(u,.657,.81));
+  const pose={x:mix(move.x,standing.x,approach),z:mix(move.z,standing.z,approach),y:mix(move.y,ground,approach)};
+  pose.x=mix(mix(pose.x,jamb.x,threshold),seat.x,across);
+  pose.z=mix(mix(pose.z,jamb.z,threshold),seat.z,across);
+  pose.y=mix(pose.y,0,threshold);
+  const face=toward(standing,seat),forward=car.yaw+Math.PI;
+  pose.yaw=move.yaw+gap(move.yaw,face)*phase(u,0,.16);
+  pose.yaw+=gap(pose.yaw,forward)*phase(u,.48,.714);
+  const settled=phase(u,.56,beats.sit);
+  const walkEye={x:pose.x,y:pose.y+1.65-.54*duck,z:pose.z};
   const seatEye=land(car,anchor.x,anchor.z+.084,anchor.eyeY);
   const eye={x:mix(walkEye.x,seatEye.x,settled),y:mix(walkEye.y,seatEye.y,settled),z:mix(walkEye.z,seatEye.z,settled),
-    yaw:pose.yaw+gap(pose.yaw,forward)*settled,pitch:mix(mix(move.pitch??0,-.205,ease(t/.34)),-.055,settled)};
-  return {t,side,pose,eye,duck,seated,settled,shown:t<.83,done:t>=1,
-    door:ease((t-.15)/.26)*(1-ease((t-.76)/.24)),
-    grip:ease((t-.07)/.13)*(1-ease((t-.35)/.12)),
-    step:t<.25?approach:cross};
+    yaw:pose.yaw+gap(pose.yaw,forward)*settled,
+    pitch:mix(mix(move.pitch??0,-.20,phase(u,0,.38)),-.055,settled)};
+  // Portal contacts are ordered: the rider does not cross at all while
+  // the leaf is opening, and starts closing only after the cushion is reached.
+  // A pull from the inside uses the interior grab point, not the outer handle.
+  const door=phase(u,beats.grasp,beats.open)*(1-phase(u,beats.close,beats.latch));
+  const exteriorGrip=phase(u,.105,beats.grasp)*(1-phase(u,.421,.496));
+  const interiorGrip=phase(u,.744,beats.close)*(1-phase(u,beats.latch,1));
+  const lead=side>0?0:1;
+  const feet=[0,1].map(i=>{
+    const leadFoot=i===lead,isLeft=i===0;
+    const sweep=phase(u,leadFoot?.42:.53,leadFoot?.644:beats.through);
+    const from=land(car,side*(stagingX+(leadFoot?-.08:.08)),doorZ(move.slot)+(leadFoot?.16:-.16),ground);
+    const to=land(car,anchor.x+(isLeft?.094:-.094),anchor.z+(move.slot===0?.303:.258),front(move.slot)?.534:.522);
+    return {x:mix(from.x,to.x,sweep),y:mix(from.y,to.y,sweep)+Math.sin(sweep*Math.PI)*.29,
+      z:mix(from.z,to.z,sweep),sweep};
+  });
+  const weight=phase(u,.20,.37)*(1-phase(u,.724,beats.sit));
+  const walkDistance=Math.hypot(move.x-standing.x,move.z-standing.z);
+  return {t,u,slot:move.slot,kind:exiting?'exit':'enter',side,pose,eye,duck,seated,settled,feet,weight,
+    door,grip:Math.max(exteriorGrip,interiorGrip),insideGrip:interiorGrip>exteriorGrip,
+    shown:true,done:t>=1,walk:u<.20&&walkDistance>.065,step:approach,walkDistance};
 }
 export function readRedCarBoardings(packet,previous,now,seats){
   const moves=new Map();
   for(const r of Array.isArray(packet)?packet.slice(0,4):[]){
     if(!r||typeof r.actor!=='string'||r.actor.length<1||r.actor.length>128||
        !Number.isSafeInteger(r.id)||r.id<1||!RED_CAR_CABIN_SEATS[r.slot]||seats[r.slot]!==r.actor||
-       ![r.x,r.y,r.z,r.yaw].every(n=>finite(n))||!finite(r.elapsed,RED_CAR_BOARD_MS+180)||r.elapsed<0)continue;
+       ![r.x,r.y,r.z,r.yaw,r.ground??r.y].every(n=>finite(n))||!finite(r.elapsed,RED_CAR_BOARD_MS+180)||r.elapsed<0)continue;
     const old=previous?.get(r.actor);
     if(old&&old.id>=r.id){
       moves.set(r.actor,old.id>r.id?old:{...old,at:Math.min(old.at,now-r.elapsed)});
-    }else moves.set(r.actor,{id:r.id,actor:r.actor,slot:r.slot,x:r.x,y:r.y,z:r.z,yaw:r.yaw,pitch:clamp(finite(r.pitch)?r.pitch:0,-1.1,1.1),at:now-r.elapsed});
+    }else moves.set(r.actor,{id:r.id,actor:r.actor,slot:r.slot,kind:r.kind==='exit'?'exit':'enter',x:r.x,y:r.y,ground:r.ground??r.y,z:r.z,yaw:r.yaw,pitch:clamp(finite(r.pitch)?r.pitch:0,-1.1,1.1),at:now-r.elapsed});
   }
   return moves;
 }
@@ -143,12 +188,49 @@ export function buildRedCarBoardingDoors(T,owner,sidePanes){
     }
   }
   const reset=doors.map(d=>d?.rotation.y??0);
+  // Pull loops are attached to the cabin side of the actual leaf. They
+  // let a seated rider pull the fully open door without stretching an arm
+  // through the frame. Show them only while the interior hand is on them.
+  const loops=Array(4).fill(null);
+  let latest=[];
+  const strapGeometry=new T.CylinderGeometry(.013,.013,1,5);
+  const strapMaterial=new T.MeshStandardMaterial({color:0x262026,roughness:.88});
+  const up=new T.Vector3(0,1,0),direction=new T.Vector3();
+  const leafGrip=(d,slot)=>d.userData.grip?[...d.userData.grip]:
+    [redCarBoardSide(slot)*.040,.94,slot<2?-.74:-.66];
+  function insideGrip(slot){
+    const seat=RED_CAR_CABIN_SEATS[slot],side=redCarBoardSide(slot),open=latest[slot]?.door??0;
+    return new T.Vector3(side*(.667+open*.036),1.004+open*.012,seat.z+.105+open*.026);
+  }
+  function drawLoop(slot){
+    const d=doors[slot],f=latest[slot];
+    if(!d||!f?.insideGrip||f.grip<.045){for(const mesh of loops[slot]||[])mesh.visible=false;return;}
+    if(!loops[slot])loops[slot]=Array.from({length:2},()=>{
+      const mesh=new T.Mesh(strapGeometry,strapMaterial);mesh.name='Door interior pull loop';
+      owner.add(mesh);return mesh;
+    });
+    const side=redCarBoardSide(slot),[x,y,z]=leafGrip(d,slot);
+    const palm=insideGrip(slot);
+    for(const [index,mesh] of loops[slot].entries()){
+      const n=index?1:-1;
+      const from=owner.worldToLocal(d.localToWorld(new T.Vector3(x-side*.103,y-.035,z*.67+n*.031)));
+      const to=palm.clone().add(new T.Vector3(0,n*.017,0));
+      direction.copy(to).sub(from);
+      mesh.visible=direction.lengthSq()>.0001;
+      mesh.position.copy(from).lerp(to,.5);mesh.scale.y=direction.length();
+      mesh.quaternion.setFromUnitVectors(up,direction.normalize());
+    }
+  }
   return {
     addTrim(index,mesh){const d=doors[index];if(d)d.attach(mesh);return mesh;},
-    apply(frames){for(let i=0;i<doors.length;i++)if(doors[i])doors[i].rotation.y=reset[i]-redCarBoardSide(i)*1.08*(frames[i]?.door||0);},
-    grip(slot){
-      const d=doors[slot];
-      return d?d.localToWorld(d.userData.grip?new T.Vector3(...d.userData.grip):new T.Vector3(redCarBoardSide(slot)*.040,.94,slot<2?-.74:-.66)):null;
+    apply(frames){
+      latest=frames;
+      for(let i=0;i<doors.length;i++)if(doors[i])doors[i].rotation.y=reset[i]-redCarBoardSide(i)*1.08*(frames[i]?.door||0);
+      for(let i=0;i<doors.length;i++)drawLoop(i);
+    },
+    grip(slot,inside=false){
+      const d=doors[slot];if(!d)return null;
+      return inside?owner.localToWorld(insideGrip(slot)):d.localToWorld(new T.Vector3(...leafGrip(d,slot)));
     },
     doors
   };

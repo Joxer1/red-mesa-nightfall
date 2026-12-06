@@ -46,3 +46,36 @@ test('actual car front windows are unobstructed inside and out after a host wind
  assert.ok(host.accessory('pilot','windows',2000));guest.sync(host.snapshot());
  assert.deepEqual(replica.update(guest,true),closed);
 });
+
+test('real starter keeps exactly its moving skins; all four open apertures lose the fixed door backing',async()=>{
+  const {scene}=await openAsset();const floor=new T.Group();floor.add(scene);
+  const body=scene.getObjectByName('body');
+  const oldCount=body.geometry.index.count;
+  const frames=Array.from({length:4},()=>({door:0}));
+  const visible=o=>{for(let n=o;n;n=n.parent)if(!n.visible)return false;return true;};
+  const skinHits=(slot,filter,zs=slot<2?[.14,.28,.42,.56]:[-.80,-.65,-.52,-.35],ys=[.57,.68,.79,.87])=>{
+    const side=slot%2===0?1:-1;
+    const count=ys.flatMap(y=>zs.map(z=>{
+      const ray=new T.Raycaster(new T.Vector3(side*1.22,y,z),new T.Vector3(-side,0,0),0,.48);
+      return ray.intersectObject(scene,true).some(hit=>visible(hit.object)&&filter(hit.object));
+    })).filter(Boolean).length;
+    return count;
+  };
+  floor.updateMatrixWorld(true);
+  for(let slot=0;slot<4;slot++)assert.ok(skinHits(slot,o=>o===body)>=8,'native fixed paint blocks the aperture in the baseline');
+  const {boarding}=buildPlayerCarCabin(T,scene,true);
+  assert.equal(boarding.doors.filter(Boolean).length,4);
+  assert.equal(scene.getObjectByName('doors').visible,false);
+  assert.ok(body.geometry.index.count<oldCount&&body.geometry.index.count>oldCount*.75,'retain chassis/sill and most native faces: '+body.geometry.index.count+' of '+oldCount);
+  for(let slot=0;slot<4;slot++){
+    floor.updateMatrixWorld(true);
+    const leaf=boarding.doors[slot];
+    assert.ok(skinHits(slot,o=>o===leaf)>=12,'closed side keeps the original authored hinged skin');
+    const closed=scene.worldToLocal(boarding.grip(slot).clone());
+    frames[slot].door=1;boarding.apply(frames);floor.updateMatrixWorld(true);
+    assert.equal(skinHits(slot,o=>o===body),0,'no fixed door across the path');
+    assert.ok(boarding.grip(slot).distanceTo(scene.localToWorld(closed))>.39);
+    assert.ok(skinHits(slot^1,o=>o===boarding.doors[slot^1])>=12,'the opposite door remains separately closed');
+    frames[slot].door=0;boarding.apply(frames);floor.updateMatrixWorld(true);
+  }
+});

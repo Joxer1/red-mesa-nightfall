@@ -5,15 +5,21 @@ const yawDelta=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
 const HALF_WIDTH=.97, HALF_LENGTH=2.25;
 const TIMEOUT=350;
 export const RED_CAR_HANDLING=Object.freeze({
-  wheelBase:2.75,trackWidth:1.59,rackAngle:.76,lateralGrip:8.9,rackTurn:6.4,rackCenter:7.5,
+  wheelBase:2.75,trackWidth:1.59,rackAngle:.86,lateralGrip:12.8,rackTurn:10.6,rackCenter:12.2,
   brakeBuild:7.9,brakeRelease:10.6,serviceDecel:10.2
 });
-/** Rack travel is smaller at speed. Geometry and the steering-wheel pose share it. */
-export function redCarRackRequest(steer,speed){
+function steeringLimit(speed,grip=1,braking=0){
+  return RED_CAR_HANDLING.lateralGrip*grip*(1-.18*braking)/Math.max(3.2,speed);
+}
+/** At speed, limit the actual rack angle to the safe turning curve. */
+export function redCarRackRequest(steer,speed,grip=1,braking=0){
   const response=clamp(number(steer),-1,1);
-  const ratio=Math.min(1,Math.abs(number(speed))/17);
-  const curve=response*(.89+.11*Math.abs(response));
-  return curve/(1+1.90*ratio**1.75);
+  const v=Math.abs(number(speed));
+  const {wheelBase,rackAngle}=RED_CAR_HANDLING;
+  // Mild inside response for touch sticks; full input still hits the stop.
+  const curve=response*(1.31-.31*Math.abs(response));
+  const speedLimit=Math.atan(wheelBase*steeringLimit(v,grip,braking)/Math.max(.25,v));
+  return curve*Math.min(rackAngle,speedLimit)/rackAngle;
 }
 export function redCarWheelAngles(steering){
   const rack=clamp(number(steering),-1,1)*RED_CAR_HANDLING.rackAngle;
@@ -24,6 +30,16 @@ export function redCarWheelAngles(steering){
   const inside=Math.atan2(wheelBase,radius-trackWidth*.5)*sign;
   const outside=Math.atan2(wheelBase,radius+trackWidth*.5)*sign;
   return sign>0?{left:inside,right:outside}:{left:outside,right:inside};
+}
+// The stick is visually a circle; its two driving axes are independent.
+// Preserve analog distance from center, but a full diagonal must be able to
+// accelerate and steer fully together, like W+A or W+D on a keyboard.
+export function redCarTouchControls(x,y){
+  x=number(x);y=number(y);
+  const component=Math.max(Math.abs(x),Math.abs(y));
+  if(component<1e-6)return {gas:0,steer:0};
+  const gain=Math.min(1,Math.hypot(x,y))/component;
+  return {gas:-y*gain,steer:-x*gain};
 }
 export const RED_CAR_TANK=42;
 export const RED_CAR_INITIAL_FUEL=16;
@@ -580,23 +596,22 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
         }
         if(Math.abs(speed)<.027&&Math.abs(pedal)<.02)speed=0;
 
-        const rack=redCarRackRequest(steer,speed);
+        const rack=redCarRackRequest(steer,speed,vehicle.grip,pose.braking);
         // Self-centering and reversal are monotonic; the normalized rack below
         // is also what every passenger's steering wheel and grip render.
         const unwind=Math.abs(rack)<Math.abs(pose.steering)||rack*pose.steering<0;
         pose.steering=approach(pose.steering,rack,(unwind?H.rackCenter:H.rackTurn)*h);
         const absolute=Math.abs(speed),frontAngle=pose.steering*H.rackAngle;
-        const grip=H.lateralGrip*vehicle.grip*(1-.19*pose.braking);
-        const limit=grip/Math.max(3.2,absolute);
+        const limit=steeringLimit(absolute,vehicle.grip,pose.braking);
         const requested=clamp(speed*Math.tan(frontAngle)/H.wheelBase,-limit,limit);
-        const headingWeight=1-Math.exp(-h*(20.0-12.7*clamp(absolute/maxForward,0,1)));
-        yawRate=absolute<.028?0:yawRate+(requested-yawRate)*headingWeight;
+        const headingWeight=1-Math.exp(-h*(31.0-17.0*clamp(absolute/maxForward,0,1)));
+        yawRate=absolute<.028?0:clamp(yawRate+(requested-yawRate)*headingWeight,-limit,limit);
         const yaw=pose.yaw+yawRate*h;
         // Tyres align velocity to the chassis over a short settling time.
         // The higher-speed momentum lag is limited to ~7 degrees, never a
         // sideways slide when steering into a bay.
-        const settle=1-Math.exp(-h*(24-15.5*clamp(absolute/maxForward,0,1)));
-        const drift=.027+.09*clamp((absolute-3)/12,0,1);
+        const settle=1-Math.exp(-h*(31-16*clamp(absolute/maxForward,0,1)));
+        const drift=.028+.062*clamp((absolute-3)/12,0,1);
         const skew=clamp(yawDelta(yaw,momentumYaw)*(1-settle),-drift,drift);
         momentumYaw=absolute<.028?yaw:yaw+skew;
         const average=(previousSpeed+speed)*.5;
@@ -619,8 +634,19 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
             if(rollTarget){setEngine(false);pose.roll=Math.sign(rollTarget)*.001;pose.headlights=0;resetGear();clearControl();}
             pose.speed=0;pedal=yawRate=0;momentumYaw=pose.yaw;break;
           }
-          yawRate=0;momentumYaw=pose.yaw;
-          Object.assign(pose,straight,{speed});
+          // Straight can clear a kerb while full lock would still clip it.
+          // Keep as much of this small swept turn as actually fits. Tests
+          // still use the same chassis SAT; the vehicle never phases through.
+          let safe={...straight,yaw:pose.yaw,speed},allow=0,high=1;
+          if(Math.abs(yaw-pose.yaw)>1e-5)for(let i=0;i<4;i++){
+            const fraction=(allow+high)*.5;
+            const partial={x:straight.x+(next.x-straight.x)*fraction,
+              z:straight.z+(next.z-straight.z)*fraction,yaw:pose.yaw+(yaw-pose.yaw)*fraction,speed};
+            if(redCarCollides(partial,bounds,blocks,ignore))high=fraction;
+            else {allow=fraction;safe=partial;}
+          }
+          yawRate*=allow;momentumYaw=safe.yaw+skew*allow;
+          Object.assign(pose,safe);
         }else Object.assign(pose,next);
         if(impactContact&&Math.hypot(pose.x-impactContact.x,pose.z-impactContact.z)>=.40)impactContact=null;
         if(!stopping&&gas)fuel=Math.max(0,fuel-(Math.hypot(pose.x-previousX,pose.z-previousZ)*DISTANCE_FUEL+Math.abs(gas)*THROTTLE_FUEL*h)*vehicle.fuelUse);

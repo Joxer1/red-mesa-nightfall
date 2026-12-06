@@ -22,16 +22,22 @@ export function homeBedMotion(time,timing,bed,from,startYaw=0){
     {x:bed.x,y:bed.mattress+.168,z:bed.hipZ},between(t,.61,.85));
   pivot.y+=.068*between(t,.58,.69)*(1-between(t,.79,.91));
   const yaw=yawTo(yawTo(fromYaw,-Math.PI/2,between(t,.055,.37)),-Math.PI,turn);
-  const feet=[-1,1].map((sign,i)=>{
-    const v=clamp((t-(i===0?.52:.59))/(i===0?.41:.40));
-    const s=between(v,.14,.92),elevation=between(v,0,.51);
-    const standing={x:near.x+.065,y:floor+.111,z:near.z+sign*.13};
-    const resting={x:bed.x+sign*.127,y:bed.mattress+.155,z:bed.footZ-(i===0?.023:0)};
-    const foot=lerp(standing,resting,s);
-    foot.y=mix(standing.y,resting.y,elevation)+.14*Math.sin(Math.PI*v);
+  const footSwing=[0,1].map(i=>clamp((t-(i===1?.51:.58))/(i===1?.43:.42)));
+  const feet=footSwing.map((v,i)=>{
+    const sign=i===0?1:-1,elevation=between(v,0,.52);
+    const standing={x:near.x+.065,y:floor+.111,z:near.z-sign*.13};
+    const direction={x:-Math.sin(yaw),z:-Math.cos(yaw)};
+    const lateral={x:direction.z,z:-direction.x};
+    // Rotate the thigh/ankle lane with the seated torso, rather than
+    // dragging the left boot through the right knee along opposite lanes.
+    const length=mix(.34,.53,between(v,.12,.9));
+    const rotating={x:pivot.x+direction.x*length+lateral.x*sign*.127,
+      y:bed.mattress+.155,z:pivot.z+direction.z*length+lateral.z*sign*.127};
+    const foot=lerp(standing,rotating,between(v,.12,.64));
+    foot.y=mix(standing.y,rotating.y,elevation)+.13*Math.sin(Math.PI*v);
     return foot;
   });
-  return {t,root,pivot,near,yaw,approach,sit,turn,recline,feet,step:approach<1&&t>.025&&t<.30,
+  return {t,root,pivot,near,yaw,approach,sit,turn,recline,feet,footSwing,step:approach<1&&t>.025&&t<.30,
     bed,lean:.10*Math.sin(Math.PI*sit)*(1-recline)+Math.PI*.5*recline,
     asym:Math.sin(Math.PI*recline)*.20,waking:seconds>=timing.stand};
 }
@@ -69,12 +75,12 @@ export function createHomeBedRig(T,bonesOf){
       .multiply(worldQ(b)).premultiply(worldQ(b.parent).invert());
     b.quaternion.slerp(hit,weight);b.updateWorldMatrix(true,false);
   }
-  function limb(a,b,c,goal,pole,weight){
+  function limb(a,b,c,goal,pole,weight,straight=0){
     if(!a||!b||!c||weight<=.001)return;
     const source=w(a),b0=w(b),c0=w(c),r=goal.clone().sub(source);
     const d0=r.length(),aa=source.distanceTo(b0),bb=b0.distanceTo(c0);
     if(Math.min(d0,aa,bb)<.002)return;
-    r.divideScalar(d0);const d=clamp(d0,Math.abs(aa-bb)+.003,aa+bb-.003);
+    r.divideScalar(d0);const d=clamp(d0,Math.abs(aa-bb)+.003,aa+bb-mix(.003,.00065,straight));
     pole.addScaledVector(r,-pole.dot(r));
     if(pole.lengthSq()<.001)pole.set(1,0,0).addScaledVector(r,-r.x);
     if(pole.lengthSq()<.001)pole.set(0,0,1).addScaledVector(r,-r.z);
@@ -126,20 +132,43 @@ export function createHomeBedRig(T,bonesOf){
     const front=v(-Math.sin(f.yaw),0,-Math.cos(f.yaw));
     for(const [i,side] of ['left','right'].entries()){
       const a=b[side+'UpLeg'],k=b[side+'Leg'],foot=b[side+'Foot'];
-      const kneePole=front.clone().multiplyScalar(1-f.recline).add(v((i?1:-1)*.08,.22+f.recline,0));
-      const legWeight=between(f.t,.24,.43);
-      limb(a,k,foot,point(f.feet[i]),kneePole,legWeight);
-      if(foot&&rig.shoeBase[i]&&legWeight>.001){
-        const legSwing=between(f.t,i?.59:.52,i?.99:.93);
-        const shoeWorld=q().setFromAxisAngle(Y,yawTo(-Math.PI/2,-Math.PI,legSwing))
-          .multiply(q().setFromAxisAngle(X,Math.PI*.38*legSwing))
-          .multiply(q().setFromAxisAngle(Y,Math.PI)).multiply(rig.shoeBase[i]);
-        const target=worldQ(foot.parent).invert().multiply(shoeWorld);
-        foot.quaternion.slerp(target,legWeight);foot.updateWorldMatrix(true,false);
+      const legWeight=between(f.t,.24,.43), swing=f.footSwing[i];
+      const kneePole=front.clone().multiplyScalar(1-f.recline).add(v(0,.24+f.recline,0));
+      if(a&&k&&foot&&legWeight>.001){
+        const hip=w(a),upper=hip.distanceTo(w(k)),lower=w(k).distanceTo(w(foot));
+        const laid=between(swing,.55,.94)*between(f.turn,.76,1);
+        const goal=point(f.feet[i]);
+        // Never collapse the knee into a tight folded triangle during the
+        // seated turn. Open it toward the actual direction of the thigh.
+        const minSpan=(upper+lower)*.67;
+        const height=goal.y-hip.y,distance=goal.distanceTo(hip);
+        if(distance<minSpan){
+          const radial=Math.sqrt(Math.max(0,minSpan**2-height**2));
+          const along=goal.clone().sub(hip).setY(0).lerp(front,.66).normalize();
+          if(along.lengthSq()<.001)along.copy(front);
+          goal.x=hip.x+along.x*radial;goal.z=hip.z+along.z*radial;
+        }
+        // At rest each boot stays in its own hip lane. Use this avatar's
+        // measured lengths for a relaxed, nearly straight leg.
+        const sign=i===0?1:-1, dx=sign*.012, dy=f.bed.mattress+.148-hip.y;
+        const span=Math.sqrt(Math.max(.02,(upper+lower-.0009)**2-dx*dx-dy*dy));
+        const rest=v(hip.x+dx,f.bed.mattress+.148,hip.z+span);
+        goal.lerp(rest,laid);
+        if(laid>.99)kneePole.set(0,1,0);
+        limb(a,k,foot,goal,kneePole,legWeight,laid);
+        if(rig.shoeBase[i]){
+          const shoeSwing=between(swing,.13,.96);
+          const flat=between(shoeSwing,.5,1)*between(f.recline,.5,1);
+          const shoeWorld=q().setFromAxisAngle(Y,yawTo(-Math.PI/2,f.yaw,shoeSwing))
+            .multiply(q().setFromAxisAngle(X,Math.PI*.598*flat))
+            .multiply(q().setFromAxisAngle(Y,Math.PI)).multiply(rig.shoeBase[i]);
+          const target=worldQ(foot.parent).invert().multiply(shoeWorld);
+          foot.quaternion.slerp(target,legWeight);foot.updateWorldMatrix(true,false);
+        }
       }
       const hand=b[side+'Hand'],shoulder=b[side+'Arm'],elbow=b[side+'ForeArm'];
       if(hand&&shoulder&&elbow){
-        const sign=i?1:-1;
+        const sign=i===0?1:-1;
         // The right hand supports the descent and gets off the mattress
         // last on rising. Both arms settle near the actual hips.
         const brace=v(f.bed.edge-.22,f.bed.mattress+.052,f.bed.hipZ+(i?.26:-.24));

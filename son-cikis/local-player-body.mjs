@@ -3,8 +3,6 @@
 import {createCampWalkClip,sampleSharedCampWalk} from './camp-ready-motion.mjs?v=shared-walk1';
 import {createCampBootGrounding} from './camp-grounded-gait.mjs?v=upright1';
 
-import {createTurnSteps} from './player-turn-steps.mjs?v=1';
-
 export const LOCAL_BODY_LAYER=7;
 export function sampleLocalCampWalk(action,stridePhase){
   // Camera, footsteps and the legs use the same travel-driven phase.
@@ -30,7 +28,6 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
   const turn=new Q(),ax=new V(1,0,0),armSpin=new Q();
   const from=new V(),to=new V(),origin=new V();
   const baseY=model.position.y;
-  const turnSteps=createTurnSteps(THREE,model,{groundAt});
   const boots=groundAt?createCampBootGrounding(THREE,groundAt):null;
   model.name='Yerel birinci şahıs bedeni';
   model.traverse(obj=>{
@@ -53,7 +50,6 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
     touched.set(bone,{position:bone.position.clone(),rotation:bone.quaternion.clone()});
   }
   function restore(){
-    turnSteps.restore();
     for(const [bone,state] of touched){bone.position.copy(state.position);bone.quaternion.copy(state.rotation);}
     touched.clear();
   }
@@ -118,14 +114,14 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
     }
   }
 
-  function pose({visible=false,turnYaw=0,crouchAmount=0,moving=false,campWalking=false,handsBusy=false,turningAllowed=true,delta=0}={}){
+  function pose({visible=false,turnYaw=0,crouchAmount=0,moving=false,campWalking=false,handsBusy=false}={}){
     // Keep the same physical rig at every pitch. Its geometry naturally
     // falls out of frame when looking up; a camera-mounted idle arm must
     // never take its place. Only actual hand actions use the contact rig.
     const worldArms=visible&&!handsBusy&&arms.length>0;
     for(const [mesh,wasVisible] of arms)mesh.visible=wasVisible&&worldArms;
     model.visible=visible;
-    if(!visible){turnSteps.reset();return false;}
+    if(!visible)return false;
     const amount=clamp(crouchAmount);
     const y=Number.isFinite(baseY)?baseY:0;
     const back=.18-.065*amount;
@@ -146,7 +142,6 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
       }
     }
     crouch(amount,moving);
-    turnSteps.pose(delta,turningAllowed&&!moving&&amount<.025);
     return worldArms;
   }
   return {restore,pose,campWalk:()=>createCampWalkClip(THREE,bones)};

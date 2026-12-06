@@ -1,4 +1,4 @@
-import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=1';
+import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=leg-align1';
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';
@@ -1287,6 +1287,9 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     get rideCamera(){return rideCamera;},
     get sleepCamera(){return sleepCamera;},
     get sleepBody(){return sleepBody;},
+    walkFloorAt(x,z){
+      return Math.abs(x-plan.inside.x)<12*ROOM_X*.5&&Math.abs(z-plan.inside.z)<9.1*ROOM_Z*.5?.021:undefined;
+    },
     get actionCamera(){return actionCamera;},
     get furnitureReady(){return [...furnishings.keys()];},
     get houseDoorOpen(){return !doorClosed;},
