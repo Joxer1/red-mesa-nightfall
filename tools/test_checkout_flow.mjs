@@ -52,3 +52,27 @@ test('normal retail world inputs bypass the modal and POS keeps existing payment
   assert.match(html,/if\(waiting\)\{requestManualCheckout\(basket.scanItems.indexOf\(selected\)\)/);
   assert.match(html,/if\(allScanned\)\{[^]*?action:'pay'/);
 });
+
+test('each checkout starts with zero entered change, scans do not fill it, and NPC automation does not touch it',()=>{
+  const actualStart=fn('startCustomerCheckout');
+  const actualScan=fn('scanCheckoutProduct');
+  const sale=fn('confirmCashPayment');
+  assert.doesNotMatch(fn('tickStoreCashier'),/changeGiven\s*=/);
+  assert.match(sale,/if\(!byNpc&&shiftState\.changeGiven!==order\.change\)/);
+  assert.match(sale,/shiftState\.order=null;\s*shiftState\.changeGiven=0;/);
+  const items=[{price:20,mesh:{parent:{},visible:true}},{price:30,mesh:{parent:{},visible:true}}];
+  const customer={state:'waiting',order:{id:'cart-new',change:10,scanItems:items}};
+  const context={online:{peer:null,monitorLocks:{}},NPC_CASHIER:'@npc',storeCashierStatus:'none',
+    shiftState:{customer,changeGiven:20},customerPanicking:()=>false,shopperAtCounter:()=>true,
+    checkoutOrderGroup:{userData:{shoppingOrderId:'cart-new'}},checkoutBagGroup:null,checkoutTerminal3D:null,
+    playGameSound(){},updateShiftHud(){},updateCheckoutTerminal(){},speakCheckoutSmallTalk(){},
+    canUseCheckoutScanner:()=>true,putScannedProductIntoBag:()=>true};
+  const pair=runInNewContext([actualStart,actualScan,'({startCustomerCheckout,scanCheckoutProduct})'].join('\n'),context);
+  assert.equal(pair.startCustomerCheckout(customer),true);
+  assert.equal(context.shiftState.changeGiven,0);
+  assert.equal(pair.scanCheckoutProduct(items[0],null,true),true);
+  assert.equal(context.shiftState.changeGiven,0);
+  assert.equal(pair.scanCheckoutProduct(items[1],null,true),true);
+  assert.equal(context.shiftState.changeGiven,0);
+  assert.equal(context.shiftState.order.scannedTotal,50);
+});

@@ -4420,7 +4420,6 @@ function tickStoreCashier(now){
       cashierNextAt=now+590;
     }else cashierNextAt=now+500;
   }else if(order?.scanItems?.length){
-    shiftState.changeGiven=order.change;
     confirmCashPayment(true);
     cashierNextAt=now+600;
   }
@@ -7898,11 +7897,12 @@ function drawPhysicalCheckoutScreen(){
       ctx.textAlign='right';ctx.font='bold 24px monospace';ctx.fillStyle='#ffe5bb';
       ctx.fillText(line[1],908,y);ctx.textAlign='left';
     });
+    ctx.fillStyle='#17271f';ctx.fillRect(28,550,904,54);
+    ctx.fillStyle='#8cae91';ctx.textAlign='right';ctx.font='22px monospace';
+    ctx.fillText('GİRİLEN PARA ÜSTÜ: '+formatCash(shiftState.changeGiven||0),908,584);ctx.textAlign='left';
     if(allScanned){
-      ctx.fillStyle='#17271f';ctx.fillRect(28,550,904,54);
-      ctx.fillStyle='#d7bd8f';ctx.font='bold 26px monospace';ctx.fillText('PARA ÜSTÜ: '+formatCash(order.change),48,584);
-      ctx.fillStyle='#8cae91';ctx.textAlign='right';ctx.font='22px monospace';
-      ctx.fillText('HAZIRLANAN: '+formatCash(shiftState.changeGiven||0),908,584);ctx.textAlign='left';
+      ctx.fillStyle='#d7bd8f';ctx.font='bold 23px monospace';
+      ctx.fillText('VERİLMESİ GEREKEN: '+formatCash(order.change),48,584);
       const cashValues=[1,5,10,20,50],xPositions=[28,212,396,580,764];
       cashValues.forEach((value,index)=>{
         const x=xPositions[index],y=610,w=168,h=43;
@@ -7923,9 +7923,9 @@ function drawPhysicalCheckoutScreen(){
       ctx.textAlign='left';terminal.buttonRects.push(reset,pay);
     }else{
       ctx.fillStyle='#c59b6c';ctx.font='bold 19px monospace';
-      ctx.fillText('URUNE NISAN AL  +  SOL TIKLA',48,580);
+      ctx.fillText('URUNE NISAN AL  +  SOL TIKLA',48,624);
       ctx.fillStyle='#9b907a';ctx.font='16px monospace';
-      ctx.fillText('Her urunu sen secip barkoddan gecir.',48,610);
+      ctx.fillText('Her urunu sen secip barkoddan gecir.',48,652);
     }
   }
   if(terminal.errorText){
@@ -8143,7 +8143,7 @@ function confirmCashPayment(byNpc=false){
     if(checkoutTerminal3D)checkoutTerminal3D.errorText='ÖNCE BÜTÜN ÜRÜNLERİ OKUT';
     updateCheckoutTerminal(true);return;
   }
-  if(shiftState.changeGiven!==order.change){
+  if(!byNpc&&shiftState.changeGiven!==order.change){
     if(checkoutTerminal3D)checkoutTerminal3D.errorText='HATALI PARA ÜSTÜ · TUTARI DÜZELT';
     updateCheckoutTerminal(true);return;
   }
@@ -8154,6 +8154,7 @@ function confirmCashPayment(byNpc=false){
   if(customer?.shopping)settleCustomerShopping(customer,false);
   else shiftState.stock=Math.max(0,shiftState.stock-order.units);
   shiftState.order=null;
+  shiftState.changeGiven=0;
   shiftState.stage=shiftState.stock<4?'restock':'ready';
   if(shiftState.stage==='restock' && shiftState.boxCount===0 && !shiftState.carryingBox && !shiftState.carryingCrate)
     shiftState.nextShipmentAt=performance.now()+4200;
@@ -10170,6 +10171,7 @@ function startCustomerCheckout(customer,actorId=online.peer?.id||null){
   if(!customer||customer.state!=='waiting'||!shopperAtCounter(customer)||customer.shopping&&customer.shopping.placed!==customer.shopping.picks.length)return false;
   customer.state='checkout';
   shiftState.order=customer.order;
+  shiftState.changeGiven=0;
   shiftState.order.cashierId=online.monitorLocks.cashier||actorId||null;
   shiftState.stage='checkout';
   if(checkoutOrderGroup?.userData.shoppingOrderId!==customer.order.id)spawnCheckoutOrderProducts(customer.order);
