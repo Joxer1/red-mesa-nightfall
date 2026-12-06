@@ -675,7 +675,7 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=2';
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
-import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=handoff2';
+import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=local-audio3';
 import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP} from './station-home.mjs?v=neighborhood3';
 import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
@@ -6359,7 +6359,7 @@ async function loadPolyMollyScene() {
       const deliveryFace=createDeliveryFacialActing(THREE,{profiles:DELIVERY_FACE_PROFILES});
       marketDelivery=createMarketDelivery(THREE,{root:worldMapRoot,phoneAt,yaw:storeRotation-Math.PI/2,inside:thiefWorld(0,2.65),
         threshold:storeDoor.position.clone(),exit:marketStart,road:roadPlan,homes,
-        ground:(x,z)=>neighborhoodView?.floorAt(x,z)??groundAt(x,z),getAudio:()=>punchAudioContext,getCharacters:()=>activeCharacters,
+        ground:(x,z)=>neighborhoodView?.floorAt(x,z)??groundAt(x,z),getAudio:()=>punchAudioContext,viewYaw:getViewYaw,getCharacters:()=>activeCharacters,
         createActor:(role,id=0)=>createLivingActor(role==='courier'?['yard-worker','office-worker']:
           [recipients[(id-1)%recipients.length],'receptionist','office-worker']),
         animateActor:setCharacterAnimation,poseHand:marketDeliveryGrip,
