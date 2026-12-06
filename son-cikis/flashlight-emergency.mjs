@@ -1,4 +1,4 @@
-import {rescueTimings,readRescueTransportPlan,sharedRescueFrame} from './rescue-transport.mjs?v=1';
+import {rescueTimings,readRescueTransportPlan,sharedRescueFrame} from './rescue-transport.mjs?v=side-transfer1';
 import {CHASE,createRoadEmergencyCinematic,emergencyChaseFrame} from './road-emergency-cinematic.mjs?v=1';
 import {installRescueStretcherView,createRescueCarrierGrip} from './rescue-stretcher-view.mjs?v=2';
 export {CHASE};

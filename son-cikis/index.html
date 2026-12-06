@@ -666,7 +666,7 @@ import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierD
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
 import {createCustomerPhoneSchedule,createCustomerPhoneView,customerPhonePacket,readCustomerPhone,phoneCallFrame} from './customer-phone.mjs?v=1';
 import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from './vehicle-garage.mjs?v=1';
-import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,nearVehicleDealerTour,DEALER_LINES} from './vehicle-dealership.mjs?v=standing-brace1';
+import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,nearVehicleDealerTour,DEALER_LINES} from './vehicle-dealership.mjs?v=catalogue-rework1';
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=terrain-nav1';
 import {createForecourt} from './forecourt.js?v=full-release1';
@@ -717,9 +717,10 @@ import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDu
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=expedition1';
 import {createDesertRoutineView} from './desert-routines-view.mjs?v=library1-expedition-sharedwalk';
 import {createStoryRigPerformance} from './living-story-view.mjs?v=1';
-import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING,DEALER_RESCUE_TIMING,CHASE} from './flashlight-emergency.mjs?v=crew2';
+import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING,DEALER_RESCUE_TIMING,CHASE} from './flashlight-emergency.mjs?v=side-transfer1';
+import {createRescueRiseRig,rescueRisePose} from './rescue-rise.mjs?v=1';
 import {createRescuePatientPose} from './rescue-stretcher-view.mjs?v=2';
-import {makeRescueTransportPlan,rescueTimings} from './rescue-transport.mjs?v=1';
+import {makeRescueTransportPlan,rescueTimings} from './rescue-transport.mjs?v=side-transfer1';
 import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v=1';
 import {createFlashlightSocial,readFlashlightSocialPacket} from './flashlight-social.mjs?v=driver2';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
@@ -783,6 +784,7 @@ let pendingDealerRecovery=null,lastDealerRecoveryId=0;
 let localRescueAvatar=null,localRescueAvatarTag='',rescueCameraActive=false;
 const rescueCam=new THREE.PerspectiveCamera(54,innerWidth/innerHeight,.12,worldDistance.cameraFar);
 const rescuePatientPose=createRescuePatientPose(THREE);
+const rescueRiseRig=createRescueRiseRig(THREE,contactBones,solveContactArm);
 const rescueLook=new THREE.Vector3(),rescueEye=new THREE.Vector3(),rescueIntent=new THREE.Vector3();
 let dealerHaggleCounter=0,localHaggleSeq=0;
 const dealerHaggleSessions=makeVehicleHaggleSessions(),dealershipRefusalUntil=new Map();
@@ -7180,7 +7182,11 @@ async function loadPolyMollyScene() {
       }),
       canInteract:()=>gameActive&&forecourt?.parked&&(!MOBILE_GPU_MODE||innerWidth>=innerHeight)&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()&&!shiftState.panelMode&&!staffMonitorZoomActive&&!posZoomActive&&!marketShelfPlacement&&!localPunch&&!localEmergencyDown()&&!stationHome?.riding&&!stationHome?.action&&!worldMinimap.isExpanded()&&redCarSeat()<0,
       showWorldPrompt:()=>prompt.hidden,
-      onOpen:()=>openWorldOverlay(),onClose:()=>{dealerShowFrame=null;dealerShowInView=false;closeWorldOverlay(!localEmergencyDown());},
+      onOpen:()=>openWorldOverlay(),onClose:reason=>{
+        dealerShowFrame=null;dealerShowInView=false;
+        closeWorldOverlay(!localEmergencyDown()&&reason!=='show-complete'&&reason!=='incident');
+      },
+      onResume:()=>closeWorldOverlay(!localEmergencyDown()),
       onBuy:id=>requestGarageAction('buy',id),onSelect:id=>requestGarageAction('select',id),
       onNegotiate:(id,style)=>requestGarageAction('negotiate',id,style),
       onCinematic:frame=>{dealerShowFrame=frame;if(!frame)dealerShowInView=false;},
@@ -15395,7 +15401,8 @@ function smoothRemotePlayers(delta) {
     if(homeFrame?.key==='eat'&&homeFrame.t>.19)guestMealTaken=true;
     if(homeFrame?.key==='drink'&&homeFrame.t>.19&&homeFrame.t<.84)guestCupTaken=true;
     const usingToilet=homeFrame?.key==='toilet'&&homeFrame.seat>.35;
-    const seatedVisual=remote.seated||Boolean(busSeat)||usingToilet||Boolean(boarding&&boarding.seated>.41);
+    const activeRescue=flashlightEmergencyView.state(remote.id,now);
+    const seatedVisual=!activeRescue&&(remote.seated||Boolean(busSeat)||usingToilet||Boolean(boarding&&boarding.seated>.41));
     remote.nameSprite.visible=!busSeat&&!boarding&&!(homeFrame?.key==='sleep'&&homeFrame.lying>.75);
     const cleaning=marketCleanupAction(remote.id,now/1000),dogPet=guardDogPetFrame(remote.id);
     const doorPull=manualDoorForActor(remote.id,now);
@@ -15438,7 +15445,7 @@ function smoothRemotePlayers(delta) {
     // A stationary carrier must not play the full-body Carry clip if it
     // contains a walk cycle. Keep the lower body on Idle and only blend the
     // Carry upper-body tracks; use Carry-Walk only while actually moving.
-    const desiredAnimation=boarding?(boarding.t>.02&&boarding.t<.25?'walk':'idle'):homeFrame?'idle':carrying?(moving?'carry-walk':'carry-idle'):
+    const desiredAnimation=activeRescue?'idle':boarding?(boarding.t>.02&&boarding.t<.25?'walk':'idle'):homeFrame?'idle':carrying?(moving?'carry-walk':'carry-idle'):
       (doorStance?(doorPull?.frame.preparing&&doorPull.frame.approachT<.86?'walk':'idle'):remote.animation||'idle');
 
     if(seatedVisual){
@@ -15491,8 +15498,14 @@ function smoothRemotePlayers(delta) {
 
     remote.animationClock=(remote.animationClock||0)+delta;
     captureRemoteMixerPose(remote);
+    for(const [piece,was] of remote.hiddenForRescue||[])piece.visible=was;
+    remote.hiddenForRescue=null;
     syncRemoteHeldItems(remote);
-    if(cleaning)marketCleanupPose(cleaning,remote.group.position,remote.avatar,remote);
+    if(activeRescue){
+      remote.hiddenForRescue=[remote.carryCrateVisual,remote.heldProduct,remote.flashlightVisual,remote.scannerVisual,remote.homeProp]
+        .filter(piece=>piece?.isObject3D).map(piece=>[piece,piece.visible]);
+      for(const [piece] of remote.hiddenForRescue)piece.visible=false;
+    }else if(cleaning)marketCleanupPose(cleaning,remote.group.position,remote.avatar,remote);
     else if(boarding)applyRemoteRedCarBoardPose(remote,boarding);
     else if(homeFrame)applyRemoteHomePose(remote,homeFrame);
     else{
@@ -15508,7 +15521,7 @@ function smoothRemotePlayers(delta) {
       if(!busSeat&&dogPet)poseGuardDogPetHand(dogPet,remote);
     }
     // Apply look pitch after the animation mixer so the selected rig keeps it.
-    if(remote.head&&!homeFrame){
+    if(remote.head&&!homeFrame&&!activeRescue){
       // Smoothly apply replicated horizontal and vertical head look on top of
       // the current GLTF animation pose.
       const pitch=-THREE.MathUtils.clamp(remote.currentHeadPitch,-MAX_HEAD_PITCH,MAX_HEAD_PITCH);
@@ -15552,7 +15565,7 @@ function smoothRemotePlayers(delta) {
       remote.remoteLamp.target.position.set(0,1.35,-4);
     }
     remote.remoteLamp.intensity=remote.flashlightOn?2.2:0;
-    const emergency=flashlightEmergencyView.state(remote.id,now);
+    const emergency=activeRescue;
     if(emergency){
       const patient=emergency.position||emergency.victim;
       if(patient)remote.group.position.set(patient.x,patient.y+(emergency.stretcher?-.015:.19)*emergency.blend,patient.z);
@@ -15560,8 +15573,10 @@ function smoothRemotePlayers(delta) {
       if(emergency.stretcher){
         remote.group.rotation.order='YXZ';
         remote.group.rotation.y=emergency.yaw-Math.PI;
-        remote.group.rotation.x=1.51*emergency.blend;
-        rescuePatientPose.apply(remote.avatar??remote.group,emergency.blend);
+        const posture=rescueRisePose(emergency),skin=remote.avatar??remote.group;
+        remote.group.rotation.x=posture.pitch;remote.group.rotation.z=posture.roll;
+        rescuePatientPose.apply(skin,posture.tuck);
+        rescueRiseRig.pose(skin,emergency,posture);
       }else remote.group.rotation.z=-1.53*emergency.blend;
       remote.nameSprite.visible=false;
       remote.remoteLamp.intensity=0;
@@ -16116,6 +16131,15 @@ function ensureRescueAvatar(){
   const actor=cloneCharacter(gltf);
   applyOutfitTint(actor,color);
   actor.traverse(node=>{if(node.isMesh){node.castShadow=false;node.receiveShadow=false;}});
+  // A clone begins in its bind (T) pose. Keep a sampled idle underneath all
+  // rescue overlays, including the final frame as the player regains control.
+  const clip=(gltf.animations||[]).find(x=>/^idle$/i.test(x.name))||
+    (gltf.animations||[]).find(x=>/idle/i.test(x.name))||gltf.animations?.[0];
+  if(clip){
+    const mixer=new THREE.AnimationMixer(actor);
+    const idle=mixer.clipAction(clip);idle.play();idle.time=clip.duration*.24;mixer.update(0);
+    actor.userData.rescueBaseMixer=mixer;
+  }
   actor.visible=false;scene.add(actor);localRescueAvatar=actor;localRescueAvatarTag=tag;
   return actor;
 }
@@ -16130,8 +16154,11 @@ function renderRescueCamera(record,down,delta,timestamp){
   if(actor&&!frame.hidden){
     actor.visible=true;
     actor.position.set(p.x,p.y,p.z);
-    actor.rotation.set(-1.51*frame.blend,heading,0,'YXZ');
-    rescuePatientPose.apply(actor,frame.blend);
+    const posture=rescueRisePose(frame);
+    actor.rotation.set(-posture.pitch,heading,-posture.roll,'YXZ');
+    actor.userData.rescueBaseMixer?.update(delta*.32);
+    rescuePatientPose.apply(actor,posture.tuck);
+    rescueRiseRig.pose(actor,frame,posture);
   }
   const timing=rescueTimings(incident);
   const dealerFocus=incident.source==='dealer'&&age<Math.min(4250,timing?.driveTo??4250);
@@ -16150,9 +16177,12 @@ function renderRescueCamera(record,down,delta,timestamp){
     eyeX=v.x-fx*5.8+fz*2.9;eyeZ=v.z-fz*5.8-fx*2.9;eyeY=v.y+3.05;
   }else if(frame.phase==='unload'||frame.recovering){
     const door=storeDoor.position,fx=Math.sin(storeRotation),fz=Math.cos(storeRotation);
-    rescueIntent.set(p.x,p.y+.68,p.z);
-    // Stay on the path through the real doorway, without cutting across walls.
-    eyeX=p.x+fx*2.45;eyeZ=p.z+fz*2.45;eyeY=Math.max(door.y,p.y)+1.85;
+    const bed=frame.recovering&&frame.stretcher?.visible?frame.stretcher:null;
+    const offset=bed?Math.sign((p.x-bed.x)*fz+(bed.z-p.z)*fx)*.84:0;
+    rescueIntent.set(bed?(p.x+bed.x)*.5:p.x,p.y+(frame.transferPhase==='get-up'?.83:.57),bed?(p.z+bed.z)*.5:p.z);
+    // Stay on the path through the real doorway. Once inside, widen just
+    // enough to show both the mattress and the player landing beside it.
+    eyeX=p.x+fx*2.65+fz*offset;eyeZ=p.z+fz*2.65-fx*offset;eyeY=Math.max(door.y,p.y)+1.99;
   }else{
     rescueIntent.set(p.x,p.y+.75,p.z);
     eyeX=p.x+Math.cos(heading)*2.65+Math.sin(heading)*1.15;
@@ -16650,6 +16680,7 @@ function animate(timestamp=performance.now()) {
     }
   }
   const now=performance.now();
+  rescueRiseRig.restore();
   rescuePatientPose.restore();
   const sharedRescue=flashlightEmergencyView.scene(now);
   const emergency=localEmergencyDown(now);
@@ -16664,7 +16695,7 @@ function animate(timestamp=performance.now()) {
   if(forecourt?.parked)updateRedCarSession(delta,now);
   if(gameActive&&forecourt?.parked)updateMarketDelivery(delta);
   updateQuietHud(now);
-  vehicleDealership?.update(delta,playerBody.position);
+  vehicleDealership?.update(Math.min(frameTime,.12),playerBody.position);
   updateDeliveryHud();
   if(gameActive&&prompt.hidden&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()&&!shiftState.panelMode&&
     !staffMonitorZoomActive&&!posZoomActive&&!forecourt?.driving&&!stationHome?.action&&redCarSeat()<0){
@@ -16700,6 +16731,9 @@ function animate(timestamp=performance.now()) {
     const forward=interfaceLocked?0:(keys.KeyW?1:0)-(keys.KeyS?1:0)-mobileMove.y;
     const previousX=playerBody.position.x,previousZ=playerBody.position.z;
     const dealerFollow=!emergency&&vehicleDealership?.isOpen()?vehicleDealership.followFrame(playerBody.position,delta):null;
+    if(dealerFollow&&!dealerFollow.moving&&Number.isFinite(dealerFollow.yaw)){
+      playerBody.rotation.y=dealerFollow.yaw;lookYawPivot.rotation.y=0;
+    }
     if(!interfaceLocked||dealerFollow?.moving){
       if(dealerFollow?.moving){
         playerBody.position.x=dealerFollow.x;playerBody.position.z=dealerFollow.z;

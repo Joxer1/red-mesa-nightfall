@@ -33,7 +33,7 @@ for(const source of ['dealer','road'])test(source+' shares patient, stretcher, a
     if(phase==='treat'){near(local.position,victim,.001);for(const medic of local.medics){near(medic,local.contact,.7);assert.ok(medic.treating);}}
     if(phase==='carry'){assert.ok(local.stretcher.visible&&local.medics.every(m=>m.carrying));near(local.position,local.stretcher,1);}
     if(phase==='ride')assert.ok(local.hidden&&local.van.visible);
-    if(phase==='recover')near(local.position,destination,.005);
+    if(phase==='recover'){assert.equal(local.transferPhase,'slide'); assert.equal(local.standProgress,0); assert.ok(local.position.y>=local.stretcher.y);}
   }
   for(let at=t.unload;at<t.place;at+=50){
     const f=sharedRescueFrame(packet,at);
