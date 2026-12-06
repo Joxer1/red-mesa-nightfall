@@ -12,3 +12,6 @@ skid.mp3: "Car tire squeal skid loop", original recording by audible-edge
 (Tom Haigh), loop editing by qubodup, under CC BY 3.0. Converted to mono MP3.
 https://opengameart.org/content/car-tire-squeal-skid-loop
 https://creativecommons.org/licenses/by/3.0/
+
+Garage variants reuse these licensed recordings. Vehicle profiles alter loop
+playback rate, load mixing and engine tone; no external audio is submitted at runtime.

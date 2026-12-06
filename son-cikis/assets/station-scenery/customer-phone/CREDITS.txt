@@ -1,0 +1,10 @@
+Ready-made Phone mesh: Quaternius Survival Pack, CC0 1.0.
+https://quaternius.com/packs/survival.html
+https://poly.pizza/m/k2kgBepoMU
+The unchanged GLB lives at ../../flashlight-social/caller-phone.glb.
+Right-hand grip and head contact are fitted to the actual Poly Molly rigs.
+Character source: https://polymolly.dev/
+Turkish dialogue: prerecorded synthesized audio, Enpe AI TTS v1 Turbo 6,
+Apache 2.0 model, Antalia and Alania TR materials as described by the model card.
+https://huggingface.co/Enpeai/enpe-ai-tts/tree/daee1703cd9c8b7bdb2307b75448073a8e35bc3d
+There is no live transcription, microphone access, external runtime or API.

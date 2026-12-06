@@ -1,3 +1,4 @@
+import {normalizeGarage,garageFuelCheckpoint} from './vehicle-garage.mjs?v=1';
 import {marketFixturePose} from './market-fixture-placement.mjs?v=typed1';
 import {normalizeStationProgression} from './station-progression.mjs?v=delivery1';
 import {normalizeTrafficCheckpoint} from './traffic-day.mjs?v=1';
@@ -49,6 +50,7 @@ export function cleanShiftSave(raw){
        !object(raw.world)||!object(raw.world.shelfLayout)||!object(raw.world.redCar)||
        !object(raw.world.supplier)||!object(raw.world.doors))return null;
     const p=raw.player,w=raw.world,l=w.shelfLayout,c=w.redCar,d=w.doors;
+    const hasGarage=object(w.vehicleGarage)||typeof c.vehicleId==='string',garage=normalizeGarage(w.vehicleGarage);
     if(typeof p.color!=='string'||!/^#[a-fA-F0-9]{6}$/.test(p.color))return null;
     const installed=unique(array(l.installed,80,id));
     const shelves=unique(array(w.shelves,80,shelf=>{
@@ -98,8 +100,9 @@ export function cleanShiftSave(raw){
           }))}:{})},shelves,crates,
         supplier:Object.fromEntries(SUPPLIER_IDS.filter((key,i)=>i<3||w.supplier[key]!==undefined)
           .map(key=>[key,number(w.supplier[key],0,10,true)])),
+        ...(hasGarage?{vehicleGarage:garage}:{}),
         redCar:{x:number(c.x,-5000,5000),z:number(c.z,-5000,5000),yaw:number(c.yaw,-1e6,1e6),
-          fuel:number(c.fuel,0,100)},
+          ...(hasGarage?garageFuelCheckpoint(c,garage):{fuel:number(c.fuel,0,100)})},
         doors:{store:boolean(d.store),staff:boolean(d.staff),garage:boolean(d.garage)}
       }
     };

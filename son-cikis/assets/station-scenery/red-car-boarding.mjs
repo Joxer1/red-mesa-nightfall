@@ -74,10 +74,10 @@ export const snapshotRedCarBoardings=(moves,now)=>Array.from(moves.values(),({at
 // door mesh containing disconnected left/right sheets. Keep the author’s
 // geometry and split the rear sheets at their symmetric front-edge pivots.
 export function buildRedCarBoardingDoors(T,owner,sidePanes){
-  const doors=[owner.getObjectByName('door_driver'),owner.getObjectByName('door_passenger'),null,null];
+  const doors=[owner.getObjectByName('door_driver'),owner.getObjectByName('door_passenger'),owner.getObjectByName('door_rear_driver'),owner.getObjectByName('door_rear_passenger')];
   const original=owner.getObjectByName('doors'),geo=original?.geometry,index=geo?.index;
   const p=geo?.attributes.position;
-  if(index&&p&&original.parent){
+  if(!doors[2]&&!doors[3]&&index&&p&&original.parent){
     const parts=[[],[]];
     for(let i=0;i<index.count;i+=3){
       const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);
@@ -116,6 +116,7 @@ export function buildRedCarBoardingDoors(T,owner,sidePanes){
   }
   for(const row of [...sidePanes]){
     const src=row.mesh;
+    if(row.hinged)continue;
     const frontIndex=doors.findIndex((d,i)=>i<2&&d&&src.position.distanceToSquared(d.position)<1e-7&&src.parent===d.parent);
     if(frontIndex>=0){
       doors[frontIndex].add(src);src.position.set(0,0,0);src.quaternion.identity();row.y=0;
@@ -147,7 +148,7 @@ export function buildRedCarBoardingDoors(T,owner,sidePanes){
     apply(frames){for(let i=0;i<doors.length;i++)if(doors[i])doors[i].rotation.y=reset[i]-redCarBoardSide(i)*1.08*(frames[i]?.door||0);},
     grip(slot){
       const d=doors[slot];
-      return d?d.localToWorld(new T.Vector3(redCarBoardSide(slot)*.040,.94,slot<2?-.74:-.66)):null;
+      return d?d.localToWorld(d.userData.grip?new T.Vector3(...d.userData.grip):new T.Vector3(redCarBoardSide(slot)*.040,.94,slot<2?-.74:-.66)):null;
     },
     doors
   };

@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {mapFrame,waypointReached} from '../son-cikis/world-minimap.mjs';
+const bounds={minX:-500,maxX:250,minZ:-125,maxZ:145};
+const f=mapFrame(bounds,720,330);
+const station={x:-185,z:25},screen=f.point(station),round=f.world(screen.x,screen.y);
+assert.ok(Math.abs(station.x-round.x)<1e-9 && Math.abs(station.z-round.z)<1e-9);
+assert.deepEqual(f.world(-2048,2048),{x:bounds.minX,z:bounds.maxZ});
+assert.ok(waypointReached({x:0,z:0},{x:8,z:0}));
+assert.ok(!waypointReached({x:0,z:0},{x:8,z:-1}));
+assert.ok(!waypointReached(station,null));

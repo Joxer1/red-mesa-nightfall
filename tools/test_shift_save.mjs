@@ -112,3 +112,16 @@ test('saved world keeps unfinished cleaning, precise movable shelves and only in
   assert.deepEqual(result.world.progression,{shopOpened:true,pumps:['pump-b1'],neighborhood:false});
   assert.deepEqual(result.world.shelfLayout.poses,draft.world.shelfLayout.poses);
 });
+test('garage ownership and independent fuel survive a shift without allowing unowned models',()=>{
+  const initial=state();
+  initial.world.vehicleGarage={owned:['rally-hatch','utility-pickup','unknown','rally-hatch']};
+  Object.assign(initial.world.redCar,{vehicleId:'utility-pickup',fuel:78,fuelByVehicle:{'station-sedan':7,'rally-hatch':65,'utility-pickup':78,'desert-suv':98}});
+  const normalized=cleanShiftSave(initial);
+  assert.deepEqual(normalized.world.vehicleGarage.owned,['station-sedan','rally-hatch','utility-pickup']);
+  assert.equal(normalized.world.redCar.fuel,78);
+  assert.deepEqual(normalized.world.redCar.fuelByVehicle,{'station-sedan':7,'rally-hatch':65,'utility-pickup':78});
+  initial.world.redCar.vehicleId='desert-suv';
+  const rejected=cleanShiftSave(initial);
+  assert.equal(rejected.world.redCar.vehicleId,'station-sedan');
+  assert.equal(rejected.world.redCar.fuel,7);
+});

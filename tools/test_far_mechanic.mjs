@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {planFarMechanic} from '../son-cikis/far-mechanic.mjs';
+import {createDesertHeightfield} from '../son-cikis/station-scenery.mjs';
+import {planNeighborhoodHomes} from '../son-cikis/neighborhood-homes.mjs';
+import {planCampMap,campSceneryClear} from '../son-cikis/desert-routines.mjs';
+const road={z:18,y:-.012,approach:10,width:8,west:-465,east:465,first:-30,last:30,crossing:{far:{x:-56,z:23.3}}};
+const bounds={minX:-495,maxX:495,minZ:-117,maxZ:109};
+const never=()=>false;
+assert.equal(planFarMechanic(null,{bounds}),null);
+assert.equal(planFarMechanic(road,{bounds,blocked:()=>true}),null);
+assert.equal(planFarMechanic(road,{bounds,reserve:()=>true}),null);
+assert.equal(planFarMechanic(road,{bounds,groundAt:(x,z)=>(z-road.z)*.9}),null);
+const homes=planNeighborhoodHomes(road,{far:road.crossing.far});
+assert.ok(homes?.homes?.length>0);
+let desktopWaypoint;
+for(const mobile of [false,true]){
+  const field=createDesertHeightfield(bounds,road,null,{mobile});
+  const camp=planCampMap(road,never,field.walkHeightAt,{bounds,reserve:(x,z)=>homes.reserve(x,z,2)});
+  const options={bounds,groundAt:field.walkHeightAt,surfaceAt:field.heightAt,
+    reserve:(x,z)=>homes.reserve(x,z,2)||!campSceneryClear(camp,x,z)};
+  const plan=planFarMechanic(road,options);
+  assert.ok(plan&&road.approach-plan.x>=300);
+  assert.deepEqual(plan.waypoint,{id:'mechanic',label:'Tamirci',...plan.forecourt});
+  if(mobile)assert.deepEqual(plan.waypoint,desktopWaypoint);
+  else desktopWaypoint=plan.waypoint;
+  assert.ok(!options.reserve(plan.x,plan.z));
+  const edge=road.z+plan.side*road.width*.5;
+  assert.ok(!plan.reserve(plan.x,road.z));
+  assert.ok(plan.reserve(plan.forecourt.x,plan.forecourt.z));
+  assert.ok(plan.side*(plan.forecourt.z-edge)>2.4);
+  assert.ok(plan.side*(plan.z-plan.forecourt.z)>plan.depth/2);
+  assert.ok(plan.x>road.west+24&&plan.x<road.east-24);
+  assert.ok(Math.abs(field.walkHeightAt(plan.forecourt.x,plan.forecourt.z)-field.walkHeightAt(plan.driveway.x,plan.driveway.z))<.8);
+  const other=planFarMechanic(road,{...options,blocked:(x,z)=>Math.abs(x-plan.x)<6.5&&Math.abs(z-road.z)>4});
+  assert.notEqual(other?.x,plan.x);
+}
+const dir=new URL('../son-cikis/assets/station-scenery/far-mechanic/',import.meta.url);
+const glb=await readFile(new URL('kenney-workshop.glb',dir));
+assert.equal(glb.toString('ascii',0,4),'glTF');
+const json=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
+assert.equal(json.nodes[0].name,'building-h');
+assert.ok(json.meshes[0].primitives.length>=1);
+assert.equal(json.images[0].uri,'Textures/colormap.png');
+assert.equal((await readFile(new URL(json.images[0].uri,dir))).readUInt32BE(0),0x89504e47);
+assert.match(await readFile(new URL('LICENSE.txt',dir),'utf8'),/Creative Commons Zero, CC0/);
+console.log('Far mechanic route, reserve, desktop/mobile ground and licensed Kenney workshop passed.');
