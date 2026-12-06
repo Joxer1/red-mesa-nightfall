@@ -1,0 +1,6 @@
+Campfire, logs, tent and stone: Nature Kit v2.1 by Kenney, CC0 1.0.
+https://kenney.nl/assets/nature-kit
+Rabbit by Polyfork (https://polyfork.dev/asset/rabbit-base), CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/ — original GLB; scaled and animated in the game.
+Selin and Mert use the existing camper and camper-f characters from Poly Molly.
+Dialogue synthesis and attribution: see the Turkish voice credits in the voices folder.

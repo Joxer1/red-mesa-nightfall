@@ -1,0 +1,5 @@
+Akşamüstü Molası (original score for Son Çıkış)
+Original note sequence and synthetic performances, dedicated to the public
+domain under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+No external recordings, instruments, or samples.
+The source score and render script are in tools/render_cozy_score.py.
