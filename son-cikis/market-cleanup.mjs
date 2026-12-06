@@ -3,6 +3,8 @@ const RANGE = 1.75;
 const MAX_DRIFT = .65;
 const BIN_RANGE = 2.4;
 export const CLEANUP_THROW_SECONDS = .60;
+export const CLEANUP_MOP_RETURN_SECONDS=10;
+const MOP_REACH=1.3;
 const ACTOR = /^[\w.-]{1,100}$/;
 const SPOT = /^[\w.-]{1,40}$/;
 const RULES = Object.freeze({ trash: 1.6, mop: 3 });
@@ -42,7 +44,7 @@ export function cleanupActionFrame(action, elapsed) {
 
 // Invalid or absent saves never introduce cleanup into a migrated world. Resuming an
 // unfinished onboarding preserves completed spots, never a now-ownerless action.
-export function createMarketCleanup({fresh=false, spots=[], saved=null}={}) {
+export function createMarketCleanup({fresh=false, spots=[], saved=null, mopHome=null}={}) {
   const known = new Map();
   for (const s of Array.isArray(spots) ? spots.slice(0, MAX_SPOTS) : []) {
     if (validPoint(s) && isId(s.id,SPOT) && hasKind(s.kind) && !known.has(s.id))
@@ -51,6 +53,8 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null}={}) {
   const activeWorld = fresh === true || saved?.version===1 && saved.enabled===true;
   const cleaned = new Set(activeWorld && Array.isArray(saved?.cleaned) ?
     saved.cleaned.slice(0, MAX_SPOTS).filter(id => known.has(id)) : []);
+  const scrubHome=validPoint(mopHome)?{x:mopHome.x,y:mopHome.y,z:mopHome.z}:null;
+  let mop=scrubHome?{at:scrubHome,state:'home',owner:null,backAt:0}:null;
   const actions = new Map(), reserved = new Map(), cooldowns = new Map();
   let revision = 0;
   let priorTime = -Infinity;
@@ -64,6 +68,7 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null}={}) {
   function start(actorId,spotId,pose,now) {
     const spot=known.get(spotId);
     if (!activeWorld || !spot || cleaned.has(spotId) || !isId(actorId,ACTOR)) return {ok:false,reason:'unavailable'};
+    if (mop&&((spot.kind==='mop'&&mop.owner!==actorId)||(spot.kind==='trash'&&mop.owner===actorId))) return {ok:false,reason:'mop'};
     if (!mayAct(pose,spot)) return {ok:false,reason:'position'};
     now=time(now);
     if (now===null || actions.has(actorId) || reserved.has(spotId) || (cooldowns.get(actorId)??-Infinity)>now)
@@ -89,6 +94,25 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null}={}) {
     revision++;
     return {ok:true};
   }
+  function homeMop(){
+    mop={at:scrubHome,state:'home',owner:null,backAt:0};revision++;
+  }
+  function useMop(actorId,verb,pose,now){
+    if(!mop||!activeWorld||!isId(actorId,ACTOR)||!validPoint(pose)||pose.busy||pose.airborne||
+       actions.has(actorId)||(!known.size)||cleaned.size>=known.size&&verb==='take')return false;
+    now=time(now);if(now===null)return false;
+    const near=target=>dist(pose,target)<MOP_REACH&&Math.abs(pose.y-target.y)<.65;
+    if(verb==='take'&&!mop.owner&&near(mop.at)){
+      mop={at:mop.at,state:'held',owner:actorId,backAt:0};revision++;return true;
+    }
+    if(mop.owner!==actorId)return false;
+    if(verb==='return'&&near(scrubHome)){homeMop();return true;}
+    if(verb==='drop'){
+      mop={at:{x:pose.x,y:pose.y,z:pose.z},state:'dropped',owner:null,backAt:now+CLEANUP_MOP_RETURN_SECONDS};
+      revision++;return true;
+    }
+    return false;
+  }
   function end(action,now,completed) {
     actions.delete(action.actorId);
     reserved.delete(action.spotId);
@@ -102,6 +126,10 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null}={}) {
     if (now===null) return [];
     for (const [actor,expiry] of cooldowns) if (expiry<=now) cooldowns.delete(actor);
     const changes=[];
+    if(mop&&(mop.state==='dropped'&&now>=mop.backAt||
+      mop.owner&&!validPoint(getActor(mop.owner)))){
+      homeMop();changes.push({mop:true});
+    }
     for (const action of actions.values()) {
       const pose=getActor(action.actorId);
       const spot=known.get(action.spotId);
@@ -131,7 +159,9 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null}={}) {
   function cancel(actorId,now) {
     const action=actions.get(actorId);
     now=time(now);
-    return action && now!==null ? end(action,now,false) : null;
+    const returned=mop?.owner===actorId&&now!==null;
+    if(returned)homeMop();
+    return action && now!==null ? end(action,now,false) : returned?{mop:true}:null;
   }
   function nearest(pose) {
     if (!activeWorld) return null;
@@ -146,12 +176,14 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null}={}) {
   function snapshot(now) {
     now=finite(now)?Math.max(priorTime,now):priorTime;
     return {version:1,revision,enabled:activeWorld,
+      ...(mop&&activeWorld?{mop:{x:mop.at.x,y:mop.at.y,z:mop.at.z,state:mop.state,owner:mop.owner,
+        remaining:mop.state==='dropped'?Math.max(0,mop.backAt-now):0}}:{}),
       spots:activeWorld?[...known.values()].map(s=>({...s,clean:cleaned.has(s.id)})):[],
       actions:[...actions.values()].map(a=>({actorId:a.actorId,spotId:a.spotId,kind:a.kind,token:a.token,
         ...(a.phase?{phase:a.phase}:{}),...(a.bin?{bin:{...a.bin}}:{}),
         elapsed:a.phase==='carry'?RULES.trash:Math.min(a.phase==='dispose'?CLEANUP_THROW_SECONDS:RULES[a.kind],Math.max(0,now-a.started))}))};
   }
-  return {start,beginDispose,tick,cancel,nearest,save,snapshot};
+  return {start,beginDispose,useMop,tick,cancel,nearest,save,snapshot};
 }
 
 // A room snapshot is presentation-only for guests. The host starts/ticks authority
@@ -180,7 +212,11 @@ export function readMarketCleanup(raw) {
     actions.push({actorId:a.actorId,spotId:a.spotId,kind:s.kind,token:a.token,elapsed:a.elapsed,
       ...(phase?{phase}:{}),...(phase==='dispose'?{bin:{x:a.bin.x,y:a.bin.y,z:a.bin.z}}:{})});
   }
-  return {version:1,revision:raw.revision,enabled:true,spots:[...spots.values()],actions};
+  const m=raw.mop,kind=m?.state;
+  const mop=validPoint(m)&&['home','held','dropped'].includes(kind)&&
+    (kind!=='held'||isId(m.owner,ACTOR))?{x:m.x,y:m.y,z:m.z,state:kind,owner:kind==='held'?m.owner:null,
+      remaining:kind==='dropped'?Math.min(CLEANUP_MOP_RETURN_SECONDS,Math.max(0,Number(m.remaining)||0)):0}:null;
+  return {version:1,revision:raw.revision,enabled:true,spots:[...spots.values()],actions,...(mop?{mop}:{})};
 }
 
 export function syncMarketCleanup(previous, raw, receivedAt) {
