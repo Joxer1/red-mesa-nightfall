@@ -1,14 +1,14 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=arrival3';
-import {createTowTruckView} from './tow-truck-view.mjs?v=arrival2';
+import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=fuel-tow1';
+import {createTowTruckView} from './tow-truck-view.mjs?v=fuel-tow1';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
 import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=wide-road1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,redCarStationBay,DEFAULT_PLAYER_VEHICLE} from './player-car.mjs?v=garage1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,redCarStationBay,DEFAULT_PLAYER_VEHICLE} from './player-car.mjs?v=full-release1';
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
 import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=1';
 import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=1';
@@ -415,7 +415,18 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   for(const id of fuelStops.keys())if(!pumpOrder.includes(id))pumpOrder.push(id);
   const playerPumps=[...fuelStops.values()].map(({id,pump})=>({id,x:pump.x,z:pump.z}));
   function availablePlayerPumps(){
-    return playerPumps.filter(p=>enabledPumps().includes(p.id)&&sites.get(p.id)?.sale.phase==='idle');
+    // Commercial unlocks control NPC admission only. The player's red sedan
+    // may use any idle station pump at any fuel level, including before opening.
+    return playerPumps.filter(p=>sites.get(p.id)?.sale.phase==='idle');
+  }
+  const rescueFuelPump=()=>redCar.pose.recoveryHold?
+    redCarFuelPump(redCar.pose,redCar.pose,playerPumps):null;
+  function usablePlayerPumps(){
+    const reserved=rescueFuelPump();
+    const available=availablePlayerPumps();
+    // After roadside assistance has set the car down, keep the chosen pump
+    // reserved for the red car until its own fill starts or it drives away.
+    return reserved?[reserved,...available.filter(p=>p.id!==reserved.id)]:available;
   }
 
   const owner = sedan(models.get('passenger-car'),0x814334);
@@ -985,14 +996,18 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     stop.display={ctx,texture,last:''};
   }
   function drawPumpDisplays(){
-    const unlocked=enabledPumps();
+    const unlocked=enabledPumps(),reserved=rescueFuelPump()?.id;
+    const personal=redCar.ready&&!redCar.pose.recoveryBusy&&!redCar.pose.roll&&redCar.fuel<redCar.tank-.001?
+      redCarFuelPump(redCar.pose,redCar.pose,availablePlayerPumps())?.id:null;
     for(const stop of fuelStops.values()){
       const sale=sites.get(stop.id).sale;
       const {ctx,texture}=stop.display;
       const active=stop.id===sale.pumpId&&sale.phase!=='idle';
-      const tag=active&&sale.phase==='filling'?'DOLUM':active&&sale.complete?'DOLUM TAMAM':
+      const ownFill=redCar.fueling===stop.id;
+      const rescue=stop.id===reserved;
+      const tag=ownFill?'ARACIN DOLUYOR':rescue?'ARACINA AYRILDI':stop.id===personal?'OYUNCU ARACI':active&&sale.phase==='filling'?'DOLUM':active&&sale.complete?'DOLUM TAMAM':
         active&&sale.phase==='waiting'&&sale.nozzle==='tank'?'LİTRE GİR':active?'MÜŞTERİ':unlocked.includes(stop.id)?'HAZIR':'KİLİTLİ';
-      const line=active&&sale.phase==='filling'?sale.litres.toFixed(1)+' / '+sale.amount+' L':
+      const line=ownFill||stop.id===personal?Math.floor(redCar.fuel)+' L':active&&sale.phase==='filling'?sale.litres.toFixed(1)+' / '+sale.amount+' L':
         active&&sale.complete?sale.litres.toFixed(1)+' L':'0 L';
       const key=tag+'|'+line;
       if(stop.display.last===key)continue;
@@ -1042,8 +1057,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   }
   function selectPump(unlocked){
     const workers=getPumpWorkers(),pose=redCar.pose,extent=redCarExtent(pose.yaw);
+    const reserved=recovery.reservedPump??rescueFuelPump()?.id;
     const isFree=id=>{
-      if(sites.get(id).sale.phase!=='idle'||redCar.fueling===id||recovery.reservedPump===id)return false;
+      if(sites.get(id).sale.phase!=='idle'||redCar.fueling===id||reserved===id)return false;
       const {dock}=fuelStops.get(id);
       return !redCar.ready||Math.abs(pose.x-dock.x)>=2.20+extent.halfX||Math.abs(pose.z-dock.z)>=1.02+extent.halfZ;
     };
@@ -1147,8 +1163,12 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     setRedCarViewer(slot){viewerSeat=slot;drawnCar.cockpit.setViewer(slot);},
     prepareGarageVehicle,selectGarageVehicle:garageSelectResult,
     restoreRedCar(saved,bounds,players=[]){recovery.clear();return redCar.restore(saved,bounds,collisionBoxes,ownerBlock,players);},
-    playerFuelPump(position){return redCarFuelPump(redCar.pose,position,availablePlayerPumps());},
-    startPlayerFuel(id,position){return redCar.startFuel(id,position,availablePlayerPumps());},
+    playerFuelPump(position){return redCarFuelPump(redCar.pose,position,usablePlayerPumps());},
+    playerRescueFuelPrompt(position){
+      const pump=rescueFuelPump();
+      return Boolean(pump&&redCarFuelPump(redCar.pose,position,[pump]));
+    },
+    startPlayerFuel(id,position){return redCar.startFuel(id,position,usablePlayerPumps());},
     begin() {
       if (intro!=='new') return;
       intro='driving';

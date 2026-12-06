@@ -244,11 +244,6 @@ export function paintDepotMonitor(ctx,state){
     rect(ctx,24,y,976,33,C.alert);
     txt(ctx,s.notice,37,y+23,{bold:true,size:16,color:C.dark,width:952});
   }
-  if(s.cursorInside&&Number.isFinite(s.cursorX)&&Number.isFinite(s.cursorY)){
-    const x=s.cursorX,y=s.cursorY;
-    ctx.save();ctx.translate(x,y);ctx.fillStyle='#fff';ctx.strokeStyle='#101714';ctx.lineWidth=3;
-    ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,23);ctx.lineTo(6,18);ctx.lineTo(12,29);ctx.lineTo(17,26);ctx.lineTo(11,16);ctx.lineTo(20,15);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
-  }
   ctx.restore();
   return buttons;
 }

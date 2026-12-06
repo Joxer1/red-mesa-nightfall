@@ -1,0 +1,18 @@
+/* Keep the in-world caption attached to the speaker outside physical POS mode.
+   Its normal location is updated via inline styles by npc-dialogue.mjs. */
+:root.pos-caption-dock #npc-dialogue-caption:not([hidden]) {
+  position: fixed;
+  box-sizing: border-box;
+  inset: max(6px, env(safe-area-inset-top, 0px)) auto auto 50% !important;
+  transform: translateX(-50%) !important;
+  width: max-content;
+  max-width: min(calc(100vw - max(26px, 2 * env(safe-area-inset-left, 0px), 2 * env(safe-area-inset-right, 0px))), 860px) !important;
+  max-height: 42px;
+  max-height: max(0px, calc(48px - max(6px, env(safe-area-inset-top, 0px))));
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: 3px 9px !important;
+  font-size: clamp(10px, 1.8vmin, 14px) !important;
+  line-height: 1.22 !important;
+  pointer-events: none !important;
+}

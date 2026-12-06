@@ -1,3 +1,4 @@
+import {isStoreProduct} from './store-economy.mjs?v=typed1';
 import {MARKET_QUEUE_CLIPS} from './market-queue-clips.mjs?v=1';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -9,10 +10,9 @@ export const MARKET_QUEUE_CAST=Object.freeze([
   ['office-worker','m'],['gas-attendant-f','f'],['yard-worker','m'],['student','m'],['barista','f'],['receptionist','f'],['mechanic-f','f'],['camper-f','f'],['camper','m'],['trucker','m'],
 ]);
 const genders=new Map(MARKET_QUEUE_CAST);
-const states=new Set(['enter','to-shelf','taking','to-line','queue','complain','leave']);
+const states=new Set(['enter','to-shelf','taking','to-line','queue','browse-retry','stockout','complain','leave']);
 const collectModes=new Set(['to-shelf','taking','to-line','carrying']);
-const itemKinds=new Set(['product-box','product-bottle','product-bag','premium-bottle','premium-bag','premium-box']);
-export const marketQueueStaging=row=>['enter','to-shelf','taking','to-line'].includes(row?.state);
+export const marketQueueStaging=row=>['enter','to-shelf','taking','to-line','browse-retry'].includes(row?.state);
 export const marketCountsForLane=row=>marketQueueStaging(row)||row?.state==='queue';
 export const marketWaitAngry=(row)=>row?.quiet!==true;
 // Separate count from cue IDs and aborted approaches. Three per ten people
@@ -26,7 +26,7 @@ export function marketCanQueue(row){
 }
 function readPick(p){
   return p&&typeof p.shelfId==='string'&&p.shelfId.length>0&&p.shelfId.length<=100&&
-    Number.isInteger(p.slot)&&p.slot>=0&&p.slot<40&&itemKinds.has(p.kind)
+    Number.isInteger(p.slot)&&p.slot>=0&&p.slot<40&&isStoreProduct(p.kind)
     ?{shelfId:p.shelfId,slot:p.slot,kind:p.kind}:null;
 }
 function readTarget(p){
@@ -66,13 +66,13 @@ export function marketScheduleAdmission(s,day,random=Math.random){
 }
 export function marketQueueDue(s,row,day){
   const cfg=marketQueueTiming(day);
-  return row.state==='queue'&&(row.quiet||s.clock>=s.busyUntil)&&s.clock-row.since>=cfg.patience+mod(row.id*7,17)+(row.quiet?13:0);
+  return row.state==='queue'&&(row.quiet||s.clock>=s.busyUntil)&&s.clock-row.since>=cfg.patience+mod(row.id*7,17)+(row.quiet?13:row.id%4===0?0:23);
 }
 export function marketFrontDue(s,id,waiting,day,progress='',quiet=false){
   if(!id||!waiting){s.frontId='';return false;}
   if(s.frontId!==id||s.frontProgress!==progress){s.frontId=id;s.frontProgress=progress;s.frontSince=s.clock;return false;}
   const hash=Array.from(id).reduce((h,c)=>(h*33+c.charCodeAt(0))>>>0,17);
-  return (quiet||s.clock>=s.busyUntil)&&s.clock>=s.frontSince+marketQueueTiming(day).front+hash%19+(quiet?13:0);
+  return (quiet||s.clock>=s.busyUntil)&&s.clock>=s.frontSince+marketQueueTiming(day).front+hash%19+(quiet?13:hash%4===0?0:18);
 }
 export function marketCreateCue(s,customer,rowId,front=false){
   const voice=marketQueueVoice(customer);
@@ -93,7 +93,7 @@ export function readMarketQueueCue(cue,clock){
 }
 export function marketQueuePacket(s){
   return {rows:s.rows.slice(0,MARKET_QUEUE_MAX).map(row=>({
-    id:row.id,model:row.model,state:row.state,x:row.x,z:row.z,yaw:row.yaw,moving:row.moving===true,quiet:row.quiet===true,shopping:writeShopping(row.shopping),wait:row.state==='queue'?clamp(s.clock-row.since,0,90):0,cue:marketQueueCueWire(row.cue,s.clock)
+    id:row.id,model:row.model,state:row.state,x:row.x,z:row.z,yaw:row.yaw,moving:row.moving===true,pace:marketQueueWirePace(row.pace),quiet:row.quiet===true,shopping:writeShopping(row.shopping),shortage:row.state==='stockout'&&isStoreProduct(row.shortage?.kind)?{kind:row.shortage.kind,age:clamp(s.clock-row.shortage.at,0,STOCKOUT_DWELL)}:null,wait:row.state==='queue'?clamp(s.clock-row.since,0,90):0,cue:marketQueueCueWire(row.cue,s.clock)
   })),front:marketQueueCueWire(s.frontCue,s.clock)};
 }
 export function readMarketQueuePacket(packet,clock){
@@ -103,8 +103,10 @@ export function readMarketQueuePacket(packet,clock){
        !validPos(raw)||!Number.isFinite(raw.yaw)||Math.abs(raw.yaw)>7)continue;
     seen.add(raw.id);
     const cue=readMarketQueueCue(raw.cue,clock);
-    rows.push({id:raw.id,model:raw.model,state:raw.state,x:raw.x,z:raw.z,yaw:raw.yaw,moving:raw.moving===true,
+    rows.push({id:raw.id,model:raw.model,state:raw.state,x:raw.x,z:raw.z,yaw:raw.yaw,moving:raw.moving===true,pace:marketQueueWirePace(raw.pace),
       since:clock-clamp(Number.isFinite(raw.wait)?raw.wait:0,0,90),quiet:raw.quiet===true,shopping:readShopping(raw.shopping),
+      shortage:raw.state==='stockout'&&isStoreProduct(raw.shortage?.kind)&&Number.isFinite(raw.shortage.age)?
+        {kind:raw.shortage.kind,at:clock-clamp(raw.shortage.age,0,STOCKOUT_DWELL)}:null,
       cue:raw.quiet!==true&&cue?.rowId===raw.id&&!cue.front?cue:null});
   }
   const front=readMarketQueueCue(packet?.front,clock);
@@ -134,10 +136,84 @@ export function marketStep(row,target,dt,speed){
   if(k===1){row.moving=false;return true;}
   return false;
 }
+// Nominal walking speed in the queue: brisk, not a run. The packet's
+// bounded cadence matches the feet on host and remote clients.
+export const MARKET_QUEUE_GAP=.76;
+export const MARKET_QUEUE_SPEED=Object.freeze({arrive:1.72,advance:1.66,counter:1.73});
+export const MARKET_QUEUE_READY_DELAY=180;
+const marketQueueWirePace=value=>Number.isFinite(value)?clamp(value,.82,1.28):1;
+
+// Clip a requested step to the first crossing of another shopper's personal
+// space. Endpoint-only checks let a fast NPC tunnel through an occupied slot
+// on a slow frame. A shopper already too close may step away without locking
+// both customers in place.
+export function marketQueueSafeTravel(from,target,travel,occupants=[]){
+  if(!validPos(from)||!validPos(target)||!Number.isFinite(travel)||travel<=0)return 0;
+  const range=dist(from,target);
+  if(range<1e-6)return 0;
+  const nx=(target.x-from.x)/range,nz=(target.z-from.z)/range;
+  let permitted=Math.min(range,travel);
+  for(const person of occupants){
+    if(person===from||!validPos(person))continue;
+    const dx=person.x-from.x,dz=person.z-from.z;
+    const along=dx*nx+dz*nz;
+    if(along<=0)continue;
+    const side2=Math.max(0,dx*dx+dz*dz-along*along);
+    if(side2>=MARKET_QUEUE_GAP**2)continue;
+    const reach=Math.sqrt(MARKET_QUEUE_GAP**2-side2);
+    const before=along-reach;
+    permitted=Math.min(permitted,Math.max(0,before-.004));
+  }
+  return permitted;
+}
+export function marketQueueWalkPace(meters,dt){
+  if(!Number.isFinite(meters)||!Number.isFinite(dt)||meters<=0||dt<=0)return 1;
+  return marketQueueWirePace(meters/dt/1.38);
+}
+export function marketQueueAdvanceRow(row,target,delta,speed,occupants=[]){
+  row.pace=1;
+  if(!validPos(row)||!validPos(target)){row.moving=false;return false;}
+  const range=dist(row,target);
+  if(range<=.012){row.moving=false;return true;}
+  const dt=clamp(Number.isFinite(delta)?delta:0,0,.15);
+  const travel=marketQueueSafeTravel(row,target,speed*dt,occupants);
+  if(travel<.001){row.moving=false;return false;}
+  const vx=(target.x-row.x)/range,vz=(target.z-row.z)/range;
+  row.x+=vx*travel;row.z+=vz*travel;
+  const d=Math.atan2(vx,vz)-row.yaw;
+  row.yaw=mod(row.yaw+Math.atan2(Math.sin(d),Math.cos(d))*Math.min(1,dt*13)+Math.PI,2*Math.PI)-Math.PI;
+  const done=travel>=range-.001;
+  row.moving=!done;
+  if(!done)row.pace=marketQueueWalkPace(travel,dt);
+  return done;
+}
 export function marketComplaintPose(elapsed,duration){
   const ramp=(a,b)=>clamp((elapsed-a)/(b-a),0,1);
   const blend=t=>t*t*(3-2*t);
   const stance=blend(ramp(.02,.55))*(1-blend(ramp(duration-.43,duration)));
   const wave=(Math.sin(elapsed*7.1)+.4*Math.sin(elapsed*13.6))*stance;
   return {stance,wave,nod:Math.sin(elapsed*10.4)*stance,emphasis:blend(ramp(.57,.95))*(1-blend(ramp(duration-.76,duration-.41)))};
+}
+
+// Most shoppers choose a stocked item. A limited number arrives looking for a
+// staple; only absent shelf inventory (not a teammate's reservation or a
+// blocked aisle) can send that shopper into the stock-out reaction.
+const stockedStaples=['product-bottle','product-bag','product-box','drink-soda','drink-milk','drink-energy'];
+export const STOCKOUT_DWELL=2.85;
+export function marketStockoutKind(stockKinds,visit,{empty=false}={}){
+  if(!empty&&(!Number.isSafeInteger(visit)||visit<1||visit%8!==0))return null;
+  const stocked=new Set(stockKinds);
+  const pool=stockedStaples.filter(kind=>!stocked.has(kind));
+  if(!pool.length)return null;
+  return pool[Math.floor(Math.max(0,visit||0)/(empty?1:8))%pool.length];
+}
+export function marketRetryShelf(unclaimedKinds,shelfKinds,retries){
+  return (unclaimedKinds.length>0||shelfKinds.length>0)&&retries<4;
+}
+export function marketStockoutPose(elapsed){
+  const t=clamp(elapsed/STOCKOUT_DWELL,0,1),ease=value=>{value=clamp(value,0,1);return value*value*(3-2*value);};
+  const notice=ease((t-.05)/.22),release=1-ease((t-.80)/.20);
+  return {notice:notice*release,headDrop:ease((t-.23)/.31)*release,
+    shrug:Math.sin(Math.PI*ease((t-.28)/.45))*release,
+    look:(Math.sin(t*Math.PI*2.1)*.32)*notice*release};
 }

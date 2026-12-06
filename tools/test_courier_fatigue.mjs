@@ -109,5 +109,5 @@ test('game snapshot and input use the existing host-validated NPC lane, not the 
   assert.doesNotMatch(page.slice(page.indexOf('function claimTruckCargo('),page.indexOf('function useTruckCargo(')),/markCourierActualDrop|courierDrops/);
   assert.equal(truckBedCanUnload('courier_fatigue',.80),true);
   assert.equal(truckBedCanUnload('courier_fatigue',.49),false);
-  assert.match(page,/useCustomerFuel\(\)\|\|tryPlayerCarFuel\(\)\|\|useTruckCargo\(\)/);
+  assert.match(page,/tryPlayerCarFuel\(\)\|\|useCustomerFuel\(\)\|\|useTruckCargo\(\)/);
 });

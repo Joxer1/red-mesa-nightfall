@@ -49,7 +49,7 @@ test('leaving or abandoning a nozzle does not lock a customer in the room',()=>{
 });
 test('game uses the same manual pump operation for desktop, touch and a validated room guest',()=>{
   const page=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
-  assert.match(page,/useCustomerFuel\(\)\|\|tryPlayerCarFuel\(/);
+  assert.match(page,/tryPlayerCarFuel\(\)\|\|useCustomerFuel\(/);
   assert.match(page,/input\.inputMode='numeric'/);
   assert.match(page,/case 'fuel-service':[\s\S]{0,350}remote\.carryingCrate\|\|remote\.carryingProduct/);
   assert.match(page,/sendSharedAction\('fuel-service',\{id,action,litres\}\)/);

@@ -1,0 +1,30 @@
+/* Local cursor sprites keep browser hit precision; the fallback deliberately
+   hides the pointer instead of flashing a system arrow. */
+:root{
+  --mesa-cursor:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M4%202%2025%2014.5%2016.5%2017.1%2012.3%2027.5%204%202Z%22%20stroke%3D%22%230d1615%22%20stroke-width%3D%222.5%22%20stroke-linejoin%3D%22round%22%20fill%3D%22%23b65837%22%2F%3E%3Cpath%20d%3D%22m8%208%2013%207-7.7%201.8L11%2021%208%208Z%22%20fill%3D%22%23e49855%22%2F%3E%3Cpath%20d%3D%22M4%202%2025%2014.5%2016.5%2017.1%2012.3%2027.5%204%202Z%22%20stroke%3D%22%23ffdf9b%22%20stroke-width%3D%22.8%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fsvg%3E") 4 2,none;
+  --mesa-action-cursor:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M4%202%2025%2014.5%2016.5%2017.1%2012.3%2027.5%204%202Z%22%20stroke%3D%22%230d1615%22%20stroke-width%3D%222.5%22%20stroke-linejoin%3D%22round%22%20fill%3D%22%23dc964f%22%2F%3E%3Cpath%20d%3D%22m8%208%2013%207-7.7%201.8L11%2021%208%208Z%22%20fill%3D%22%23ffe9ad%22%2F%3E%3Cpath%20d%3D%22M4%202%2025%2014.5%2016.5%2017.1%2012.3%2027.5%204%202Z%22%20stroke%3D%22%23fff3d3%22%20stroke-width%3D%22.8%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3Cpath%20d%3D%22M23%205h6m-3-3v6%22%20fill%3D%22none%22%20stroke%3D%22%23172820%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22M23%205h6m-3-3v6%22%20fill%3D%22none%22%20stroke%3D%22%23fff3d3%22%20stroke-width%3D%221.25%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E") 4 2,none;
+  --mesa-text-cursor:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M10%207h12M16%207v18m-6%200h12%22%20fill%3D%22none%22%20stroke%3D%22%23121b16%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22M10%207h12M16%207v18m-6%200h12%22%20fill%3D%22none%22%20stroke%3D%22%23ffdf9b%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22M13%2016h6%22%20stroke%3D%22%2374ac91%22%20stroke-width%3D%221.3%22%2F%3E%3C%2Fsvg%3E") 16 16,none;
+  --mesa-blocked-cursor:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M4%202%2025%2014.5%2016.5%2017.1%2012.3%2027.5%204%202Z%22%20stroke%3D%22%230d1615%22%20stroke-width%3D%222.5%22%20stroke-linejoin%3D%22round%22%20fill%3D%22%2380503f%22%2F%3E%3Cpath%20d%3D%22m8%208%2013%207-7.7%201.8L11%2021%208%208Z%22%20fill%3D%22%23a66e5b%22%2F%3E%3Cpath%20d%3D%22M4%202%2025%2014.5%2016.5%2017.1%2012.3%2027.5%204%202Z%22%20stroke%3D%22%23e9bd9f%22%20stroke-width%3D%22.8%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22%2F%3E%3Ccircle%20cx%3D%2226%22%20cy%3D%226%22%20r%3D%224%22%20fill%3D%22%23432a23%22%20stroke%3D%22%23e9bd9f%22%20stroke-width%3D%221.25%22%2F%3E%3Cpath%20d%3D%22m24%208%204-4%22%20stroke%3D%22%23e9bd9f%22%20stroke-width%3D%221.15%22%2F%3E%3C%2Fsvg%3E") 4 2,none;
+}
+/* Set the page baseline even on blank edges and canvases, replacing earlier
+   'pointer', 'text' and inline widget cursor declarations. */
+:root, :root :where(body,body *) {cursor:var(--mesa-cursor)!important}
+:root :is(button,a[href],summary,label[for],[role="button"],select,input[type="range"],input[type="color"],input[type="checkbox"],input[type="radio"]) {
+  cursor:var(--mesa-action-cursor)!important;
+}
+:root :is(input:not([type]),input[type="text"],input[type="search"],input[type="email"],input[type="password"],input[type="number"],textarea,[contenteditable="true"]) {
+  cursor:var(--mesa-text-cursor)!important;
+}
+:root :is(button:disabled,input:disabled,select:disabled,textarea:disabled,[aria-disabled="true"]) {
+  cursor:var(--mesa-blocked-cursor)!important;
+}
+:root.mesa-pointer-locked, :root.mesa-pointer-locked :is(body,body *) {cursor:none!important}
+:root.mesa-pointer-locked #cross {
+  width:12px;height:12px;border:1px solid #ffe0a4d9;border-radius:3px;
+  background:transparent;box-shadow:0 0 0 1px #141b17ad;
+  transform:translate(-50%,-50%) rotate(45deg);
+}
+:root.mesa-pointer-locked #cross::after {
+  content:"";position:absolute;inset:3.5px;background:#ffe0a4;
+  box-shadow:0 0 2px #141b17;border-radius:1px;
+}

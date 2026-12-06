@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createPoliceDispatch,policeTransition,policeBeacon,createPoliceSirenSamples,warmPoliceSiren,POLICE_TIMING} from '../son-cikis/police-response.mjs';
+import {createPoliceDispatch,primePoliceDispatchRoute,policeTransition,policeBeacon,createPoliceSirenSamples,warmPoliceSiren,POLICE_TIMING} from '../son-cikis/police-response.mjs';
 import {createVehicleLampRig,bakeVehicleRoute,createArrivalWarmup} from "../son-cikis/vehicle-arrival.mjs";
 
 class V {
@@ -31,6 +31,23 @@ test('police route starts on road, parks facing the outbound route, and leaves p
   assert.ok(Math.abs(departure.x-park.x)<.001 && Math.abs(departure.yaw-park.yaw)<.001);
   assert.equal(unit.step(POLICE_TIMING.leave/1000),true);
   assert.ok(unit.snapshot(14e3).x<-40);
+});
+
+test('dispatches share already-warmed authored curves, never state',()=>{
+  let built=0,lengths=0;
+  class CountedCurve extends TestCurve {
+    constructor(points){super(points);built++;}
+    getLengths(){lengths++;}
+  }
+  const T={Vector3:V,CatmullRomCurve3:CountedCurve},store=new V(-9,0,-15);
+  primePoliceDispatchRoute(T,store,1.3);
+  assert.deepEqual([built,lengths],[2,2]);
+  const first=createPoliceDispatch(T,store,1.3,0),second=createPoliceDispatch(T,store,1.3,400);
+  first.step(2);second.step(0);
+  first.doors.driver=.4;
+  assert.notEqual(first.snapshot(2000).x,second.snapshot(400).x);
+  assert.equal(second.snapshot(400).driverDoor,0);
+  assert.deepEqual([built,lengths],[2,2]);
 });
 
 test('officer door opens, holds through the step, and closes at the end',()=>{
@@ -105,9 +122,15 @@ test('arrival shader warmup is queued by idle slice, deduplicates textures and u
     compileAsync:(item,view,scene)=>{seen.push(['compile',item,view,scene]);return Promise.resolve();}
   },scene:targetScene,camera,schedule:fn=>queue.push(fn)});
   warm(a);warm(a);warm(b);assert.equal(queue.length,1);assert.deepEqual(seen,[]);
-  queue.shift()();assert.deepEqual(seen,[['texture',texture],['compile',a,camera,targetScene]]);
-  queue.shift()();assert.deepEqual(seen.at(-1),['compile',b,camera,targetScene]);
-  assert.equal(queue.length,0);
+  const workPerSlice=[];
+  while(queue.length){
+    const work=seen.length;
+    queue.shift()();
+    workPerSlice.push(seen.length-work);
+  }
+  assert.deepEqual(seen,[['texture',texture],['compile',a,camera,targetScene],['compile',b,camera,targetScene]]);
+  assert.ok(workPerSlice.every(count=>count<=1));
+  assert.ok(workPerSlice.length>seen.length);
 });
 
 test('police siren samples are synthesized once per shared audio context, then reused on arrival',()=>{
