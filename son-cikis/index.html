@@ -6569,7 +6569,9 @@ function updateFirstPersonInventoryAnimation(delta,gait){
     rightTarget.y+=gait.freeArmLift;rightTarget.z+=gait.freeArmDepth;
     rightRotation+=gait.freeArmRoll;
   }
-  updateLeftHandPose(delta,crateT,leftGrip,(punch||action||grasping||carryingCrate)?null:gait);
+  hands.freeLeftArmGait=(punch||action||grasping||carryingCrate)?null:gait;
+  updateLeftHandPose(delta,crateT,leftGrip);
+  hands.freeLeftArmGait=null;
   hands.rightAnchor.position.lerp(rightTarget,punch||action||brace>.001?1:follow);
   hands.rightAnchor.rotation.z+=(rightRotation-hands.rightAnchor.rotation.z)*follow;
   if(scanning){
@@ -10042,8 +10044,8 @@ const raisedElbow=new THREE.Vector3(-0.63,-0.62,-0.41);
 const cartonElbow=new THREE.Vector3(-0.56,-0.77,-0.56);
 const elbowPosition=new THREE.Vector3(),sleeveDirection=new THREE.Vector3();
 const sleeveAxis=new THREE.Vector3(0,1,0);
-function updateLeftHandPose(delta,crateT,cartonWrist=null,gait=null){
-  const hands=firstPersonHands;
+function updateLeftHandPose(delta,crateT,cartonWrist=null){
+  const hands=firstPersonHands,gait=hands.freeLeftArmGait;
   const occupied=shiftState.carryingCrate || shiftState.carryingBox;
   if(occupied&&hands.flashlightTime>0)resetFlashlight();
   hands.flashlightTime=advanceFlashlight(hands.flashlightTime,delta,hands.flashlightRequested&&!occupied);
