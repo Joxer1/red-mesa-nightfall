@@ -35,3 +35,53 @@
 .vehicle-dealer-price[data-deal=true]{color:#a8e5b5}
 .vehicle-dealer-layer.is-presenting .vehicle-dealer-panel{background:#171b1cee}
 @media(max-height:510px) and (orientation:landscape){.vehicle-dealer-bargains{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:4px 0}.vehicle-dealer-panel .vehicle-dealer-bargain{font-size:10px;min-height:40px;padding:4px 3px}.vehicle-dealer-actions{gap:4px}}
+/* A catalogue is separate from the live car presentation; keep the car in the
+   main view and use the same visible exit at every step of the interaction. */
+.vehicle-dealer-aftermath[hidden]{display:none!important}
+.vehicle-dealer-panel{width:min(404px,100%);border-radius:15px}
+.vehicle-dealer-mast{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.vehicle-dealer-panel .vehicle-dealer-mast h2{margin:4px 0 0;letter-spacing:-.02em}
+.vehicle-dealer-panel .vehicle-dealer-close{position:static;width:auto;height:auto;min-height:32px;white-space:nowrap;padding:6px 9px;border-color:#a8967958;font-size:11px;font-weight:800;color:#eee6d6}
+.vehicle-dealer-toolbar{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 0 8px}
+.vehicle-dealer-balance{color:#d5d4bd;font-size:12px;font-variant-numeric:tabular-nums}
+.vehicle-dealer-panel .vehicle-dealer-compare{color:#e4ecdc;font-size:11px;font-weight:750;white-space:nowrap}
+.vehicle-dealer-item-meta{display:flex;flex-direction:column;gap:2px;min-width:0}
+.vehicle-dealer-item-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vehicle-dealer-item-status{color:#ccbfa2;font-size:10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.vehicle-dealer-panel .vehicle-dealer-preview{background:#384c47;border-color:#86a491;color:#f5f4e4;font-size:11px;font-weight:750;margin-right:auto}
+.vehicle-dealer-comparison{overflow:auto;padding:2px;background:#1c2827;border:1px solid #b7a67c45;border-radius:7px;margin-bottom:9px}
+.vehicle-dealer-table{border-collapse:collapse;width:100%;font-size:11px;font-variant-numeric:tabular-nums;text-align:left}
+.vehicle-dealer-table th,.vehicle-dealer-table td{white-space:nowrap;padding:7px 5px;border-bottom:1px solid #b7a67c35}
+.vehicle-dealer-table tr:last-child td{border-bottom:none}
+.vehicle-dealer-table th{color:#e4d3b0;font-weight:800}
+.vehicle-dealer-table .vehicle-dealer-table-pick{padding:3px;color:#f1e3b9;background:transparent;border-color:transparent;text-align:left;font-weight:750}
+.vehicle-dealer-layer[data-mode=compare] .vehicle-dealer-list,.vehicle-dealer-layer[data-mode=compare] .vehicle-dealer-spec,.vehicle-dealer-layer[data-mode=compare] .vehicle-dealer-actions,.vehicle-dealer-layer[data-mode=compare] .vehicle-dealer-reply,.vehicle-dealer-layer[data-mode=compare] .vehicle-dealer-bargains{display:none}
+.vehicle-dealer-layer[data-mode=show] .vehicle-dealer-panel{width:min(330px,46vw);padding:10px 12px;background:#151c1bea}
+.vehicle-dealer-layer[data-mode=show] .vehicle-dealer-toolbar,.vehicle-dealer-layer[data-mode=show] .vehicle-dealer-list,.vehicle-dealer-layer[data-mode=show] .vehicle-dealer-spec,.vehicle-dealer-layer[data-mode=show] .vehicle-dealer-actions,.vehicle-dealer-layer[data-mode=show] .vehicle-dealer-bargains{display:none}
+.vehicle-dealer-layer[data-mode=show] .vehicle-dealer-mast{margin:0 0 4px}
+.vehicle-dealer-layer[data-mode=show] .vehicle-dealer-mast h2{font-size:16px}
+.vehicle-dealer-layer[data-mode=show] .vehicle-dealer-eyebrow{font-size:8px}
+.vehicle-dealer-layer[data-mode=show] .vehicle-dealer-reply{min-height:0;margin:6px 0;color:#fff0c8;font-size:12px}
+.vehicle-dealer-layer[data-mode=show] .vehicle-dealer-reply:empty{display:none}
+.vehicle-dealer-show-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;column-gap:9px;row-gap:4px}
+.vehicle-dealer-show-status{color:#d7e2cd;font-size:11px;line-height:1.1;align-self:end}
+.vehicle-dealer-progress{width:100%;height:5px;grid-column:1;accent-color:var(--car-color,#95bc8e)}
+.vehicle-dealer-panel .vehicle-dealer-skip{grid-row:1/3;grid-column:2;align-self:center;font-size:10px;line-height:1.1;padding:6px}
+.vehicle-dealer-aftermath{position:fixed;z-index:6;left:max(env(safe-area-inset-left),10px);bottom:max(env(safe-area-inset-bottom),12px);display:flex;align-items:center;max-width:calc(100vw - 20px);flex-wrap:wrap;gap:5px;padding:6px 7px;background:#192322ec;border:1px solid #a49777a0;border-radius:8px;font:700 11px system-ui;color:#e9e0c8}
+.vehicle-dealer-aftermath span{padding:0 2px 0 4px}
+.vehicle-dealer-aftermath button{font:inherit;color:#f7eac8;background:#314f44;border:1px solid #92ab90;border-radius:6px;cursor:pointer;padding:5px 7px}
+.vehicle-dealer-aftermath .vehicle-dealer-resume{background:transparent;border-color:#a4977780}
+@media (pointer:coarse){.vehicle-dealer-aftermath{left:50%;bottom:max(env(safe-area-inset-bottom),8px);transform:translateX(-50%);width:max-content}.vehicle-dealer-aftermath .vehicle-dealer-resume{display:none}.vehicle-dealer-aftermath button{min-height:34px}}
+@media (max-height:510px) and (orientation:landscape){
+  .vehicle-dealer-panel{width:min(378px,48vw)}
+  .vehicle-dealer-panel .vehicle-dealer-mast h2{font-size:16px}
+  .vehicle-dealer-panel .vehicle-dealer-close{min-height:28px;font-size:10px}
+  .vehicle-dealer-mast{margin-bottom:4px}
+  .vehicle-dealer-toolbar{margin-bottom:4px}
+  .vehicle-dealer-panel .vehicle-dealer-item{min-height:32px}
+  .vehicle-dealer-item-status{font-size:9px}
+  .vehicle-dealer-layer[data-mode=show] .vehicle-dealer-panel{width:min(306px,46vw)}
+  .vehicle-dealer-layer[data-mode=show] .vehicle-dealer-mast h2{font-size:14px}
+  .vehicle-dealer-layer[data-mode=show] .vehicle-dealer-reply{font-size:11px}
+  .vehicle-dealer-panel .vehicle-dealer-skip{min-height:28px}
+}

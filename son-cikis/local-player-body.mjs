@@ -29,7 +29,6 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
   const from=new V(),to=new V(),origin=new V();
   const baseY=model.position.y;
   const boots=groundAt?createCampBootGrounding(THREE,groundAt):null;
-  let armsDrawn=false;
   model.name='Yerel birinci şahıs bedeni';
   model.traverse(obj=>{
     if(obj.isBone)bones[nameOf(obj)]=obj;
@@ -115,10 +114,11 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
     }
   }
 
-  function pose({visible=false,lookDown=0,turnYaw=0,crouchAmount=0,moving=false,campWalking=false,handsBusy=false}={}){
-    const lookingDown=lookDown>(armsDrawn?.48:.58);
-    const worldArms=visible&&lookingDown&&!handsBusy&&arms.length>0;
-    armsDrawn=worldArms;
+  function pose({visible=false,turnYaw=0,crouchAmount=0,moving=false,campWalking=false,handsBusy=false}={}){
+    // Keep the same physical rig at every pitch. Its geometry naturally
+    // falls out of frame when looking up; a camera-mounted idle arm must
+    // never take its place. Only actual hand actions use the contact rig.
+    const worldArms=visible&&!handsBusy&&arms.length>0;
     for(const [mesh,wasVisible] of arms)mesh.visible=wasVisible&&worldArms;
     model.visible=visible;
     if(!visible)return false;

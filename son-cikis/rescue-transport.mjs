@@ -76,16 +76,32 @@ export function rescueTimings(packet){
   const first=dealer?1250:1460;
   const depart=3650,driveTo=depart+Math.max(2500,route(p.arrive).total/10*1000);
   const reach=driveTo+550+route(p.pickup).total/2.9*1000;
-  const lift=reach+3000,carry=lift+1350,board=carry+route(p.pickup).total/2.45*1000;
+  const lift=reach+3000,carry=lift+2900,board=carry+route(p.pickup).total/2.45*1000;
   const leave=board+800,park=leave+Math.max(2200,route(p.drive).total/13*1000);
-  const unload=park+650,place=unload+route(p.inside).total/2.4*1000,stand=place+1500;
+  const unload=park+650,place=unload+route(p.inside).total/2.4*1000,stand=place+3000;
   const crewExit=stand+route(p.inside).total/2.7*1000;
   const end=crewExit+Math.max(2000,route(p.exit).total/9*1000);
   cached[key]={first,depart,driveTo,reach,lift,carry,board,leave,park,unload,place,stand,crewExit,end};
   timingsByPlan.set(p,cached);
   return cached[key];
 }
-const u=(age,a,b)=>clamp((age-a)/Math.max(1,b-a));
+const u=(age,a,b)=>clamp((age-a)/Math.max(1e-6,b-a));
+export const RESCUE_DECK=Object.freeze({
+  halfWidth:.34,halfLength:1,crewEnd:1.25,bodyBuffer:.20,sideClear:1.10,
+  carryHeight:1.04,parkedHeight:.49,patientRoot:.12,footOffset:.78
+});
+const bed=RESCUE_DECK;
+const tail=(p,length)=>ease(clamp(1-(route(p).total-length)/2.3));
+// Route the crew around (never through) the stretcher's padded footprint.
+function clearCrew(point,center,heading,safeSide){
+  const c=Math.cos(heading),s=Math.sin(heading);
+  const dx=point.x-center.x,dz=point.z-center.z;
+  let lateral=dx*c-dz*s;
+  const along=dx*s+dz*c;
+  if(Math.abs(along)<bed.halfLength+bed.bodyBuffer&&Math.abs(lateral)<bed.halfWidth+bed.bodyBuffer)
+    lateral=(Math.sign(lateral)||safeSide)*(bed.halfWidth+bed.bodyBuffer);
+  return {x:center.x+lateral*c+along*s,y:point.y,z:center.z-lateral*s+along*c};
+}
 export function sharedRescueFrame(packet,age){
   const plan=packet?.rescue,t=rescueTimings(packet);
   if(!t||!Number.isFinite(age)||age<0||age>=t.end)return null;
@@ -105,54 +121,110 @@ export function sharedRescueFrame(packet,age){
   const returning=age>=t.carry&&age<t.board;
   const pickupP=returning?sample(plan.pickup,1-u(age,t.carry,t.board)):sample(plan.pickup,u(age,t.driveTo+550,t.reach));
   const reverse=returning||goingBack;
-  let center=intoMarket||dropping||goingBack?
-    sample(plan.inside,intoMarket?u(age,t.unload,t.place):dropping?1:1-u(age,t.stand,t.crewExit)):pickupP;
-  // At the casualty stop, lay out the stretcher along the pickup path itself.
-  const heading=Number.isFinite(center.yaw)?center.yaw:0;
-  const across={x:Math.cos(heading),z:-Math.sin(heading)};
+  const insideP=intoMarket||dropping||goingBack?
+    sample(plan.inside,intoMarket?u(age,t.unload,t.place):dropping?1:1-u(age,t.stand,t.crewExit)):null;
+  const base=insideP??pickupP;
+  const heading=Number.isFinite(base.yaw)?base.yaw:0;
+  const across={x:Math.cos(heading),z:-Math.sin(heading)},facing={x:Math.sin(heading),z:Math.cos(heading)};
   const lifting=t.lift<=age&&age<t.carry;
-  const sideBy=age<t.carry&&age>=t.driveTo+550?.61*(1-ease(u(age,t.lift,t.carry)))*ease(u(age,t.reach-800,t.reach)):0;
-  center=shift(center,across.x*sideBy,across.z*sideBy);
-  const approachHeight=ease(u(age,t.reach-630,t.reach));
-  const deck=age<t.reach?.99-.54*approachHeight:age<t.lift?.45:
-    lifting?.45+.54*ease(u(age,t.lift,t.carry)):dropping?.99-.54*ease(u(age,t.place,t.stand-400)):.99;
-  const stretcher={...center,y:center.y+deck,yaw:heading,visible:age>=t.driveTo+550&&!onRoad&&age<t.crewExit,
-    carryWeight:age<t.reach?1:age<t.lift?0:lifting?ease(u(age,t.lift+530,t.carry)):dropping?1-ease(u(age,t.place,t.stand)):1,
-    patientWeight:age<t.lift?0:lifting?ease(u(age,t.lift,t.carry)):dropping?1-ease(u(age,t.place,t.stand-450)):age<t.place?1:0};
   const treating=age>=t.reach&&age<t.lift;
+  const dropProgress=u(age,t.place,t.stand);
+  const slideProgress=ease(u(dropProgress,.06,.40));
+  const fall=u(dropProgress,.40,.59),lowerProgress=fall*fall;
+  const bounce=u(dropProgress,.59,.69);
+  const bounceHeight=.105*Math.sin(Math.PI*bounce)*(1-bounce*.35);
+  const standProgress=ease(u(dropProgress,.75,1));
+  const liftProgress=u(age,t.lift,t.carry);
+  const pickSettle=ease(u(liftProgress,.65,.89));
+  const pickSide=insideP?tail(plan.inside,insideP.distance):
+    returning?tail(plan.pickup,pickupP.distance):ease(u(age,t.reach-1150,t.reach));
+  // When parked beside the casualty and when unloading, the deck occupies a
+  // side lane; avoid moving the avatar from the deck through its framework.
+  const along=-bed.footOffset*pickSide;
+  const center=shift(base,across.x*bed.sideClear*pickSide+facing.x*along,
+    across.z*bed.sideClear*pickSide+facing.z*along);
+  const approachHeight=ease(u(age,t.reach-800,t.reach));
+  const raised=ease(u(liftProgress,.48,.77));
+  const deck=age<t.reach?bed.carryHeight-(bed.carryHeight-bed.parkedHeight)*approachHeight:
+    age<t.lift?bed.parkedHeight:lifting?bed.parkedHeight+(bed.carryHeight-bed.parkedHeight)*raised:bed.carryHeight;
+  const stretcher={...center,y:center.y+deck,yaw:heading,visible:age>=t.driveTo+550&&!onRoad&&age<t.crewExit,
+    carryWeight:age<t.reach?1-approachHeight:age<t.lift?0:lifting?raised:1,
+    patientWeight:age<t.lift?0:lifting?pickSettle:dropping?1-slideProgress:age<t.place?1:0};
   const contactYaw=sample(plan.pickup,1).yaw;
   const contact=shift(v,-Math.sin(contactYaw)*.68,-Math.cos(contactYaw)*.68);
   const walking=stretcher.visible&&(age<t.reach||returning||intoMarket||goingBack);
   const medics=[-1,1].map((side,i)=>{
-    const shiftX=treating||lifting?(i?-.40:.40)*across.x*(1-ease(u(age,t.lift,t.carry))):0;
-    const shiftZ=treating||lifting?(i?-.40:.40)*across.z*(1-ease(u(age,t.lift,t.carry))):0;
-    const offset=side*(1.15-.78*(treating?1:lifting?1-ease(u(age,t.lift,t.carry)):age<t.reach?ease(u(age,t.reach-650,t.reach)):0));
-    const focus=treating?contact:lifting?mix(contact,center,ease(u(age,t.lift,t.carry))):center;
-    const loc=shift(focus,Math.sin(heading)*offset-shiftX,Math.cos(heading)*offset-shiftZ);
-    const lead=age>=t.reach-650&&age<t.reach?ease(u(age,t.reach-650,t.reach)):0;
-    if(lead>0){loc.x+=(contact.x-center.x+(i?-.40:.40)*-across.x)*lead;
-      loc.z+=(contact.z-center.z+(i?-.40:.40)*-across.z)*lead;}
-    return {...loc,yaw:treating?Math.atan2(contact.x-loc.x,contact.z-loc.z):heading+(i?Math.PI:0),
-      visible:stretcher.visible,walking,pace:walking?(reverse?2.45:2.6):0,
-      carrying:stretcher.carryWeight>.001,lifting,treating,crouchWeight:lifting?1-ease(u(age,t.lift+350,t.carry)):1};
+    const end=shift(center,facing.x*side*bed.crewEnd,facing.z*side*bed.crewEnd);
+    const care=shift(contact,(facing.x*.36+across.x*.40)*side,(facing.z*.36+across.z*.40)*side);
+    let loc=end,walk=walking;
+    if(treating||lifting){
+      if(treating)loc=care;
+      else{
+        // Back out along the open side, pass the corner at a safe lateral
+        // gap, then step to the handle. Do not interpolate through the deck.
+        const corner=shift(end,-.62*across.x,-.62*across.z);
+        const a=ease(u(liftProgress,0,.14)),b=ease(u(liftProgress,.14,.31));
+        const c=ease(u(liftProgress,.31,.43));
+        const escape=shift(care,-.28*across.x,-.28*across.z);
+        loc=liftProgress<.14?mix(care,escape,a):liftProgress<.31?mix(escape,corner,b):mix(corner,end,c);
+        walk=liftProgress<.43;
+      }
+    }else if(age<t.reach){
+      const lead=ease(u(age,t.reach-900,t.reach));
+      loc=mix(loc,care,lead);walk=age<t.reach-80;
+    }
+    loc=clearCrew(loc,center,heading,-1);
+    const target=treating?contact:stretcher;
+    const endFacing=heading+(i?Math.PI:0);
+    const facingTarget=Math.atan2(target.x-loc.x,target.z-loc.z);
+    const yaw=treating||lifting&&liftProgress<.43?facingTarget:endFacing;
+    return {...loc,yaw,visible:stretcher.visible,walking:walk,pace:walk?(lifting?1.6:reverse?2.45:2.6):0,
+      carrying:!treating&&!lifting&&stretcher.carryWeight>.001,lifting,treating,
+      // Wait until the hands are beyond the edge, then rise with the deck.
+      crouchWeight:lifting?ease(u(liftProgress,.32,.44))*(1-ease(u(liftProgress,.59,.86))):0,
+      gripWeight:lifting?ease(u(liftProgress,.41,.48)):treating?0:age<t.reach?1-approachHeight:1};
   });
   const destination=plan.inside.at(-1);
-  const blend=age<t.first?0:age<t.lift?ease(u(age,t.first,t.first+720)):age<t.place?1:1-ease(u(age,t.place+570,t.stand));
+  const blend=age<t.first?0:age<t.lift?ease(u(age,t.first,t.first+720)):age<t.place?1:1-standProgress;
   const phase=age<t.first?'stagger':age<t.reach?'wait':treating?'treat':lifting?'lift':returning?'carry':
     onRoad?'ride':intoMarket?'unload':dropping?'recover':'clear';
   const yawGround=contactYaw;
   const yawBed=heading;
   const rotate=(a,b,t)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t;
-  // The rig rolls about its feet; bias to the foot of the bed, not its middle.
-  const inBed=shift(center,Math.sin(heading)*.78,Math.cos(heading)*.78,deck+.07);
-  let position={...v},yaw=yawGround;
-  if(lifting){const q=ease(u(age,t.lift,t.carry));position=mix(v,inBed,q);yaw=rotate(yawGround,yawBed,q);}
+  // Position is the avatar's foot pivot. The center of the body is about
+  // .78m toward its head, not at this position.
+  const inBed=shift(center,facing.x*bed.footOffset,facing.z*bed.footOffset,deck+bed.patientRoot);
+  let position={...v},yaw=yawGround,transferPhase=null;
+  if(lifting){
+    // Raise clear of the near rail first; only then cross to the mattress.
+    const raisedAt=ease(u(liftProgress,.29,.63));
+    const sideways=pickSettle;
+    const hover=Math.max(center.y+deck+.21,inBed.y);
+    position=mix(v,inBed,sideways);
+    position.y=liftProgress<.65?v.y+(hover-v.y)*raisedAt:
+      hover+(inBed.y-hover)*ease(u(liftProgress,.88,1));
+    yaw=rotate(yawGround,yawBed,sideways);
+    transferPhase=liftProgress<.65?'raise':liftProgress<.89?'load-across':'settle';
+  }
   if(returning||intoMarket){position=inBed;yaw=yawBed;}
   if(onRoad){position={x:van.x,y:van.y+.86,z:van.z};yaw=van.yaw;}
-  if(dropping){const q=ease(u(age,t.place,t.stand-550));position=mix(inBed,destination,q);yaw=yawBed;}
+  if(dropping){
+    const offBed=destination;
+    position=mix(inBed,offBed,slideProgress);
+    // Do not fall until the entire body capsule is beyond the side rail.
+    position.y=inBed.y+.035*Math.sin(Math.PI*slideProgress);
+    if(lowerProgress>.001)position.y=inBed.y+(destination.y+bed.patientRoot-inBed.y)*lowerProgress+bounceHeight;
+    // Recover about the final foot position; a small grounded shift is
+    // wholly clear of the deck and keeps the stand-up inside the market.
+    if(standProgress>.001){
+      position=mix({...offBed,y:destination.y+bed.patientRoot},destination,standProgress);
+    }
+    yaw=yawBed;
+    transferPhase=dropProgress<.40?'slide':dropProgress<.74?'lower':'get-up';
+  }
   if(goingBack)position=destination;
   const doorOpen=age>=t.park&&age<t.crewExit&&
     (flat(center,plan.door)<7||dropping||flat(destination,plan.door)<7&&age<t.stand);
   return {phase,position,yaw,blend,contact,hidden:onRoad,transport:onRoad,stretcher,medics,van,
-    destination,recovering:dropping,treated:age>=t.reach,recovery:goingBack,doorOpen,sceneEnd:t.end,remaining:Math.max(0,t.stand-age)};
+    destination,recovering:dropping,standProgress:dropping?standProgress:goingBack?1:0,transferPhase,treated:age>=t.reach,recovery:goingBack,doorOpen,sceneEnd:t.end,remaining:Math.max(0,t.stand-age)};
 }

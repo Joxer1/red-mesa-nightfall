@@ -2,7 +2,7 @@ import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {DEALER_VOICE_CLIPS,dealerVoiceLevel} from './dealer-voice.mjs?v=showcase2';
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
-import {measureDealerCar,measureDealershipPlanters,dealerWalkRoute,dealerRouteLength,sampleDealerWalk,dealerViewerRoute,advanceDealerViewer,dealerActingFrame,dealerCameraFrame,DEALER_ACT_SPAN} from './dealership-performance.mjs?v=follow2';
+import {measureDealerCar,measureDealershipPlanters,dealerWalkRoute,dealerRouteLength,sampleDealerWalk,dealerViewerRoute,advanceDealerViewer,dealerActingFrame,dealerCameraFrame,DEALER_ACT_SPAN} from './dealership-performance.mjs?v=standing-brace1';
 export const DEALER_BARGAIN_STYLES=Object.freeze(['modest','firm','absurd']);
 function priceOf(entry,offer){
   return offer?.id===entry.id&&Number.isSafeInteger(offer.price)&&offer.price>0&&offer.price<=entry.price?offer.price:entry.price;
@@ -57,6 +57,13 @@ const VEHICLE_DETAILS={
   'utility-pickup':{kind:'Pikap',color:'#a8c482',note:'Güçlü kalkış ve tok motor'},
   'desert-suv':{kind:'Arazi SUV',color:'#79c8bf',note:'Uzun menzil ve yumuşak sürüş'}
 };
+const SHOWROOM_JOKES={
+  'rally-hatch':'Dar yere sığar. Galericinin egosu hariç.',
+  'utility-pickup':'Çok yük alır. Pazarlığı bagaja koymuyoruz.',
+  'desert-suv':'Depo doluyken çöl bile kısa yol gibi.',
+  'station-sedan':'Gedikli sedan: Marşına kadar bütün huyunu biliyorsun.'
+};
+const tankValue=entry=>entry.tankLitres??entry.tankCapacity??entry.tank??entry.capacity;
 const dollars=new Intl.NumberFormat('tr-TR',{maximumFractionDigits:0});
 const directionError=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
 function el(doc,tag,cls,content){
@@ -75,8 +82,8 @@ function audioAvailable(sceneClip,enabled) {
 // validation, authoritative purchase actions and cash always live outside it.
 export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVehicleDealership(road),catalog,loader,
   loadShowroom,loadPreview,createDealer,setAnimation,bonesOf,solveArm,poseFace=null,
-  getState=()=>({}),onBuy,onSelect,onNegotiate,onOpen,onClose,onPresentation,onCinematic,onCinematicTap,voiceClips=DEALER_VOICE_CLIPS,voiceEnabled,warmVisual,
-  collisionBoxes,canInteract=()=>true,showWorldPrompt=()=>true,document:doc=globalThis.document}={}){
+  getState=()=>({}),onBuy,onSelect,onNegotiate,onOpen,onClose,onResume,onPresentation,onCinematic,onCinematicTap,voiceClips=DEALER_VOICE_CLIPS,voiceEnabled,warmVisual,
+  collisionBoxes,canInteract=()=>true,showWorldPrompt=()=>true,document:doc=globalThis.document,wallNow=()=>globalThis.performance?.now?.()??Date.now()}={}){
   const items=catalogueRows(catalog),offers=items.filter(item=>item.id!==BASE_ID).slice(0,3);
   if(!plan||!root||!THREE||!doc||!offers.length)return null;
   const group=new THREE.Group();group.name='Open-license vehicle showroom';root.add(group);
@@ -87,6 +94,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
   let disposed=false,loaded=false,criticalModel=false,loading=null,dealer=null,open=false,chosen=0,pending=false,ask=false,
     speaker=null,talkKey='',talkAge=0,talkSpan=0,lookPosition=null,talkPosition=null,session=0;
   let bargaining=false,localNotice='',routine=null,viewerWalk=null,cameraShot=null,cameraActive=false,baseClip='idle',incidentActive=false,incidentBeat=null;
+  let mode='browse',tourResume=null,postShow=false,postShowFor=0,showDeadline=0;
   const reducedMotion=()=>doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
   const placed=[],stages=[];let planters=[];
   const restoreBones=new Map();
@@ -96,18 +104,35 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
   const snapshot=()=>getState()||{};
   const style=doc.querySelector('link[data-vehicle-dealership]');
   if(!style){
-    const href=el(doc,'link');href.rel='stylesheet';href.href=new URL('./assets/station-scenery/vehicle-dealership.css?v=cinema1',import.meta.url).href;
+    const href=el(doc,'link');href.rel='stylesheet';href.href=new URL('./assets/station-scenery/vehicle-dealership.css?v=catalogue-rework1',import.meta.url).href;
     href.dataset.vehicleDealership='';doc.head.append(href);
   }
   const prompt=el(doc,'button','vehicle-dealer-prompt','');prompt.type='button';prompt.hidden=true;
   prompt.append(el(doc,'kbd',null,'E'),el(doc,'span',null,'Galerici'));doc.body.append(prompt);
+  const promptLabel=prompt.children[1];
+  const aftermath=el(doc,'div','vehicle-dealer-aftermath');aftermath.hidden=true;
+  const aftermathText=el(doc,'span',null,'Sunum bitti');
+  const resumeButton=el(doc,'button','vehicle-dealer-resume','Oyuna dön');resumeButton.type='button';
+  const reopenButton=el(doc,'button','vehicle-dealer-reopen','Kataloğa dön');reopenButton.type='button';
+  aftermath.append(aftermathText,reopenButton,resumeButton);
   const layer=el(doc,'div','vehicle-dealer-layer');layer.hidden=true;
   const panel=el(doc,'section','vehicle-dealer-panel');panel.setAttribute('role','dialog');
   panel.setAttribute('aria-labelledby','vehicle-dealer-title');panel.setAttribute('aria-modal','true');
-  panel.append(el(doc,'span','vehicle-dealer-eyebrow','SON ÇIKIŞ MOTORS'));
-  const closeButton=el(doc,'button','vehicle-dealer-close','×');closeButton.type='button';closeButton.setAttribute('aria-label','Galeriyi kapat');panel.append(closeButton);
-  const header=el(doc,'h2',null,'Araç galerisi');header.id='vehicle-dealer-title';panel.append(header);
+  const mast=el(doc,'header','vehicle-dealer-mast');
+  const wordmark=el(doc,'div','vehicle-dealer-wordmark');
+  const header=el(doc,'h2',null,'Araç galerisi');header.id='vehicle-dealer-title';
+  wordmark.append(el(doc,'span','vehicle-dealer-eyebrow','SON ÇIKIŞ MOTORS'),header);
+  const closeButton=el(doc,'button','vehicle-dealer-close','Oyuna dön');closeButton.type='button';
+  closeButton.setAttribute('aria-label','Galeriyi kapat');
+  mast.append(wordmark,closeButton);panel.append(mast);
+  const balance=el(doc,'span','vehicle-dealer-balance');
+  const toolbar=el(doc,'div','vehicle-dealer-toolbar');
+  const compare=el(doc,'button','vehicle-dealer-compare','Karşılaştır');compare.type='button';
+  compare.setAttribute('aria-label','Araçları karşılaştır');
+  toolbar.append(balance,compare);panel.append(toolbar);
   const list=el(doc,'div','vehicle-dealer-list');list.setAttribute('role','group');list.setAttribute('aria-label','Araçlar');panel.append(list);
+  const grid=el(doc,'div','vehicle-dealer-comparison');grid.hidden=true;
+  grid.setAttribute('role','region');grid.setAttribute('aria-label','Fiyat, depo ve vites karşılaştırması');panel.append(grid);
   const spec=el(doc,'div','vehicle-dealer-spec');
   const vehicleName=el(doc,'div','vehicle-dealer-name'),vehicleType=el(doc,'div','vehicle-dealer-type'),desc=el(doc,'div','vehicle-dealer-desc'),
     price=el(doc,'div','vehicle-dealer-price');
@@ -115,6 +140,11 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
   const reply=el(doc,'p','vehicle-dealer-reply'),notice=el(doc,'p','vehicle-dealer-notice');
   reply.setAttribute('aria-live','polite');notice.setAttribute('role','status');notice.hidden=true;
   panel.append(reply,notice);
+  const showPanel=el(doc,'div','vehicle-dealer-show-controls');showPanel.hidden=true;
+  const showStatus=el(doc,'span','vehicle-dealer-show-status');showStatus.setAttribute('role','status');
+  const progress=el(doc,'progress','vehicle-dealer-progress');progress.max=100;progress.value=0;progress.setAttribute('aria-label','Sunum ilerlemesi');
+  const skip=el(doc,'button','vehicle-dealer-skip','Sunumu atla');skip.type='button';
+  showPanel.append(showStatus,progress,skip);panel.append(showPanel);
   const bargainingOptions=el(doc,'div','vehicle-dealer-bargains');
   bargainingOptions.setAttribute('role','group');bargainingOptions.setAttribute('aria-label','Pazarlık teklifleri');
   const options=DEALER_BARGAIN_STYLES.map((mode,i)=>{
@@ -123,17 +153,56 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
   });
   panel.append(bargainingOptions);
   const row=el(doc,'div','vehicle-dealer-actions'),cancel=el(doc,'button','vehicle-dealer-back','Vazgeç'),
-    bargain=el(doc,'button','vehicle-dealer-negotiate','Pazarlık yap'),action=el(doc,'button','vehicle-dealer-action','Satın al');
-  action.type=cancel.type=bargain.type='button';cancel.hidden=true;row.append(cancel,bargain,action);panel.append(row);
-  layer.append(panel);doc.body.append(layer);
+    bargain=el(doc,'button','vehicle-dealer-negotiate','Pazarlık yap'),action=el(doc,'button','vehicle-dealer-action','Satın al'),
+    preview=el(doc,'button','vehicle-dealer-preview','Aracı göster');
+  action.type=cancel.type=bargain.type=preview.type='button';cancel.hidden=true;
+  row.append(preview,cancel,bargain,action);panel.append(row);
+  layer.append(panel);doc.body.append(layer,aftermath);
+  const statuses=[];
   const buttons=entries.map((entry,i)=>{
     const b=el(doc,'button','vehicle-dealer-item');b.type='button';
     b.style.setProperty('--car-color',entry.color||'#90c5a0');
-    b.append(el(doc,'span','vehicle-dealer-item-chip',entry.id===BASE_ID?'↺':String(i+1).padStart(2,'0')),
-      el(doc,'span','vehicle-dealer-item-title',entry.kind||entry.name));
+    const meta=el(doc,'span','vehicle-dealer-item-meta');
+    const status=el(doc,'span','vehicle-dealer-item-status');
+    statuses.push(status);
+    meta.append(el(doc,'strong','vehicle-dealer-item-title',entry.name||entry.kind),status);
+    b.append(el(doc,'span','vehicle-dealer-item-chip',entry.id===BASE_ID?'↺':String(i+1).padStart(2,'0')),meta);
     b.setAttribute('aria-label',entry.name||entry.kind);
     b.addEventListener('click',()=>selectIndex(i));list.append(b);return b;
   });
+  const comparePrices=[];
+  const table=el(doc,'table','vehicle-dealer-table');
+  const head=el(doc,'thead'),headRow=el(doc,'tr');
+  for(const label of ['Araç','Fiyat','Depo','Vites'])headRow.append(el(doc,'th',null,label));
+  head.append(headRow);table.append(head);
+  const body=el(doc,'tbody');
+  for(const [i,entry] of entries.entries()){
+    const t=el(doc,'tr');
+    const pick=el(doc,'button','vehicle-dealer-table-pick',entry.name||entry.kind);pick.type='button';
+    pick.addEventListener('click',()=>{selectIndex(i);setMode('browse');refresh();buttons[i]?.focus({preventScroll:true});});
+    const name=el(doc,'td');name.append(pick);
+    const priceCell=el(doc,'td');comparePrices.push(priceCell);
+    const tank=tankValue(entry);
+    t.append(name,priceCell,el(doc,'td',null,finite(tank)?dollars.format(tank)+' L':'—'),
+      el(doc,'td',null,entry.id===BASE_ID&&entry.transmission!=='automatic'?'Manuel':'Otomatik'));
+    body.append(t);
+  }
+  table.append(body);grid.append(table);
+  function setMode(next){
+    mode=next;layer.dataset.mode=mode;
+    if(mode!=='show')showDeadline=0;
+    grid.hidden=mode!=='compare';showPanel.hidden=mode!=='show';
+    compare.setAttribute('aria-pressed',String(mode==='compare'));
+    compare.textContent=mode==='compare'?'Kataloğa dön':'Karşılaştır';
+  }
+  function showProgress(text,fraction){
+    if(showStatus.textContent!==text)showStatus.textContent=text;
+    const value=Math.round(clamp(fraction,0,1)*100);
+    if(progress.value!==value)progress.value=value;
+  }
+  function tourAvailable(pos){
+    return Boolean(tourResume&&nearVehicleDealerTour(plan,pos)&&Math.hypot(pos.x-tourResume.x,pos.z-tourResume.z)<3.1);
+  }
   function showNotice(state=snapshot()){
     const text=localNotice||(typeof state.message==='string'?state.message.slice(0,180):'');
     notice.hidden=!text;notice.textContent=text;
@@ -165,7 +234,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     onPresentation?.(key);
   }
   function presentRemote(key,position,listener=lookPosition){
-    if(disposed||incidentActive||open||!nearVehicleDealerTour(plan,position)||!finite(listener?.x)||!finite(listener?.z))return false;
+    if(disposed||incidentActive||open&&mode==='show'||!nearVehicleDealerTour(plan,position)||!finite(listener?.x)||!finite(listener?.z))return false;
     const distance=Math.hypot(listener.x-plan.dealer.x,listener.z-plan.dealer.z);
     if(distance>24)return false;
     const delivery={position,volume:.58*clamp(1-distance/24,0,1),caption:false};
@@ -174,11 +243,16 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
   }
   function refresh(){
     const entry=entries[chosen],state=snapshot(),view=dealerView(entry,state);
+    const inShow=mode==='show';
+    balance.textContent='Bütçe · '+dollars.format(finite(state.cash)?state.cash:0)+' $';
     for(let i=0;i<buttons.length;i++){
-      buttons[i].setAttribute('aria-pressed',String(i===chosen));buttons[i].disabled=pending;
+      const row=entries[i],meta=dealerView(row,state);
+      buttons[i].setAttribute('aria-pressed',String(i===chosen));buttons[i].disabled=pending||inShow;
+      statuses[i].textContent=meta.action==='active'?'Kullanımda':meta.action==='select'?'Garajda':dollars.format(priceOf(row,state.offer))+' $';
+      comparePrices[i].textContent=row.price===0?'Başlangıç':dollars.format(priceOf(row,state.offer))+' $';
     }
     vehicleName.textContent=entry.name||entry.kind;
-    const tank=entry.tankLitres??entry.tankCapacity??entry.tank??entry.capacity;
+    const tank=tankValue(entry);
     vehicleType.textContent=[entry.id===BASE_ID?(entry.transmission==='automatic'?'Otomatik':'Manuel'):'Otomatik',
       finite(tank)?dollars.format(tank)+' L depo':''].filter(Boolean).join(' · ');
     desc.textContent=entry.note||entry.description||'';
@@ -186,7 +260,9 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     price.textContent=entry.price===0?'Başlangıç aracı':dollars.format(quoted)+' $';
     price.dataset.deal=quoted!==entry.price?'true':'false';
     panel.style.setProperty('--car-color',entry.color||'#8ecdb4');
-    action.disabled=pending||!view.available;
+    preview.hidden=entry.id===BASE_ID||ask||bargaining;
+    preview.disabled=pending||inShow;
+    action.disabled=pending||!view.available||inShow;
     action.textContent=pending?'İşleniyor…':ask&&view.action==='buy'?'Satın al · '+dollars.format(quoted)+' $':view.label;
     bargain.hidden=typeof onNegotiate!=='function'||view.action!=='buy'||ask;
     bargain.disabled=pending;
@@ -198,12 +274,30 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     return view;
   }
   function selectIndex(n){
-    if(pending||!entries[n])return false;
-    if(n===chosen){
-      if(talkKey!==entries[n].id||!routine)trigger(entries[n].id);
-      return true;
+    if(pending||mode==='show'||!entries[n])return false;
+    chosen=n;ask=bargaining=false;setNotice();
+    reply.textContent=SHOWROOM_JOKES[entries[n].id]||'';
+    refresh();return true;
+  }
+  function startShow(){
+    if(!open||pending||mode==='show'||entries[chosen].id===BASE_ID)return false;
+    const key=entries[chosen].id;
+    if(!startPerformance(key,true,{position:lookPosition})){
+      setNotice('Sahne yolu kapalı. Önü açılınca tekrar deneyebilirsin.');
+      return false;
     }
-    chosen=n;ask=bargaining=false;setNotice();refresh();trigger(entries[n].id);return true;
+    talkKey=key;stopSpeech();reply.textContent='';ask=bargaining=false;setMode('show');
+    showDeadline=wallNow()+24000;
+    showProgress((entries[chosen].name||entries[chosen].kind)+' · Araca gidiyoruz…',0);
+    refresh();skip.focus({preventScroll:true});onPresentation?.(key);
+    return true;
+  }
+  function backToCatalog(){
+    if(mode!=='show')return false;
+    if(lookPosition)tourResume={x:lookPosition.x,z:lookPosition.z};
+    viewerWalk=null;stopSpeech();clearCamera();backToCounter();setMode('browse');
+    reply.textContent=SHOWROOM_JOKES[entries[chosen].id]||'';
+    refresh();preview.focus({preventScroll:true});return true;
   }
   function normalizeResult(result,kind){
     if(result===true)return {ok:true};
@@ -211,7 +305,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     return {ok:false,message:kind==='buy'?'Satın alma tamamlanamadı.':'Araç şu an çıkarılamıyor.'};
   }
   async function negotiate(style){
-    if(!open||pending||!DEALER_BARGAIN_STYLES.includes(style)||typeof onNegotiate!=='function')return;
+    if(!open||pending||mode==='show'||!DEALER_BARGAIN_STYLES.includes(style)||typeof onNegotiate!=='function')return;
     const entry=entries[chosen];
     if(dealerView(entry,snapshot()).action!=='buy')return;
     const seq=session;
@@ -226,7 +320,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     refresh();bargain.focus({preventScroll:true});
   }
   async function commit(){
-    if(!open||pending)return;
+    if(!open||pending||mode==='show')return;
     const view=refresh(),entry=entries[chosen];
     if(!view.available)return;
     if(view.action==='buy'&&!ask){
@@ -243,38 +337,54 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     if(result.ok&&view.action==='buy')trigger('bought');
     else if(result.ok&&view.action==='select')close();
   }
-  function close(){
+  function close(reason='manual'){
     if(!open)return false;
-    open=false;pending=false;ask=bargaining=false;++session;stopSpeech();viewerWalk=null;backToCounter();clearCamera();
-    layer.hidden=true;onClose?.();return true;
+    const cameFromShow=mode==='show';
+    if((cameFromShow||reason==='show-complete')&&lookPosition)tourResume={x:lookPosition.x,z:lookPosition.z};
+    postShow=reason==='show-complete';postShowFor=postShow?8:0;
+    // Hide the modal and release input before the autonomous return walk.
+    open=false;pending=false;ask=bargaining=false;++session;stopSpeech();viewerWalk=null;clearCamera();setMode('browse');
+    layer.hidden=true;onClose?.(reason);backToCounter();
+    return true;
   }
   function interact(pos){
-    if(incidentActive||!nearVehicleDealer(plan,pos)||!canInteract()||!loaded||!criticalModel||!dealer)return false;
+    const resumed=tourAvailable(pos);
+    if(incidentActive||!canInteract()||!loaded||!criticalModel||!dealer||
+      !(resumed||nearVehicleDealer(plan,pos)))return false;
     if(open)return true;
-    lookPosition=pos;open=true;ask=bargaining=false;chosen=0;++session;setNotice();refresh();layer.hidden=false;prompt.hidden=true;
-    onOpen?.();trigger('greeting');buttons[0]?.focus({preventScroll:true});return true;
+    lookPosition=pos;postShow=false;aftermath.hidden=true;open=true;ask=bargaining=false;if(!resumed)chosen=0;
+    ++session;setMode('browse');setNotice();refresh();layer.hidden=false;prompt.hidden=true;
+    onOpen?.();
+    if(resumed)reply.textContent=SHOWROOM_JOKES[entries[chosen].id]||'';
+    else trigger('greeting');
+    buttons[chosen]?.focus({preventScroll:true});return true;
   }
   function key(event){
     if(!open)return;
     // Capture game handling and movement even while focus is on world canvas.
     event.stopImmediatePropagation();
     if(event.code==='Escape'){
-      event.preventDefault();if(!event.repeat){if(ask||bargaining){ask=bargaining=false;setNotice();refresh();}else close();}return;
+      event.preventDefault();if(!event.repeat){if(mode==='show')close();
+        else if(ask||bargaining){ask=bargaining=false;setNotice();refresh();}
+        else if(mode==='compare'){setMode('browse');refresh();}
+        else close();}return;
     }
     if(event.code==='Tab'){
-      const targets=[closeButton,...buttons,...options,cancel,bargain,action].filter(b=>!b.disabled&&!b.hidden);
+      const targets=(mode==='show'?[closeButton,skip]:mode==='compare'?[closeButton,compare,...Array.from(body.children,row=>row.children[0].children[0])]:
+        [closeButton,compare,...buttons,...options,preview,cancel,bargain,action]).filter(b=>!b.disabled&&!b.hidden);
       if(!targets.length)return;event.preventDefault();
       const i=targets.indexOf(doc.activeElement),n=event.shiftKey?(i<=0?targets.length-1:i-1):(i+1)%targets.length;
       targets[n].focus();return;
     }
-    if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.code)){
+    if(mode==='show')return;
+    if(mode==='browse'&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.code)){
       event.preventDefault();
       if(!event.repeat){
         const step=event.code==='ArrowLeft'||event.code==='ArrowUp'?-1:1,n=(chosen+step+entries.length)%entries.length;
         if(selectIndex(n))buttons[n].focus();
       }
-    }else if((event.code==='KeyE'||event.code==='Enter')&&(!event.target?.closest?.('.vehicle-dealer-panel button')||event.code==='KeyE')){
-      event.preventDefault();if(!event.repeat)void commit();
+    }else if(mode==='browse'&&event.code==='KeyE'){
+      event.preventDefault();if(!event.repeat&&ask)void commit();
     }
   }
   function handleUp(event){if(open)event.stopImmediatePropagation();}
@@ -343,7 +453,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     if(!path)return false;
     if(viewer){
       const route=dealerViewerRoute(lookPosition,car,plan,{cars:stages,planters,colliders:collisionBoxes});
-      viewerWalk=route?{path:route,index:1}:null;
+      viewerWalk=route?{path:route,index:1,look:car.eye}:null;
     }
     routine={car,path,key,viewer,delivery,elapsed:0,wait:0,travel:Math.max(.35,dealerRouteLength(path)/1.72),
       narrated:false,tap:false,returning:false};
@@ -377,9 +487,11 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
       const target=p.path.at(-1);
       dealer.position.set(target.x,target.y,target.z);routine=null;return null;
     }
-    const actSpan=Math.max(DEALER_ACT_SPAN,p.narrated&&talkKey===p.key?Math.min(8.7,talkSpan-.48):0);
-    if(!p.returning&&p.elapsed>p.travel+actSpan){
-      clearCamera();viewerWalk=null;backToCounter();return null;
+    const actSpan=Math.max(DEALER_ACT_SPAN,p.narrated&&talkKey===p.key?Math.min(8.7,talkSpan+.10):0);
+    if(!p.returning&&p.elapsed>=p.travel+actSpan){
+      if(p.viewer&&mode==='show')close('show-complete');
+      else{clearCamera();viewerWalk=null;backToCounter();}
+      return null;
     }
     const t=clamp(p.elapsed/p.travel,0,1);
     // Ramp up and coast to a planted stop without a frozen first/last metre.
@@ -389,7 +501,12 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     if(!p.returning&&!p.narrated&&!waiting&&p.elapsed>=Math.max(0,p.travel-.18)){
       p.narrated=true;present(p.key,p.delivery);
     }
-    if(p.viewer)showCamera(p.car,Math.max(0,p.elapsed-p.travel),t,seconds,waiting);
+    if(p.viewer){
+      showCamera(p.car,Math.max(0,p.elapsed-p.travel),t,seconds,waiting);
+      const status=waiting?'Yanına geliyoruz…':t<.998?'Araca gidiyoruz…':'Galerici anlatıyor';
+      const entry=entries[chosen];
+      showProgress((entry.name||entry.kind)+' · '+status,p.elapsed/(p.travel+actSpan));
+    }
     const beat=p.elapsed-p.travel;
     const blend=clamp((t-.89)/.11,0,1);
     const facing=p.car?path.facing+directionError(p.car.facing,path.facing)*blend:path.facing;
@@ -416,10 +533,10 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     const low=clamp((1.10-(car.hood.y-car.seatY))/.40,0,1);
     if(hips){
       rememberBone(hips);
-      const desired=hips.getWorldPosition(new THREE.Vector3()).addScaledVector(hoodDirection,(.082+.052*low)*lean);
-      desired.y-=(.056+.16*low)*lean;hips.position.copy(hips.parent.worldToLocal(desired));
+      const desired=hips.getWorldPosition(new THREE.Vector3()).addScaledVector(hoodDirection,(.067+.025*low)*lean);
+      desired.y-=(.024+.040*low)*lean;hips.position.copy(hips.parent.worldToLocal(desired));
     }
-    if(spine){rememberBone(spine);spine.rotateX((.25+.08*low)*lean);spine.rotateZ(car.side*-.062*lean);}
+    if(spine){rememberBone(spine);spine.rotateX((.18+.056*low)*lean);spine.rotateZ(car.side*-.062*lean);}
     if(upperSpine&&upperSpine!==spine){rememberBone(upperSpine);upperSpine.rotateY(car.side*(.16*lean-.22*flourish));}
     if(bones.head){rememberBone(bones.head);bones.head.rotateX(.14*nod);bones.head.rotateY(car.side*.34*flourish);}
     dealer.updateMatrixWorld(true);
@@ -445,8 +562,8 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
         sole.slerp(groundMarks[i].q.clone().premultiply(roll),lifted);
         // Ankle stands off the measured rubber. The midpoint of the sole,
         // not the ankle joint, touches the outer sidewall.
-        const ankle=car.tire.clone().addScaledVector(car.tireNormal,.092).addScaledVector(car.tireToe,-shoe*.36);
-        target.lerp(ankle,lifted).y+=.096*Math.sin(Math.PI*lifted);
+        const ankle=car.tire.clone().addScaledVector(car.tireNormal,.085).addScaledVector(car.tireToe,-shoe*.30);
+        target.lerp(ankle,lifted).y+=.047*Math.sin(Math.PI*lifted);
       }
       solveArm(dealer,upper,knee,foot,target,Math.max(lean,lifted),side==='left'?1:-1,
         new THREE.Vector3(side==='left'?.28:-.28,-.07,1));
@@ -456,10 +573,11 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
       }
     }
     const target=car.hood.clone().add(new THREE.Vector3(0,.038+tapHeight,0));
+    const freeHand=(sign)=>dealer.localToWorld(new THREE.Vector3(sign*(.33+.06*flourish),1.09+press*.045+.20*flourish,-.075+.08*flourish));
     const freeSide=car.side<0?'right':'left',touchSide=freeSide==='right'?'left':'right';
     for(const [side,weight,where] of [
       [touchSide,arm,target],
-      [freeSide,Math.max(lean*.58,flourish*.75),dealer.localToWorld(new THREE.Vector3(car.side*(.40+.04*flourish),1.00+press*.045+.20*flourish,.21+.15*flourish))]
+      [freeSide,Math.max(lean*.58,flourish*.75),freeHand(freeSide==='left'?1:-1)]
     ]){
       const up=bones[side+'arm'],fore=bones[side+'forearm'],hand=bones[side+'hand'];
       if(!up||!fore||!hand||weight<.005)continue;
@@ -471,18 +589,35 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
   }
   function poseIncident(bones,beat){
     if(!bones||!solveArm)return;
+    const k=t=>{const n=clamp(t,0,1);return n*n*(3-2*n);};
     const t=beat.age*.001;
-    const raise=clamp(t/.24,0,1)*(1-clamp((t-1.28)/1.1,0,1));
-    const settle=clamp(t/.55,0,1)*(1-clamp((t-2.25)/.70,0,1));
+    const raise=k(t/.18)*(1-k((t-.70)/.92));
+    const settle=k(t/.45)*(1-k((t-1.28)/.70));
     const chest=bones.spine1||bones.spine;
-    if(chest){rememberBone(chest);chest.rotateX(-.11*raise+.08*settle);}
-    if(bones.head){rememberBone(bones.head);bones.head.rotateX(.13*raise+.08*settle*Math.sin(t*7));}
+    if(chest){rememberBone(chest);chest.rotateX(-.11*raise+.065*settle);}
+    if(bones.head){rememberBone(bones.head);bones.head.rotateX(.11*raise+.072*settle*Math.sin(t*7));}
+    dealer.updateMatrixWorld(true);
+    const yaw=dealer.rotation.y, forward=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw)),
+      lateral=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
     for(const [side,sign] of [['left',1],['right',-1]]){
       const upper=bones[side+'arm'],fore=bones[side+'forearm'],hand=bones[side+'hand'];
-      if(!upper||!fore||!hand||raise<.01)continue;
+      if(!upper||!fore||!hand)continue;
+      const shoulder=upper.getWorldPosition(new THREE.Vector3()),elbow=fore.getWorldPosition(new THREE.Vector3()),
+        wrist=hand.getWorldPosition(new THREE.Vector3()),length=shoulder.distanceTo(elbow)+elbow.distanceTo(wrist);
+      if(length<.12)continue;
+      // Keep the authored idle unless a missing or transitioning track
+      // produces the horizontal bind pose. Relax that arm before emoting.
+      const lowered=(shoulder.y-elbow.y)/Math.max(.001,shoulder.distanceTo(elbow));
+      const fallback=lowered<.44;
+      const react=side==='right'?raise:raise*.27;
+      if(!fallback&&react<.01)continue;
       rememberBone(upper);rememberBone(fore);rememberBone(hand);
-      const target=dealer.localToWorld(new THREE.Vector3(sign*(.44+.10*raise),1.13+.23*raise,.27+.16*settle));
-      solveArm(dealer,upper,fore,hand,target,raise,sign,new THREE.Vector3(sign*.46,-.52,.28));
+      const target=fallback?shoulder.clone().addScaledVector(lateral,sign*length*.075)
+        .addScaledVector(forward,length*.08).add(new THREE.Vector3(0,-length*.94,0)):wrist.clone();
+      const startled=shoulder.clone().addScaledVector(lateral,sign*length*.14)
+        .addScaledVector(forward,length*.53).add(new THREE.Vector3(0,-length*.27,0));
+      target.lerp(startled,react);
+      solveArm(dealer,upper,fore,hand,target,fallback?1:react,sign,new THREE.Vector3(sign*.24,-.66,.24));
     }
   }
   function update(dt,pos){
@@ -499,9 +634,21 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     }
     group.visible=range<110;
     lookPosition=pos;
-    const inRange=loaded&&criticalModel&&dealer&&nearVehicleDealer(plan,pos);
-    prompt.hidden=!(inRange&&!open&&!incidentActive&&canInteract()&&showWorldPrompt());
-    if(open&&(!nearVehicleDealerTour(plan,pos)||!canInteract())){close();return;}
+    const resumed=tourAvailable(pos);
+    const inRange=loaded&&criticalModel&&dealer&&(nearVehicleDealer(plan,pos)||resumed);
+    postShowFor=Math.max(0,postShowFor-seconds);
+    if(!resumed||postShowFor<=0)postShow=false;
+    const permitted=(inRange||open)&&canInteract();
+    const available=inRange&&!open&&!incidentActive&&permitted;
+    const label=resumed?'Galeri kataloğu':'Galerici';
+    if(promptLabel.textContent!==label)promptLabel.textContent=label;
+    const hidePrompt=!available||postShow||!showWorldPrompt(),hideAftermath=!available||!postShow;
+    if(prompt.hidden!==hidePrompt)prompt.hidden=hidePrompt;
+    if(aftermath.hidden!==hideAftermath)aftermath.hidden=hideAftermath;
+    if(open&&(!nearVehicleDealerTour(plan,pos)||!permitted)){close('unavailable');return;}
+    // Low-end GPUs may deliver far fewer simulation frames than wall time.
+    // Do not leave the viewer in a locked overlay after a stalled demo.
+    if(open&&mode==='show'&&showDeadline>0&&doc.hidden!==true&&wallNow()>=showDeadline)close('show-complete');
     if(!dealer||range>35){clearCamera();return;}
     restoreDealerPose();
     const beat=incidentBeat&&!incidentBeat.returned?incidentBeat:null;
@@ -531,6 +678,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     dealer.updateMatrixWorld();
     const index=offers.findIndex(item=>item.id===talkKey);
     if(actingIncident)poseIncident(bones,actingIncident);
+    else if(incidentActive&&!act?.moving)poseIncident(bones,{age:3900});
     else if(act&&!act.moving)poseVehicleContact(act,bones);
     if(!actingIncident&&!act&&gesturing&&bones&&solveArm){
       const t=elapsed;
@@ -565,7 +713,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     active=Boolean(active);
     if(active!==incidentActive){
       incidentActive=active;
-      if(active){close();clearCamera();restoreDealerPose();stopSpeech();prompt.hidden=true;}
+      if(active){close('incident');clearCamera();restoreDealerPose();stopSpeech();prompt.hidden=true;aftermath.hidden=true;postShow=false;}
       else incidentBeat=null;
     }
     if(active&&incident?.source==='dealer'&&finite(age)&&incident.driver&&incident.victim){
@@ -586,7 +734,11 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     const frame=advanceDealerViewer(viewerWalk.path,viewerWalk.index,position,dt);
     if(frame){
       viewerWalk.index=frame.index;
-      if(!frame.moving)viewerWalk=null;
+      if(!frame.moving){
+        const target=viewerWalk.look;
+        frame.yaw=Math.atan2(position.x-target.x,position.z-target.z);
+        viewerWalk=null;
+      }
     }
     return frame;
   }
@@ -595,16 +747,20 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     if(dealer?.userData?.animationController)dealer.userData.animationController.mixer.stopAllAction();
     if(dealer)face?.dispose(dealer);
     for(const c of loadedColliders){const index=collisionBoxes?.indexOf(c);if(index>=0)collisionBoxes.splice(index,1);}
-    group.removeFromParent();prompt.remove();layer.remove();
+    group.removeFromParent();prompt.remove();layer.remove();aftermath.remove();
     doc.removeEventListener('keydown',key,true);doc.removeEventListener('keyup',handleUp,true);
   }
   prompt.onclick=()=>{if(lookPosition)interact(lookPosition);};
-  closeButton.onclick=close;cancel.onclick=()=>{ask=bargaining=false;setNotice();refresh();};action.onclick=()=>void commit();
+  closeButton.onclick=()=>close();cancel.onclick=()=>{ask=bargaining=false;setNotice();refresh();};action.onclick=()=>void commit();
+  preview.onclick=startShow;skip.onclick=backToCatalog;
+  compare.onclick=()=>{ask=bargaining=false;setNotice();setMode(mode==='compare'?'browse':'compare');refresh();};
+  reopenButton.onclick=()=>{if(lookPosition)interact(lookPosition);};
+  resumeButton.onclick=()=>{postShow=false;aftermath.hidden=true;onResume?.();};
   bargain.onclick=()=>{
     if(pending||bargain.hidden)return;
     bargaining=!bargaining;ask=false;setNotice();refresh();
     if(bargaining)options[0]?.focus({preventScroll:true});
   };
-  doc.addEventListener('keydown',key,true);doc.addEventListener('keyup',handleUp,true);refresh();
+  doc.addEventListener('keydown',key,true);doc.addEventListener('keyup',handleUp,true);setMode('browse');refresh();
   return {plan,group,interact,update,followFrame,prepare,refresh,close,present,presentRemote,setIncidentActive,actorPosition,dispose,isOpen:()=>open};
 }

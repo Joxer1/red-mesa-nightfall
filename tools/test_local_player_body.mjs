@@ -1,3 +1,4 @@
+import * as nodeFs from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
@@ -44,6 +45,28 @@ test('body meshes are private to the walking camera, headless, and never double 
   assert.equal(body.visible,false);
 });
 
+test('looking up, forward or down never swaps in a floating empty arm',()=>{
+  const {body,meshes}=playerRig(),skin=mountFirstPersonBody(THREE,body);
+  const camera=new THREE.PerspectiveCamera(),arm=meshes[4],foot=meshes[7];
+  for(const crouchAmount of [0,1]){
+    for(const handsBusy of [false,true,false]){
+      for(const pitch of [-1.45,-.56,0,.56,1.45,.12,-1.45]){
+        camera.rotation.x=pitch;
+        skin.restore();
+        const useBodyArms=skin.pose({visible:true,crouchAmount,handsBusy});
+        assert.equal(useBodyArms,!handsBusy);
+        assert.equal(arm.visible,!handsBusy);
+        assert.equal(foot.visible,true);
+        assert.equal(body.visible,true);
+      }
+    }
+  }
+  const {readFileSync}=nodeFs;
+  const html=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
+  const draw=html.slice(html.indexOf('function drawLocalFirstPersonBody('),html.indexOf('const livingStoryPerformance'));
+  assert.doesNotMatch(draw,/lookDown|pitchPivot/);
+  assert.match(draw,/if\(worldArms\)h.root.visible=false/);
+});
 test('crouch bends both knees and keeps the boots at their floor height',()=>{
   const {body,hips,legs}=playerRig(),skin=mountFirstPersonBody(THREE,body);
   const y=node=>node.getWorldPosition(new THREE.Vector3()).y;

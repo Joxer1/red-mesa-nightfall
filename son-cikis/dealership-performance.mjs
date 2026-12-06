@@ -40,7 +40,7 @@ export function measureDealerCar(THREE,vehicle,side,seatY){
   let tireSurface=null;
   if(rubber.length&&!wheelEdge.isEmpty()){
     const ry=(wheelEdge.max.y-wheelEdge.min.y)*.5,rz=(wheelEdge.max.z-wheelEdge.min.z)*.5;
-    for(const [dy,dz] of [[.63,.36],[.57,.48],[.56,.29],[.43,.52]]){
+    for(const [dy,dz] of [[-.53,.58],[-.57,.50],[-.45,.64],[-.39,.65],[.06,.73]]){
       ray.set(toWorld(outer+side*.30,wheelY+ry*dy,wheelZ+rz*dz),tireNormal.clone().negate());
       const hit=ray.intersectObjects(rubber,false)[0];
       if(hit){tireSurface=hit.point.clone();break;}
@@ -55,12 +55,12 @@ export function measureDealerCar(THREE,vehicle,side,seatY){
     }
     return null;
   }
-  const stage=toWorld(edge+side*.34,0,wheelZ+.29);stage.y=seatY;
+  const stage=toWorld(edge+side*.345,0,wheelZ+.32);stage.y=seatY;
   const apron=toWorld(edge+side*.65,0,max.z+.61);apron.y=seatY;
   const hood=hoodAt();
-  const tire=tireSurface?.clone()??toWorld(outer,wheelY+.105,wheelZ+.06);
+  const tire=tireSurface?.clone()??toWorld(outer,Math.max(.12,wheelY-.115),wheelZ+.13);
   const tireToe=new THREE.Vector3(0,1,0).addScaledVector(
-    toWorld(0,0,1).sub(toWorld(0,0,0)).normalize(),.24).normalize();
+    toWorld(0,0,1).sub(toWorld(0,0,0)).normalize(),.44).normalize();
   const camera=(x,h,z)=>toWorld(x,h,z);
   const eye=toWorld(side*.21,Math.min(max.y,.96),max.z*.40);
   const extent={minX:min.x,maxX:max.x,minZ:min.z,maxZ:max.z};
