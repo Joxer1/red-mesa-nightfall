@@ -10,7 +10,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {readFileSync} from 'node:fs';
 import {prepareQuaterniusPlayerRig as prepare} from '../son-cikis/quaternius-player-rig.mjs';
 import {prepareQuaterniusPlayerMesh} from '../son-cikis/quaternius-player-mesh.mjs';
-import {createRescuePatientPose,createRescuePatientSupport} from '../son-cikis/rescue-stretcher-view.mjs';
+import {createRescuePatientSupport} from '../son-cikis/rescue-stretcher-view.mjs';
 import {createRescueRiseRig,rescueRisePose} from '../son-cikis/rescue-rise.mjs';
 import {contactTriangle} from '../son-cikis/rig-contact.mjs';
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),q=()=>new T.Quaternion();
@@ -53,21 +53,21 @@ for(const sex of ['female','male']){
     const model=await load(avatarPath),native=await load(nativePath);
     const a=prepare(T,model,{primary:native,height:1.73});
     assert.ok(prepareQuaterniusPlayerMesh(T,a.scene));
-    const clip=a.animations.find(x=>/^idle$/i.test(x.name));assert.ok(clip);
+    const clip=a.animations.find(x=>/^(player-authored-)?idle$/i.test(x.name));assert.ok(clip);
     const avatarLocal=a.scene,avatarRemote=clone(a.scene),remoteGroup=new T.Group();
     remoteGroup.add(avatarRemote);
     const idleRig=actor=>{actor.userData.playableQuaternius=true;const m=new T.AnimationMixer(actor);m.clipAction(clip).play();return m;};
     const baseA=idleRig(avatarLocal),baseB=idleRig(avatarRemote);
-    const pat=createRescuePatientPose(T),rise=createRescueRiseRig(T,bonesOf,solve),support=createRescuePatientSupport(T);
+    const rise=createRescueRiseRig(T,bonesOf,solve),support=createRescuePatientSupport(T);
     const victim={x:54,y:.07,z:12.4};
     const rescue=makeRescueTransportPlan({victim,road,door,destination,spaceAt:()=>0});
     const packet={source:'dealer',victim,rescue},times=rescueTimings(packet);
-    const phases=[['half-way fall',times.first+295],['floor',times.reach+200],['load',times.load+295],
+    const phases=[['stagger',times.first*.55],['first frame of fall',times.first],['half-way fall',times.first+295],['floor',times.reach+200],['load',times.load+295],
       ['carry',times.carry+200],['unload',times.unload+400],['slide',times.place+900],['lower',times.place+1370],
       ['grounded',times.grounded+30],...[.15,.22,.35,.48,.6,.75,.9,1].map(p=>['get-up '+p,times.getUp+(times.upright-times.getUp)*p])];
     for(const [label,age] of phases){
       const frame=sharedRescueFrame(packet,age),shape=rescueRisePose(frame);
-      rise.restore();pat.restore();
+      rise.restore();
       baseA.setTime(clip.duration*.24);baseB.setTime(clip.duration*.24);
       avatarLocal.position.set(frame.position.x,frame.position.y,frame.position.z);
       avatarLocal.rotation.set(-shape.pitch,frame.yaw,-shape.roll,'YXZ');
@@ -77,7 +77,7 @@ for(const sex of ['female','male']){
       const bones=[],boxes=[];
       for(const [actor,root] of [[avatarLocal,avatarLocal],[avatarRemote,remoteGroup]]){
         root.updateMatrixWorld(true);
-        pat.apply(actor,shape.tuck);rise.pose(actor,frame,shape);support.align(actor,root,frame);
+        rise.pose(actor,frame,shape);support.align(actor,root,frame);
         if(rise.braceAfterSupport(actor,frame,shape))support.align(actor,root,frame);
         root.updateMatrixWorld(true);
         const box=new T.Box3().setFromObject(actor,true);

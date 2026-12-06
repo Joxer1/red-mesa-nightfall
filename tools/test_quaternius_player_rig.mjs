@@ -79,7 +79,7 @@ test('real Quaternius and Poly Molly assets retain skin, meter scale and playabl
     assert.equal(bones.leftarm.getWorldQuaternion(new T.Quaternion()).angleTo(new T.Quaternion()),0);
     assert(bones.lefthandindex1&&bones.lefthandindex2&&bones.lefthandindex3&&bones.lefthandindex4);
     for(const name of ['idle','walk','run','sit','sit_desk','carry','wave']){
-      const clip=ready.animations.find(x=>x.name===name);
+      const clip=ready.animations.find(x=>x.name===name||x.name==='player-authored-'+name);
       assert(clip?.tracks.length>=(name==='wave'?4:9),gender+' '+name+' is not a bind-pose placeholder');
       const mixer=new T.AnimationMixer(actor);mixer.clipAction(clip).play();
       const stride=[];

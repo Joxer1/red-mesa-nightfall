@@ -1,4 +1,4 @@
-import {buildRedCarBoardingDoors} from './red-car-boarding.mjs?v=staged5';
+import {buildRedCarBoardingDoors} from './red-car-boarding.mjs?v=portal-performance1';
 import {RED_CAR_CABIN_SEATS,redCarShiftFrame,normalizeRedCarHeadLook} from '../../player-car.mjs?v=handling1';
 
 export function isCabinBeltCap(vertices){
@@ -555,10 +555,11 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
         if(i===0&&r.rig?.torso){
           const t=r.rig.torso;
           t.quaternion.copy(r.rig.baseTorso);
-          if(gearHand>.001){
+          const steerTurn=T.MathUtils.clamp(Number(pose.steering)||0,-1,1);
+          if(gearHand>.001||Math.abs(steerTurn)>.025){
             const inSeat=r.seatGroup.getWorldQuaternion(new T.Quaternion());
             const axis=new T.Vector3(0,0,1).applyQuaternion(inSeat);
-            const lean=new T.Quaternion().setFromAxisAngle(axis,.21*gearHand);
+            const lean=new T.Quaternion().setFromAxisAngle(axis,.21*gearHand-.031*steerTurn*(1-gearHand));
             const body=t.getWorldQuaternion(new T.Quaternion()).premultiply(lean);
             t.quaternion.copy(t.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(body));
           }
@@ -588,7 +589,13 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
               // The target is the actual control surface. The solver below
               // backs off the wrist by the original avatar's own palm offset.
               point.y+=side===1?.011:.020;point.z-=side===1?.029:0;
+              const transfer=Math.sin(Math.PI*bend);
               wrist.lerp(point,bend);
+              // Lift clear of the spokes on the reach and take a lower,
+              // less pronounced return. Remain exact at the moving control.
+              const returning=Number(pose.shift?.age)>.57;
+              wrist.y+=transfer*(side===1?.037:returning?.021:.046);
+              wrist.z-=transfer*(returning?.035:.019);
               elbow.lerp(new T.Vector3(side*(side===1?.233:.182),.860,.172),bend);
               if(side===1)finger=windowHand;
             }

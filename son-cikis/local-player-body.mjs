@@ -1,3 +1,4 @@
+import {applyPlayerTurn} from './player-authored-locomotion.mjs?v=1';
 // A camera-only skin of the selected character. Nothing from this rig is
 // serialized, hit-tested, or added to remote player models.
 import {createCampWalkClip,sampleSharedCampWalk} from './camp-ready-motion.mjs?v=shared-walk1';
@@ -55,7 +56,10 @@ export function createPlayerCrouch(THREE,model,bones){
     for(const l of legs){l.foot.getWorldPosition(l.end);l.foot.getWorldQuaternion(l.rotation);}
     remember(hips);
     // Meter-scale shift, converted to local bone coordinates below.
-    hips.getWorldPosition(target).addScaledVector(forward,-.11*weight);target.y-=.38*weight;
+    const newlyAuthored=model.userData.playableQuaternius;
+    const drop=newlyAuthored?(moving?.348:.395):.38;
+    hips.getWorldPosition(target).addScaledVector(forward,-(newlyAuthored?(moving?.083:.105):.11)*weight);
+    target.y-=drop*weight;
     hips.parent.worldToLocal(target);
     hips.position.copy(target);
     for(const [bone,angle] of [[bones.spine,.25],[bones.spine1,.11]]){
@@ -68,7 +72,7 @@ export function createPlayerCrouch(THREE,model,bones){
       const {upper,shin,foot,end,rotation}=l;
       upper.getWorldPosition(hip);shin.getWorldPosition(joint);foot.getWorldPosition(p);
       const a=hip.distanceTo(joint),b=joint.distanceTo(p);
-      l.end.addScaledVector(forward,.135*weight);
+      l.end.addScaledVector(forward,(newlyAuthored?(moving?.070:.090):.135)*weight);
       // Preserve the left/right separation and most of the walking clip.
       l.end.x+=forward.z*l.side*.04*weight;
       l.end.z-=forward.x*l.side*.04*weight;
@@ -82,7 +86,9 @@ export function createPlayerCrouch(THREE,model,bones){
       if(Math.min(a,b,distance)<.002)continue;
       ray.divideScalar(distance);
       const d=clamp(distance,Math.abs(a-b)+.002,a+b-.002);
-      pole.copy(forward).addScaledVector(ray,-forward.dot(ray));
+      pole.copy(forward);
+      if(newlyAuthored){pole.x+=forward.z*l.side*.055;pole.z-=forward.x*l.side*.055;}
+      pole.addScaledVector(ray,-pole.dot(ray));
       if(pole.lengthSq()<1e-7)continue;
       pole.normalize();
       const along=(a*a-b*b+d*d)/(2*d);
@@ -127,7 +133,7 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
   }
   const crouch=createPlayerCrouch(THREE,model,bones);
 
-  function pose({visible=false,turnYaw=0,crouchAmount=0,moving=false,campWalking=false,handsBusy=false}={}){
+  function pose({visible=false,turnYaw=0,crouchAmount=0,moving=false,campWalking=false,handsBusy=false,turn=0}={}){
     // Keep the same physical rig at every pitch. Its geometry naturally
     // falls out of frame when looking up; a camera-mounted idle arm must
     // never take its place. Only actual hand actions use the contact rig.
@@ -155,6 +161,7 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
       }
     }
     crouch(amount,moving,remember);
+    if(!handsBusy&&!moving)applyPlayerTurn(bones,turn,remember);
     return worldArms;
   }
   return {restore,pose,campWalk:()=>createCampWalkClip(THREE,bones)};

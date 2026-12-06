@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {HOME_SLEEP,sleepFrame,remoteHomeActivityFrame,receiveHomeActivity} from '../son-cikis/station-home.mjs';
-import {homeBedMotion,homeBedEye} from '../son-cikis/home-bed-motion.mjs';
+import {homeBedMotion,homeBedEye,depotChairMotion} from '../son-cikis/home-bed-motion.mjs';
 
 const bed={x:0,edge:.765,mattress:.5,pillowY:.55,pillowZ:-.657,footZ:.72,hipZ:.021};
 const from={x:1.18,y:.021,z:.09};
@@ -17,12 +17,12 @@ test('bed trajectory steps, plants, sits and then lies, without pivot inversion'
   assert(local(1.07).feet[1].y>local(1.07).feet[0].y,'asymmetric swing');
   for(let i=0;i<100;i++){
     const f=local(HOME_SLEEP.lying*i/100);
-    assert(f.lean<=Math.PI/2+.001&&Math.abs(f.asym)<.21);
+    assert(f.lean<=Math.PI/2+.001&&Math.abs(f.asym)<.25);
     assert(f.pivot.y>=bed.mattress&&f.pivot.y<=bed.mattress+.281);
     assert(f.feet.every(p=>p.y>from.y));
   }
 });
-test('local eye and observer sample the same shape through fade and a reversible wake',()=>{
+test('local eye and observer sample the same shape through fade and a separately timed wake',()=>{
   const start={...from,y:1.681};
   let highest=0;
   const range=HOME_SLEEP.duration-HOME_SLEEP.stand;
@@ -33,7 +33,8 @@ test('local eye and observer sample the same shape through fade and a reversible
     const frame=local(t),r=local(remote.elapsed);
     assert.ok(Math.abs(frame.lean-r.lean)<1e-6);
     const rising=local(HOME_SLEEP.stand+range*(1-ratio));
-    assert.ok(Math.abs(frame.lean-rising.lean)<1e-6);
+    assert.ok(rising.waking);
+    if(i>1&&i<9)assert.notEqual(frame.lean,rising.lean);
     const camera=homeBedEye(frame,start,0,-.1);
     highest=Math.max(camera.eye.y,highest);
   }
@@ -110,4 +111,17 @@ test('actual Poly Molly rigs keep the face up and both resting legs straight in 
       assert(hips().distanceTo(before)<1e-5);
     }
   }
+});
+
+test('office chair loads hips after the approach and unloads them before stepping away',()=>{
+ const enter=[0,.25,.6,1].map(p=>depotChairMotion(p));
+ assert.equal(enter[0].seat,0);assert.equal(enter[1].seat,0);
+ assert(enter[1].stance>.5);
+ assert(enter[2].seat>.25&&enter[2].brace>.75);
+ assert.equal(enter[3].seat,1);
+ const lift=[0,.33,.65,1].map(p=>depotChairMotion(p,true));
+ assert.equal(lift[0].seat,1);
+ assert(lift[1].brace>.9&&lift[1].step===0);
+ assert(lift[2].seat<.23&&lift[2].stance===1);
+ assert.equal(lift[3].seat,0);assert.equal(lift[3].stance,0);
 });

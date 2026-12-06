@@ -1,3 +1,4 @@
+import {tapActionScore} from './player-action-score.mjs?v=1';
 import {createReadyHand} from './ready-hand-rig.mjs?v=cartoon2';
 import {createFirstPersonHand} from './first-person-hand.mjs?v=point2';
 
@@ -33,7 +34,7 @@ export function checkoutScreenDistance(width,height,aspect,fov,viewportHeight){
 export function monitorTouchFrame(elapsedMs){
   if(!Number.isFinite(elapsedMs)||elapsedMs<0||elapsedMs>=MONITOR_TOUCH.duration)return null;
   const {duration,approach,release}=MONITOR_TOUCH;
-  const amount=elapsedMs<approach?smooth(elapsedMs/approach):elapsedMs<=release?1:smooth((duration-elapsedMs)/(duration-release));
+  const {amount}=tapActionScore(elapsedMs/duration,approach/duration,release/duration);
   return {amount,contact:elapsedMs>=approach&&elapsedMs<=release};
 }
 /** Aim diagonally to expose the whole index in screen space rather than its knuckle end-on. */
@@ -71,8 +72,9 @@ export function poseFirstPersonMonitorTouch(THREE,{hands,camera,point,normal,fra
   const rest=anchor.position.clone();
   anchor.position.lerp(wrist,frame.amount);
   const tuck=Math.sin(frame.amount*Math.PI);
-  anchor.position.y-=.040*tuck;
-  anchor.position.z+=.046*tuck;
+  anchor.position.x+=.035*tuck;
+  anchor.position.y+=.061*tuck;
+  anchor.position.z+=.025*tuck;
   anchor.quaternion.slerp(aim,Math.min(1,frame.amount*2.4));
   hand.visible=true;
   for(const key of ['rightOpenHand','rightGripHand','rightFist'])if(hands[key])hands[key].visible=false;

@@ -1,3 +1,4 @@
+import {stockActionScore,doorActionScore} from './player-action-score.mjs?v=1';
 // Fixed-length contact geometry shared by the game interactions.
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 export const easeContact=t=>{const u=clamp(t,0,1);return u*u*(3-2*u);};
@@ -26,7 +27,7 @@ export function remoteStockPose(action,progress,holding){
     (action.handoff==='done'||action.handoff==null);
   return {take,place,
     holding:take?transferred:!transferred,
-    reach:contactWindow(progress,hit,hold),
+    ...stockActionScore(action.type,progress),
     handoffMix:transferred?easeContact((progress-hit-hold)/Math.max(.01,1-hit-hold)):0
   };
 }
@@ -46,11 +47,10 @@ export function manualDoorFrame(kind,now,move){
   const preparing=lead>0&&elapsed<lead;
   const approachT=lead>0?clamp(elapsed/lead,0,1):1;
   const t=clamp((elapsed-lead)/MANUAL_DOOR_MS[kind],0,1);
-  const hand=kind==='garage'
-    ?contactWindow(clamp(t/.64,0,1),.33,.17):contactWindow(t,.22,.56);
+  const score=doorActionScore(t,kind),hand=score.reach;
   const swing=easeContact((t-.22)/.56);
   const lean=move.lean?(preparing?easeContact((approachT-.52)/.48):1-easeContact((t-.70)/.29))*move.lean:0;
-  return {t,hand,progress:move.open?swing:1-swing,preparing,approachT,lean};
+  return {t,hand,progress:move.open?swing:1-swing,preparing,approachT,lean,brace:score.brace,wristLead:score.wristLead};
 }
 // Use the closed frame's normal, not the rotating leaf, to reliably
 // keep the player's feet on the side from which they took the handle.

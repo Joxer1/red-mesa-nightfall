@@ -33,7 +33,7 @@ test('native sole sample keys are wired for local and normal NPCs, not seated re
   const source=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
   assert.match(source,/const groundY=characterVisibleFloorAt\(p\.x,p\.z\)/);
   assert.match(source,/if\(visible[^\n]*\)activeCharacterFootSupport\.apply\(playerRig\.model\)/);
-  assert.match(source,/if\(!seatedVisual&&!busSeat\)\{\s*if\(remote\.footwear/);
+  assert.match(source,/if\(!seatedVisual&&!busSeat&&!depotChair\)\{\s*if\(remote\.footwear/);
   assert.match(source,/if\(!actor\.userData\.marketWalkingFootSupport\)\{\s*poseBusServiceActor/);
   assert.match(source,/resetContactRoot\(remote\);[\s\S]{0,600}remote\.avatar\.position\.y=remote\.footwearBaseY/);
   assert.match(source,/activeCharacterFootSupport\.restoreAll\(\);/);

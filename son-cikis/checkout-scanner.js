@@ -1,3 +1,4 @@
+import {barcodeActionScore} from './player-action-score.mjs?v=1';
 import {productBarcodeBars} from './product-packaging.mjs?v=1';
 // The physical POS lease and scanner share the same cashier. Remember the last
 // owner separately so stepping out of the monitor to aim does not drop the tool.
@@ -44,8 +45,7 @@ export function scannerFingerRings(index,press=0){
 }
 export function sampleCheckoutScan(progress){
   if(!Number.isFinite(progress)||progress<0||progress>=1)return {press:0,reach:0};
-  return {press:ease((progress-.08)/.24)*(1-ease((progress-.52)/.36)),
-    reach:ease(progress/.28)*(1-ease((progress-.57)/.43))};
+  return barcodeActionScore(progress);
 }
 const money=n=>Number.isFinite(n)?Math.max(0,Math.round(n*100)/100):0;
 export function barcodeDisplay(order){
