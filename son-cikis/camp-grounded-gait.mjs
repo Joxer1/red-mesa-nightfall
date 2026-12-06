@@ -1,12 +1,16 @@
 // Meter-driven boot plant targets and native skinned-sole contact calibration.
 const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v));
 const smooth=v=>{v=clamp(v);return v*v*(3-2*v);};
+const strideFor=mode=>mode==='run'?1.30:mode==='sneak'?.75:1.02;
+// This clip starts mid-transfer. Its left heel reaches forward at 1/3,
+// so shift the native torso/arm swing onto our left stance start.
+export const campMocapPhase=(meters,mode='walk')=>(Math.max(0,meters)/strideFor(mode)+1/3)%1;
 export function campBootTrack(from,to,progress,side,mode='walk'){
   const dx=to.x-from.x,dz=to.z-from.z,dist=Math.hypot(dx,dz);
   if(dist<.12)return null;
   const fx=dx/dist,fz=dz/dist;
   const run=mode==='run',slow=mode==='sneak';
-  const stride=run?1.30:slow?.75:1.02,hold=run?.53:slow?.67:.64;
+  const stride=strideFor(mode),hold=run?.53:slow?.67:.64;
   const distance=clamp(progress)*dist,offset=side==='left'?0:.5;
   const cycle=distance/stride+offset,step=Math.floor(cycle),phase=cycle-step;
   const strike=n=>clamp((n-offset+hold*.50)*stride,-.055,dist+.085);
@@ -61,24 +65,44 @@ export function createCampBootGrounding(THREE,groundAt){
     return distance;
   }
   const get=(bones,name)=>bones[name]?.getWorldPosition(new THREE.Vector3());
-  function settleHips(b,dests,weight,remember){
-    if(!b.hips||weight<.25)return;
-    let need=0;
+  function ankleHeight(actor){
+    // Heights from the two actual boot meshes with the toe tangent to the
+    // floor. Correct the last millimeters against skinned sole geometry.
+    return actor.userData.campIdentity?.model==='camper-f'?.142:.152;
+  }
+  function settleHips(b,dests,weight,remember,mode='walk',trip=0,tracks=[]){
+    if(!b.hips||weight<.04)return;
+    let maxLift=Infinity;
+    const reserve=mode==='sneak'?.022:mode==='run'?.012:.0045;
     for(const [i,side] of ['left','right'].entries()){
       const hip=get(b,side+'upleg'),knee=get(b,side+'leg'),ankle=get(b,side+'foot'),p=dests[i];
       if(!hip||!knee||!ankle||!p)continue;
-      const reach=hip.distanceTo(knee)+knee.distanceTo(ankle)-.030;
+      const reach=hip.distanceTo(knee)+knee.distanceTo(ankle)-reserve;
       const dx=hip.x-p.x,dz=hip.z-p.z;
-      const vertical=Math.sqrt(Math.max(.018,reach*reach-dx*dx-dz*dz));
-      const naturalPocket=hip.y-p.y-vertical;
-      // Leave a bit of knee flex on the planted side for both body weights.
-      need=Math.max(need,naturalPocket+(i===0?.015:.012));
+      const allowedY=Math.sqrt(Math.max(.018,reach*reach-dx*dx-dz*dz));
+      // The same pelvis drives both legs. Set its height as high as both
+      // ankles can reach, rather than starting from a hunched mocap hip.
+      const swingLift=clamp((tracks[i]?.height||0)*(mode==='walk'?1.05:.50),0,mode==='walk'?.091:.055);
+      maxLift=Math.min(maxLift,p.y+allowedY-hip.y+swingLift);
     }
-    const dip=clamp(need+.012,0,.17)*weight;
-    if(dip>.001){
+    if(!Number.isFinite(maxLift))return;
+    const strideRelief=mode==='sneak'?.035:mode==='run'?.018:.007;
+    const lift=clamp(maxLift-strideRelief,-.160,.255)*weight*(1-clamp(trip)*.86);
+    if(Math.abs(lift)>.001){
       const h=b.hips,p=get(b,'hips');
-      remember(h);p.y-=dip;h.position.copy(h.parent.worldToLocal(p));h.updateWorldMatrix(true,true);
+      remember(h);p.y+=lift;h.position.copy(h.parent.worldToLocal(p));h.updateWorldMatrix(true,true);
     }
+  }
+  function guideSwing(b,side,dest,height,mode){
+    if(height<.005)return height;
+    const hip=get(b,side+'upleg'),knee=get(b,side+'leg'),ankle=get(b,side+'foot');
+    if(!hip||!knee||!ankle)return height;
+    const reach=hip.distanceTo(knee)+knee.distanceTo(ankle)-(mode==='walk'?.015:.020);
+    const dx=hip.x-dest.x,dz=hip.z-dest.z;
+    const allowedY=Math.sqrt(Math.max(.018,reach*reach-dx*dx-dz*dz));
+    const extra=clamp(hip.y-dest.y-allowedY,0,Math.min(.096,1.10*height));
+    dest.y+=extra;
+    return height+extra;
   }
   function fit(actor,b,side,dest,front,w,swingY,solve){
     if(!dest||w<.04)return;
@@ -100,11 +124,11 @@ export function createCampBootGrounding(THREE,groundAt){
       const ankle=get(b,side+'foot');
       // A stride blending out can put the animated toe below a crest.
       // Keep its interpolated X/Z but arrest that vertical penetration.
-      if(ankle&&Number.isFinite(below)&&below<-.008){
-        ankle.y+=clamp(-below-.002,0,.072);
+      if(ankle&&Number.isFinite(below)&&(below<-.008||goal<.003&&below>.009)){
+        ankle.y+=clamp(.002-below,-.058,.072);
         solve(b,side,ankle,front,1);
       }
     }
   }
-  return {settleHips,fit,soleDistance};
+  return {ankleHeight,settleHips,guideSwing,fit,soleDistance};
 }

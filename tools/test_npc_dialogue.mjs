@@ -60,8 +60,14 @@ test('role-appropriate Turkish quick options select a local 2-voice recording; n
   const roles=['shop:customer-1','cashier','pump-worker:p1','fuel-driver:2','courier'];
   for(const role of roles)for(const line of npcTalkOptions(role)){
     assert.equal(npcTalkLine(role,line.intent),line);
-    for(const voice of ['f','m'])assert.ok(selectNpcClip({...line,voice}),role+': '+line.label);
+    for(const voice of ['f','m']){
+      const reply=selectNpcClip({...line,voice});
+      assert.ok(reply,role+': '+line.label);
+      if(line.intent!=='rude')assert.notEqual(reply.text,line.label);
+    }
   }
+  assert.ok(npcTalkOptions('shop:customer-1').every(line=>!/kolay gelsin|vardiya|iyi çalışmalar/iu.test(line.label)));
+  assert.ok(npcTalkOptions('pump-worker:p1').some(line=>/kolay gelsin/iu.test(line.label)));
   assert.equal(npcTalkRequest('courier','Biraz daha hızlı olabilir misin?'),null);
   assert.equal(npcTalkRequest('cashier','welcome-shop'),null);
   assert.equal(npcTalkRequest('shop:customer-1','cashier-praise'),null);

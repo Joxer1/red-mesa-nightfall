@@ -1,4 +1,5 @@
-import {createCampFacialActing} from './camp-facial-acting.mjs?v=station-face1';
+import {createCampFacialActing} from './camp-facial-acting.mjs?v=npc-speech1';
+import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
@@ -97,7 +98,7 @@ export function createTrafficDriverRig(THREE,gltf,id){
   const eye=head.getWorldPosition(new THREE.Vector3());
   rig.scale.multiplyScalar(scale);
   rig.position.set(-eye.x*scale,.075-eye.y*scale,-eye.z*scale);
-  const faces=createCampFacialActing(THREE);
+  const faces=createCampFacialActing(THREE,{profiles:ROOM_AVATAR_FACE_PROFILES});
   const rest=head.quaternion.clone();
   return {rig,dispose(){faces.dispose(rig);},apply(frame){
     const anger=frame?.anger||0;
@@ -162,7 +163,13 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
   wheel.position.set(-.40,1.02,.36);wheel.rotation.x=-.42;interior.add(wheel);
   box(-.40,1.018,.365,.24,.035,.028,.16);
   let asset,pane,paneY=0,driver,lastId=-1,lastModel=null,lastChoice=null,paintSource=null,paintMaterial=null,lastPaint=-1;
-  const driverFaces=createCampFacialActing(T);
+  const driverFaces=createCampFacialActing(T,{profiles:ROOM_AVATAR_FACE_PROFILES});
+  let dialogueFace=null;
+  function setDialogueFace(frame){
+    dialogueFace=frame;
+    if(previous.parked)update(previous.parked,previous.id,previous.time,Boolean(frame),previous.driverIndex,previous.frame);
+    return true;
+  }
   let previous={parked:false,id:0,time:0,talking:false,driverIndex:undefined,frame:null};
   const turn=new T.Quaternion(),basis=new T.Quaternion(),axis=new T.Vector3();
   const carRotation=new T.Quaternion(),parentRotation=new T.Quaternion();
@@ -351,7 +358,7 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
         star.scale.setScalar(.45+.58*stars);
       }
     }
-    const speech=parked?frame?.speech:null;
+    const speech=parked?(frame?.speech||dialogueFace):null;
     const acting=driver&&driverFaces.apply(driver.rig,{time:(frame?.elapsed??time)+(id%7)*.41,
       role:id%2,lookX:lookYaw===undefined?0:Math.max(-.5,Math.min(.5,lookYaw*.36)),
       anger:frame?.rage||yell*.82,...speech});
@@ -461,6 +468,6 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     if(gesture==='nod')head.rotateX(.18*weight*Math.sin(progress*Math.PI*4));
     else if(gesture==='shake')head.rotateY(.32*weight*Math.sin(progress*Math.PI*5));
   }
-  return {root,ready,update,flashlightFace,flashlightAtWindow,flashlightPose,emergencyPropPose,socialPose,
+  return {root,ready,update,setDialogueFace,flashlightFace,flashlightAtWindow,flashlightPose,emergencyPropPose,socialPose,
     get driverGlass(){return pane||fallback.driverGlass;}};
 }

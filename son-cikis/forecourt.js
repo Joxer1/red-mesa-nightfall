@@ -1,19 +1,19 @@
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=1';
-import {createTowTruckView} from './tow-truck-view.mjs?v=1';
+import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=arrival3';
+import {createTowTruckView} from './tow-truck-view.mjs?v=arrival2';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=station-face-chase1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=npc-speech1';
+import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=recovery1';
-import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=grip1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset} from './player-car.mjs?v=handling1';
+import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=hinge-boarding2';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
-import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=station-face1';
+import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=npc-speech1';
 
-import {selectNpcClip} from './assets/station-scenery/npc-dialogue.mjs?v=sale-farewell1';
-import {activeFuelSpeaker,compileFuelSpeech} from './station-speech.mjs?v=1';
-import {createCampFacialActing} from './camp-facial-acting.mjs?v=station-face1';
+import {selectNpcClip} from './assets/station-scenery/npc-dialogue.mjs?v=npc-speech1';
+import {compileFuelSpeech} from './station-speech.mjs?v=1';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
 const route = (...points) => new THREE.CatmullRomCurve3(points);
@@ -338,7 +338,7 @@ function createMobileRadioMedia(){
   }catch{return null;}
 }
 
-export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, trafficAudio=()=>null, trafficListener=()=>null, makeCrashDriver=()=>null, setCrashDriverAnimation=()=>{}, getPlayerCarOccupant=()=>null, clonePlayerCarOccupant=()=>null, evacuateRedCar=()=>{}, mobile=false}) {
+export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, trafficAudio=()=>null, trafficListener=()=>null, makeCrashDriver=()=>null, setCrashDriverAnimation=()=>{}, getPlayerCarOccupant=()=>null, clonePlayerCarOccupant=()=>null, evacuateRedCar=()=>{}, warmVisual=()=>{}, mobile=false}) {
   const items = new Map(layout.items.map(item => [item.id,item]));
   const at = id => new THREE.Vector3().fromArray(items.get(id).position);
   const bay = at('bay-patio-0'), adjacent = at('bay-patio-1');
@@ -370,7 +370,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     const inbound=route(point(highway.pullEnd,highway.holdZ),point(entryX+.4,highway.holdZ),
       point(entryX-3,lane+1),point(1,lane),dock);
     const outbound=route(dock,point(exitX+5,lane),point(exitX,lane+2),
-      point(exitX,roadZ-3),point(exitX-4,roadZ),point(highway.first-48,roadZ));
+      point(exitX,roadZ-3),point(exitX-4,highway.near),point(highway.first-48,highway.near));
+    outbound.getLengths();
     fuelStops.set(item.id,{id:item.id,label:item.id.slice(5).toUpperCase(),pump,dock,inbound,outbound,
       rack:new THREE.Vector3(pump.x+.57,1.11,pump.z+.39),monitor:new THREE.Vector3(pump.x-.10,1.83,pump.z+.44)});
   }
@@ -461,7 +462,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   let trafficFrameAt=null;
 
   const ownerBlock={x:bay.x,z:bay.z,...redCarExtent(owner.rotation.y)};
-  const towView=createTowTruckView(THREE,root);
+  const towView=createTowTruckView(THREE,root,{warmVisual});
   let towBounds=null,towReady=false;
   const recovery=createRedCarRecovery({redCar,bounds:()=>towBounds,blocks:()=>collisionBoxes,ignored:ownerBlock,
     evacuate:evacuateRedCar,announce:notice,targets(){
@@ -496,7 +497,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     playerHose.geometry.dispose();
     playerHose.geometry=new THREE.TubeGeometry(line,12,.04,5,false);
   }
-  function updateRedCar(dt,guest,bounds,now,players=[]){
+  function updateRedCar(dt,guest,bounds,now,players=[],boardingFrames=[]){
     if(intro!=='parked')return;
     towBounds=bounds;
     if(!guest&&!(towReady&&recovery.tick(dt,now,players)))redCar.step(dt,now,bounds,collisionBoxes,ownerBlock,players);
@@ -506,7 +507,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     owner.rotation.set(0,pose.yaw,pose.roll,'YXZ');
     towView.update(dt,redCar.pose.tow,pose,guest);
     setPlayerBeam(pose.headlights);
-    cockpit.update(dt,pose,redCar.occupants(),getPlayerCarOccupant);
+    cockpit.update(dt,pose,redCar.occupants(),getPlayerCarOccupant,boardingFrames);
     updatePlayerHorn(redCar.horn);
     Object.assign(ownerBlock,{x:pose.x,z:pose.z,...redCarExtent(pose.yaw)});
     // Use the exact host position so a just-received guest fill cannot hook
@@ -587,8 +588,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   // Fictional cast-specific voices. Match the same asset wherever it appears.
   function castVoice(id){return id==='gas-attendant-f'||id==='office-worker'?'f':'m';}
   const voiceSession=(Math.random().toString(36).slice(2,11)||'station');
-  let speechId=null,speechLines=[],driverFaceFrame=null;
-  const attendantFaces=createCampFacialActing(THREE);
+  let speechId=null,speechLines=[];
   function pumpWorkerVoice(pumpId=sale.pumpId){
     return castVoice(workerRoster[PUMP_WORKER_SLOTS.findIndex(slot=>slot.id===pumpId)]);
   }
@@ -618,7 +618,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
           anchorPoint.y+=.23;
           return anchorPoint;
         };
-        return {...line,anchor};
+        const speaker=()=>sale.id!==saleId?null:driver
+          ?(visitor.visible?customerCar.setDialogueFace:null):workerVisuals.get(pumpId)?.rig;
+        return {...line,anchor,speaker};
       });
       speechLines=compileFuelSpeech(lines,event.id,selectNpcClip);
     }
@@ -630,16 +632,6 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     const event=fuelSpeech();
     if(!event||!listener||Math.hypot(listener.x-windowPoint.x,listener.z-windowPoint.z)>=13)return null;
     return {id:event.id,lines:speechLines,x:windowPoint.x,z:windowPoint.z,listener,elapsed:event.elapsed};
-  }
-  function updateFuelDialogue(now){
-    const event=fuelSpeech(),frame=event&&activeFuelSpeaker(speechLines,event.elapsed);
-    driverFaceFrame=frame?.speaker==='Sürücü'?{...frame,action:event.kind==='thanks'?'rest':'notice'}:null;
-    for(const [id,unit] of workerVisuals){
-      if(!unit.rig.visible)continue;
-      const cue=id===sale.pumpId&&frame?.speaker==='Pompacı'?frame:null;
-      const look=cue?{x:windowPoint.x,y:1.38,z:windowPoint.z}:null;
-      attendantFaces.apply(unit.rig,{time:now/1000,role:id==='pump-b2'?1:0,action:'rest',look,...cue});
-    }
   }
   const workerGoal=new THREE.Vector3(),workerLook=new THREE.Vector3(),workerRight=new THREE.Vector3();
   const workerHandPose={position:new THREE.Vector3(),rotation:new THREE.Quaternion()};
@@ -732,9 +724,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       traffic.interpolate(Math.min(.1,Math.max(0,(now-(trafficFrameAt??now))/1000)));
       trafficFrameAt=now;
     }
-    updateFuelDialogue(now);
-    customerCar.update(docked(),sale.roadDriverId||sale.id,sale.windowAge,Boolean(driverFaceFrame),sale.driverIndex,
-      driverFaceFrame?{speech:driverFaceFrame,speechOnly:true}:undefined);
+    customerCar.update(docked(),sale.roadDriverId||sale.id,sale.windowAge,false,sale.driverIndex);
     if(sale.nozzle==='tank'){
       nozzle.position.copy(cap).addScaledVector(nozzleToTank,-.27);
       nozzle.rotation.set(-.08,capYaw,0);
@@ -836,8 +826,34 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     else positionOnRoute(visitor,stop.inbound,sale.phase==='arriving'?sale.time/8:1);
   }
   let heldEmergencyDriver=null;
-  function tick(dt,actors,day){
-    traffic.tick(dt,actors,redCar.ready&&redCar.pose.headlights===2?redCar.pose:null,day);
+  const departureStart=new THREE.Vector3(),departureEnd=new THREE.Vector3();
+  function crossingFuelTime(dt){
+    if(sale.phase!=='leaving'||!highway.crossing||!traffic.crossingSignal)return dt;
+    const path=(fuelStops.get(sale.pumpId)||firstStop)?.outbound;
+    if(!path)return dt;
+    const before=sale.time;
+    const at=time=>path.getPointAt(Math.min(1,Math.max(0,time/7)),departureEnd);
+    departureStart.copy(at(before));
+    const proposed=Math.max(0,departureStart.x-at(before+dt).x);
+    if(proposed<.0001)return dt;
+    const allowed=crossingTrafficTravel(highway.crossing,traffic.crossingSignal,
+      {x:departureStart.x,z:departureStart.z,direction:-1,halfX:2.36,halfZ:1.11},proposed);
+    if(allowed>=proposed-.0001)return dt;
+    let low=0,high=dt;
+    for(let i=0;i<10;i++){
+      const mid=(low+high)*.5;
+      if(departureStart.x-at(before+mid).x<=allowed)low=mid;else high=mid;
+    }
+    return low;
+  }
+  function tick(dt,actors,day,crossingContext={}){
+    const vehicles=[...(crossingContext.vehicles||[])];
+    if(sale.phase==='leaving'||sale.phase==='arriving')vehicles.push({x:visitor.position.x,z:visitor.position.z,direction:-1,halfX:2.36,halfZ:1.11});
+    if(redCar.ready){
+      const pose=redCar.pose,extent=redCarExtent(pose.yaw);
+      vehicles.push({x:pose.x,z:pose.z,direction:Math.sin(pose.yaw)>=0?1:-1,halfX:extent.halfX,halfZ:extent.halfZ});
+    }
+    traffic.tick(dt,actors,redCar.ready&&redCar.pose.headlights===2?redCar.pose:null,day,{occupied:crossingContext.occupied,vehicles});
     const originPhase=sale.phase, candidate=originPhase==='idle'?traffic.waiting():null;
     const waiting=candidate&&'queued-driver:'+candidate.id!==heldEmergencyDriver?candidate:null;
     // Let the arriving car use an open pump immediately. When there is an
@@ -847,7 +863,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     // the already-playing thanks finish first instead of cutting it mid-word.
     const finishingThanks=sale.phase==='filled'&&sale.nozzle==='hand'&&sale.dialogue?.kind==='thanks'&&Boolean(fuelSpeech());
     const workerAction=finishingThanks?null:tickPumpWorker(sale,getPumpWorkers());
-    const events=tickCustomerFuel(sale,dt,Math.random,last=>waiting&&nextCustomerPump(pumpOrder,last,id=>{
+    const events=tickCustomerFuel(sale,crossingFuelTime(dt),Math.random,last=>waiting&&nextCustomerPump(pumpOrder,last,id=>{
       const stop=fuelStops.get(id),pose=redCar.pose;
       const extent=redCarExtent(pose.yaw);
       const blocked=Math.abs(pose.x-stop.dock.x)<2.20+extent.halfX&&Math.abs(pose.z-stop.dock.z)<1.02+extent.halfZ;
@@ -858,7 +874,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       sale.driverIndex=(sale.roadDriverId-1)%4;
     }
     if(originPhase==='leaving'&&sale.phase==='idle'&&sale.roadDriverId){
-      traffic.release(highway.first-48,roadZ,sale.roadDriverId);
+      traffic.release(highway.first-48,highway.near,sale.roadDriverId);
       sale.roadDriverId=null;
     }
     if(workerAction==='take')startFuelConversation(sale,'order',voiceSession);
@@ -949,8 +965,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   return {
     get driving() { return intro==='driving'; },
     get parked() { return intro==='parked'; },
+    get crossingSignal(){return traffic.crossingSignal;},
     get camera() { return shot; },
-    redCar,updateRedCar,clearRedCarTow:recovery.clear,setRedCarViewer:slot=>cockpit.setViewer(slot),
+    redCar,updateRedCar,redCarBoardGrip:slot=>cockpit.boarding.grip(slot),clearRedCarTow:recovery.clear,setRedCarViewer:slot=>cockpit.setViewer(slot),
     restoreRedCar(saved,bounds,players=[]){recovery.clear();return redCar.restore(saved,bounds,collisionBoxes,ownerBlock,players);},
     playerFuelPump(position){return redCarFuelPump(redCar.pose,position,availablePlayerPumps());},
     startPlayerFuel(id,position){return redCar.startFuel(id,position,availablePlayerPumps());},

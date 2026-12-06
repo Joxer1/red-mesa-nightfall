@@ -1,4 +1,4 @@
-import {redCarCollides} from './player-car.mjs?v=recovery1';
+import {redCarCollides} from './player-car.mjs?v=handling1';
 
 export const TOW_TRUCK_URL=new URL('./assets/station-scenery/tow/tevy-tow-truck.glb?v=1',import.meta.url).href;
 const finite=n=>typeof n==='number'&&Number.isFinite(n), clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -18,17 +18,19 @@ export function validatedTowVisual(raw){
   return {id:raw.id,reason:raw.reason,stage:raw.stage,x:raw.x,z:raw.z,yaw:raw.yaw,loading:clamp(raw.loading,0,1)};
 }
 const place=(x,z,yaw)=>({x,z,yaw});
-function isRoadBetween(a,b,clear){
+function* isRoadBetween(a,b,clear){
   const len=length(a,b),yaw=facing(a,b),samples=Math.max(1,Math.ceil(len/.75));
   for(let i=1;i<=samples;i++){
     const t=i/samples;
-    if(!clear(place(mix(a.x,b.x,t),mix(a.z,b.z,t),yaw)))return false;
+    const p=place(mix(a.x,b.x,t),mix(a.z,b.z,t),yaw);
+    yield;
+    if(!clear(p))return false;
   }
   return true;
 }
-function routePath(a,b,clear,bounds){
+function* routePath(a,b,clear,bounds){
   if(length(a,b)<.05)return [a,b];
-  if(isRoadBetween(a,b,clear))return [a,b];
+  if(yield* isRoadBetween(a,b,clear))return [a,b];
   // Small bounded search used only at call-out, never on the render loop.
   // Try an exact segment first, then trace nearby drivable cells and simplify.
   const g=2.35, minX=Math.max(bounds?.minX??-Infinity,Math.min(a.x,b.x)-29),maxX=Math.min(bounds?.maxX??Infinity,Math.max(a.x,b.x)+29);
@@ -41,11 +43,11 @@ function routePath(a,b,clear,bounds){
   for(let count=0;heap.length&&count<1700;count++){
     const cur=pop();
     if(visited.get(cur.i+','+cur.j)!==cur.cost)continue;
-    if(length(cur,b)<8&&isRoadBetween(cur,b,clear)){
+    if(length(cur,b)<8&&(yield* isRoadBetween(cur,b,clear))){
       const raw=[b];for(let p=cur;p;p=p.prev)raw.unshift(place(p.x,p.z,p.yaw));
       const out=[a];
       for(let i=0;i+1<raw.length;){
-        let j=i+1; while(j+1<raw.length&&isRoadBetween(raw[i],raw[j+1],clear))j++;
+        let j=i+1; while(j+1<raw.length&&(yield* isRoadBetween(raw[i],raw[j+1],clear)))j++;
         out.push(raw[j]);i=j;
       }
       return out;
@@ -56,7 +58,7 @@ function routePath(a,b,clear,bounds){
       const key=i+','+j,cost=cur.cost+g*Math.hypot(di,dj);
       if(cost>=(visited.get(key)??Infinity))continue;
       const p={x,z};
-      if(!isRoadBetween(cur,p,clear))continue;
+      if(!(yield* isRoadBetween(cur,p,clear)))continue;
       visited.set(key,cost);push({...p,yaw:facing(cur,p),i,j,cost,prev:cur,score:cost+length(p,b)});
     }
   }
@@ -81,7 +83,7 @@ function orderedTargets(reason,targets,origin,clear){
   return (reason==='fuel'?targets.fuel:targets.parking).filter(t=>t&&clear(t))
     .sort((a,b)=>length(origin,a)-length(origin,b));
 }
-export function planRedCarTow(reason,origin,targets,bounds,blocks,ignored,players=[]){
+function* iterateRedCarTow(reason,origin,targets,bounds,blocks,ignored,players=[]){
   const carClear=p=>!redCarCollides(p,bounds,blocks,ignored);
   const gapClear=p=>carClear(p)&&carClear(offset(p,0,TOW_GAP));
   const unpack=p=>p&&[p.x,p.z,p.yaw].every(finite);
@@ -90,8 +92,8 @@ export function planRedCarTow(reason,origin,targets,bounds,blocks,ignored,player
     if(reason==='fuel'&&length(target,origin)<1.8&&Math.abs(angle(origin.yaw,target.yaw))<.65)return {already:true};
     const finalBefore=offset(target,0,-3.4);
     // Do not drive through a different bay to adjust the final parking yaw.
-    const approach=isRoadBetween(finalBefore,target,gapClear);
-    let points=routePath(origin,approach?finalBefore:target,gapClear,bounds);
+    const approach=yield* isRoadBetween(finalBefore,target,gapClear);
+    const points=yield* routePath(origin,approach?finalBefore:target,gapClear,bounds);
     if(!points)continue;
     if(approach)points.push(target);
     else if(Math.abs(angle(facing(points.at(-2),target),target.yaw))>.76)continue;
@@ -102,9 +104,9 @@ export function planRedCarTow(reason,origin,targets,bounds,blocks,ignored,player
     let arrive=null,depart=null;
     for(const n of [24,19,14,10,7,4]){
       const enter=offset(pickup,0,n);
-      if(!arrive&&carClear(enter)&&isRoadBetween(enter,pickup,carClear))arrive=path([enter,pickup]);
+      if(!arrive&&carClear(enter)&&(yield* isRoadBetween(enter,pickup,carClear)))arrive=path([enter,pickup]);
       const exit=offset(drop,0,n);
-      if(!depart&&carClear(exit)&&isRoadBetween(drop,exit,carClear))depart=path([drop,exit]);
+      if(!depart&&carClear(exit)&&(yield* isRoadBetween(drop,exit,carClear)))depart=path([drop,exit]);
     }
     if(!arrive||!depart)continue;
     return {carry,arrive,depart,target,pickup,drop};
@@ -112,8 +114,29 @@ export function planRedCarTow(reason,origin,targets,bounds,blocks,ignored,player
   return null;
 }
 
-export function createRedCarRecovery({redCar,bounds=()=>null,blocks=()=>[],ignored,targets=()=>({fuel:[],parking:[]}),evacuate=()=>{},announce=()=>{}}){
-  let id=0,job=null,retryAt=0,neededAt=null;
+// Gameplay advances only a short slice per frame. A synchronous helper remains
+// useful for offline route checks, but neither host nor guests block rendering.
+export function planRedCarTow(...args){
+  const iterator=iterateRedCarTow(...args);
+  for(;;){const result=iterator.next();if(result.done)return result.value;}
+}
+const MAX_PROBES_PER_FRAME=104,TOW_ROUTE_BUDGET_MS=1.6;
+const monotonicNow=()=>globalThis.performance?.now()??Date.now();
+function towSearchSlice(iterator,clock){
+  const deadline=clock()+TOW_ROUTE_BUDGET_MS;
+  for(let i=0;i<MAX_PROBES_PER_FRAME;i++){
+    if((i&7)===0&&i&&clock()>=deadline)break;
+    const step=iterator.next();
+    if(step.done)return step;
+  }
+  return {done:false};
+}
+function navigationSnapshot(blocks,ignored){
+  return blocks.filter(b=>b!==ignored).map(({x,z,halfX,halfZ})=>({x,z,halfX,halfZ}));
+}
+
+export function createRedCarRecovery({redCar,bounds=()=>null,blocks=()=>[],ignored,targets=()=>({fuel:[],parking:[]}),evacuate=()=>{},announce=()=>{},clock=monotonicNow}){
+  let id=0,job=null,planning=null,retryAt=0,neededAt=null;
   const setStage=stage=>{job.stage=stage;job.elapsed=job.distance=0;};
   const moveCar=(p,roll,lift)=>redCar.recoveryPose(p,roll,lift);
   const setup=(plan,reason,initial)=>{
@@ -124,19 +147,35 @@ export function createRedCarRecovery({redCar,bounds=()=>null,blocks=()=>[],ignor
   function tick(dt,now,players=[]){
     const p=redCar.pose;let time=clamp(finite(dt)?dt:0,0,.15);
     if(!job){
-      if(!redCar.ready||redCar.fueling||Math.abs(p.speed)>.07||(!p.roll&&redCar.fuel>.00001)||p.recoveryHold){neededAt=null;return false;}
-      const reason=p.roll?'rollover':'fuel', spots=targets();
+      if(!redCar.ready||redCar.fueling||Math.abs(p.speed)>.07||(!p.roll&&redCar.fuel>.00001)||p.recoveryHold){neededAt=null;planning=null;return false;}
+      const reason=p.roll?'rollover':'fuel';
+      const spots=planning?.spots??targets();
       if(reason==='fuel'&&spots.fuel.some(t=>length(t,p)<1.8&&Math.abs(angle(p.yaw,t.yaw))<.65)){
-        redCar.finishRecovery('fuel');neededAt=null;return false;
+        redCar.finishRecovery('fuel');neededAt=null;planning=null;return false;
       }
       neededAt??=now;
       if(redCar.occupants().some(Boolean)){
+        planning=null;
         if(now-neededAt>=1500&&now>=retryAt){retryAt=now+1000;evacuate();}
         return false;
       }
       if(now<retryAt)return false;
-      const plan=planRedCarTow(reason,p,spots,bounds(),blocks(),ignored,players);
+      if(!planning||planning.reason!==reason||length(planning.origin,p)>.24||Math.abs(angle(planning.origin.yaw,p.yaw))>.20){
+        const origin={...p};
+        planning={reason,spots,origin,iterator:iterateRedCarTow(reason,origin,spots,bounds(),
+          navigationSnapshot(blocks(),ignored),null,players.map(a=>a&&{x:a.x,z:a.z}))};
+      }
+      const result=towSearchSlice(planning.iterator,clock);
+      if(!result.done)return false;
+      const plan=result.value;
+      planning=null;
       if(!plan||plan.already){retryAt=now+2800;return false;}
+      // Slots may change while sliced planning runs; do not commit a stale
+      // station reservation or move towards a now occupied drop point.
+      if(!targets()[reason==='fuel'?'fuel':'parking'].some(t=>t&&length(t,plan.target)<.02&&Math.abs(angle(t.yaw,plan.target.yaw))<.05)||
+         players.some(a=>a&&length(a,plan.target)<2.6)||redCarCollides(plan.target,bounds(),blocks(),ignored)){
+        retryAt=now+2800;return false;
+      }
       setup(plan,reason,p);
     }
     job.elapsed+=time;
@@ -178,5 +217,5 @@ export function createRedCarRecovery({redCar,bounds=()=>null,blocks=()=>[],ignor
     }
     return true;
   }
-  return {tick,get reservedPump(){return job&&job.stage!=='depart'?job.target.pumpId??null:null;},clear(){job=null;neededAt=null;retryAt=0;redCar.setRecoveryVisual(null);}};
+  return {tick,get reservedPump(){return job&&job.stage!=='depart'?job.target.pumpId??null:null;},clear(){job=null;planning=null;neededAt=null;retryAt=0;redCar.setRecoveryVisual(null);}};
 }

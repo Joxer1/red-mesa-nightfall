@@ -5,6 +5,17 @@ const yawDelta=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
 const HALF_WIDTH=.97, HALF_LENGTH=2.25;
 const MAX_FORWARD=17, MAX_REVERSE=6;
 const TIMEOUT=350;
+export const RED_CAR_HANDLING=Object.freeze({
+  wheelBase:2.48,rackAngle:.576,lateralGrip:8.4,rackTurn:3.1,rackCenter:4.2,
+  brakeBuild:7.9,brakeRelease:10.6,serviceDecel:10.2
+});
+/** Rack travel is smaller at speed. Geometry and the steering-wheel pose share it. */
+export function redCarRackRequest(steer,speed){
+  const response=clamp(number(steer),-1,1);
+  const ratio=Math.min(1,Math.abs(number(speed))/17);
+  const curve=response*(.77+.23*Math.abs(response));
+  return curve/(1+1.08*ratio**1.18);
+}
 export const RED_CAR_TANK=42;
 export const RED_CAR_INITIAL_FUEL=16;
 const REFUEL_RATE=9;
@@ -60,6 +71,13 @@ export function redCarAutoGear(speed,previous='N'){
     if(v>=thresholds[i]-(previousForward>i?.35:0))n=i+1;
   }
   return 'D'+n;
+}
+
+export const RED_CAR_AVATAR_LOOK=Object.freeze({yaw:1.13,pitchUp:.37,pitchDown:-.35});
+export function normalizeRedCarHeadLook(look,out={}){
+  out.yaw=clamp(number(look?.yaw),-RED_CAR_AVATAR_LOOK.yaw,RED_CAR_AVATAR_LOOK.yaw);
+  out.pitch=clamp(number(look?.pitch),RED_CAR_AVATAR_LOOK.pitchDown,RED_CAR_AVATAR_LOOK.pitchUp);
+  return out;
 }
 
 export function createRedCarLook(){
@@ -167,17 +185,18 @@ export function redCarStationBay(parks,bounds,blocks,ignore,players=[]){
 }
 export function createRedCar(park,otherParks=[]){
   const parks=[park,...otherParks];
-  const pose={x:park.x,z:park.z,yaw:park.yaw,speed:0,steering:0,windowsOpen:false,windowSerial:0,
+  const pose={x:park.x,z:park.z,yaw:park.yaw,speed:0,steering:0,braking:0,windowsOpen:false,windowSerial:0,
     gear:'N',shiftSerial:0,shift:null,turnGrip:0,parkSerial:0,roll:0,lift:0,recoveryBusy:false,recoveryHold:false,tow:null,headlights:RED_CAR_HEADLIGHTS.OFF};
   const shown={...pose},seats=Array(4).fill(null);
   let fuel=RED_CAR_INITIAL_FUEL,fueling=null,horn=null,hornSequence=0,lastHonk=-Infinity,lastLampSwitch=-Infinity,lastWindowSwitch=-Infinity,clock=0;
   let ready=false,control={gas:0,steer:0,brake:false,at:-Infinity},candidate=null,candidateAge=0,shiftWait=0;
   let cornerAge=0,cornerSign=0,cornerCount=0,restActive=false,parkPending=false,parkAge=0,parkCheck=0,seenReady=false,exactPose=false;
   let renderedSerial=0,renderedAge=0,rollTarget=0;
+  let pedal=0,yawRate=0,momentumYaw=park.yaw;
   const clearControl=()=>{control={gas:0,steer:0,brake:false,at:-Infinity};};
   const resetGear=()=>{
     pose.gear='N';pose.shift=null;pose.turnGrip=0;
-    pose.steering=0;candidate=null;candidateAge=0;shiftWait=0;cornerSign=0;cornerAge=0;restActive=false;
+    pose.steering=pose.braking=0;pedal=yawRate=0;momentumYaw=pose.yaw;candidate=null;candidateAge=0;shiftWait=0;cornerSign=0;cornerAge=0;restActive=false;
   };
   function parkAtStation(bounds,blocks,ignore,players){
     const target=redCarStationBay(parks,bounds,blocks,ignore,players);
@@ -281,6 +300,8 @@ export function createRedCar(park,otherParks=[]){
         ?{id:tow.id,reason:tow.reason,stage:tow.stage,x:tow.x,z:tow.z,yaw:tow.yaw,loading:clamp(tow.loading,0,1)}:null;
       pose.headlights=validBeam(packet.headlights);
       pose.steering=clamp(number(packet.steering),-1,1);
+      pose.braking=clamp(number(packet.braking),0,1);
+      momentumYaw=pose.yaw;pedal=yawRate=0;
       pose.windowsOpen=packet.windowsOpen===true;
       pose.windowSerial=serial(packet.windowSerial);
       pose.gear=RED_CAR_GEARS.includes(packet.gear)?packet.gear:'N';
@@ -298,15 +319,15 @@ export function createRedCar(park,otherParks=[]){
       if(horn)hornSequence=Math.max(hornSequence,horn.id);
       for(let i=0;i<4;i++)seats[i]=typeof packet.seats[i]==='string'&&packet.seats[i]?packet.seats[i]:null;
     },
-    enter(id,position){
+    enter(id,position,preferredSlot=null){
       if(!ready)return 'not-ready';
       if(fueling&&seats[0]===null)return 'fueling';
       if(seatOf(id)>=0)return 'ok';
       if(pose.recoveryBusy||pose.roll||rollTarget||fuel<=.00001)return 'tow';
       if(!id||!redCarNear(pose,position))return 'far';
       if(Math.abs(pose.speed)>.75)return 'moving';
-      const seat=seats.indexOf(null);
-      if(seat<0)return 'full';
+      const seat=preferredSlot==null?seats.indexOf(null):preferredSlot;
+      if(!Number.isInteger(seat)||seat<0||seat>=seats.length||seats[seat])return 'full';
       seats[seat]=id;
       if(seat===0)clearControl();
       return 'ok';
@@ -386,36 +407,82 @@ export function createRedCar(park,otherParks=[]){
         if(fuel>=RED_CAR_TANK)fueling=null;
         return;
       }
+      if(seats[0]===null&&Math.abs(pose.speed)<STOPPED_SPEED){
+        pose.speed=pose.braking=0;
+        pose.steering=approach(pose.steering,0,elapsed*RED_CAR_HANDLING.rackCenter);
+        pedal=yawRate=0;momentumYaw=pose.yaw;
+        return;
+      }
       const active=seats[0]!==null&&now-control.at<=TIMEOUT;
-      const steer=active?control.steer:0;
-      pose.steering=steer;
-      const brake=!active||control.brake;
+      const steer=active?control.steer:0,brake=!active||control.brake;
       const rawGas=active&&fuel>0&&Math.abs(control.gas)>=.10?control.gas:0;
       if(seats[0]!==null)updateGear(elapsed,rawGas,brake);
       const gas=rawGas<0&&pose.gear==='R'||rawGas>0&&pose.gear.startsWith('D')?rawGas:0;
-      const opposite=rawGas<0&&pose.gear.startsWith('D')||rawGas>0&&pose.gear==='R';
+      const H=RED_CAR_HANDLING;
       let remaining=elapsed;
       while(remaining>1e-7){
         const h=Math.min(remaining,1/60);
         remaining-=h;
-        const previousX=pose.x,previousZ=pose.z;
-        const target=brake?0:gas>=0?gas*MAX_FORWARD:gas*MAX_REVERSE;
-        const speed=approach(pose.speed,target,(brake?20:opposite?14:gas?7.5:4)*h);
-        const yaw=pose.yaw+steer*Math.sign(speed)*Math.min(Math.abs(speed)/3,1)*1.24*h;
-        const next={x:pose.x+Math.sin(yaw)*speed*h,z:pose.z+Math.cos(yaw)*speed*h,yaw,speed};
+        const previousX=pose.x,previousZ=pose.z,previousSpeed=pose.speed;
+        const currentSpeed=Math.abs(previousSpeed);
+        const opposite=Math.abs(previousSpeed)>.10&&rawGas*previousSpeed<0;
+        const stopping=brake||opposite;
+        pose.braking=approach(pose.braking,stopping?1:0,
+          (stopping?H.brakeBuild:H.brakeRelease)*h);
+        // Pedal take-up, engine drag and an opposing direction are separate:
+        // releasing W coasts; S first slows a moving car then selects reverse.
+        pedal=approach(pedal,stopping||fuel<=0?0:gas,(stopping?10:gas?5.6:7.2)*h);
+        let speed=previousSpeed;
+        if(stopping||pose.braking>.006){
+          const power=(active?H.serviceDecel:13.6)*(.87+.13*Math.min(1,currentSpeed/11));
+          speed=approach(previousSpeed,0,(.72+power*pose.braking)*h);
+        }else if(Math.abs(pedal)>.004){
+          const demand=Math.abs(pedal);
+          const target=pedal<0?-MAX_REVERSE*demand:MAX_FORWARD*demand;
+          const torque=pedal<0?4.5:6.8-3.6*clamp(currentSpeed/MAX_FORWARD,0,1);
+          const drive=pose.shift&&pose.shift.age>.24&&pose.shift.age<.48?.79:1;
+          const force=Math.min(1,.56+.74*demand)*drive;
+          speed=approach(previousSpeed,target,(currentSpeed>Math.abs(target)?1.53:torque*force)*h);
+        }else{
+          const drag=1.32+currentSpeed*currentSpeed*.0048;
+          speed=approach(previousSpeed,0,drag*h);
+        }
+        if(Math.abs(speed)<.027&&Math.abs(pedal)<.02)speed=0;
+
+        const rack=redCarRackRequest(steer,speed);
+        // Self-centering and reversal are monotonic; the normalized rack below
+        // is also what every passenger's steering wheel and grip render.
+        const unwind=Math.abs(rack)<Math.abs(pose.steering)||rack*pose.steering<0;
+        pose.steering=approach(pose.steering,rack,(unwind?H.rackCenter:H.rackTurn)*h);
+        const absolute=Math.abs(speed),frontAngle=pose.steering*H.rackAngle;
+        const grip=H.lateralGrip*(1-.19*pose.braking);
+        const limit=grip/Math.max(3.2,absolute);
+        const requested=clamp(speed*Math.tan(frontAngle)/H.wheelBase,-limit,limit);
+        const headingWeight=1-Math.exp(-h*(11.6-4.5*clamp(absolute/MAX_FORWARD,0,1)));
+        yawRate=absolute<.028?0:yawRate+(requested-yawRate)*headingWeight;
+        const yaw=pose.yaw+yawRate*h;
+        // Tyres align velocity to the chassis over a short settling time.
+        // The higher-speed momentum lag is limited to ~7 degrees, never a
+        // sideways slide when steering into a bay.
+        const settle=1-Math.exp(-h*(18-10.7*clamp(absolute/MAX_FORWARD,0,1)));
+        const skew=clamp(yawDelta(yaw,momentumYaw)*(1-settle),-.124,.124);
+        momentumYaw=absolute<.028?yaw:yaw+skew;
+        const average=(previousSpeed+speed)*.5;
+        const next={x:pose.x+Math.sin(momentumYaw)*average*h,z:pose.z+Math.cos(momentumYaw)*average*h,yaw,speed};
         if(redCarCollides(next,bounds,blocks,ignore)){
-          // Back out of minor spawn overlaps or a wall without permitting a
-          // turn that sweeps the body through the obstruction.
-          const straight={x:pose.x+Math.sin(pose.yaw)*speed*h,z:pose.z+Math.cos(pose.yaw)*speed*h};
+          // Don't let the rotating chassis sweep through buildings. Straight
+          // clearance still allows backing away from contact.
+          const straight={x:pose.x+Math.sin(pose.yaw)*average*h,z:pose.z+Math.cos(pose.yaw)*average*h};
           if(redCarCollides({...straight,yaw:pose.yaw},bounds,blocks,ignore)){
             if(!brake)fuel=Math.max(0,fuel-Math.abs(gas)*THROTTLE_FUEL*h);
-            rollTarget=seats[0]!==null?redCarImpactRollover(pose.speed,steer):0;
-            if(rollTarget){pose.roll=Math.sign(rollTarget)*.001;pose.speed=0;pose.headlights=0;resetGear();clearControl();}
-            pose.speed=0;break;
+            rollTarget=seats[0]!==null?redCarImpactRollover(previousSpeed,steer):0;
+            if(rollTarget){pose.roll=Math.sign(rollTarget)*.001;pose.headlights=0;resetGear();clearControl();}
+            pose.speed=0;pedal=yawRate=0;momentumYaw=pose.yaw;break;
           }
+          yawRate=0;momentumYaw=pose.yaw;
           Object.assign(pose,straight,{speed});
         }else Object.assign(pose,next);
-        if(!brake&&gas)fuel=Math.max(0,fuel-Math.hypot(pose.x-previousX,pose.z-previousZ)*DISTANCE_FUEL-Math.abs(gas)*THROTTLE_FUEL*h);
+        if(!stopping&&gas)fuel=Math.max(0,fuel-Math.hypot(pose.x-previousX,pose.z-previousZ)*DISTANCE_FUEL-Math.abs(gas)*THROTTLE_FUEL*h);
       }
       if(seats[0]!==null)updateCorner(elapsed,steer,brake);
     },
@@ -435,7 +502,8 @@ export function createRedCar(park,otherParks=[]){
       }else shown.shift=null;
       shown.shiftSerial=pose.shiftSerial;shown.parkSerial=pose.parkSerial;
       shown.turnGrip+=(pose.turnGrip-shown.turnGrip)*(guest?1-Math.exp(-18*elapsed):1);
-      shown.steering+=(pose.steering-shown.steering)*(1-Math.exp(-12*elapsed));
+      shown.steering+=(pose.steering-shown.steering)*t;
+      shown.braking+=(pose.braking-shown.braking)*t;
       return shown;
     }
   };

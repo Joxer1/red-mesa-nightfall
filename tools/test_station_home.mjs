@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {BUS_SERVICE,BUS_NPCS,busRideSegment,busPassengerCue,busNpcCabinFrame,busDoorAmount} from '../son-cikis/bus-passengers.mjs';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle} from '../son-cikis/bus-cabin.mjs';
 import {HOME_DURATIONS,HOME_ASSETS,homePlan,homeTravelState,startHomeBus,
-  boardHomeBus,stepHomeBus,homeBusStopAt,homeBusSnapshot,syncHomeBusSnapshot,releaseHomeBusSeat,normalizeHomeNeeds,applyHomeAction,sleepFrame,HOME_SLEEP,homeActivityFrame,HOME_BUS_SEATS} from '../son-cikis/station-home.mjs';
+  boardHomeBus,stepHomeBus,homeBusStopAt,homeBusSnapshot,syncHomeBusSnapshot,releaseHomeBusSeat,normalizeHomeNeeds,applyHomeAction,sleepFrame,HOME_SLEEP,completeHomeSleep,homeActivityFrame,HOME_BUS_SEATS} from '../son-cikis/station-home.mjs';
 
 test('station departures need night, closed shop and an actually loaded bus',()=>{
   const state=homeTravelState();
@@ -96,6 +96,31 @@ test('rest, food, water, toilet and handwash affect their relevant needs',()=>{
   applyHomeAction(n,'wash');assert.equal(n.clean,100);
 });
 
+test('daytime naps restore energy at the existing blackout beat and never request a clock change',()=>{
+  const needs=normalizeHomeNeeds({energy:31});
+  const attempts=[];
+  const nap={seq:7,time:HOME_SLEEP.morning-.001,nightAtStart:false};
+  const change=packet=>attempts.push(packet);
+  assert.equal(completeHomeSleep(nap,needs,change),false);
+  assert.equal(needs.energy,31);
+  nap.time=HOME_SLEEP.morning;
+  assert.equal(completeHomeSleep(nap,needs,change),true);
+  assert.equal(needs.energy,100);
+  nap.time=HOME_SLEEP.duration;
+  assert.equal(completeHomeSleep(nap,needs,change),false);
+  assert.deepEqual(attempts,[]);
+});
+test('a nighttime sleep requests dawn once and a denied skip still serves as rest',()=>{
+  const needs=normalizeHomeNeeds({energy:37});
+  const requests=[];
+  const sleep={seq:8,time:HOME_SLEEP.morning,nightAtStart:true};
+  const deny=payload=>{requests.push(payload);return false;};
+  assert.equal(completeHomeSleep(sleep,needs,deny),true);
+  assert.deepEqual(requests,[{seq:8}]);
+  assert.equal(needs.energy,100);
+  assert.equal(completeHomeSleep(sleep,needs,deny),false);
+  assert.deepEqual(requests,[{seq:8}]);
+});
 test('sleep lies down first, advances only at complete eye closure, then opens eyes before standing',()=>{
   assert.deepEqual(sleepFrame(0),{lying:0,blink:0,morning:false});
   assert.ok(sleepFrame(.8).lying>0&&sleepFrame(.8).lying<1);
@@ -226,4 +251,49 @@ test('NPC feet climb steps rather than crossing the closed wall and steering res
   assert.equal(Math.abs(busSteeringAngle(3.14,-3.14,0)),0);
   assert.ok(Math.abs(busSteeringAngle(3.14,-3.14))<.05);
   assert.notEqual(busSteeringAngle(0,.15),0);
+});
+
+test('opposite bus lanes can run concurrently with independent waits, reservations and host pauses',async()=>{
+  const {busMarketPassengerCue}=await import('../son-cikis/bus-passengers.mjs');
+  const toVillage=homeTravelState(),toStation=homeTravelState();
+  const blue={modelReady:true,service:true,publicService:true};
+  assert.equal(startHomeBus(toVillage,'station',blue),'waiting');
+  assert.equal(startHomeBus(toStation,'home',blue),'waiting');
+  stepHomeBus(toVillage,HOME_DURATIONS.approach);
+  stepHomeBus(toStation,HOME_DURATIONS.approach);
+  assert.equal(boardHomeBus(toVillage,true,'alice'),true);
+  assert.equal(boardHomeBus(toStation,true,'bob'),true);
+  toStation.marketMask=3;
+  stepHomeBus(toVillage,HOME_DURATIONS.departure);
+  stepHomeBus(toStation,9.25);
+  assert.equal(toVillage.phase,'riding');assert.equal(toStation.phase,'boarding');
+  assert.equal(busMarketPassengerCue(toStation,1.65,0).mode,'board');
+  assert.equal(busMarketPassengerCue(toStation,6.0,1).mode,'seated');
+  assert.equal(busPassengerCue(toStation,6.0,1).mode,'wait','ambient should wait while reserved actors use stairs');
+  assert.equal(stepHomeBus(toStation,.75).event,'departed');
+  toVillage.crossingHold=true;
+  const guests=[homeTravelState(),homeTravelState()];
+  for(const [guest,host] of [[guests[0],toVillage],[guests[1],toStation]])
+    assert.ok(syncHomeBusSnapshot(guest,JSON.parse(JSON.stringify(homeBusSnapshot(host)))));
+  assert.deepEqual(guests.map(g=>[g.from,g.seats[0],g.crossingHold,g.marketMask]),[
+    ['station','alice',true,0],['home','bob',false,3]
+  ]);
+  assert.equal(stepHomeBus(toStation,BUS_SERVICE.ride).event,'dock-arrived');
+  assert.equal(busMarketPassengerCue(toStation,1.1,0).mode,'exit');
+  assert.equal(busMarketPassengerCue(toStation,4.1,0).mode,'complete');
+  assert.equal(busMarketPassengerCue(toStation,4.1,1).mode,'exit');
+  assert.equal(stepHomeBus(toStation,BUS_SERVICE.alight).event,'final-departure');
+  assert.equal(stepHomeBus(toStation,BUS_SERVICE.leave).event,'arrived');
+  assert.equal(busMarketPassengerCue(toStation,0,0),null);
+});
+
+test('mapped departure shelters and arrival shelters are on four safe shoulders',()=>{
+  const road=[{part:'road-tile',position:[-30,-.012,18]},{part:'road-tile',position:[30,-.012,18]}];
+  const p=homePlan({items:road});
+  assert.deepEqual([p.stationStop.x,p.stationStop.z],[-40,10.9]);
+  assert.deepEqual([p.homeStop.x,p.homeStop.z],[-201,25.1]);
+  assert.ok(p.stationArrival.z>22&&p.homeArrival.z<14);
+  assert.equal(homeBusStopAt(p,p.stationArrival),null,'alighting is not mistaken for same-side departure');
+  assert.equal(homeBusStopAt(p,p.homeArrival),null);
+  assert.equal(homeBusStopAt(p,null),null);
 });

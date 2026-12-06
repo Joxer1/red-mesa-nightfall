@@ -1,4 +1,5 @@
 import {NPC_CLIP_BANK} from './voices/clip-bank.mjs?v=courier1';
+import {recordedNpcSpeechFrame} from '../../npc-speech-face.mjs?v=1';
 const MAX_RANGE=13, MAX_QUEUE=3, MAX_SEEN=240;
 let config={getAudio:()=>null,isPlaying:()=>true},running=false,active=null,caption=null,generation=0;
 let voiceEnabled=true, captionPoint=null, captionFrame=0,timedScene=null;
@@ -31,7 +32,7 @@ export function selectNpcClip(line,seed=''){
     return bank[line.litres]||null;
   }
   if(!Array.isArray(bank)||!bank.length)return null;
-  if(key==='shopper_done'&&line.variant!==undefined)
+  if(line.variant!==undefined)
     return Number.isInteger(line.variant)&&line.variant>=0&&line.variant<bank.length?bank[line.variant]:null;
   return bank[hash(seed+key)%bank.length];
 }
@@ -51,7 +52,7 @@ function relocateCaption(){
     caption.style.visibility='visible';
     let anchor=null;
     try{anchor=typeof line.anchor==='function'?line.anchor():line.anchor;}catch{}
-    const point=config.project?.(anchor??{x:event.x,y:1.75,z:event.z});
+    const point=line.fixed?null:config.project?.(anchor??{x:event.x,y:1.75,z:event.z});
     if(point){
       caption.style.left=point[0]+'px';caption.style.top=point[1]+'px';caption.style.bottom='auto';
       caption.style.transform='translate(-50%, -105%)';
@@ -121,8 +122,24 @@ export function warmNpcTimeline(lines){
   for(const bank of banks)void preload(bank,ctx);
 }
 export function npcDialogueSpeaking(){return Boolean(active&&config.getAudio()?.state==='running');}
+export function currentNpcSpeechFace(){
+  if(!voiceEnabled||!config.isPlaying())return null;
+  const node=active&&voiceNodes.get(active);
+  if(!node||typeof node.line.speaker!=='function')return null;
+  const event=timedScene?.event??node.event;
+  const range=timedScene?Math.min(19,Math.max(8,Number(event.range)||13)):MAX_RANGE;
+  if(Math.hypot(event.x-event.listener.x,event.z-event.listener.z)>=range)return null;
+  const {line}=node;
+  let actor;
+  try{actor=line.speaker();}catch{return null;}
+  if(!actor)return null;
+  const anger=line.mood==='angry'?.72:line.mood==='tense'?.35:0;
+  const frame=recordedNpcSpeechFrame({...node,clipAt:line.clip.at,duration:line.clip.duration,text:line.clip.text,anger});
+  return frame?{actor,frame}:null;
+}
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
-function audioLine(ctx,buffer,clip,volume,event,offset=0,immediate=false){
+function audioLine(ctx,buffer,line,volume,event,offset=0,immediate=false){
+  const clip=line.clip;
   if(!ctx||ctx.state!=='running'||!buffer||clip.at+clip.duration>buffer.duration+.08||offset<0||offset>=clip.duration)return null;
   try{
     const source=ctx.createBufferSource(),gain=ctx.createGain();
@@ -137,7 +154,7 @@ function audioLine(ctx,buffer,clip,volume,event,offset=0,immediate=false){
     try{source.start(start,clip.at+offset,Math.min(clip.duration-offset,buffer.duration-clip.at-offset));}
     catch{source.disconnect();gain.disconnect();panner?.disconnect();return null;}
     active=source;
-    voiceNodes.set(source,{gain,panner,ctx,start,offset});
+    voiceNodes.set(source,{gain,panner,ctx,start,offset,buffer,line,event});
     source.onended=()=>{
       source.disconnect();gain.disconnect();panner?.disconnect();if(active===source)active=null;
     };
@@ -153,12 +170,17 @@ async function drain(g){
       const ctx=voiceEnabled?config.getAudio():null;
       // Warm only the banks used by the near conversation, in parallel.
       for(const line of event.lines)void preload(line.clip.bank,ctx);
+      if(event.preface){
+        const {name,text}=event.preface;
+        show((name?name+': ':'')+text,{fixed:true},event,'preset');
+        await sleep(Math.min(1100,560+text.length*8));
+      }
       for(const line of event.lines){
         const volume=volumeFor(event);
         if(g!==generation||!config.isPlaying()||!volume)break;
         const buffer=voiceEnabled&&ctx?await Promise.race([preload(line.clip.bank,ctx),sleep(1050).then(()=>null)]):null;
         if(g!==generation||!config.isPlaying()||!volumeFor(event))break;
-        const source=voiceEnabled?audioLine(ctx,buffer,line.clip,volumeFor(event),event,0,true):null;
+        const source=voiceEnabled?audioLine(ctx,buffer,line,volumeFor(event),event,0,true):null;
         show((line.name?line.name+': ':'')+line.clip.text,line,event,
           !voiceEnabled?'muted':source?'playing':ctx?.state==='running'?'unavailable':'blocked');
         await sleep(Math.max(750,line.clip.duration*1000+165));
@@ -170,14 +192,15 @@ async function drain(g){
     if(waiting.length&&!timedScene)void drain(generation);
   }
 }
-export function playNpcDialogue({id,lines,x,z,listener}={}){
+export function playNpcDialogue({id,lines,x,z,listener,preface}={}){
   if(timedScene||typeof id!=='string'||!id||id.length>160||seen.has(id)||
      !Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(listener?.x)||!Number.isFinite(listener?.z)||
      !Array.isArray(lines)||!config.isPlaying())return false;
-  const valid=lines.slice(0,4).map(l=>({clip:selectNpcClip(l,id),name:clean(l?.name),anchor:l?.anchor})).filter(l=>l.clip);
+  const valid=lines.slice(0,4).map(l=>({clip:selectNpcClip(l,id),name:clean(l?.name),anchor:l?.anchor,speaker:l?.speaker,mood:l?.mood})).filter(l=>l.clip);
   if(!valid.length)return false;
   seen.add(id);if(seen.size>MAX_SEEN)seen.delete(seen.values().next().value);
-  const event={lines:valid,x,z,listener,queued:performance.now()};
+  const intro=typeof preface?.text==='string'?preface.text.trim().slice(0,96):'';
+  const event={lines:valid,x,z,listener,queued:performance.now(),preface:intro?{name:clean(preface.name),text:intro}:null};
   if(!volumeFor(event))return false;
   if(waiting.length>=MAX_QUEUE)waiting.shift();
   waiting.push(event);void drain(generation);
@@ -236,7 +259,7 @@ export function syncNpcTimeline(event){
     const lines=event.lines.slice(0,12).flatMap(line=>{
       const clip=selectNpcClip(line,event.id);
       return clip&&Number.isFinite(line.at)&&line.at>=0&&line.at<120
-        ?[{clip,at:line.at,name:clean(line.name),anchor:line.anchor}]:[];
+        ?[{clip,at:line.at,name:clean(line.name),anchor:line.anchor,speaker:line.speaker,mood:line.mood}]:[];
     }).sort((a,b)=>a.at-b.at);
     if(!lines.length)return;
     timedScene={id:event.id,lines,index:-1,started:false,request:null,event:null};
@@ -279,7 +302,7 @@ export function syncNpcTimeline(event){
     if(!cue||cue.index!==request.index)return;
     const d=Math.hypot(latest.x-latest.listener.x,latest.z-latest.listener.z);
     if(d>=range)return;
-    const started=buffer&&audioLine(ctx,buffer,cue.line.clip,timedVolume(d,range),latest,cue.offset,true);
+    const started=buffer&&audioLine(ctx,buffer,cue.line,timedVolume(d,range),latest,cue.offset,true);
     if(started){scene.started=true;timedText(scene,cue,'playing');}
     else{
       scene.retryAt=performance.now()+650;

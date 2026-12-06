@@ -110,6 +110,60 @@ export function manualDoorRetreatFrame(path,t){
   return {x:path.x0+(path.x1-path.x0)*progress,z:path.z0+(path.z1-path.z0)*progress,
     moving:t>.18&&t<.66};
 }
+const wrapDoorYaw=yaw=>Math.atan2(Math.sin(yaw),Math.cos(yaw));
+export function makeManualDoorStance(position,yaw,handle,retreat){
+  if(![position?.x,position?.z,yaw].every(Number.isFinite))return null;
+  const start=wrapDoorYaw(yaw);
+  let facing=start;
+  if(retreat){
+    // Keep the retreat behind the actor. A handle on the far hinge can
+    // pull the actor's gaze sideways, but may not turn a backstep forward.
+    const back=Math.atan2(retreat.x1-retreat.x0,retreat.z1-retreat.z0);
+    const aiming=handle?Math.atan2(position.x-handle.x,position.z-handle.z):back;
+    facing=wrapDoorYaw(back+clamp(wrapDoorYaw(aiming-back),-.86,.86));
+  }
+  return {x:position.x,z:position.z,yaw:start,facing};
+}
+export function manualDoorStanceFrame(move,t){
+  if(!move?.stance||!Number.isFinite(t))return null;
+  const stance=move.stance;
+  const feet=manualDoorRetreatFrame(move.retreat,t);
+  return {x:feet?.x??stance.x,z:feet?.z??stance.z,moving:feet?.moving??false,
+    yaw:wrapDoorYaw(stance.yaw+wrapDoorYaw(stance.facing-stance.yaw)*easeContact(t/.19))};
+}
+// One foot stays at a known world-space mark while the other lifts. Longer
+// collision-safe sideways retreats use two shorter turns per foot.
+export function manualDoorFootFrame(path,t,left){
+  if(!path||!Number.isFinite(t))return {progress:0,lift:0};
+  const dx=path.x1-path.x0,dz=path.z1-path.z0,distance=Math.hypot(dx,dz);
+  if(distance<.10)return {progress:0,lift:0};
+  const leftFirst=dx>.07||Math.abs(dx)<=.07;
+  const first=left===leftFirst;
+  const long=distance>.57;
+  const intervals=long?(first?[[.15,.33,.5],[.42,.58,1]]:[[.27,.46,.5],[.54,.73,1]]):
+    (first?[[.16,.44,1]]:[[.36,.71,1]]);
+  let progress=0;
+  for(const [start,end,target] of intervals){
+    if(t<start)return {progress,lift:0};
+    if(t<end){
+      const stage=clamp((t-start)/(end-start),0,1);
+      return {progress:progress+(target-progress)*easeContact(stage),lift:Math.sin(Math.PI*stage)*Math.min(.083,.052+distance*.035)};
+    }
+    progress=target;
+  }
+  return {progress,lift:0};
+}
+// A wide hinge can carry the handle beyond the wrist's physical range.
+// Let the arm return instead of dragging the body or reaching after empty air.
+export function manualDoorGripStrength(hand,distance,reach){
+  if(![hand,distance,reach].every(Number.isFinite)||reach<.05)return 0;
+  return clamp(hand,0,1)*(1-easeContact((distance-reach-.025)/.17));
+}
+function readDoorStance(value){
+  if(!value||![value.x,value.z].every(n=>Number.isFinite(n)&&Math.abs(n)<2000)||
+     ![value.yaw,value.facing].every(n=>Number.isFinite(n)&&Math.abs(n)<=Math.PI+.001))return null;
+  return {x:value.x,z:value.z,yaw:value.yaw,facing:value.facing};
+}
 function readDoorRetreat(value){
   if(!value||![value.x0,value.z0,value.x1,value.z1].every(n=>Number.isFinite(n)&&Math.abs(n)<2000))return null;
   const distance=Math.hypot(value.x1-value.x0,value.z1-value.z0);
@@ -135,6 +189,9 @@ export function readManualDoorMoves(packet,previous,now){
     accepted[kind]={id:row.id,actor:row.actor,open:row.open,side:row.side,at:now-row.elapsed};
     const retreat=kind==='staff'||kind==='home'&&!row.open?readDoorRetreat(row.retreat):null;
     if(retreat)accepted[kind].retreat=retreat;
+    const stance=readDoorStance(row.stance);
+    if(stance&&(!retreat||Math.hypot(stance.x-retreat.x0,stance.z-retreat.z0)<.02))
+      accepted[kind].stance=stance;
   }
   return accepted;
 }

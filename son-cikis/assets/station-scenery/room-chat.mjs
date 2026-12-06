@@ -17,7 +17,7 @@ const stopStream=stream=>{for(const track of stream?.getTracks?.()||[])track.sto
 const validId=id=>typeof id==='string'&&id.length>0&&id.length<=128;
 export function createRoomVoice({
   getMic=()=>globalThis.navigator?.mediaDevices?.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false}),
-  onAudio=()=>{},onStatus=()=>{},schedule=(fn,ms)=>setTimeout(fn,ms),cancel=timer=>clearTimeout(timer)
+  onAudio=()=>{},onStatus=()=>{},onLocalStream=()=>{},schedule=(fn,ms)=>setTimeout(fn,ms),cancel=timer=>clearTimeout(timer)
 }={}){
   const incoming=new Map(),outgoing=new Map(),pending=new Map(),offerTimers=new Map();
   let peer=null,room='',members=new Set(),mic=null,starting=false,generation=0,muted=false,retry=null,speakerSession='',receiveHandler=null;
@@ -90,6 +90,7 @@ export function createRoomVoice({
   function haltMic(){
     generation++;starting=false;
     if(retry!==null){cancel(retry);retry=null;}
+    if(mic)onLocalStream(peer?.id,null);
     stopStream(mic);mic=null;
     for(const id of offerTimers.keys())clearOfferTimer(id);
     const calls=[...outgoing.values()];outgoing.clear();
@@ -128,6 +129,7 @@ export function createRoomVoice({
       if(!stream?.getAudioTracks?.().length)throw new Error('no microphone');
       if(token!==generation||!peer){stopStream(stream);return;}
       starting=false;mic=stream;speakerSession=globalThis.crypto?.randomUUID?.()||String(token);
+      onLocalStream(peer.id,mic);
       for(const track of mic.getAudioTracks())track.addEventListener?.('ended',()=>{
         if(mic===stream){haltMic();status('Mikrofon bağlantısı kesildi.');}
       });
@@ -140,7 +142,8 @@ export function createRoomVoice({
   return {bind,roster,reset,toggleMic,closeIncoming,setMuted(value){muted=Boolean(value);status();}};
 }
 
-export function mountRoomChat({send,onOpen=()=>{},onClose=()=>{},onMicDisabled=()=>{},canOpen=()=>true}){
+export function mountRoomChat({send,onOpen=()=>{},onClose=()=>{},onMicDisabled=()=>{},canOpen=()=>true,
+    onPeerVoiceStream=()=>{},onLocalVoiceStream=()=>{},onVoiceOutputMuted=()=>{}}){
   const root=document.createElement('section');
   root.id='room-chat-widget';root.hidden=true;
   root.innerHTML='<button type="button" class="rc-launch" aria-controls="room-chat-panel" aria-expanded="false" aria-keyshortcuts="T" title="Oda sohbeti (T)">SOHBET</button><section id="room-chat-panel" aria-label="Oyun odası sohbeti" hidden><header><strong>ODA SOHBETİ</strong><button type="button" class="rc-close" aria-label="Sohbeti kapat">Kapat</button></header><div class="rc-voice"><button class="rc-mic" type="button" aria-pressed="false">Mikrofonu aç</button><button class="rc-sound" type="button" aria-pressed="true">Sesi kapat</button><button class="rc-play" type="button" hidden>Sesi başlat</button></div><div class="rc-status" role="status">Mikrofon kapalı</div><div class="rc-log" role="log" aria-label="Oda mesajları"></div><form><input aria-label="Odaya mesaj yaz" maxlength="480" autocomplete="off" placeholder="Odaya mesaj yaz…" enterkeyhint="send"><button type="submit">Gönder</button></form></section>';
@@ -167,7 +170,9 @@ export function mountRoomChat({send,onOpen=()=>{},onClose=()=>{},onMicDisabled=(
   get('.rc-close').addEventListener('click',()=>close());
   play.addEventListener('click',resumeAudio);
   const voice=createRoomVoice({
+    onLocalStream(id,stream){onLocalVoiceStream(id,stream);},
     onAudio(id,stream){
+      onPeerVoiceStream(id,stream);
       if(!stream){const previous=audio.get(id);if(previous){previous.pause();previous.srcObject=null;previous.remove();audio.delete(id);}return;}
       let element=audio.get(id);
       if(!element){element=document.createElement('audio');element.autoplay=true;element.playsInline=true;root.append(element);audio.set(id,element);}
@@ -176,7 +181,9 @@ export function mountRoomChat({send,onOpen=()=>{},onClose=()=>{},onMicDisabled=(
     },
     onStatus(v){
       if(wasMicEnabled&&!v.enabled&&ready)onMicDisabled(v.session);
-      wasMicEnabled=v.enabled;muted=v.muted;
+      wasMicEnabled=v.enabled;
+      if(muted!==v.muted)onVoiceOutputMuted(v.muted);
+      muted=v.muted;
       for(const a of audio.values())a.muted=muted;
       launcher.dataset.mic=v.enabled?'on':'off';
       mic.setAttribute('aria-pressed',String(v.enabled));sound.setAttribute('aria-pressed',String(!muted));

@@ -108,7 +108,6 @@ export function installBusCabin(T,source){
   glass.material=glass.material.clone();
   glass.material.opacity=.265;
   glass.material.depthWrite=false;
-  const wheelAxis=new T.Vector3(0,BUS_WHEEL.axisY,BUS_WHEEL.axisZ).normalize();
   const wheel=new T.Group();wheel.name='Original animated bus steering wheel';
   wheel.position.set(BUS_WHEEL.x,BUS_WHEEL.y,BUS_WHEEL.z);
   const movingWheel=new T.Mesh(edited.wheel,mesh.material);movingWheel.position.copy(wheel.position).negate();
@@ -130,6 +129,16 @@ export function installBusCabin(T,source){
   }
   mount.setMatrixAt(n,mountPose.makeTranslation(.5,1.135,1.12));
   mount.instanceMatrix.needsUpdate=true;mount.computeBoundingSphere();mount.name='Minibus seat support rails';mesh.add(mount);
+  return bindBusCabin(T,source);
+}
+// The opposite service clones the already-fitted geometry once, but its
+// animated handles and wheel rotations are independent, with no second cut.
+export function bindBusCabin(T,source){
+  const door=source.getObjectByName('Original minibus passenger door');
+  const wheel=source.getObjectByName('Original animated bus steering wheel');
+  if(!wheel||!door)return null;
+  const movingWheel=wheel.children[0];
+  const wheelAxis=new T.Vector3(0,BUS_WHEEL.axisY,BUS_WHEEL.axisZ).normalize();
   const tyreHubs=[],temp=new T.Vector3();
   source.traverse(node=>{if(/^minibus_wheel_(fl|fr|rl|rr)$/.test(node.name))tyreHubs.push(node);});
   return {

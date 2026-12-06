@@ -1,4 +1,4 @@
-import {BUS_PASSENGER_X,BUS_CABIN_FLOOR} from './bus-cabin.mjs?v=1';
+import {BUS_PASSENGER_X,BUS_CABIN_FLOOR} from './bus-cabin.mjs?v=fleet1';
 // Scene-independent service motion. Every peer samples this plan from the
 // host's existing bus phase/elapsed packet, without extra avatar packets.
 const u=x=>Math.min(1,Math.max(0,x));
@@ -44,7 +44,7 @@ export function busPassengerCue(state,elapsed,index){
   if(state.phase==='approach')return index===3?null:actor('wait',0,'origin');
   if(state.phase==='ready'||state.phase==='boarding'){
     const t=elapsed+(state.phase==='boarding'?(state.dwell||0):0);
-    return index===3?null:boarding(t,index===1?.70:2.95,'origin');
+    return index===3?null:boarding(t,index===1?(state.marketMask?6.24:.70):2.95,'origin');
   }
   if(state.phase==='riding'){
     const at=elapsed-BUS_SERVICE.midStart,span=BUS_SERVICE.midEnd-BUS_SERVICE.midStart;
@@ -81,4 +81,19 @@ export function busNpcCabinFrame(seat,cue,index){
   const points=mode==='exit'?[sideEntry,step,lip,forward,aisle,row,hips]:[wait,sideEntry,step,lip,forward,aisle,row,hips];
   const turn=span(p,.84,.97),path=route(points,p),aim=route(points,u(p+(mode==='exit'?-.035:.035)));
   return {at:path,yaw:Math.atan2(aim.x-path.x,aim.z-path.z)*(1-turn),sit:span(p,.88,1),walking:p<.925&&p>.006};
+}
+
+export function busMarketPassengerCue(state,elapsed,index){
+  if(!state?.service||index<0||index>1||!(state.marketMask&(1<<index))||state.phase==='idle')return null;
+  const offset=.66+index*2.77;
+  if(state.phase==='approach')return actor('wait',0,'origin');
+  if(state.phase==='ready'||state.phase==='boarding')
+    return boarding(elapsed+(state.phase==='boarding'?(state.dwell||0):0),offset,'origin');
+  if(state.phase==='riding')return actor('seated',1,'bus');
+  if(state.phase==='alighting'){
+    if(elapsed<offset)return actor('seated',1,'bus');
+    const f=u((elapsed-offset)/2.45);
+    return f<1?actor('exit',f,'destination'):actor('complete',1,'destination');
+  }
+  return actor('complete',1,'destination');
 }

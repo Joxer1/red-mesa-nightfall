@@ -58,22 +58,67 @@ export function barcodeDisplay(order){
   const label=String(item?.label??'').trim().slice(0,38);
   return {code,label,price:money(item?.price),total:money(order?.scannedTotal),count,items:items.length,last:Boolean(recent)};
 }
-function paintBarcode(data,readout){
+export const SCANNER_LCD=Object.freeze({width:.202,height:.124,canvasWidth:512,canvasHeight:256,paintHeight:314,hingeTilt:-.52});
+const formatAmount=n=>new Intl.NumberFormat('tr-TR',{minimumFractionDigits:n%1?2:0,maximumFractionDigits:2}).format(n)+' ₺';
+function paintedLabel(ctx,label){
+  const name=label||'BARKOD OKUYUCU',area=462;
+  const use=size=>{ctx.font='800 '+size+'px system-ui,sans-serif';return ctx.measureText(name).width<=area;};
+  if(use(57)){ctx.fillText(name,24,116);return;}
+  ctx.font='800 53px system-ui,sans-serif';
+  const tokens=name.split(/\s+/);
+  let choice=null;
+  for(let i=1;i<tokens.length;i++){
+    const before=tokens.slice(0,i).join(' '),after=tokens.slice(i).join(' ');
+    const longest=Math.max(ctx.measureText(before).width,ctx.measureText(after).width);
+    if(!choice||longest<choice.longest)choice={before,after,longest};
+  }
+  if(choice){
+    const size=Math.floor(53*Math.min(1,area/choice.longest));
+    ctx.font='800 '+size+'px system-ui,sans-serif';
+    ctx.fillText(choice.before,24,91);ctx.fillText(choice.after,24,140);return;
+  }
+  for(let size=55;size>=30;size--)if(use(size)){
+    ctx.fillText(name,24,116);return;
+  }
+  ctx.fillText(name,24,116,area);
+}
+export function paintBarcode(data,readout){
   const {context:ctx,texture}=data;
   if(!ctx||!texture)return;
-  const w=256,h=128,fmt=v=>v.toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
-  ctx.fillStyle='#161d32';ctx.fillRect(0,0,w,h);
-  ctx.fillStyle='#2f2645';ctx.fillRect(0,0,w,24);
-  ctx.fillStyle='#ffa4df';ctx.font='bold 16px sans-serif';ctx.fillText(readout.last?'OKUTULDU':'HAZIR',9,18);
-  ctx.textAlign='right';ctx.fillText(readout.count+'/'+readout.items,247,18);ctx.textAlign='left';
-  ctx.fillStyle='#fff5fc';ctx.font='bold 21px sans-serif';ctx.fillText(readout.label||'—',10,46,235);
-  ctx.fillStyle='#f5d7ee';ctx.fillRect(10,57,123,31);
-  ctx.fillStyle='#26172b';
-  for(const bar of productBarcodeBars(readout.code))ctx.fillRect(14+bar.x*.72,61,bar.width*.72,bar.guard?24:20);
-  ctx.fillStyle='#f1d8ed';ctx.font='bold 13px monospace';ctx.fillText(readout.code,11,106);
-  ctx.fillStyle='#ffa4df';ctx.font='bold 12px sans-serif';ctx.fillText(fmt(readout.price)+' ₺',145,68,100);ctx.fillText('TOPLAM',145,89);
-  ctx.fillStyle='#fff5fc';ctx.font='bold 19px sans-serif';ctx.fillText(fmt(readout.total)+' ₺',145,112,100);
-  texture.needsUpdate=true;
+  const {canvasWidth:w,paintHeight:h,canvasHeight}=SCANNER_LCD;
+  ctx.setTransform(1,0,0,canvasHeight/h,0,0);
+  ctx.fillStyle='#101222';ctx.fillRect(0,0,w,h);
+  ctx.fillStyle=readout.last?'#153c36':'#442744';ctx.fillRect(0,0,w,49);
+  ctx.fillStyle=readout.last?'#9df3ba':'#ffb8e8';ctx.font='800 25px system-ui,sans-serif';
+  ctx.textAlign='left';ctx.fillText(readout.last?'OKUTULDU':'HAZIR',22,33);
+  ctx.textAlign='right';if(readout.items)ctx.fillText(readout.count+' / '+readout.items,w-22,33);ctx.textAlign='left';
+  ctx.fillStyle='#fff9fd';paintedLabel(ctx,readout.label);
+  ctx.fillStyle='#ffd6f0';ctx.font='900 68px system-ui,sans-serif';
+  ctx.fillText(readout.label?formatAmount(readout.price):'—',22,214,w-44);
+  ctx.fillStyle='#2c2947';ctx.fillRect(0,231,w,h-231);
+  ctx.fillStyle='#f8dced';ctx.fillRect(23,245,165,33);
+  ctx.fillStyle='#1c1a29';
+  for(const bar of productBarcodeBars(readout.code))ctx.fillRect(27+bar.x*.94,248,bar.width*.94,bar.guard?26:22);
+  ctx.fillStyle='#f0ddec';ctx.font='700 18px system-ui,sans-serif';
+  ctx.fillText(readout.code,23,300,165);
+  ctx.textAlign='right';ctx.fillStyle='#e8b9df';ctx.font='700 22px system-ui,sans-serif';
+  ctx.fillText('TOPLAM',w-23,261);
+  ctx.fillStyle='#fff9fd';ctx.font='850 35px system-ui,sans-serif';ctx.fillText(formatAmount(readout.total),w-23,302,279);
+  ctx.textAlign='left';texture.needsUpdate=true;
+}
+function poseBarcodeDisplay(data,scanner,viewer){
+  const {hinge,pane,vector,world}=data;
+  if(!viewer?.isCamera){
+    hinge.rotation.set(0,0,0);pane.scale.setScalar(1);return;
+  }
+  // A physically mounted display can swivel a little toward its holder even
+  // when the barcode head itself is pitched. It never changes aim/beam pose.
+  viewer.getWorldPosition(world);scanner.worldToLocal(world);
+  vector.copy(world).sub(hinge.position).normalize();
+  const x=Math.atan2(-vector.y,Math.hypot(vector.x,vector.z));
+  hinge.rotation.x=Math.max(-.66,Math.min(.36,x-SCANNER_LCD.hingeTilt));
+  hinge.rotation.y=Math.max(-.41,Math.min(.41,Math.atan2(vector.x,vector.z)));
+  pane.scale.setScalar(viewer.aspect>1.65?1.18:1.06);
 }
 export function makeBarcodeScanner(THREE) {
   const scanner=new THREE.Group();
@@ -97,15 +142,19 @@ export function makeBarcodeScanner(THREE) {
   for(let i=0;i<3;i++)block([.048,.0038,.005],[0,-.045-i*.015,.002+i*.004],bumper).rotation.x=-.30;
   const trigger=block([.030,.017,.014],[SCANNER_TRIGGER[0]+.003,SCANNER_TRIGGER[1],SCANNER_TRIGGER[2]+.006],accent);
   trigger.rotation.x=-.23;
-  const pane=new THREE.Group();pane.name='LCD • barkod ve tutar';pane.position.set(0,.077,-.041);
-  pane.rotation.x=-1.02;scanner.add(pane);
-  const rim=new THREE.Mesh(new THREE.BoxGeometry(.102,.054,.009),bumper);pane.add(rim);
+  const hinge=new THREE.Group();
+  hinge.position.set(0,.099,-.027);scanner.add(hinge);
+  block([.076,.057,.036],[0,.082,-.029],grip);
+  const pane=new THREE.Group();pane.name='LCD • barkod ve tutar';
+  pane.rotation.x=SCANNER_LCD.hingeTilt;pane.position.set(0,.063,.020);hinge.add(pane);
+  const rim=new THREE.Mesh(new THREE.BoxGeometry(SCANNER_LCD.width+.015,SCANNER_LCD.height+.013,.014),bumper);pane.add(rim);
   const canvas=globalThis.document?.createElement?.('canvas');
-  if(canvas){canvas.width=256;canvas.height=128;}
+  if(canvas){canvas.width=SCANNER_LCD.canvasWidth;canvas.height=SCANNER_LCD.canvasHeight;}
   const context=canvas?.getContext('2d'),texture=context?new THREE.CanvasTexture(canvas):null;
-  if(texture){texture.colorSpace=THREE.SRGBColorSpace;texture.minFilter=THREE.LinearFilter;texture.generateMipmaps=false;}
-  const lcd=new THREE.Mesh(new THREE.PlaneGeometry(.091,.045),new THREE.MeshBasicMaterial({color:0xffffff,map:texture,toneMapped:false}));
-  lcd.position.z=.0048;pane.add(lcd);
+  if(texture){texture.colorSpace=THREE.SRGBColorSpace;texture.minFilter=THREE.LinearMipmapLinearFilter;
+    texture.anisotropy=4;texture.generateMipmaps=true;}
+  const lcd=new THREE.Mesh(new THREE.PlaneGeometry(SCANNER_LCD.width,SCANNER_LCD.height),new THREE.MeshBasicMaterial({color:0xffffff,map:texture,toneMapped:false}));
+  lcd.position.z=.0073;pane.add(lcd);
   const fanGeometry=new THREE.BufferGeometry();
   fanGeometry.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,-.17,0,-1,.17,0,-1],3));
   const fan=new THREE.Mesh(fanGeometry,new THREE.MeshBasicMaterial({
@@ -117,12 +166,12 @@ export function makeBarcodeScanner(THREE) {
     color:0xff78bf,transparent:true,depthWrite:false,opacity:.88,toneMapped:false
   }));
   tip.visible=false;
-  const data={fan,slit,tip,trigger,triggerZ:trigger.position.z,texture,context,signature:''};
+  const data={fan,slit,tip,hinge,pane,vector:new THREE.Vector3(),world:new THREE.Vector3(),trigger,triggerZ:trigger.position.z,texture,context,signature:''};
   scanner.userData.scanner=data;
   updateBarcodeScanner(scanner,null);
   return scanner;
 }
-export function updateBarcodeScanner(scanner,order,{press=0,distance=.56,paintSpot=false}={}){
+export function updateBarcodeScanner(scanner,order,{press=0,distance=.56,paintSpot=false,viewer=null}={}){
   const data=scanner?.userData.scanner;
   if(!data)return;
   const count=order?.scanned,total=order?.scannedTotal,index=order?.scannerLastIndex,items=order?.scanItems?.length,first=order?.scanItems?.[0]?.barcode;
@@ -131,6 +180,7 @@ export function updateBarcodeScanner(scanner,order,{press=0,distance=.56,paintSp
     const readout=barcodeDisplay(order),signature=[readout.code,readout.label,readout.price,readout.total,readout.count,readout.items,readout.last].join('|');
     if(signature!==data.signature){data.signature=signature;data.readout=readout;paintBarcode(data,readout);}
   }
+  poseBarcodeDisplay(data,scanner,viewer);
   const power=unit(press),length=Math.min(3.4,Math.max(.20,distance));
   data.trigger.position.z=data.triggerZ+power*SCANNER_TRIGGER_TRAVEL;
   data.fan.material.opacity=.16+.47*power;
