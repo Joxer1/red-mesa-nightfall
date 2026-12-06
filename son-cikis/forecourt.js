@@ -1,3 +1,4 @@
+import {fitMesaComfort} from './assets/station-scenery/mesa-comfort-rig.mjs?v=1';
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -8,11 +9,11 @@ import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,redCarStationBay,DEFAULT_PLAYER_VEHICLE} from './player-car.mjs?v=steering1';
-import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,redCarStationBay,DEFAULT_PLAYER_VEHICLE} from './player-car.mjs?v=native-fitted1';
+import {loadDealershipAsset} from './dealership-assets.mjs?v=native-fitted1';
 import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=1';
-import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=1';
-import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=portal-performance1';
+import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=native-fitted1';
+import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=native-arms1';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
 import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=npc-speech1';
 
@@ -519,13 +520,13 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     if(ownedViews.has(id))return Promise.resolve(ownedViews.get(id));
     if(performance.now()<(modelRetryAt.get(id)||0))return Promise.resolve(null);
     if(!pendingModels.has(id))pendingModels.set(id,loadDealershipAsset(vehicleLoader,id).then(async gltf=>{
-      const adapted=gltf&&await adaptDealershipCarAsync(THREE,gltf,id);
+      const adapted=gltf&&(id==='mesa-comfort'?fitMesaComfort(THREE,gltf):await adaptDealershipCarAsync(THREE,gltf,id));
       if(!adapted?.root){modelRetryAt.set(id,performance.now()+2500);return null;}
       const variant=adapted.root;
       variant.name='Purchased player car · '+id;variant.visible=false;
       root.add(variant);
       const cab=buildPlayerCarCabin(THREE,variant,false,clonePlayerCarOccupant,
-        {externalShell:true,sidePanes:adapted.sidePanes,automatic:true});
+        {externalShell:true,sidePanes:adapted.sidePanes,automatic:true,comfort:id==='mesa-comfort'});
       const view={root:variant,cockpit:cab,wheels:buildRedCarWheelRig(variant)};
       ownedViews.set(id,view);warmVisual(variant);
       return view;

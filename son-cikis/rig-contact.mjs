@@ -40,7 +40,7 @@ export function stockInventoryPhase(hands){
 export const MANUAL_DOORS=Object.freeze(['home','staff','garage']);
 export const MANUAL_DOOR_MS=Object.freeze({home:1050,staff:1050,garage:1240});
 export const DOOR_APPROACH_MS=575;
-export const manualDoorDuration=(kind,move)=>MANUAL_DOOR_MS[kind]+(kind==='home'&&move?.approach?DOOR_APPROACH_MS:0);
+export const manualDoorDuration=(kind,move)=>MANUAL_DOOR_MS[kind]+(kind!=='garage'&&move?.approach?DOOR_APPROACH_MS:0);
 export function manualDoorFrame(kind,now,move){
   if(!Object.hasOwn(MANUAL_DOOR_MS,kind)||!move)return null;
   const elapsed=Math.max(0,now-move.at),lead=manualDoorDuration(kind,move)-MANUAL_DOOR_MS[kind];
@@ -200,7 +200,7 @@ export function readManualDoorMoves(packet,previous,now){
     if(!Number.isSafeInteger(row.id)||row.id<1||typeof row.open!=='boolean'||
        typeof row.actor!=='string'||!row.actor||row.actor.length>128||
        ![1,-1].includes(row.side)||!Number.isFinite(row.elapsed)||row.elapsed<0||
-       row.elapsed>MANUAL_DOOR_MS[kind]+(kind==='home'?DOOR_APPROACH_MS:0)+200)continue;
+       row.elapsed>MANUAL_DOOR_MS[kind]+(kind!=='garage'?DOOR_APPROACH_MS:0)+200)continue;
     if(old?.id>row.id){accepted[kind]=old;continue;}
     if(old?.id===row.id){
       // Ordered snapshots can refine their start time, but must never push a
@@ -214,7 +214,7 @@ export function readManualDoorMoves(packet,previous,now){
     const stance=readDoorStance(row.stance);
     if(stance&&(!retreat||Math.hypot(stance.x-retreat.x0,stance.z-retreat.z0)<.02))
       accepted[kind].stance=stance;
-    const approach=kind==='home'&&!row.open?readDoorRetreat(row.approach,.09):null;
+    const approach=kind!=='garage'&&!row.open?readDoorRetreat(row.approach,.09):null;
     if(approach&&stance&&Math.hypot(stance.x-approach.x1,stance.z-approach.z1)<.02){
       accepted[kind].approach=approach;
       if(Number.isFinite(row.approachYaw)&&Math.abs(row.approachYaw)<=Math.PI+.001)accepted[kind].approachYaw=row.approachYaw;

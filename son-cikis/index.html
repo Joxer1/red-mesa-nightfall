@@ -677,18 +677,18 @@ import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierD
   MAX_SUPPLY_CARTONS,SUPPLIER_SHIPPING,supplierMayOrderStock,supplierStockReserve,supplierOrderStatus,supplierQuantity,DRINK_PRODUCTS,specialtyProduct,specialtyLabelKind,specialtyCart,storeProductDetails,baseProductKind,isStoreProduct,premiumProduct,premiumLabelKind} from './store-economy.mjs?v=typed1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
 import {createCustomerPhoneSchedule,createCustomerPhoneView,customerPhonePacket,readCustomerPhone,phoneCallFrame} from './customer-phone.mjs?v=1';
-import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from './vehicle-garage.mjs?v=durability1';
-import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,nearVehicleDealerTour,DEALER_LINES} from './vehicle-dealership.mjs?v=catalogue-rework1';
+import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from './vehicle-garage.mjs?v=native-fitted1';
+import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,nearVehicleDealerTour,DEALER_LINES} from './vehicle-dealership.mjs?v=native-fitted1';
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=terrain-nav1';
-import {createForecourt} from './forecourt.js?v=portal-performance1';
+import {createForecourt} from './forecourt.js?v=native-arms1';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,selectRedCarExit,redCarBoardingStagePoint,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=portal-performance1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
 import {CAMP_READY_NAMES,createCampWalkClip,stepSharedCampWalk} from './camp-ready-motion.mjs?v=shared-walk1';
 import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
-import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition,redCarTouchControls} from './player-car.mjs?v=steering1';
+import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition,redCarTouchControls} from './player-car.mjs?v=native-fitted1';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
 import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,courierGaitScale,
   startCourierRest,tickCourierPerformance,requestCourierHurry,courierPerformancePacket,mirrorCourierPerformance,
@@ -696,7 +696,7 @@ import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,cour
 import {createCourierFatiguePose,fitCourierPalms} from './courier-fatigue-pose.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT,
   remoteStockPose,stockInventoryPhase,MANUAL_DOORS,manualDoorDuration,manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,manualDoorSweepClear,readManualDoorMoves,makeManualDoorStance,manualDoorStanceFrame,manualDoorFootFrame,manualDoorGripStrength}
-  from './rig-contact.mjs?v=authored1';
+  from './rig-contact.mjs?v=native-arms1';
 import {hingedDoorCoordinates,hingedDoorWrist,hingedDoorReach,doorRetreatFit,planHingedDoorApproach,manualDoorLeanForGrip} from './hinged-door-pose.mjs?v=approach1';
 import {createPoliceDispatch,primePoliceDispatchRoute,createPoliceResponseVisual,warmPoliceSiren,policeTransition,POLICE_TIMING} from './police-response.mjs?v=ride2';
 import {createArrivalWarmup,createArrivalDrawPrimer} from './vehicle-arrival.mjs?v=idle-budget2';
@@ -707,7 +707,7 @@ import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './po
 import {ARREST_BONES,ARREST_MOTIONS} from './assets/police-open/staged-arrest-data.mjs';
 import {createFirstPersonHand,MOP_HAND_CENTER,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashlight,advanceFlashlight} from './first-person-hand.mjs?v=mop-wrap1';
 import {createCartoonLimbMaterial,createCartoonSleeveGeometry,setReadyHandPressure} from './ready-hand-rig.mjs?v=cartoon2';
-import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,checkoutScreenDistance,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=authored1';
+import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,checkoutScreenDistance,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=native-arms1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH} from './shop-shelves.mjs?v=setup1';
 import {shelfSlotLimit,shelfSlotValid,shelfSlotSide,shelfStockFace,chooseShelfStockSlot,foodShelfContact} from './market-shelf-face.mjs?v=1';
@@ -742,16 +742,17 @@ import {PLAYABLE_AVATARS,DEFAULT_PLAYABLE_AVATAR,PLAYER_VIEW_HEIGHT,PLAYER_RIG_H
 import {prepareQuaterniusPlayerRig} from './quaternius-player-rig.mjs?v=all-authored2';
 import {isAuthoredPlayerLocomotion,stepPlayerLocomotion,stepPlayerTurn,applyPlayerTurn} from './player-authored-locomotion.mjs?v=1';
 import {prepareQuaterniusPlayerMesh} from './quaternius-player-mesh.mjs?v=1';
-import {createPlayerFingerPose} from './quaternius-finger-pose.mjs?v=1';
-import {createQuaterniusInteractionLimbs} from './quaternius-interaction-limbs.mjs?v=mop-wrap1';
+import {createPlayerFingerPose} from './quaternius-finger-pose.mjs?v=native-arms1';
+import {createQuaterniusInteractionLimbs} from './quaternius-interaction-limbs.mjs?v=native-arms1';
+import {anatomicalPalm,createNativeCameraArms,handAnatomy} from './native-arm-contact.mjs?v=1';
 const playableFingerPose=createPlayerFingerPose(THREE);
-function posePlayableFingers(actor,side,shape,weight){
-  if(actor?.userData.playableQuaternius)playableFingerPose.pose(actor,side,shape,weight);
+function posePlayableFingers(actor,side,shape,weight,blend){
+  if(actor?.userData.playableQuaternius)playableFingerPose.pose(actor,side,shape,weight,blend);
 }
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=delivery2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=contact-choreo1';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=native-arms1';
 import {playerTransitBones} from './assets/station-home/player-transit-motion.mjs?v=1';
 import {HOME_LEADING_LIPS,homeContactBeat,homeHandheldPose,homeWashTargets} from './home-contact.mjs?v=acting1';
 import {homeBedMotion,createHomeBedRig,depotChairMotion,DEPOT_CHAIR_SECONDS} from './home-bed-motion.mjs?v=contact-choreo1';
@@ -2250,7 +2251,7 @@ function initializeFirstPersonHands(){
   torchHand.name='Left hand closed around flashlight handle';
   // Aim the lens past the thumb. Roll about the lamp axis to keep the
   // knuckles visible and the fingertips wrapped away from the camera.
-  torchHand.rotation.set(0,Math.PI/2,2.58,'ZYX');
+  torchHand.rotation.set(0,1.39,2.24,'ZYX');
   firstPersonHands.flashlightThumb=hudPlayerHand('left','flashlight');
   torchHand.add(firstPersonHands.flashlightThumb);
   torchHand.visible=false;
@@ -3305,6 +3306,10 @@ function makePlayerAvatar(characters,id,color){
   const gltf=characters?.get(id);
   if(!gltf)return;
   switchCameraAvatarLimbs(gltf.interactionLimbs);
+  firstPersonHands.nativeArms?.dispose();
+  firstPersonHands.nativeArms=gltf.interactionLimbs?createNativeCameraArms(THREE,camera,cloneCharacter(gltf),{
+    parent:firstPersonHands.root,poseFingers:posePlayableFingers,clearFingers:avatar=>playableFingerPose.restore(avatar)
+  }):null;
   if(playerRig.mixer)playerRig.mixer.stopAllAction();
   if(playerRig.model)playerBody.remove(playerRig.model);
   if(playerRig.carriedBox){playerRig.carriedBox.parent?.remove(playerRig.carriedBox);playerRig.carriedBox=null;}
@@ -3602,7 +3607,7 @@ function beginManualDoor(kind,actor,position){
      manualDoorForActor(actor,now))return 'busy';
   const closing=door.open;
   const {side,reachable,handle,handleDistance}=manualDoorReach(kind,door,position);
-  const useApproach=kind==='home'&&closing&&handleDistance>.71;
+  const useApproach=kind!=='garage'&&closing&&handleDistance>.71;
   if(!reachable&&(!useApproach||handleDistance>1.88||
      Math.hypot(position.x-door.position.x,position.z-door.position.z)>1.94))return kind==='garage'?'switchReach':'reach';
   const clearStanding=(pos,opening=false)=>(opening||!door.blocksClosing(pos))&&manualDoorSweepClear(
@@ -3706,6 +3711,7 @@ function applyLocalManualDoorPose(now){
   if(wrist.z>-.09)return;
   const d=wrist.distanceTo(shoulder),weight=hingedDoorReach(frame.hand,d,.76);
   if(weight<.004)return;
+  hands.nativeGrip={side:'right',point:camera.worldToLocal(grip.center.clone()),weight};
   const vector=wrist.sub(shoulder).clampLength(0,.76);
   anchor.position.lerp(shoulder.clone().add(vector),weight);
   rotation.premultiply(camera.getWorldQuaternion(new THREE.Quaternion()).invert());
@@ -11985,7 +11991,7 @@ function resetFlashlight(){
 // All positions are in the camera rig. Solve the sleeve from the same wrist
 // used by the palm and torch so reversing a transition cannot separate them.
 const handPocket=new THREE.Vector3(-0.31,-0.73,-0.43);
-const handHoldingLight=new THREE.Vector3(-0.40,-0.37,-0.79);
+const handHoldingLight=new THREE.Vector3(-0.265,-0.34,-0.65);
 const handHoldingCarton=new THREE.Vector3(-0.74,-0.43,-1.00);
 const loweredElbow=new THREE.Vector3(-0.50,-0.96,-0.23);
 const raisedElbow=new THREE.Vector3(-0.63,-0.62,-0.41);
@@ -12001,6 +12007,7 @@ function updateLeftHandPose(delta,crateT,cartonWrist=null){
   hands.flashlightProgress=t;
   const acting=torchActionScore(t),grip=acting.draw;
   if(flashlightOn!==lit)syncFlashlightLamp(lit,true);
+  hands.flashlightPress=press;
   const thumb=hands.flashlightThumb;
   setReadyHandPressure(thumb,press);
   const button=hands.flashlightSwitch;
@@ -12028,12 +12035,57 @@ function updateLeftHandPose(delta,crateT,cartonWrist=null){
   sleeveDirection.subVectors(wrist.position,elbowPosition);
   const sleeve=hands.leftArm;
   sleeve.position.lerpVectors(elbowPosition,wrist.position,0.5);
-  // The cuff follows the wrist, but pinches in slightly at the raised pose
-  // so the sleeve does not swallow the hand and the base of the thumb.
-  const cuffScale=1-.24*grip;
-  sleeve.scale.set(cuffScale,sleeveDirection.length()/sleeve.geometry.parameters.height,cuffScale);
+  sleeve.scale.set(1,sleeveDirection.length()/sleeve.geometry.parameters.height,1);
   sleeve.quaternion.setFromUnitVectors(sleeveAxis,sleeveDirection.normalize());
   hands.flashlightRoot.visible=holdingTorch;
+}
+
+function poseNativeFirstPersonArms(){
+  const h=firstPersonHands,rig=h.nativeArms;
+  if(!rig)return;
+  const left=[h.leftHoldHand,h.leftCleanupMopHand,h.flashlightThumb],right=[h.rightOpenHand,h.rightGripHand,h.rightFist,h.rightTapHand,h.rightCleanupMopHand];
+  const parts={left,right};
+  const row=(side,shape,options={})=>({side,anchor:h[side+'Anchor'],arm:h[side+'Arm'],mesh:parts[side],shape,...options});
+  const specs=[];
+  for(const side of ['left','right']){
+    const anchor=h[side+'Anchor'],source=parts[side].find(o=>o?.visible);
+    if(!anchor.visible||!h[side+'Arm'].visible)continue;
+    if(side==='right'&&h.nativeTap){
+      const {point,weight}=h.nativeTap;
+      // The visual pointer carries a correct native joint orientation, but
+      // the hit is still the same server-approved pixel on the monitor.
+      specs.push(row(side,'point',{palm:anchor.quaternion.clone(),contact:point,weight}));
+    }else if(h.nativeGrip?.side===side){
+      specs.push(row(side,'grip',{palm:anchor.quaternion.clone(),contact:h.nativeGrip.point,weight:h.nativeGrip.weight}));
+    }else if(h.nativeHome){
+      const {key,scoop,held,prop}=h.nativeHome;
+      const sign=side==='left'?-1:1;
+      const toward=anchor.position.clone().sub(new THREE.Vector3(sign*.24,-.49,-.115));
+      toward.x-=sign*(key==='wash'?.13:held?.03:0);
+      const palmDirection=key==='wash'?new THREE.Vector3(-sign*.62,.52+.46*scoop,0):
+        key==='eat'&&side==='right'?new THREE.Vector3(-.25,1,-.09):
+        key==='drink'&&side==='right'?new THREE.Vector3(-1,.17,-.22):new THREE.Vector3(0,-1,.2);
+      const palm=anatomicalPalm(THREE,toward,palmDirection);
+      specs.push(row(side,key==='wash'?'cup':side==='right'&&held?'grip':'open',{palm,
+        followAnchor:side==='right'&&prop?.visible?delta=>prop.position.add(delta):undefined}));
+    }else if(side==='left'&&h.leftTorchAssembly?.visible){
+      specs.push(row(side,'torch',{palm:anchor.quaternion.clone().multiply(h.leftTorchAssembly.quaternion),
+        followAnchor:()=>{},fingerBlend:{mode:'torchPress',weight:h.flashlightPress}}));
+      h.flashlightRoot.position.y=-.034;
+      h.flashlightRoot.position.z=-.072;
+      h.flashlightSwitch.position.z=-.058;
+    }else if(h[side+'CleanupMopHand']?.visible||side==='right'&&h.scannerRig?.visible){
+      // Preserve the calibrated prop grip while the original sleeve is
+      // driven by the fixed-length skeleton up to the actual wrist.
+      specs.push(row(side,'grip',{palm:anchor.quaternion.clone(),keepHand:true}));
+    }else if(side==='right'&&h.leftTorchAssembly?.visible&&!h.inventoryAction&&!localPunch){
+      specs.push(row(side,'open',{stowed:true}));
+    }else if(source){
+      const shape=source===h.rightFist?'fist':source===h.rightGripHand||side==='left'&& (shiftState.carryingCrate||cleanupHasMop())?'grip':'open';
+      specs.push(row(side,shape));
+    }
+  }
+  rig.pose(specs);
 }
 
 function updateMobileMonitorUI(){
@@ -13651,11 +13703,11 @@ function syncRemoteHeldItems(remote){
   if(showFlashlight && !remote.flashlightVisual && remote.bones?.leftHand){
     const torch=new THREE.Group();
     const metal=new THREE.MeshStandardMaterial({color:0x252c2d,roughness:0.45,metalness:0.6});
-    const body=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.04,0.25,8),metal);
-    body.rotation.x=-Math.PI/2;body.position.z=-0.08;torch.add(body);
+    const body=new THREE.Mesh(new THREE.CylinderGeometry(.032,.032,.25,10),metal);
+    body.rotation.x=-Math.PI/2;body.position.z=-.042;torch.add(body);
     const lens=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.012,10),
       new THREE.MeshStandardMaterial({color:0xffe6a5,emissive:0xffc95c,emissiveIntensity:1.2}));
-    lens.rotation.x=-Math.PI/2;lens.position.z=-0.21;torch.add(lens);
+    lens.rotation.x=-Math.PI/2;lens.position.z=-.169;torch.add(lens);
     // Parent the torch to the player root, then place it from the actual
     // animated hand world position each frame. Hand-bone local axes differ
     // between rigs and were making the flashlight float beside the wrist.
@@ -13886,6 +13938,13 @@ function captureRemoteMixerPose(remote){
     position.copy(bone.position);
   }
 }
+const flashlightNativeWrist=new WeakMap();
+function flashlightPalmGuide(remote){
+  const hand=remote.bones?.leftHand;
+  if(!hand||!remote.avatar?.userData.playableQuaternius)return null;
+  if(!flashlightNativeWrist.has(hand))flashlightNativeWrist.set(hand,handAnatomy(THREE,hand,contactBones(remote.avatar),'left'));
+  return flashlightNativeWrist.get(hand);
+}
 function applyRemoteFlashlightPose(remote,weight){
   if(weight<=0.001 || !remote.bones?.leftArm ||
      !remote.bones?.leftForeArm || !remote.bones?.leftHand)return;
@@ -13938,6 +13997,17 @@ function applyRemoteFlashlightPose(remote,weight){
   aimRemoteArmAtPoint(
     remote,'leftArm','leftForeArm','leftHand',handTarget,weight,side,-0.10
   );
+  const guide=flashlightPalmGuide(remote),hand=remote.bones.leftHand;
+  if(guide){
+    const {groupDirection}=getRemoteFlashlightAimDirections(remote);
+    const x=groupDirection.clone().applyQuaternion(remote.group.getWorldQuaternion(new THREE.Quaternion())).normalize();
+    const y=new THREE.Vector3(0,1,0).addScaledVector(x,-x.y).normalize().applyAxisAngle(x,.50);
+    const q=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,x.clone().cross(y)));
+    const native=q.multiply(guide.fromNative).premultiply(hand.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+    hand.quaternion.slerp(native,weight);
+    hand.updateWorldMatrix(true,true);
+    posePlayableFingers(remote.avatar,'left','torch',weight);
+  }
 }
 
 function applyRemotePlayerPose(remote){
@@ -15671,6 +15741,7 @@ function applyLocalRedCarBoardHand(frame){
   const elbow=new THREE.Vector3(right?.43:-.43,-.60,-.26);
   hands.root.visible=true;hands.rightArm.visible=right;hands.leftArm.visible=!right;
   hands.rightAnchor.visible=right;hands.leftAnchor.visible=!right;hands.boardSideActive=true;
+  hands.nativeGrip={side:right?'right':'left',point:grip.clone(),weight:frame.grip};
   grip.sub(elbow).clampLength(0,.81).add(elbow);
   anchor.position.lerp(grip,frame.grip);
   const along=anchor.position.clone().sub(elbow);
@@ -15769,6 +15840,15 @@ function updateRemoteHeldPropTransforms(remote){
     remote.avatar.updateMatrixWorld(true);
     const handWorld=remote.bones.leftHand.getWorldPosition(new THREE.Vector3());
     const handLocal=remote.group.worldToLocal(handWorld.clone());
+    const guide=flashlightPalmGuide(remote);
+    if(guide){
+      const palm=remote.bones.leftHand.getWorldQuaternion(new THREE.Quaternion()).multiply(guide.fromNative.clone().invert());
+      remote.flashlightVisual.position.copy(remote.group.worldToLocal(handWorld.add(
+        new THREE.Vector3(0,-.034,-.072).applyQuaternion(palm))));
+      remote.flashlightVisual.quaternion.copy(remote.group.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(palm))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),-Math.PI/2));
+      return;
+    }
     remote.flashlightVisual.position.copy(handLocal);
     const offset=remote.flashlightHandLocalOffset||new THREE.Vector3(0,-0.005,-0.035);
     remote.flashlightVisual.position.add(offset);
@@ -16039,8 +16119,8 @@ function applyRemoteHomePose(remote,frame){
     setRemoteContactArm(remote,'left',world(w.left),w.reach);
     orientHomeWrist(group,joints,'right',w.scoop,-.72,-.52);
     orientHomeWrist(group,joints,'left',w.scoop,-.77,.53);
-    posePlayableFingers(avatar,'right','grip',w.scoop*.55);
-    posePlayableFingers(avatar,'left','grip',w.scoop*.53);
+    posePlayableFingers(avatar,'right','cup',w.reach);
+    posePlayableFingers(avatar,'left','cup',w.reach);
     const lh=bones.leftHand?.getWorldPosition(new THREE.Vector3()),rh=bones.rightHand?.getWorldPosition(new THREE.Vector3());
     if(lh&&rh){
       const projected=group.localToWorld(new THREE.Vector3(0,.025,-.055)).sub(group.getWorldPosition(new THREE.Vector3()));
@@ -17718,6 +17798,10 @@ function animate(timestamp=performance.now()) {
     for(const part of [firstPersonHands.rightArm,firstPersonHands.leftArm,firstPersonHands.rightAnchor,firstPersonHands.leftAnchor])
       if(part)part.visible=true;
   }
+  firstPersonHands.nativeArms?.reset();
+  firstPersonHands.nativeTap=null;
+  firstPersonHands.nativeGrip=null;
+  firstPersonHands.nativeHome=null;
   updatePunch(now);
   restoreLocalMonitorTouch();
   updateFirstPersonInventoryAnimation(delta,gait);
@@ -17733,6 +17817,7 @@ function animate(timestamp=performance.now()) {
   thiefVisual(now,delta);
   renderMarketGuardDog(delta);
   if(localPet&&!localBoarding)poseGuardDogPetHand(localPet);
+  if(gameActive&&firstPersonHands.root.visible&&!emergency)poseNativeFirstPersonArms();
   if(!gameActive)renderCharacterPreview(delta);
   flashlightEmergencyView.restoreCarrierPose();
   medicTreatment.restore();

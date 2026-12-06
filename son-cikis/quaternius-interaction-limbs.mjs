@@ -106,9 +106,11 @@ export function createQuaterniusInteractionLimbs(T,scene,{sleeveHeight=.62}={}){
       const points=handPoints(rig,side,mode,0);
       const geo=staticGeometry(rig.mesh.geometry,points);
       if(mode==='scanner'||mode==='flashlight'){
-        const pressed=handPoints(rig,side,mode,1);
+        const pressed=staticGeometry(rig.mesh.geometry,handPoints(rig,side,mode,1));
         geo.morphTargetsRelative=false;
-        geo.morphAttributes.position=[new T.Float32BufferAttribute(pressed.flatMap(p=>p.toArray()),3)];
+        geo.morphAttributes.position=[pressed.attributes.position];
+        geo.morphAttributes.normal=[pressed.attributes.normal];
+        pressed.dispose();
         geo.computeBoundingSphere();
       }
       const data={quaterniusHand:true};

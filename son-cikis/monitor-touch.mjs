@@ -39,7 +39,7 @@ export function monitorTouchFrame(elapsedMs){
 }
 /** Aim diagonally to expose the whole index in screen space rather than its knuckle end-on. */
 function pointingOrientation(THREE,hand,normal,up,across){
-  const inward=normal.clone().negate().normalize().addScaledVector(up,.68).addScaledVector(across,-.42).normalize();
+  const inward=normal.clone().negate().normalize().addScaledVector(up,.39).addScaledVector(across,-.76).normalize();
   const inverse=hand.userData?.indexAxis??new THREE.Vector3(0,0,-1);
   const aim=new THREE.Quaternion().setFromUnitVectors(inverse,inward);
   const palmUp=new THREE.Vector3(0,1,0).applyQuaternion(aim);
@@ -80,6 +80,7 @@ export function poseFirstPersonMonitorTouch(THREE,{hands,camera,point,normal,fra
   for(const key of ['rightOpenHand','rightGripHand','rightFist'])if(hands[key])hands[key].visible=false;
   if(hands.scannerRoot)hands.scannerRoot.visible=false;
   if(hands.scannerRig?.userData.scannerHand)hands.scannerRig.userData.scannerHand.visible=false;
+  hands.nativeTap={point:actualPoint.clone().addScaledVector(screenNormal,.009),weight:frame.amount};
   const sleeve=hands.rightArm;
   if(sleeve?.geometry?.parameters?.height){
     const elbow=rest.add(new THREE.Vector3(.14,-.26,.20));
