@@ -39,3 +39,9 @@ Road chase visuals: same bundled Kenney CC0 Car Kit sedan and patrol car; see
 assets/fuel-visitors and assets/police licenses. The animated gold streak and
 smoke are storyboard-only art and do not represent a real system. New
 roadside-comic-pop/swish/burst are original synthesized entertainment cues.
+
+Shared rescue stretcher: Stretcher from the Fire and Emergency Services kit
+by 3D Assets (CC0 1.0 Universal), 332 triangles, source v1 unchanged on disk.
+https://3dassets.dev/assets/fire-and-emergency-services-stretcher-629b477a
+https://cdn.3dassets.dev/assets/29925/v1/model.glb
+The game animates the existing undercarriage and fits two grip anchors.

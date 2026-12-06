@@ -12,7 +12,7 @@ test('showroom, offers and transport share an authoritative game path',()=>{
   assert.match(scene,/const emergencyPosition=emergency\?\.position\|\|emergency\?\.victim/);
   assert.match(scene,/if\(emergencyPosition\)playerBody.position.set\(/);
   assert.match(scene,/if\(emergency.hidden\)remote.group.visible=false/);
-  assert.match(scene,/if\(!renderDealerShow\(delta,timestamp\)\)renderGameScene\(camera,timestamp\)/);
+  assert.match(scene,/if\(!renderRescueCamera\(sharedRescue,emergency,delta,timestamp\)&&!renderDealerShow\(delta,timestamp\)\)renderGameScene\(camera,timestamp\)/);
 });
 test('the removed mechanic is not mounted, does not block movement or leave a map pin',()=>{
   assert.doesNotMatch(scene,/farMechanicPlan|planFarMechanic|addFarMechanic|id:'repair'|label:'Tamirci'/);

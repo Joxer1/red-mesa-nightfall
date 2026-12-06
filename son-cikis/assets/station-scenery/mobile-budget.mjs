@@ -16,7 +16,7 @@ export function desktopGraphicsRatio(mode,deviceRatio){
   return base*(mode==='low'?.72:mode==='medium'?.87:1);
 }
 export function graphicsPointBudget(mode,mobile){
-  return mode==='low'?1:mobile||mode==='medium'?2:0;
+  return mode==='low'?1:mobile||mode==='medium'?2:4;
 }
 export function mobileFrameBudget(mode){
   const key=mobilePerformanceMode(mode),preset=PROFILES[key];
@@ -86,38 +86,25 @@ export function batchMobileScenery(T,parent,roots,cellSize=28){
 }
 
 const LAMP_MASK=1<<30;
-export function createMobileLightBudget(T,scene,{isPriority=()=>false}={}){
-  const points=[new T.PointLight(0xffffff,0,1,2),new T.PointLight(0xffffff,0,1,2)];
-  const spot=new T.SpotLight(0xffffff,0,1,.45,.3,2);
-  const pooled=new Set([...points,spot]);scene.add(...points,spot,spot.target);
-  let originals=[],nextScan=-Infinity,selectedPoints=[],selectedSpot=null;
-  let pointLimit=0;
-  const originalMasks=new Map();
+export function createMobileLightBudget(T,scene,{isPriority=()=>false,maxPoints=4,maxSpots=3}={}){
+  const points=Array.from({length:maxPoints},()=>new T.PointLight(0xffffff,0,1,2));
+  const spots=Array.from({length:maxSpots},()=>new T.SpotLight(0xffffff,0,1,.45,.3,2));
+  const pooled=new Set([...points,...spots]);scene.add(...points,...spots,...spots.map(s=>s.target));
+  let pointLimit=0,spotLimit=0,nextCleanup=-Infinity;
+  const originalMasks=new Map(),eye=new T.Vector3(),samplePosition=new T.Vector3();
+  const chosenPoints=[],chosenSpots=[],pointScores=[],spotScores=[];
+  const selectedPoints=[],selectedSpots=[];
   for(const light of pooled)light.visible=false;
   function setPointLimit(value){
     if(pointLimit===value)return;
-    pointLimit=value;nextScan=-Infinity;selectedPoints=[];selectedSpot=null;
+    pointLimit=Math.min(points.length,value);spotLimit=pointLimit>2?spots.length:Math.min(1,spots.length);
+    nextCleanup=-Infinity;selectedPoints.length=selectedSpots.length=0;
     for(const [i,light] of points.entries())light.visible=i<pointLimit;
-    spot.visible=pointLimit>0;
+    for(const [i,light] of spots.entries())light.visible=pointLimit>0&&i<spotLimit;
     if(!pointLimit){
       for(const [light,mask] of originalMasks)light.layers.mask=mask;
-      originals=[];originalMasks.clear();
+      originalMasks.clear();
     }
-  }
-  const eye=new T.Vector3(),samplePosition=new T.Vector3();
-  function active(light){
-    for(let n=light;n;n=n.parent){if(!n.visible)return false;if(n===scene)return true;}
-    return false;
-  }
-  function score(light){
-    if(!active(light)||light.intensity<.03)return -Infinity;
-    light.getWorldPosition(samplePosition);
-    const d=samplePosition.distanceTo(eye);
-    if(isPriority(light))return 100;
-    const reach=light.distance>0?light.distance:28;
-    if(d>reach+6)return -Infinity;
-    const continuity=selectedPoints.includes(light)||selectedSpot===light?1.14:1;
-    return continuity*Math.min(light.intensity,60)*(1-Math.min(1,d/(reach+6)))**2/(1+d*.21);
   }
   function assign(proxy,light){
     proxy.intensity=light?.intensity||0;
@@ -130,36 +117,59 @@ export function createMobileLightBudget(T,scene,{isPriority=()=>false}={}){
       light.target.getWorldPosition(proxy.target.position);
     }
   }
+  function offer(light,v,limit,list,scores){
+    let j=0;
+    while(j<list.length&&scores[j]>=v)j++;
+    if(j>=limit)return;
+    for(let k=Math.min(list.length,limit-1);k>j;k--){list[k]=list[k-1];scores[k]=scores[k-1];}
+    list[j]=light;scores[j]=v;
+  }
+  function collect(node){
+    if(!node.visible)return;
+    if((node.isPointLight||node.isSpotLight)&&!pooled.has(node)&&(node.layers.mask&(1|LAMP_MASK))){
+      // Catch a newly mounted vehicle/room before its first render, not
+      // several frames later. Toggling lights cannot change the shader key.
+      if(!originalMasks.has(node)){
+        originalMasks.set(node,node.layers.mask);
+        node.layers.mask=(node.layers.mask&~1)|LAMP_MASK;
+      }
+      if(node.intensity>=.03){
+        node.getWorldPosition(samplePosition);
+        const d=samplePosition.distanceTo(eye),reach=node.distance>0?node.distance:28;
+        const selected=node.isSpotLight?selectedSpots:selectedPoints;
+        const v=isPriority(node)?100:d>reach+6?0:
+          (selected.includes(node)?1.14:1)*Math.min(node.intensity,60)*(1-Math.min(1,d/(reach+6)))**2/(1+d*.21);
+        if(v>0){
+          if(node.isSpotLight)offer(node,v,spotLimit,chosenSpots,spotScores);
+          else offer(node,v,pointLimit,chosenPoints,pointScores);
+        }
+      }
+    }
+    const children=node.children;
+    for(let i=0;i<children.length;i++)collect(children[i]);
+  }
+  function remember(target,source){
+    target.length=source.length;
+    for(let i=0;i<source.length;i++)target[i]=source[i];
+  }
   return {
     setPointLimit,
     update(camera,now){
       if(!pointLimit)return;
-      if(now>=nextScan){
-        nextScan=now+180;originals=[];
-        scene.traverse(light=>{
-          if((light.isPointLight||light.isSpotLight)&&!pooled.has(light)&&
-              (light.layers.mask&1||light.layers.mask&LAMP_MASK)){
-            originals.push(light);
-            if(!originalMasks.has(light))originalMasks.set(light,light.layers.mask);
-            light.layers.mask=(light.layers.mask&~1)|LAMP_MASK;
-          }
-        });
-        const live=new Set(originals);
-        for(const [light,mask] of originalMasks)if(!live.has(light)){
-          light.layers.mask=mask;originalMasks.delete(light);
+      if(now>=nextCleanup){
+        nextCleanup=now+1000;
+        for(const [light,mask] of originalMasks){
+          let n=light;
+          while(n&&n!==scene)n=n.parent;
+          if(!n){light.layers.mask=mask;originalMasks.delete(light);}
         }
       }
       camera.getWorldPosition(eye);
-      let a=null,b=null,s=null,as=-Infinity,bs=-Infinity,ss=-Infinity;
-      for(const light of originals){
-        const v=score(light);
-        if(light.isPointLight){
-          if(v>as){b=a;bs=as;a=light;as=v;}
-          else if(v>bs){b=light;bs=v;}
-        }else if(v>ss){s=light;ss=v;}
-      }
-      selectedPoints=[a,b];selectedSpot=s;
-      assign(points[0],a);assign(points[1],b);assign(spot,s);
+      chosenPoints.length=chosenSpots.length=0;
+      collect(scene);
+      for(let i=0;i<pointLimit;i++)assign(points[i],chosenPoints[i]);
+      for(let i=0;i<spotLimit;i++)assign(spots[i],chosenSpots[i]);
+      remember(selectedPoints,chosenPoints);remember(selectedSpots,chosenSpots);
     },
   };
 }

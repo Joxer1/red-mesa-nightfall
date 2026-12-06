@@ -5,7 +5,7 @@ import {campDialogueSpeechLevel} from './camp-dialogue.mjs?v=2';
 import {campFoleyCues,createCampFoley} from './camp-foley.mjs?v=water1';
 import {campWaterPoint} from './camp-douse.mjs?v=1';
 import {campBootTrack,campMocapPhase,createCampBootGrounding} from './camp-grounded-gait.mjs?v=upright1';
-import {installCampReadyMotion,campReadyMode,campReadySample} from './camp-ready-motion.mjs?v=library1';
+import {installCampReadyMotion,campReadyMode,campReadySample} from './camp-ready-motion.mjs?v=shared-walk1';
 const at=(p,x,z)=>({x:p.x+x,z:p.z+z});
 const filenames={hearth:'campfire_stones',embers:'campfire_logs',seat:'log_large',pile:'log_stack',shelter:'tent_smallOpen',
   'find-east':'rock_smallD','find-west':'log_large',wood:'log_large',hare:'rabbit',cover:'rock_smallD',obstacle:'rock_smallD',torch:'torch',waterCup:'glass'};

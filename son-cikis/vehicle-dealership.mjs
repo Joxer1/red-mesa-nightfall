@@ -2,7 +2,7 @@ import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {DEALER_VOICE_CLIPS,dealerVoiceLevel} from './dealer-voice.mjs?v=showcase2';
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
-import {measureDealerCar,measureDealershipPlanters,dealerWalkRoute,dealerRouteLength,sampleDealerWalk,dealerActingFrame,dealerCameraFrame,DEALER_ACT_SPAN} from './dealership-performance.mjs?v=1';
+import {measureDealerCar,measureDealershipPlanters,dealerWalkRoute,dealerRouteLength,sampleDealerWalk,dealerViewerRoute,advanceDealerViewer,dealerActingFrame,dealerCameraFrame,DEALER_ACT_SPAN} from './dealership-performance.mjs?v=follow2';
 export const DEALER_BARGAIN_STYLES=Object.freeze(['modest','firm','absurd']);
 function priceOf(entry,offer){
   return offer?.id===entry.id&&Number.isSafeInteger(offer.price)&&offer.price>0&&offer.price<=entry.price?offer.price:entry.price;
@@ -29,6 +29,12 @@ export function dealershipContains(p,x,z,padding=0){
 export function nearVehicleDealer(p,pos,extra=0){
   const d=p?.dealer;if(!d||!finite(pos?.x)||!finite(pos?.z))return false;
   return Math.hypot(pos.x-d.x,pos.z-d.z)<=DEALERSHIP_RADIUS+extra&&(!finite(pos.y)||Math.abs(pos.y-d.y)<1.45);
+}
+export function nearVehicleDealerTour(p,pos){
+  return Boolean(p&&finite(pos?.x)&&finite(pos?.z)&&
+    pos.x>=p.minX-1.7&&pos.x<=p.maxX+1.7&&
+    pos.z>=p.z+4.15&&pos.z<=p.z+11.68&&
+    (!finite(pos.y)||Math.abs(pos.y-p.dealer.y)<1.45));
 }
 export function dealerView(entry,{owned=[],active=BASE_ID,cash=0,offer=null}={}){
   const already=owned instanceof Set?owned.has(entry.id):Array.isArray(owned)&&owned.includes(entry.id);
@@ -80,7 +86,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
   let faceClock=0,faceDue=0;
   let disposed=false,loaded=false,criticalModel=false,loading=null,dealer=null,open=false,chosen=0,pending=false,ask=false,
     speaker=null,talkKey='',talkAge=0,talkSpan=0,lookPosition=null,talkPosition=null,session=0;
-  let bargaining=false,localNotice='',routine=null,cameraShot=null,cameraActive=false,baseClip='idle',incidentActive=false;
+  let bargaining=false,localNotice='',routine=null,viewerWalk=null,cameraShot=null,cameraActive=false,baseClip='idle',incidentActive=false,incidentBeat=null;
   const reducedMotion=()=>doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
   const placed=[],stages=[];let planters=[];
   const restoreBones=new Map();
@@ -155,11 +161,11 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
   function trigger(key){
     if(startPerformance(key,true,{position:lookPosition})){
       stopSpeech();talkKey=key;reply.textContent=DEALER_LINES[key];
-    }else present(key,{position:lookPosition});
+    }else{viewerWalk=null;clearCamera();backToCounter();present(key,{position:lookPosition});}
     onPresentation?.(key);
   }
   function presentRemote(key,position,listener=lookPosition){
-    if(disposed||incidentActive||open||!nearVehicleDealer(plan,position,.9)||!finite(listener?.x)||!finite(listener?.z))return false;
+    if(disposed||incidentActive||open||!nearVehicleDealerTour(plan,position)||!finite(listener?.x)||!finite(listener?.z))return false;
     const distance=Math.hypot(listener.x-plan.dealer.x,listener.z-plan.dealer.z);
     if(distance>24)return false;
     const delivery={position,volume:.58*clamp(1-distance/24,0,1),caption:false};
@@ -239,7 +245,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
   }
   function close(){
     if(!open)return false;
-    open=false;pending=false;ask=bargaining=false;++session;stopSpeech();backToCounter();clearCamera();
+    open=false;pending=false;ask=bargaining=false;++session;stopSpeech();viewerWalk=null;backToCounter();clearCamera();
     layer.hidden=true;onClose?.();return true;
   }
   function interact(pos){
@@ -313,9 +319,11 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     if(cameraActive)onCinematic?.(null);
     cameraActive=false;cameraShot=null;layer.classList?.remove('is-presenting');
   }
-  function showCamera(car,s,t,dt){
+  function showCamera(car,s,t,dt,waiting=false){
     if(!open||reducedMotion()||!onCinematic)return;
-    const next=dealerCameraFrame(THREE,car,s,t);
+    const viewport=doc.defaultView;
+    const aspect=viewport?.innerHeight>0?viewport.innerWidth/viewport.innerHeight:1.65;
+    const next=dealerCameraFrame(THREE,car,s,t,{dealer:dealer.position,waiting,aspect});
     if(cameraShot){
       const blend=1-Math.exp(-dt*7.5);
       cameraShot.position.lerp(next.position,blend);cameraShot.target.lerp(next.target,blend);
@@ -333,12 +341,16 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
       cars:stages,obstacles:planters,laneZ:plan.z+10.24,minZ:plan.z+4.40,maxZ:plan.maxZ+.78
     });
     if(!path)return false;
-    routine={car,path,key,viewer,delivery,elapsed:0,travel:Math.max(.35,dealerRouteLength(path)/1.72),
+    if(viewer){
+      const route=dealerViewerRoute(lookPosition,car,plan,{cars:stages,planters,colliders:collisionBoxes});
+      viewerWalk=route?{path:route,index:1}:null;
+    }
+    routine={car,path,key,viewer,delivery,elapsed:0,wait:0,travel:Math.max(.35,dealerRouteLength(path)/1.72),
       narrated:false,tap:false,returning:false};
     return true;
   }
   function backToCounter(){
-    if(!dealer||!routine)return;
+    if(!dealer)return;
     const goal=origin.clone().add(new THREE.Vector3(0,dealer.userData.characterGroundOffsetY||0,0));
     const path=dealerWalkRoute(dealer.position,goal,{
       cars:stages,obstacles:planters,laneZ:plan.z+10.24,minZ:plan.z+4.40,maxZ:plan.maxZ+.78
@@ -356,23 +368,28 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
   function stagePose(seconds){
     if(!routine)return null;
     let p=routine;p.elapsed+=seconds;
+    let waiting=false;
+    if(!p.returning&&p.viewer&&viewerWalk&&p.elapsed>=p.travel-.18&&p.wait<3.5){
+      p.wait+=seconds;waiting=true;
+      p.elapsed=Math.min(p.elapsed,p.travel);
+    }
     if(p.returning&&p.elapsed>=p.travel){
       const target=p.path.at(-1);
       dealer.position.set(target.x,target.y,target.z);routine=null;return null;
     }
     const actSpan=Math.max(DEALER_ACT_SPAN,p.narrated&&talkKey===p.key?Math.min(8.7,talkSpan-.48):0);
     if(!p.returning&&p.elapsed>p.travel+actSpan){
-      clearCamera();backToCounter();return null;
+      clearCamera();viewerWalk=null;backToCounter();return null;
     }
     const t=clamp(p.elapsed/p.travel,0,1);
     // Ramp up and coast to a planted stop without a frozen first/last metre.
     const q=t<.12?t*t/.2112:t>.88?1-(1-t)**2/.2112:(t-.06)/.88;
     const path=sampleDealerWalk(p.path,q);
     dealer.position.set(path.position.x,path.position.y,path.position.z);
-    if(!p.returning&&!p.narrated&&p.elapsed>=Math.max(0,p.travel-.66)){
+    if(!p.returning&&!p.narrated&&!waiting&&p.elapsed>=Math.max(0,p.travel-.18)){
       p.narrated=true;present(p.key,p.delivery);
     }
-    if(p.viewer)showCamera(p.car,Math.max(0,p.elapsed-p.travel),t,seconds);
+    if(p.viewer)showCamera(p.car,Math.max(0,p.elapsed-p.travel),t,seconds,waiting);
     const beat=p.elapsed-p.travel;
     const blend=clamp((t-.89)/.11,0,1);
     const facing=p.car?path.facing+directionError(p.car.facing,path.facing)*blend:path.facing;
@@ -406,22 +423,37 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     if(upperSpine&&upperSpine!==spine){rememberBone(upperSpine);upperSpine.rotateY(car.side*(.16*lean-.22*flourish));}
     if(bones.head){rememberBone(bones.head);bones.head.rotateX(.14*nod);bones.head.rotateY(car.side*.34*flourish);}
     dealer.updateMatrixWorld(true);
-    const sideToTire=['left','right'].reduce((best,side,i)=>feet[i]&&(!best||feet[i].distanceToSquared(car.tire)<best.d)?{side,d:feet[i].distanceToSquared(car.tire)}:best,null)?.side;
+    if(!p.braceSide&&p.footMarks)p.braceSide=['left','right'].reduce((best,side,i)=>feet[i]&&(!best||feet[i].distanceToSquared(car.tire)<best.d)?{side,d:feet[i].distanceToSquared(car.tire)}:best,null)?.side;
+    const sideToTire=p.braceSide;
     for(const [i,side] of ['left','right'].entries()){
       const upper=bones[side+'upleg'],knee=bones[side+'leg'],foot=bones[side+'foot'];
       if(!upper||!knee||!foot||!feet[i])continue;
       rememberBone(upper);rememberBone(knee);rememberBone(foot);
       const target=feet[i].clone();
-      if(side===sideToTire)target.lerp(car.tire,brace).add(new THREE.Vector3(0,.092*Math.sin(Math.PI*brace),0));
-      solveArm(dealer,upper,knee,foot,target,Math.max(lean,brace)*.98,side==='left'?1:-1,
-        new THREE.Vector3(side==='left'?.24:-.24,-.07,1));
-      // Keep the non-braced sole level despite leg IK. Pitch the lifted
-      // boot into the sidewall without pulling the ankle through the rubber.
-      if(foot.parent&&groundMarks[i]){
-        const lock=groundMarks[i].q.clone().premultiply(foot.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
-        foot.quaternion.slerp(lock,Math.max(lean,brace));
+      const sole=groundMarks[i].q.clone();
+      const lifted=side===sideToTire?brace:0;
+      if(lifted>.001){
+        const up=new THREE.Vector3(0,1,0),toe=bones[side+'toebase'];
+        const along=toe?.getWorldPosition(new THREE.Vector3()).sub(foot.getWorldPosition(new THREE.Vector3()));
+        const shoe=clamp(along?.length()??.12,.075,.23);
+        const forward=(along??new THREE.Vector3(0,0,1).applyQuaternion(sole)).setY(0);
+        if(forward.lengthSq()<.001)forward.set(Math.sin(dealer.rotation.y),0,Math.cos(dealer.rotation.y));
+        forward.normalize();
+        const oldBasis=new THREE.Matrix4().makeBasis(up.clone().cross(forward),up,forward);
+        const newBasis=new THREE.Matrix4().makeBasis(car.tireNormal.clone().cross(car.tireToe),car.tireNormal,car.tireToe);
+        const roll=new THREE.Quaternion().setFromRotationMatrix(newBasis.multiply(oldBasis.transpose()));
+        sole.slerp(groundMarks[i].q.clone().premultiply(roll),lifted);
+        // Ankle stands off the measured rubber. The midpoint of the sole,
+        // not the ankle joint, touches the outer sidewall.
+        const ankle=car.tire.clone().addScaledVector(car.tireNormal,.092).addScaledVector(car.tireToe,-shoe*.36);
+        target.lerp(ankle,lifted).y+=.096*Math.sin(Math.PI*lifted);
       }
-      if(bones[side+'toebase']&&brace>.02&&side===sideToTire)foot.rotateX(-.32*brace);
+      solveArm(dealer,upper,knee,foot,target,Math.max(lean,lifted),side==='left'?1:-1,
+        new THREE.Vector3(side==='left'?.28:-.28,-.07,1));
+      if(foot.parent){
+        const lock=sole.premultiply(foot.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+        foot.quaternion.slerp(lock,Math.max(lean,lifted));
+      }
     }
     const target=car.hood.clone().add(new THREE.Vector3(0,.038+tapHeight,0));
     const freeSide=car.side<0?'right':'left',touchSide=freeSide==='right'?'left':'right';
@@ -437,6 +469,22 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
       if(side===touchSide)hand.rotateX(.28*arm+.13*press);
     }
   }
+  function poseIncident(bones,beat){
+    if(!bones||!solveArm)return;
+    const t=beat.age*.001;
+    const raise=clamp(t/.24,0,1)*(1-clamp((t-1.28)/1.1,0,1));
+    const settle=clamp(t/.55,0,1)*(1-clamp((t-2.25)/.70,0,1));
+    const chest=bones.spine1||bones.spine;
+    if(chest){rememberBone(chest);chest.rotateX(-.11*raise+.08*settle);}
+    if(bones.head){rememberBone(bones.head);bones.head.rotateX(.13*raise+.08*settle*Math.sin(t*7));}
+    for(const [side,sign] of [['left',1],['right',-1]]){
+      const upper=bones[side+'arm'],fore=bones[side+'forearm'],hand=bones[side+'hand'];
+      if(!upper||!fore||!hand||raise<.01)continue;
+      rememberBone(upper);rememberBone(fore);rememberBone(hand);
+      const target=dealer.localToWorld(new THREE.Vector3(sign*(.44+.10*raise),1.13+.23*raise,.27+.16*settle));
+      solveArm(dealer,upper,fore,hand,target,raise,sign,new THREE.Vector3(sign*.46,-.52,.28));
+    }
+  }
   function update(dt,pos){
     if(disposed||!pos||!finite(pos.x)||!finite(pos.z))return;
     const range=Math.hypot(pos.x-plan.x,pos.z-plan.z),seconds=clamp(finite(dt)?dt:0,0,.12);
@@ -444,7 +492,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     if(range<32&&loaded&&criticalModel&&!dealer&&createDealer){
       dealer=createDealer(['office-worker','diner-waiter','trucker'])||null;
       if(dealer){
-        dealer.visible=!incidentActive;group.add(dealer);
+        dealer.visible=true;group.add(dealer);
         dealer.position.set(plan.dealer.x,plan.dealer.y+(dealer.userData.characterGroundOffsetY||0),plan.dealer.z);
         setAnimation?.(dealer,'idle');warmVisual?.(dealer);
       }
@@ -453,26 +501,38 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     lookPosition=pos;
     const inRange=loaded&&criticalModel&&dealer&&nearVehicleDealer(plan,pos);
     prompt.hidden=!(inRange&&!open&&!incidentActive&&canInteract()&&showWorldPrompt());
-    if(open&&(!nearVehicleDealer(plan,pos,1.0)||!canInteract())){close();return;}
-    if(!dealer||incidentActive||range>35){clearCamera();return;}
+    if(open&&(!nearVehicleDealerTour(plan,pos)||!canInteract())){close();return;}
+    if(!dealer||range>35){clearCamera();return;}
     restoreDealerPose();
-    const act=stagePose(seconds),nextClip=act?.moving?'walk':'idle';
+    const beat=incidentBeat&&!incidentBeat.returned?incidentBeat:null;
+    if(beat){
+      if(beat.age<3900){
+        dealer.position.set(beat.driver.x,showFloor+(dealer.userData.characterGroundOffsetY||0),beat.driver.z);
+      }else{
+        beat.returned=true;backToCounter();
+      }
+    }
+    const actingIncident=beat&&!beat.returned?beat:null;
+    const act=actingIncident?null:stagePose(seconds),nextClip=act?.moving?'walk':'idle';
     if(nextClip!==baseClip){baseClip=nextClip;setAnimation?.(dealer,baseClip);}
     const controller=dealer.userData?.animationController,bones=bonesOf?.(dealer);
     // Local mixer advances only near the lot rather than wasting animation
     // time each frame while the player is at the far end of the map.
-    controller?.mixer?.update(seconds);
+    if(controller?.advanceSharedWalk)controller.advanceSharedWalk(seconds);
+    else controller?.mixer?.update(seconds);
     if(talkAge<talkSpan)talkAge=Math.min(talkSpan,talkAge+seconds);
     const elapsed=speaker&&finite(speaker.currentTime)?speaker.currentTime:talkAge;
     const speaking=elapsed<talkSpan&&talkSpan>0&&(!speaker||!speaker.paused&&!speaker.ended);
     const gesturing=elapsed<talkSpan&&talkSpan>0;
     const look=gesturing&&talkPosition?talkPosition:pos;
-    const gaze=act?.facing??(inRange||gesturing?Math.atan2(look.x-dealer.position.x,look.z-dealer.position.z):0);
+    const gaze=actingIncident?Math.atan2(actingIncident.victim.x-dealer.position.x,actingIncident.victim.z-dealer.position.z):
+      act?.facing??(inRange||gesturing?Math.atan2(look.x-dealer.position.x,look.z-dealer.position.z):0);
     dealer.rotation.y+=directionError(gaze,dealer.rotation.y)*(1-Math.exp(-seconds*7.5));
     dealer.updateMatrixWorld();
     const index=offers.findIndex(item=>item.id===talkKey);
-    if(act&&!act.moving)poseVehicleContact(act,bones);
-    if(!act&&gesturing&&bones&&solveArm){
+    if(actingIncident)poseIncident(bones,actingIncident);
+    else if(act&&!act.moving)poseVehicleContact(act,bones);
+    if(!actingIncident&&!act&&gesturing&&bones&&solveArm){
       const t=elapsed;
       const weight=clamp(Math.min(t/.32,(talkSpan-t)/.44),0,1)*(.65+.16*Math.sin(t*5.6));
       const p=parking[index];
@@ -494,15 +554,41 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
       const frame={time:faceClock,lineElapsed:elapsed,lineDuration:talkSpan,lineText:DEALER_LINES[talkKey],
         action:'rest',speaking,strictSpeech:Boolean(speaker),expressiveSpeech:true,
         speechLevel:speaking?(speaker?dealerVoiceLevel(talkKey,elapsed):.34+Math.abs(Math.sin(elapsed*22))*.48):0};
+      if(actingIncident&&actingIncident.age<1420){
+        frame.lineElapsed=actingIncident.age/1000;frame.lineDuration=1.42;
+        frame.lineText='Hadi canım, bu kadar da olmaz!';frame.speaking=true;frame.speechLevel=.36+.46*Math.abs(Math.sin(actingIncident.age*.033));
+      }
       if(poseFace)poseFace(dealer,frame);else face.apply(dealer,frame);
     }
   }
-  function setIncidentActive(active){
+  function setIncidentActive(active,incident=null,age=incident?.age){
     active=Boolean(active);
-    if(active===incidentActive)return;
-    incidentActive=active;
-    if(active){close();clearCamera();restoreDealerPose();stopSpeech();prompt.hidden=true;}
-    if(dealer)dealer.visible=!active;
+    if(active!==incidentActive){
+      incidentActive=active;
+      if(active){close();clearCamera();restoreDealerPose();stopSpeech();prompt.hidden=true;}
+      else incidentBeat=null;
+    }
+    if(active&&incident?.source==='dealer'&&finite(age)&&incident.driver&&incident.victim){
+      if(incidentBeat?.id!==incident.id){
+        incidentBeat={id:incident.id,driver:incident.driver,victim:incident.victim,age,returned:false};
+        routine=null;viewerWalk=null;
+      }else incidentBeat.age=Math.max(age,incidentBeat.age);
+    }
+    // Interaction is disabled during recovery, but the real dealer, not a
+    // camera-only double, remains a world actor for everyone in range.
+    if(dealer)dealer.visible=true;
+  }
+  function actorPosition(){
+    return dealer?{x:dealer.position.x,y:showFloor,z:dealer.position.z}:null;
+  }
+  function followFrame(position,dt){
+    if(!open||incidentActive||!viewerWalk)return null;
+    const frame=advanceDealerViewer(viewerWalk.path,viewerWalk.index,position,dt);
+    if(frame){
+      viewerWalk.index=frame.index;
+      if(!frame.moving)viewerWalk=null;
+    }
+    return frame;
   }
   function dispose(){
     if(disposed)return;close();disposed=true;stopSpeech();clearCamera();restoreDealerPose();
@@ -520,5 +606,5 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     if(bargaining)options[0]?.focus({preventScroll:true});
   };
   doc.addEventListener('keydown',key,true);doc.addEventListener('keyup',handleUp,true);refresh();
-  return {plan,group,interact,update,prepare,refresh,close,present,presentRemote,setIncidentActive,dispose,isOpen:()=>open};
+  return {plan,group,interact,update,followFrame,prepare,refresh,close,present,presentRemote,setIncidentActive,actorPosition,dispose,isOpen:()=>open};
 }
