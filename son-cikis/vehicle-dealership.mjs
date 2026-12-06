@@ -80,7 +80,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
   const snapshot=()=>getState()||{};
   const style=doc.querySelector('link[data-vehicle-dealership]');
   if(!style){
-    const href=el(doc,'link');href.rel='stylesheet';href.href=new URL('./vehicle-dealership.css',import.meta.url).href;
+    const href=el(doc,'link');href.rel='stylesheet';href.href=new URL('./assets/station-scenery/vehicle-dealership.css?v=1',import.meta.url).href;
     href.dataset.vehicleDealership='';doc.head.append(href);
   }
   const prompt=el(doc,'button','vehicle-dealer-prompt','');prompt.type='button';prompt.hidden=true;
