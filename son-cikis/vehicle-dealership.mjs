@@ -2,7 +2,7 @@ import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {DEALER_VOICE_CLIPS,dealerVoiceLevel} from './dealer-voice.mjs?v=showcase2';
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
-import {measureDealerCar,measureDealershipPlanters,dealerWalkRoute,dealerRouteLength,sampleDealerWalk,dealerViewerRoute,advanceDealerViewer,dealerActingFrame,dealerCameraFrame,DEALER_ACT_SPAN} from './dealership-performance.mjs?v=follow2';
+import {measureDealerCar,measureDealershipPlanters,dealerWalkRoute,dealerRouteLength,sampleDealerWalk,dealerViewerRoute,advanceDealerViewer,dealerActingFrame,dealerCameraFrame,DEALER_ACT_SPAN} from './dealership-performance.mjs?v=standing-brace1';
 export const DEALER_BARGAIN_STYLES=Object.freeze(['modest','firm','absurd']);
 function priceOf(entry,offer){
   return offer?.id===entry.id&&Number.isSafeInteger(offer.price)&&offer.price>0&&offer.price<=entry.price?offer.price:entry.price;
@@ -416,10 +416,10 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     const low=clamp((1.10-(car.hood.y-car.seatY))/.40,0,1);
     if(hips){
       rememberBone(hips);
-      const desired=hips.getWorldPosition(new THREE.Vector3()).addScaledVector(hoodDirection,(.082+.052*low)*lean);
-      desired.y-=(.056+.16*low)*lean;hips.position.copy(hips.parent.worldToLocal(desired));
+      const desired=hips.getWorldPosition(new THREE.Vector3()).addScaledVector(hoodDirection,(.067+.025*low)*lean);
+      desired.y-=(.024+.040*low)*lean;hips.position.copy(hips.parent.worldToLocal(desired));
     }
-    if(spine){rememberBone(spine);spine.rotateX((.25+.08*low)*lean);spine.rotateZ(car.side*-.062*lean);}
+    if(spine){rememberBone(spine);spine.rotateX((.18+.056*low)*lean);spine.rotateZ(car.side*-.062*lean);}
     if(upperSpine&&upperSpine!==spine){rememberBone(upperSpine);upperSpine.rotateY(car.side*(.16*lean-.22*flourish));}
     if(bones.head){rememberBone(bones.head);bones.head.rotateX(.14*nod);bones.head.rotateY(car.side*.34*flourish);}
     dealer.updateMatrixWorld(true);
@@ -445,8 +445,8 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
         sole.slerp(groundMarks[i].q.clone().premultiply(roll),lifted);
         // Ankle stands off the measured rubber. The midpoint of the sole,
         // not the ankle joint, touches the outer sidewall.
-        const ankle=car.tire.clone().addScaledVector(car.tireNormal,.092).addScaledVector(car.tireToe,-shoe*.36);
-        target.lerp(ankle,lifted).y+=.096*Math.sin(Math.PI*lifted);
+        const ankle=car.tire.clone().addScaledVector(car.tireNormal,.085).addScaledVector(car.tireToe,-shoe*.30);
+        target.lerp(ankle,lifted).y+=.047*Math.sin(Math.PI*lifted);
       }
       solveArm(dealer,upper,knee,foot,target,Math.max(lean,lifted),side==='left'?1:-1,
         new THREE.Vector3(side==='left'?.28:-.28,-.07,1));
@@ -456,10 +456,11 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
       }
     }
     const target=car.hood.clone().add(new THREE.Vector3(0,.038+tapHeight,0));
+    const freeHand=(sign)=>dealer.localToWorld(new THREE.Vector3(sign*(.33+.06*flourish),1.09+press*.045+.20*flourish,-.075+.08*flourish));
     const freeSide=car.side<0?'right':'left',touchSide=freeSide==='right'?'left':'right';
     for(const [side,weight,where] of [
       [touchSide,arm,target],
-      [freeSide,Math.max(lean*.58,flourish*.75),dealer.localToWorld(new THREE.Vector3(car.side*(.40+.04*flourish),1.00+press*.045+.20*flourish,.21+.15*flourish))]
+      [freeSide,Math.max(lean*.58,flourish*.75),freeHand(freeSide==='left'?1:-1)]
     ]){
       const up=bones[side+'arm'],fore=bones[side+'forearm'],hand=bones[side+'hand'];
       if(!up||!fore||!hand||weight<.005)continue;
