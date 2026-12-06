@@ -288,7 +288,8 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     }
     talkKey=key;stopSpeech();reply.textContent='';ask=bargaining=false;setMode('show');
     showDeadline=wallNow()+24000;
-    showProgress('Araca gidiyoruz…',0);refresh();skip.focus({preventScroll:true});onPresentation?.(key);
+    showProgress((entries[chosen].name||entries[chosen].kind)+' · Araca gidiyoruz…',0);
+    refresh();skip.focus({preventScroll:true});onPresentation?.(key);
     return true;
   }
   function backToCatalog(){
@@ -502,7 +503,9 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     }
     if(p.viewer){
       showCamera(p.car,Math.max(0,p.elapsed-p.travel),t,seconds,waiting);
-      showProgress(waiting?'Yanına geliyoruz…':t<.998?'Araca gidiyoruz…':'Galerici anlatıyor',p.elapsed/(p.travel+actSpan));
+      const status=waiting?'Yanına geliyoruz…':t<.998?'Araca gidiyoruz…':'Galerici anlatıyor';
+      const entry=entries[chosen];
+      showProgress((entry.name||entry.kind)+' · '+status,p.elapsed/(p.travel+actSpan));
     }
     const beat=p.elapsed-p.travel;
     const blend=clamp((t-.89)/.11,0,1);
