@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {playfulStrikeScore} from '../son-cikis/player-action-score.mjs';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {runInNewContext} from 'node:vm';
@@ -10,7 +11,7 @@ function source(name){
 }
 const get=(name,scope={})=>runInNewContext('('+source(name)+')',scope);
 test('punch winds up, reaches at impact and returns to the original pose',()=>{
-  const pose=get('punchEnvelope');
+  const pose=get('punchEnvelope',{playfulStrikeScore});
   assert.equal(pose(0).strike,0);assert.equal(pose(.25).windup,1);
   assert.ok(pose(.19/.46).strike>.99);
   assert.equal(pose(1).strike,0);assert.equal(pose(1).windup,0);

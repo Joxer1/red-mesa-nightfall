@@ -1,10 +1,10 @@
+import {cartonActionScore} from './player-action-score.mjs?v=1';
 const unit=x=>Math.min(1,Math.max(0,x));
 const smooth=x=>{x=unit(x);return x*x*(3-2*x);};
 
 export function cartonPickupFrame(progress){
-  const t=unit(Number(progress)||0);
-  return {bend:smooth(t/.38)*(1-smooth((t-.47)/.49)),
-    reach:smooth((t-.09)/.30),lift:smooth((t-.42)/.58)};
+  const {bend,reach,lift}=cartonActionScore(progress);
+  return {bend,reach,lift};
 }
 
 // Keep the root and ankles separate from the reaching pose. Never lower the

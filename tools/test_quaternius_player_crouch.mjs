@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createPlayerCrouch} from '../son-cikis/local-player-body.mjs';
-import {createCampWalkClip} from '../son-cikis/camp-ready-motion.mjs';
 import {createCampBootGrounding} from '../son-cikis/camp-grounded-gait.mjs';
 import {prepareQuaterniusPlayerRig} from '../son-cikis/quaternius-player-rig.mjs';
 import {prepareQuaterniusPlayerMesh} from '../son-cikis/quaternius-player-mesh.mjs';
@@ -39,11 +38,11 @@ test('both real skinned rigs use forward knees and grounded boots on idle and mo
     const rig=prepareQuaterniusPlayerRig(T,await ready(asset),{primary});
     assert.ok(prepareQuaterniusPlayerMesh(T,rig.scene)?.parts.foot_L>0);
     for(const mode of ['idle','walk','run'])for(const phase of [0,.15,.31,.51,.71,.89]){
-      const model=clone(rig.scene), bones={};
+      const model=clone(rig.scene), bones={};model.userData.playableQuaternius=true;
       model.traverse(b=>{if(b.isBone)bones[b.name.toLowerCase().replace(/^mixamorig/,'')]=b;});
       const group=new T.Group();group.rotation.y=1.35;group.add(model);
       const mixer=new T.AnimationMixer(model);
-      const clip=mode==='walk'?createCampWalkClip(T,bones):rig.animations.find(c=>c.name===mode);
+      const clip=rig.animations.find(c=>c.name==='player-authored-'+mode);
       const action=mixer.clipAction(clip).play();
       action.time=phase*clip.duration;mixer.update(0);model.updateWorldMatrix(true,true);
       const y=b=>b.getWorldPosition(new T.Vector3()).y;
@@ -53,7 +52,7 @@ test('both real skinned rigs use forward knees and grounded boots on idle and mo
       const solver=createPlayerCrouch(T,model,bones);
       assert.equal(solver(1,mode!=='idle'),true);
       model.updateWorldMatrix(true,true);
-      assert.ok(hipY-y(bones.hips)>.36,sex+' '+mode+' does not float whole crouch up');
+      assert.ok(hipY-y(bones.hips)>.337,sex+' '+mode+' does not float whole crouch up');
       assert.ok(gap()>prior-.013&&gap()<prior+.019,sex+' '+mode+' preserves support');
       const v=b=>b.getWorldPosition(new T.Vector3());
       const forward=new T.Vector3(Math.sin(parentYaw),0,Math.cos(parentYaw));

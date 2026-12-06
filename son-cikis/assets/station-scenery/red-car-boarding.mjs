@@ -1,7 +1,11 @@
 import {RED_CAR_CABIN_SEATS,redCarOffset} from '../../player-car.mjs';
-export const RED_CAR_BOARD_MS=2540;
+export const RED_CAR_BOARD_MS=2820;
+// Each action is performed in its own direction, not an animation played
+// backwards. The driver sits before pulling the door in; leaving, they
+// unlatch from the cushion, plant an exterior boot, rise and look back.
 export const RED_CAR_BOARD_BEATS=Object.freeze({
-  approach:.20,grasp:.22,open:.42,through:.72,sit:.78,close:.83,latch:.975
+  enter:Object.freeze({approach:.188,grasp:.231,open:.409,through:.754,sit:.798,close:.845,latch:.969}),
+  exit:Object.freeze({grasp:.052,open:.204,rise:.289,firstBoot:.464,bothBoots:.592,close:.638,latch:.827,depart:.878})
 });
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
 const ease=n=>{n=clamp(n);return n*n*(3-2*n);};
@@ -56,49 +60,78 @@ export function selectRedCarExit(car,slot,actor,serial,now,clear,groundAt=()=>0)
   return {id:serial,actor,slot,at:now,kind:'exit',x:exit.x,z:exit.z,
     y:finite(floor)?floor:0,ground:finite(ground)?ground:0,yaw:toward(stage,car),pitch:0};
 }
+function mixPoint(a,b,t){
+  return {x:mix(a.x,b.x,t),y:mix(a.y,b.y,t),z:mix(a.z,b.z,t)};
+}
+function footArc(a,b,t,lift){
+  const p=mixPoint(a,b,t);
+  p.y+= Math.sin(Math.PI*t)*lift;
+  return {...p,sweep:t};
+}
 export function redCarBoardingFrame(move,car,now){
   const anchor=RED_CAR_CABIN_SEATS[move?.slot];
   if(!anchor||!car||!finite(now,1e16)||!finite(move.at,1e16))return null;
-  const t=clamp((now-move.at)/RED_CAR_BOARD_MS),exiting=move.kind==='exit',u=exiting?1-t:t;
-  const side=redCarBoardSide(move.slot),beats=RED_CAR_BOARD_BEATS;
-  const approach=phase(u,0,beats.approach),ground=move.ground??move.y??0;
+  const t=clamp((now-move.at)/RED_CAR_BOARD_MS),exiting=move.kind==='exit';
+  // u only describes distance through the portal for the shared rig's
+  // floor / walk compatibility. All intended poses below follow real t.
+  const u=exiting?1-t:t,side=redCarBoardSide(move.slot);
+  const ground=move.ground??move.y??0,endpoint={x:move.x,y:move.y??0,z:move.z};
   const seat=land(car,anchor.x,anchor.z,0),standing=land(car,side*stagingX,doorZ(move.slot),ground);
-  const jamb=land(car,side*.94,doorZ(move.slot),0),threshold=phase(u,beats.open,.57);
-  const across=phase(u,.52,beats.through),seated=phase(u,.55,beats.sit);
-  const duck=phase(u,.365,.50)*(1-phase(u,.657,.81));
-  const pose={x:mix(move.x,standing.x,approach),z:mix(move.z,standing.z,approach),y:mix(move.y,ground,approach)};
-  pose.x=mix(mix(pose.x,jamb.x,threshold),seat.x,across);
-  pose.z=mix(mix(pose.z,jamb.z,threshold),seat.z,across);
-  pose.y=mix(pose.y,0,threshold);
-  const face=toward(standing,seat),forward=car.yaw+Math.PI;
-  pose.yaw=move.yaw+gap(move.yaw,face)*phase(u,0,.16);
-  pose.yaw+=gap(pose.yaw,forward)*phase(u,.48,.714);
-  const settled=phase(u,.56,beats.sit);
-  const walkEye={x:pose.x,y:pose.y+1.65-.54*duck,z:pose.z};
+  const jamb=land(car,side*.94,doorZ(move.slot),0);
   const seatEye=land(car,anchor.x,anchor.z+.084,anchor.eyeY);
-  const eye={x:mix(walkEye.x,seatEye.x,settled),y:mix(walkEye.y,seatEye.y,settled),z:mix(walkEye.z,seatEye.z,settled),
-    yaw:pose.yaw+gap(pose.yaw,forward)*settled,
-    pitch:mix(mix(move.pitch??0,-.20,phase(u,0,.38)),-.055,settled)};
-  // Portal contacts are ordered: the rider does not cross at all while
-  // the leaf is opening, and starts closing only after the cushion is reached.
-  // A pull from the inside uses the interior grab point, not the outer handle.
-  const door=phase(u,beats.grasp,beats.open)*(1-phase(u,beats.close,beats.latch));
-  const exteriorGrip=phase(u,.105,beats.grasp)*(1-phase(u,.421,.496));
-  const interiorGrip=phase(u,.744,beats.close)*(1-phase(u,beats.latch,1));
-  const lead=side>0?0:1;
-  const feet=[0,1].map(i=>{
-    const leadFoot=i===lead,isLeft=i===0;
-    const sweep=phase(u,leadFoot?.42:.53,leadFoot?.644:beats.through);
-    const from=land(car,side*(stagingX+(leadFoot?-.08:.08)),doorZ(move.slot)+(leadFoot?.16:-.16),ground);
-    const to=land(car,anchor.x+(isLeft?.094:-.094),anchor.z+(move.slot===0?.303:.258),front(move.slot)?.534:.522);
-    return {x:mix(from.x,to.x,sweep),y:mix(from.y,to.y,sweep)+Math.sin(sweep*Math.PI)*.29,
-      z:mix(from.z,to.z,sweep),sweep};
-  });
-  const weight=phase(u,.20,.37)*(1-phase(u,.724,beats.sit));
-  const walkDistance=Math.hypot(move.x-standing.x,move.z-standing.z);
+  const outsideYaw=toward(standing,seat),forward=car.yaw+Math.PI;
+  const stepSide=side>0?0:1;
+  const outerBoot=i=>land(car,side*(stagingX+(i===stepSide?-.08:.08)),doorZ(move.slot)+(i===stepSide?.16:-.16),ground);
+  const innerBoot=i=>land(car,anchor.x+(i===0?.094:-.094),anchor.z+(move.slot===0?.303:.258),front(move.slot)?.534:.522);
+  const walkDistance=Math.hypot(endpoint.x-standing.x,endpoint.z-standing.z);
+  let pose,duck,seated,settled,feet,weight,door,exteriorGrip,interiorGrip,walk,step,lookDown,pitch,cameraGlance,headTurn;
+  if(!exiting){
+    const b=RED_CAR_BOARD_BEATS.enter;
+    step=phase(t,0,b.approach);walk=t<b.approach&&walkDistance>.065;
+    const stepToSill=phase(t,b.open,.555),turnAndSit=phase(t,.527,b.through);
+    pose=mixPoint(mixPoint(mixPoint(endpoint,standing,step),jamb,stepToSill),seat,turnAndSit);
+    pose.y=mix(mix(endpoint.y,ground,step),0,stepToSill);
+    const face=move.yaw+gap(move.yaw,outsideYaw)*phase(t,.022,.161);
+    pose.yaw=face+gap(face,forward)*phase(t,.50,.733);
+    seated=phase(t,.552,b.sit);settled=phase(t,.574,b.sit);
+    duck=phase(t,.369,.506)*(1-phase(t,.673,.818));
+    exteriorGrip=phase(t,.109,b.grasp)*(1-phase(t,b.open,.485));
+    interiorGrip=phase(t,.760,b.close)*(1-phase(t,b.latch,1));
+    door=phase(t,b.grasp,b.open)*(1-phase(t,b.close,b.latch));
+    feet=[0,1].map(i=>footArc(outerBoot(i),innerBoot(i),
+      phase(t,i===stepSide?b.open:.552,i===stepSide?.640:b.through),i===stepSide?.305:.27));
+    weight=phase(t,b.approach,.348)*(1-phase(t,.727,b.sit));
+    lookDown=phase(t,.175,.36)*(1-phase(t,.647,.798));
+    pitch=mix(mix(move.pitch??0,-.24,lookDown),-.055,settled);
+    cameraGlance=.38*interiorGrip;headTurn=-.24*exteriorGrip+.27*interiorGrip;
+  }else{
+    const b=RED_CAR_BOARD_BEATS.exit;
+    step=1-phase(t,b.depart,1);walk=t>b.depart&&walkDistance>.065;
+    const clearSeat=phase(t,.262,.480),leaveJamb=phase(t,.428,b.bothBoots);
+    pose=mixPoint(mixPoint(mixPoint(seat,jamb,clearSeat),standing,leaveJamb),endpoint,1-step);
+    pose.y=mix(ground*leaveJamb,endpoint.y,1-step);
+    const face=forward+gap(forward,outsideYaw)*phase(t,.317,.570);
+    pose.yaw=face+gap(face,move.yaw)*phase(t,b.depart,1);
+    seated=1-phase(t,.222,.430);settled=1-phase(t,.243,.469);
+    duck=phase(t,.263,.418)*(1-phase(t,.550,.718));
+    interiorGrip=phase(t,0,b.grasp)*(1-phase(t,b.open,.262));
+    exteriorGrip=phase(t,.544,b.close)*(1-phase(t,b.latch,.878));
+    door=phase(t,b.grasp,b.open)*(1-phase(t,b.close,b.latch));
+    // The near-side boot finds pavement before the second leg clears
+    // the sill. Trailing foot then supports the final turn into the latch.
+    feet=[0,1].map(i=>footArc(outerBoot(i),innerBoot(i),
+      1-phase(t,i===stepSide?.281:.405,i===stepSide?b.firstBoot:b.bothBoots),i===stepSide?.317:.286));
+    weight=phase(t,.214,.310)*(1-phase(t,.846,.881));
+    lookDown=phase(t,.220,.345)*(1-phase(t,.569,.712));
+    pitch=mix(-.055,-.27,lookDown)*(1-phase(t,b.depart,1));
+    cameraGlance=.49*interiorGrip+.105*exteriorGrip;headTurn=-.28*exteriorGrip+.31*interiorGrip;
+  }
+  const walkEye={x:pose.x,y:pose.y+1.65-.54*duck,z:pose.z};
+  const eye={...mixPoint(walkEye,seatEye,settled),
+    yaw:pose.yaw+gap(pose.yaw,forward)*settled,pitch};
   return {t,u,slot:move.slot,kind:exiting?'exit':'enter',side,pose,eye,duck,seated,settled,feet,weight,
     door,grip:Math.max(exteriorGrip,interiorGrip),insideGrip:interiorGrip>exteriorGrip,
-    shown:true,done:t>=1,walk:u<.20&&walkDistance>.065,step:approach,walkDistance};
+    shown:true,done:t>=1,walk,step,walkDistance,headTurn,lookDown,cameraGlance};
 }
 export function readRedCarBoardings(packet,previous,now,seats){
   const moves=new Map();

@@ -1,3 +1,5 @@
+import {buildPlayerWorkClips} from './player-authored-work-clips.mjs?v=1';
+import {buildPlayerLocomotion} from './player-authored-locomotion.mjs?v=1';
 // Quaternius Universal Base Characters 60-bone edition. Adapt its rest
 // bases to the existing Poly Molly/Mixamo calling conventions without
 // changing any vertex, weights, clothing materials, or finger hierarchy.
@@ -113,27 +115,15 @@ const REQUIRED=['hips','spine','neck','head','leftarm','rightarm','leftforearm',
   'lefthand','righthand','leftupleg','rightupleg','leftleg','rightleg','leftfoot','rightfoot','lefttoebase','righttoebase'];
 
 const preparedPlayers=new WeakMap();
-export function prepareQuaterniusPlayerRig(THREE,gltf,{primary,fallbacks=[],height=1.73}={}){
-  if(!gltf?.scene||!primary?.scene)return null;
+export function prepareQuaterniusPlayerRig(THREE,gltf,{height=1.73}={}){
+  if(!gltf?.scene)return null;
   if(preparedPlayers.has(gltf))return preparedPlayers.get(gltf);
   const scene=gltf.scene;
   // Prepare only the loaded asset instance, then clone the prepared scene
-  // normally with SkeletonUtils for each player. Do not mutate donor poses.
+  // normally with SkeletonUtils for each player. No donor clips are used.
   rebaseBindAxes(THREE,scene);
   const target=snapshotBones(THREE,scene);
   if(!REQUIRED.every(k=>target.has(k)))return null;
-  const animations=[],done=new Set();
-  for(const donor of [primary,...fallbacks]){
-    if(!donor?.scene)continue;
-    const source=snapshotBones(THREE,donor.scene);
-    for(const clip of donor.animations??[]){
-      const name=KEY(clip.name);
-      if(done.has(name))continue;
-      const converted=retargetQuaterniusClip(THREE,clip,source,target);
-      if(converted){animations.push(converted);done.add(name);}
-    }
-  }
-  if(!['idle','run','walk'].every(name=>done.has(name)))return null;
   const box=new THREE.Box3().setFromObject(scene,true);
   const size=box.getSize(new THREE.Vector3()).y;
   const scale=Number.isFinite(height)&&height>1&&size>.01?height/size:1;
@@ -144,7 +134,10 @@ export function prepareQuaterniusPlayerRig(THREE,gltf,{primary,fallbacks=[],heig
   meter.scale.setScalar(scale);scene.position.y-=box.min.y;meter.add(scene);outer.add(meter);
   outer.updateMatrixWorld(true);
   outer.userData.genuineQuaterniusPlayer=true;
-  const prepared={...gltf,scene:outer,animations};
+  const authored=buildPlayerLocomotion(THREE,outer);
+  const work=buildPlayerWorkClips(THREE,outer);
+  if(authored.length!==3||work.length!==4)return null;
+  const prepared={...gltf,scene:outer,animations:[...authored,...work]};
   preparedPlayers.set(gltf,prepared);
   return prepared;
 }
