@@ -76,6 +76,7 @@ export function cleanShiftSave(raw){
         shopOpened:boolean(w.shopOpened),generatorFound:boolean(w.generatorFound),
         ...(w.guardDog===undefined?{}:{guardDog:boolean(w.guardDog)}),
         ...(w.cashier===undefined?{}:{cashier:cashierStatus(w.cashier)}),
+        ...(w.marketCourierHired===undefined?{}:{marketCourierHired:boolean(w.marketCourierHired)}),
         ...(w.stationLedger===undefined?{}:{stationLedger:makeStationLedger(w.stationLedger)}),
         ...(w.pumpWorkers===undefined?{}:{pumpWorkers:Object.fromEntries(PUMP_WORKER_SLOTS
           .filter(slot=>w.pumpWorkers?.[slot.id]===true).map(slot=>[slot.id,true]))}),
