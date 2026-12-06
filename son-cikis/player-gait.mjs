@@ -42,8 +42,12 @@ export function stepViewGait(state,{delta,travel=0,sprinting=false,crouch=0,mobi
   const side=Math.sin(stride+.20)*blend(.030,.034,state.run)*force;
   const fore=Math.sin(step-.40)*blend(.010,.018,state.run)*force;
   const roll=Math.sin(stride-.35)*blend(.016,.023,state.run)*force;
+  // A small, rounded heel-strike recoil. It follows the same step counter
+  // as sound/limbs rather than jittering at a fixed time interval.
+  const strike=Math.cos(step-.22),settle=Math.cos(2*step-.46);
+  const pitch=-(.78*strike+.22*settle)*blend(.006,.012,state.run)*force;
   const swing=Math.sin(stride+.52)*force, lift=Math.cos(stride+.52)*force;
-  return {x:side,y:vertical,z:fore,roll,footfall,run:state.run,
+  return {x:side,y:vertical,z:fore,roll,pitch,stridePhase:state.steps*.5,footfall,run:state.run,
     freeArmDepth:swing*blend(.041,.098,state.run),
     freeArmLift:lift*blend(.024,.055,state.run),
     freeArmRoll:swing*blend(.029,.068,state.run)};

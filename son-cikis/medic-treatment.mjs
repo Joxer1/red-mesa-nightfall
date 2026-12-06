@@ -80,7 +80,7 @@ export function createMedicTreatment({THREE}){
     active.clear();
   }
 
-  function apply(actor,{weight=0,age=0,index=0,victim,groundAt}={}){
+  function apply(actor,{weight=0,age=0,index=0,victim,groundAt,patientContact,sceneAge}={}){
     // Idempotent even when called twice in the same drawing pass.
     const previous=active.get(actor);
     if(previous){restoreActor(actor,previous);active.delete(actor);}
@@ -96,7 +96,7 @@ export function createMedicTreatment({THREE}){
     if(forward.lengthSq()<1e-8)forward.set(0,0,1).applyQuaternion(worldQ(actor)).setY(0);
     forward.normalize();
     const leftward=v(forward.z,0,-forward.x),rearSide=rear===left?1:-1;
-    const mode=age/1000+index*.71;
+    const mode=(sceneAge??age)/1000+index*.71;
     const rearHip=world(rear[0]),rearKnee=world(rear[1]),rearAnkle=world(rear[2]);
     const frontAnkle=world(front[2]),frontToe=world(front[3]);
     const upperLength=rearHip.distanceTo(rearKnee),shinLength=rearKnee.distanceTo(rearAnkle);
@@ -139,7 +139,7 @@ export function createMedicTreatment({THREE}){
     setWorldRotation(rear[2],q().setFromAxisAngle(lateral,.43-pitch).multiply(rearBoot));
 
     // Different gestures for the two characters and a slow, small change of focus.
-    const lean=(index%2===0?.56:.43)+.055*Math.sin(mode*1.65);
+    const lean=(patientContact?(index%2===0?2.65:2.85):index%2===0?.56:.43)+.055*Math.sin(mode*1.65);
     const torsoDir=v(0,1,0).addScaledVector(forward,lean);
     aim(spine,chest,world(spine).add(torsoDir));
     aim(neck,head,world(neck).add(v(0,1,0).addScaledVector(forward,.83+.13*Math.sin(mode*1.2))));
@@ -149,7 +149,9 @@ export function createMedicTreatment({THREE}){
     const near=target.clone().addScaledVector(forward,-clamp(close*.40,.19,.32)*scale);
     near.y=Math.max(ground(near),target.y)+(.25+.025*Math.sin(mode*2))*scale;
     const gestureArm=rearSide>0?armL:armR, braceArm=rearSide>0?armR:armL;
-    twoBone(gestureArm,near.addScaledVector(leftward,.095*rearSide*scale),
+    const contact=patientContact&&[patientContact.x,patientContact.y,patientContact.z].every(Number.isFinite)
+      ?v(patientContact.x,patientContact.y,patientContact.z):near.addScaledVector(leftward,.095*rearSide*scale);
+    twoBone(gestureArm,contact,
       leftward.clone().multiplyScalar(rearSide).add(v(0,-.28,0)));
     const brace=world(front[1]).addScaledVector(forward,.045*scale);
     brace.y+=.107*scale;

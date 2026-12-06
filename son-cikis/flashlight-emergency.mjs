@@ -1,4 +1,6 @@
+import {rescueTimings,readRescueTransportPlan,sharedRescueFrame} from './rescue-transport.mjs?v=1';
 import {CHASE,createRoadEmergencyCinematic,emergencyChaseFrame} from './road-emergency-cinematic.mjs?v=1';
+import {installRescueStretcherView,createRescueCarrierGrip} from './rescue-stretcher-view.mjs?v=2';
 export {CHASE};
 // A stylized, time-based game scene. The host owns the encounter and sends poses,
 // never controls, to guests; visual and sound cues are derived from its clock.
@@ -14,7 +16,7 @@ export const DEALER_RESCUE_TIMING=Object.freeze({
   recover:25900,recoverEnd:27500,departEnd:28400
 });
 const D=DEALER_RESCUE_TIMING;
-const sceneEnd=packet=>packet?.source==='dealer'?D.departEnd:T.departEnd;
+const sceneEnd=packet=>rescueTimings(packet)?.end??(packet?.source==='dealer'?D.departEnd:T.departEnd);
 const dealerVariant=v=>v==='rocket'||v==='blaster'||v==='fakeout'?v:null;
 export const EMERGENCY_AMBULANCE_SCALE=1.62;
 const MAX_POINT=50000;
@@ -27,7 +29,7 @@ const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const ease=x=>{const t=clamp(x);return t*t*(3-2*t);};
 const lerp=(a,b,t)=>a+(b-a)*t;
 
-export function createFlashlightEmergency({random=Math.random}={}){
+export function createFlashlightEmergency({random=Math.random,makeRescue=()=>null}={}){
   const encounters=new Map();
   let current=null,nextId=0;
   return {
@@ -37,6 +39,7 @@ export function createFlashlightEmergency({random=Math.random}={}){
       if(!driver||!victim||!destination||current&&now-current.at<sceneEnd(current))return false;
       current={id:++nextId,source:'dealer',driverKey:'dealer:showroom',target,driver,victim,destination,
         variant,voice:voice==='f'?'f':'m',car:null,at:now};
+      const rescue=makeRescue(current);if(rescue)current.rescue=rescue;
       return true;
     },
     tick(now,hits,victimAt){
@@ -58,9 +61,10 @@ export function createFlashlightEmergency({random=Math.random}={}){
           current={id:++nextId,driverKey:key,target:hit.target,driver,victim,car:carPose(hit.car),at:now,voice:hit.voice==='f'?'f':'m'};
         }
       }
-      if(current&&current.source!=='dealer'&&now-current.at<T.first&&typeof victimAt==='function'){
+      if(current&&current.source!=='dealer'&&!current.rescue&&typeof victimAt==='function'){
         const latest=position(victimAt(current.target));
         if(latest)current.victim=latest;
+        if(now-current.at>=T.first){const rescue=makeRescue(current);if(rescue)current.rescue=rescue;}
       }
       return current;
     },
@@ -75,11 +79,13 @@ export function createFlashlightEmergency({random=Math.random}={}){
 
 export function emergencyPacket(raw){
   if(!raw||!Number.isSafeInteger(raw.id)||raw.id<1||!safeKey(raw.target)||
-    !Number.isFinite(raw.age)||raw.age<0||raw.age>sceneEnd(raw))return null;
+    !Number.isFinite(raw.age)||raw.age<0)return null;
+  const rescue=readRescueTransportPlan(raw.rescue);
+  if(raw.rescue&&!rescue||raw.age>sceneEnd({...raw,rescue}))return null;
   if(raw.source!==undefined&&raw.source!=='dealer')return null;
   const driver=position(raw.driver),victim=position(raw.victim);
   if(!driver||!victim)return null;
-  const packet={id:raw.id,driverKey:raw.driverKey,target:raw.target,driver,victim,car:carPose(raw.car),age:raw.age,voice:raw.voice==='f'?'f':'m'};
+  const packet={id:raw.id,driverKey:raw.driverKey,target:raw.target,driver,victim,car:carPose(raw.car),age:raw.age,voice:raw.voice==='f'?'f':'m',...(rescue?{rescue}:{} )};
   if(raw.source==='dealer'){
     const destination=position(raw.destination),variant=dealerVariant(raw.variant);
     return raw.driverKey==='dealer:showroom'&&destination&&variant?
@@ -216,56 +222,13 @@ export function emergencyMedicFrame(packet,age,index,van){
   return {...point,yaw,visible:age>=firstWalk&&age<board,walking:forward||backward,pace:meters/seconds};
 }
 export function createFlashlightEmergencyView({
-  THREE,root,loader,listener=()=>null,createMedic=()=>null,setAnimation=()=>{},poseTreatment=()=>{},onCue=()=>{},
+  THREE,root,loader,listener=()=>null,createMedic=()=>null,setAnimation=()=>{},poseTreatment=()=>{},restoreTreatment=()=>{},onCue=()=>{},
   getDriver=()=>null,createDriver=()=>null,createOfficer=()=>null,playAudio=null,road=null,groundAt=()=>0,speechEnabled=()=>true,
   warmVisual=()=>{},scheduleWarmup=run=>run()
 }={}){
   const canRender=Boolean(THREE&&root);
-  let current=null,currentTime=0,lastId=0,lastAge=-1,van=null,prop=null,flash=null,medics=[];
-  const carrierRigs=new WeakMap(),carrierBase=new Map();
-  function restoreCarrierPose(){
-    for(const [bone,rotation] of carrierBase)bone.quaternion.copy(rotation);
-    carrierBase.clear();
-  }
-  function poseCarrier(actor,patient,index,weight){
-    if(!patient||weight<=.001)return;
-    const v=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
-    const q=()=>new THREE.Quaternion(),wp=bone=>bone.getWorldPosition(v()),wq=bone=>bone.getWorldQuaternion(q());
-    if(!carrierRigs.has(actor)){
-      const bones=new Map();
-      actor.traverse(node=>{
-        if(node.isBone)bones.set(node.name.toLowerCase().replace(/^mixamorig[:_]?/,'').replace(/[^a-z]/g,''),node);
-      });
-      carrierRigs.set(actor,['left','right'].map(side=>['arm','forearm','hand'].map(key=>bones.get(side+key))));
-    }
-    const forward=v(Math.sin(patient.yaw),0,Math.cos(patient.yaw));
-    const side=v(forward.z,0,-forward.x);
-    const footward=v(patient.position.x,patient.position.y+.12,patient.position.z);
-    const hold=(bone,child,target)=>{
-      const origin=wp(bone),from=wp(child).sub(origin),to=target.clone().sub(origin);
-      if(from.lengthSq()<1e-7||to.lengthSq()<1e-7)return;
-      carrierBase.set(bone,bone.quaternion.clone());
-      const aimed=q().setFromUnitVectors(from.normalize(),to.normalize()).multiply(wq(bone));
-      bone.quaternion.slerp(aimed.premultiply(wq(bone.parent).invert()),weight);
-      bone.updateWorldMatrix(true,true);
-    };
-    for(const [i,[upper,fore,hand]] of carrierRigs.get(actor).entries()){
-      if(!upper||!fore||!hand)continue;
-      const start=wp(upper),middle=wp(fore),palm=wp(hand);
-      const a=start.distanceTo(middle),b=middle.distanceTo(palm);
-      const target=footward.clone().addScaledVector(forward,i===0?.2:-.24)
-        .addScaledVector(side,index===0?-.16:.16);
-      const ray=target.clone().sub(start);
-      const d0=ray.length();
-      if(Math.min(d0,a,b)<.001)continue;
-      ray.divideScalar(d0);
-      const d=clamp(d0,Math.abs(a-b)+.002,a+b-.002),along=(a*a-b*b+d*d)/(2*d);
-      const pole=side.clone().multiplyScalar(index===0?-1:1).addScaledVector(forward,-.25);
-      pole.addScaledVector(ray,-pole.dot(ray)).normalize();
-      const elbow=start.clone().addScaledVector(ray,along).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-along*along)));
-      hold(upper,fore,elbow);hold(fore,hand,start.addScaledVector(ray,d));
-    }
-  }
+  let current=null,currentTime=0,lastId=0,lastAge=-1,van=null,prop=null,flash=null,medics=[],stretcherView=null;
+  const {restoreCarrierPose,poseCarrier,carrierBase}=createRescueCarrierGrip(THREE);
   let loaded=false;
   const assets=new URL('./assets/police-open/',import.meta.url);
   const audioFiles={yell:'emergency-driver-m.ogg',yellF:'emergency-driver-f.ogg',shot:'roadside-comic-pop.ogg',siren:'emergency-siren.ogg',medic:'emergency-medic.ogg',pursuit:'emergency-siren.ogg',swish:'roadside-comic-swish.ogg',burst:'roadside-comic-burst.ogg'};
@@ -392,6 +355,10 @@ export function createFlashlightEmergencyView({
       van.userData.beacon.position.set(0,1.81,.43);van.add(van.userData.beacon);
       warmVisual(van);
     });
+    mountAsset('emergency-stretcher.glb',instance=>{
+      stretcherView=installRescueStretcherView(THREE,instance);
+      root.add(stretcherView.root);warmVisual(stretcherView.root);
+    });
     mountAsset('emergency-blaster.glb',instance=>{
       prop=instance;prop.name='Kenney fictional blaster prop';prop.scale.setScalar(.36);
       prop.traverse(node=>{
@@ -424,27 +391,33 @@ export function createFlashlightEmergencyView({
   function hide(){
     cinematic?.hide();hideDealerFx();
     if(van)van.visible=false;if(prop)prop.visible=false;if(flash)flash.visible=false;
+    stretcherView?.update(null);
     for(const medic of medics)if(medic)medic.visible=false;
   }
   function render(p,age){
     if(!canRender)return;
     if(carrierBase.size)restoreCarrierPose();
+    restoreTreatment();
     if(age>=sceneEnd(p)){hide();return;}
     warm();
     const dealer=p.source==='dealer';
     if(dealer){cinematic?.hide();renderDealerFx(p,age);}else{hideDealerFx();cinematic?.update(p,age,road);}
-    const v=emergencyAmbulancePose(p,age,road);
+    const shared=p.rescue?sharedRescueFrame(p,age):null;
+    const stretcher=shared?.stretcher;
+    stretcherView?.update(stretcher,stretcher?.visible?groundAt(stretcher.x,stretcher.z):null);
+    const v=shared?.van??emergencyAmbulancePose(p,age,road);
     if(van){
       van.visible=v.visible;
       if(van.visible){
         const terrain=groundAt(v.x,v.z);
-        van.position.set(v.x,Number.isFinite(terrain)?terrain+van.userData.roadLift+.012:v.y+van.userData.roadLift,v.z);
+        const deckY=shared&&Number.isFinite(v.y)?v.y:terrain;
+        van.position.set(v.x,Number.isFinite(deckY)?deckY+van.userData.roadLift+.012:v.y+van.userData.roadLift,v.z);
         van.rotation.y=v.yaw;
         const alt=Math.floor(age/220)%2===0;
         van.userData.beacon.material.color.setHex(alt?0xff3635:0x4f8fff);
         van.userData.beacon.material.opacity=age%220<155?1:.12;
-        for(const wheel of van.userData.wheels)wheel.rotation.x=-v.x*v.direction/van.userData.wheelRadius;
-        const doors=ease((age-(dealer?D.arriveEnd:T.arriveEnd)+300)/600)*ease(((dealer?D.departStart:T.departStart)-age)/480);
+        for(const wheel of van.userData.wheels)wheel.rotation.x=(shared&&Number.isFinite(v.distance)?-v.distance:-v.x*v.direction)/van.userData.wheelRadius;
+        const doors=shared&&Number.isFinite(v.doors)?clamp(v.doors):ease((age-(dealer?D.arriveEnd:T.arriveEnd)+300)/600)*ease(((dealer?D.departStart:T.departStart)-age)/480);
         for(const door of van.userData.doors)door.rotation.y=(door.name.endsWith('left')?1:-1)*1.08*doors;
       }
     }
@@ -462,20 +435,54 @@ export function createFlashlightEmergencyView({
       flash.visible=pulse<84;
       if(flash.visible){flash.position.set(d.x+(offset+.29)*dx/dist,d.y-drop,d.z+(offset+.29)*dz/dist);flash.material.opacity=1-pulse/112;}
     }else flash.visible=false;
-    if(age>=(dealer?D.arriveEnd:T.arriveEnd)-170)ensureMedics();
+    if(shared?.medics?.some(frame=>frame.visible)||age>=(dealer?D.arriveEnd:T.arriveEnd)-170)ensureMedics();
     for(let i=0;i<medics.length;i++){
       const medic=medics[i];if(!medic)continue;
-      const frame=emergencyMedicFrame(p,age,i,v);
+      const frame=shared?shared.medics[i]??{visible:false}:emergencyMedicFrame(p,age,i,v);
       medic.visible=frame.visible;
       if(!medic.visible)continue;
       const gy=groundAt(frame.x,frame.z),offset=Number(medic.userData?.characterGroundOffsetY)||0;
-      const floor=Number.isFinite(gy)?(dealer?Math.max(gy,p.victim.y-.16):gy):p.victim.y;
+      const floor=shared&&Number.isFinite(frame.y)?frame.y:Number.isFinite(gy)?(dealer?Math.max(gy,p.victim.y-.16):gy):p.victim.y;
       medic.position.set(frame.x,floor+offset,frame.z);
       medic.rotation.set(0,frame.yaw,0);
       const clip=frame.walking?'walk':'idle';
       if(medic.userData.emergencyPose!==clip){medic.userData.emergencyPose=clip;setAnimation(medic,clip);}
-      medic.userData.animationController?.current?.setEffectiveTimeScale?.(frame.walking?clamp(frame.pace/1.65,.8,1.55):1);
-      const patient=dealer?dealerRescuePose(p,age,road):null;
+      let stride=frame.walking?clamp(frame.pace/1.65,shared?.55:.8,1.55):1;
+      if(shared){
+        const last=medic.userData.rescueStep,fx=Math.sin(frame.yaw),fz=Math.cos(frame.yaw);
+        let reverse=frame.backward===true;
+        if(last?.id===p.id&&age>last.age&&frame.walking){
+          const dx=frame.x-last.x,dz=frame.z-last.z;
+          if(dx*dx+dz*dz>1e-6)reverse=dx*fx+dz*fz<0;
+          else reverse=last.reverse;
+        }
+        medic.userData.rescueStep={id:p.id,age,x:frame.x,z:frame.z,reverse};
+        if(reverse&&frame.walking)stride*=-1;
+      }
+      medic.userData.animationController?.current?.setEffectiveTimeScale?.(stride);
+      const patient=shared??(dealer?dealerRescuePose(p,age,road):null);
+      if(shared){
+        if(frame.treating){
+          const foot=patient.position??p.victim;
+          const contact=patient.contact??{x:foot.x+.68*Math.cos(patient.yaw),y:foot.y,z:foot.z-.68*Math.sin(patient.yaw)};
+          const dx=frame.x-contact.x,dz=frame.z-contact.z,len=Math.hypot(dx,dz)||1;
+          const patientContact={x:contact.x+dx/len*.24,y:contact.y+.26,z:contact.z+dz/len*.24};
+          poseTreatment(medic,{age:T.walkEnd+1200,index:i,victim:contact,patientContact,groundAt,
+            source:'rescue',lifting:false,sceneAge:age,strength:frame.treatWeight??1});
+        }else if(stretcher?.visible&&(frame.lifting||frame.carrying)){
+          // Transition into a grounded crouch as the deck is set down or
+          // picked up. The grips release before the crew steps around it.
+          const height=stretcher.y-floor,settingDown=patient.phase==='recover';
+          const crouch=frame.lifting?(frame.crouchWeight??1-(stretcher.carryWeight??0)):
+            settingDown?ease((.94-height)/.52):0;
+          if(crouch>.001)poseTreatment(medic,{age:T.walkEnd+1200,index:i,victim:stretcher,groundAt,
+            source:'rescue',lifting:true,sceneAge:age,strength:crouch});
+          const grip=frame.gripWeight??(frame.lifting?ease((height-.52)/.27):
+            settingDown?ease((height-.46)/.26):ease((height-.55)/.34));
+          poseCarrier(medic,patient,i,grip,stretcher);
+        }
+        continue;
+      }
       if(dealer&&frame.carrying&&patient?.phase==='carry'){
         poseCarrier(medic,patient,i,ease((age-D.carryStart)/270));
       }
@@ -494,17 +501,19 @@ export function createFlashlightEmergencyView({
         lastId=incoming.id;lastAge=incoming.age>1050?incoming.age:-1;
         current=incoming;currentTime=now;
       }else if(current){
-        current={...incoming,age:Math.max(ageAt(now),incoming.age)};currentTime=now;
+        const held=current.rescue&&!incoming.rescue?{rescue:current.rescue,victim:current.victim}:{};
+        current={...incoming,...held,age:Math.max(ageAt(now),incoming.age)};currentTime=now;
       }
     },
     tick(now){
       if(!current)return;
       const age=ageAt(now);
       const p=current;
+      const timing=rescueTimings(p);
       const cues=p.source==='dealer'?
         [[p.variant==='fakeout'?'shot':'swish',D.first-390],
-         [p.variant==='blaster'?'shot':'burst',D.first],['siren',D.arriveStart],['medic',D.walkEnd]]:
-        [['yell',0],['shot',T.first],['shot',T.second],['pursuit',CHASE.follow],['siren',T.arriveStart],['swish',CHASE.swish],['burst',CHASE.burst],['medic',T.walkEnd]];
+         [p.variant==='blaster'?'shot':'burst',D.first],['siren',timing?.depart??D.arriveStart],['medic',timing?.reach??D.walkEnd]]:
+        [['yell',0],['shot',T.first],['shot',T.second],['pursuit',CHASE.follow],['siren',timing?.depart??T.arriveStart],['swish',CHASE.swish],['burst',CHASE.burst],['medic',timing?.reach??T.walkEnd]];
       for(const [name,when] of cues){
         if(lastAge<when&&age>=when&&age-when<850)cue(name,p);
       }
@@ -515,13 +524,20 @@ export function createFlashlightEmergencyView({
     state(playerId,now){
       if(current?.target!==playerId)return null;
       const age=ageAt(now);
-      const down=current.source==='dealer'?dealerRescuePose(current,age,road):emergencyDown(age);
+      const shared=sharedRescueFrame(current,age);
+      const down=shared?(shared.recovery||age<(current.source==='dealer'?0:T.first)?null:shared):
+        current.rescue?null:current.source==='dealer'?dealerRescuePose(current,age,road):emergencyDown(age);
       return down?{...down,victim:{...current.victim},driver:{...current.driver}}:null;
     },
     isDown(playerId,now){
       if(current?.target!==playerId)return false;
       const age=ageAt(now);
-      return Boolean(current.source==='dealer'?dealerRescuePose(current,age,road):emergencyDown(age));
+      return Boolean(this.state(playerId,now));
+    },
+    scene(now){
+      if(!current)return null;
+      const age=ageAt(now),frame=sharedRescueFrame(current,age);
+      return {incident:current,age,frame};
     },
     reset(){current=null;currentTime=0;lastId=0;lastAge=-1;restoreCarrierPose();hide();for(const s of sounds.values())s.pause();},
     warm,restoreCarrierPose,

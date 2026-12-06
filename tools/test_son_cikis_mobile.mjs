@@ -59,13 +59,13 @@ test('four graphics levels adapt and leave the default desktop rendering intact'
   assert.equal(mobileBudgetRatio(mobileFrameBudget('high'),1.1),1.1);
   assert.match(page,/renderer\.setPixelRatio\(MOBILE_GPU_MODE\?mobileCurrentPixelRatio:desktopGraphicsRatio\(desktopGraphicsMode,devicePixelRatio\)\)/);
   assert.match(page,/worldDistanceProfile\(MOBILE_GPU_MODE\)/);
-  assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)\{if\(!renderDealerShow\(delta,timestamp\)\)renderGameScene\(camera,timestamp\)/);
+  assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)\{if\(!renderRescueCamera\(sharedRescue,emergency,delta,timestamp\)&&!renderDealerShow\(delta,timestamp\)\)renderGameScene\(camera,timestamp\)/);
   assert.equal(desktopGraphicsRatio('auto',1.8),1.5);
   assert.equal(desktopGraphicsRatio('high',1),1);
   assert.ok(desktopGraphicsRatio('low',1)<desktopGraphicsRatio('medium',1));
   assert.equal(graphicsPointBudget('low',true),1);
   assert.equal(graphicsPointBudget('high',true),2);
-  assert.equal(graphicsPointBudget('auto',false),0);
+  assert.equal(graphicsPointBudget('auto',false),4);
   assert.match(page,/if\(MOBILE_GPU_MODE\)batchMobileScenery/);
 });
 

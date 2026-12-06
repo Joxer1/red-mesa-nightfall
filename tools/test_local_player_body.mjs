@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import {LOCAL_BODY_LAYER,mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from '../son-cikis/local-player-body.mjs';
+import {campReadySample,CAMP_READY_LIBRARY} from '../son-cikis/camp-ready-motion.mjs';
+import {makeViewGait,stepViewGait} from '../son-cikis/player-gait.mjs';
+
+function playerRig(){
+  const world=new THREE.Group(),body=new THREE.Group();
+  world.add(body);
+  const meshes=['hips','chest','head','neck','upperArm_L','lowerArm_R','hand_L','foot_L','foot_R'].map(name=>{
+    const m=new THREE.Mesh(new THREE.BoxGeometry(.1,.1,.1));m.name=name;body.add(m);return m;
+  });
+  const make=(name,parent,x,y,z)=>{
+    const b=new THREE.Bone();b.name='mixamorig:'+name;b.position.set(x,y,z);parent.add(b);return b;
+  };
+  const hips=make('Hips',body,0,.875,0),legs=[];
+  for(const [side,sign] of [['Left',1],['Right',-1]]){
+    const u=make(side+'UpLeg',hips,.097*sign,-.169,0),k=make(side+'Leg',u,0,-.265,0);
+    legs.push({u,k,ankle:make(side+'Foot',k,0,-.333,0)});
+  }
+  world.updateMatrixWorld(true);
+  return {world,body,meshes,hips,legs};
+}
+
+test('body meshes are private to the walking camera, headless, and never double the action arms',()=>{
+  const {body,meshes}=playerRig(),skin=mountFirstPersonBody(THREE,body);
+  const camera=new THREE.PerspectiveCamera(),other=new THREE.PerspectiveCamera();
+  const [hips,chest,head,neck,upper,fore,hand,foot]=meshes;
+  assert.equal(skin.pose({visible:true,lookDown:1}),true);
+  assert.equal(body.visible,true);assert.equal(head.visible,false);assert.equal(neck.visible,false);
+  assert.ok([upper,fore,hand].every(m=>m.visible));
+  assert.ok([hips,chest,upper,foot].every(m=>m.layers.isEnabled(LOCAL_BODY_LAYER)&&!m.castShadow));
+  assert.ok(!camera.layers.test(hips.layers));
+  const mask=camera.layers.mask;
+  assert.throws(()=>withLocalBodyView(camera,true,()=>{
+    assert.ok(camera.layers.test(hips.layers));assert.ok(!other.layers.test(hips.layers));
+    throw new Error('test render failure');
+  }),/render failure/);
+  assert.equal(camera.layers.mask,mask);
+  assert.equal(skin.pose({visible:true,lookDown:1,handsBusy:true}),false);
+  assert.ok([upper,fore,hand].every(m=>!m.visible));
+  assert.equal(skin.pose({visible:false,lookDown:1}),false);
+  assert.equal(body.visible,false);
+});
+
+test('crouch bends both knees and keeps the boots at their floor height',()=>{
+  const {body,hips,legs}=playerRig(),skin=mountFirstPersonBody(THREE,body);
+  const y=node=>node.getWorldPosition(new THREE.Vector3()).y;
+  const z=node=>node.getWorldPosition(new THREE.Vector3()).z;
+  const before=y(hips),feet=legs.map(({ankle})=>y(ankle));
+  skin.pose({visible:true,lookDown:1,crouchAmount:1});
+  assert.ok(before-y(hips)>.32);
+  legs.forEach(({u,k,ankle},i)=>{
+    assert.ok(Math.abs(y(ankle)-feet[i])<.068);
+    // Rig faces -Z after being mounted on the first-person player.
+    assert.ok(z(u)-z(k)>.12);
+  });
+  skin.restore();
+  assert.ok(Math.abs(before-y(hips))<.001);
+});
+
+test('local steps sample the exact campground clip and the added recoil obeys reduced motion',()=>{
+  const span=CAMP_READY_LIBRARY.walk.duration;
+  const action={time:-1,getClip:()=>({duration:span})};
+  sampleLocalCampWalk(action,1.33);
+  assert.equal(action.time,campReadySample('walk',span,1.33*.94,0,0));
+  const dt=1/60,gait=makeViewGait(),reduced=makeViewGait();
+  const a=[],b=[];
+  for(let i=0;i<120;i++){
+    a.push(stepViewGait(gait,{delta:dt,travel:4.2*dt}));
+    b.push(stepViewGait(reduced,{delta:dt,travel:4.2*dt,reduceMotion:true}));
+  }
+  assert.ok(a.some(frame=>Math.abs(frame.pitch)>.004));
+  assert.ok(a.every(frame=>Math.abs(frame.pitch)<=.006));
+  assert.ok(b.every(frame=>Math.abs(frame.pitch)===0));
+  assert.deepEqual(a.map(f=>f.stridePhase),b.map(f=>f.stridePhase));
+});
