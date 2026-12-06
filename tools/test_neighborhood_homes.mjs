@@ -35,3 +35,15 @@ test('placement will not assign a household behind an unreachable shared entranc
   assert.equal(planNeighborhoodHomes(road,{far:{x:-56,z:16}}),null);
   assert.equal(planNeighborhoodHomes({z:NaN}),null);
 });
+
+test('customer house floors sit above uneven lots and scenery uses footprint clearance',async()=>{
+  const {neighborhoodFloor}=await import('../son-cikis/neighborhood-homes.mjs');
+  const surface=createDesertHeightfield(bounds,road,{});
+  const plan=planNeighborhoodHomes(road,{far,groundAt:surface.walkHeightAt});
+  for(const home of plan.homes){
+    const floor=neighborhoodFloor(home,surface.walkHeightAt);
+    assert.ok(floor.top>home.y);
+    assert.ok(floor.halfWidth>2.8&&floor.depth>4);
+    assert.equal(plan.reserve(home.x+home.width*.52,home.z+floor.depth,1.2),true);
+  }
+});

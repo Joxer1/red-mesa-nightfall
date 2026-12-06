@@ -633,7 +633,7 @@ import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSeg
 import {createForecourt} from './forecourt.js?v=npc-speech1';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
-import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=1';
+import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=interiors2';
 import {createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
 import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=handling1';
@@ -662,11 +662,11 @@ import {SHIFT_SAVE_KEY,SHIFT_SAVE_VERSION,readShiftSave,writeShiftSave,shiftSave
 import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBill,STATION_DAY_MS,
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
-import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=paint1';
+import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=home-clearance2';
 import {stationRoadPlan} from './station-traffic.mjs?v=npc-speech1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
-import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=fire-water2';
-import {createDesertRoutineView} from './desert-routines-view.mjs?v=upright2';
+import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=camp-episodes3';
+import {createDesertRoutineView} from './desert-routines-view.mjs?v=episodes3';
 import {createStoryRigPerformance} from './living-story-view.mjs?v=1';
 import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING,CHASE} from './flashlight-emergency.mjs?v=rescue-chase1';
 import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v=1';
@@ -6358,12 +6358,12 @@ async function loadPolyMollyScene() {
         return [-.26,0,.26].every(offset=>!punchLineBlocked(a.x+nx*offset,a.z+nz*offset,b.x+nx*offset,b.z+nz*offset,pedestrianGeometry,null));
       };
       neighborhoodRoutes=createShopperFootRoutes({road:roadPlan,crossing:plaza,market:marketStart,clear});
-      neighborhoodShoppers=createNeighborhoodShoppers({homes:nearbyHomes?.homes,routes:neighborhoodRoutes,groundAt,mobile:MOBILE_GPU_MODE,
+      neighborhoodShoppers=createNeighborhoodShoppers({homes:nearbyHomes?.homes,routes:neighborhoodRoutes,groundAt:(x,z)=>neighborhoodView?.floorAt(x,z)??groundAt(x,z),mobile:MOBILE_GPU_MODE,
         models:['office-worker','gas-attendant-f','yard-worker','receptionist'].filter(id=>characters.has(id)),
         canCross:()=>forecourt?.crossingSignal?.phase==='walk'&&forecourt.crossingSignal.age<=4.5,
         busStop:dir=>stationHome?.marketBusStop(dir),busPassenger:(dir,i)=>stationHome?.marketBusPassenger(dir,i),
         reserveSeat:(dir,i)=>stationHome?.reserveMarketBusPassenger(dir,i)});
-      if(nearbyHomes)neighborhoodView=createNeighborhoodHomes({THREE,root:worldMapRoot,loader:polyLoader,plan:nearbyHomes,groundAt,
+      if(nearbyHomes)neighborhoodView=createNeighborhoodHomes({THREE,root:worldMapRoot,loader:polyLoader,plan:nearbyHomes,groundAt,surfaceAt:desertSurface?.heightAt||groundAt,
         collisionBoxes,warmVisual:warmVehicleVisual,mobile:MOBILE_GPU_MODE});
       scheduleArrivalWarmup(()=>{
         neighborhoodRoutes?.link(plaza.far,marketStart);
@@ -6377,7 +6377,7 @@ async function loadPolyMollyScene() {
       createActor:createLivingActor,setAnimation:setCharacterAnimation,groundAt,bonesOf:contactBones,
       solveArm:solveContactArm,swingBone:swingJointToWorld,perform:(actor,frame)=>livingStoryPerformance.pose(actor,frame),
       getAudio:()=>punchAudioContext,viewYaw:()=>getViewYaw()});
-    void addStationScenery({THREE,root:worldMapRoot,loader:polyLoader,layout,mobile:MOBILE_GPU_MODE,road:roadPlan,bounds:playBounds,home:desertHome,terrain:desertSurface,reserve:(x,z)=>campSceneryClear(campMap,x,z)&&!nearbyHomes?.reserve(x,z)&&(!plaza||Math.abs(x-plaza.x)>3.3||Math.abs(z-plaza.z)>10)});
+    void addStationScenery({THREE,root:worldMapRoot,loader:polyLoader,layout,mobile:MOBILE_GPU_MODE,road:roadPlan,bounds:playBounds,home:desertHome,terrain:desertSurface,reserve:(x,z,pose)=>campSceneryClear(campMap,x,z)&&!nearbyHomes?.reserve(x,z,Math.min(3.2,(pose?.s||1)*.72))&&(!plaza||Math.abs(x-plaza.x)>3.3||Math.abs(z-plaza.z)>10)});
     warm.position.set(mapCentre.x,5,mapCentre.z);
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
     note.textContent='Market ve kasa hazır · '+placed+' yerleşim · yol ve pompalar hazır · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
@@ -14939,6 +14939,11 @@ function animate(timestamp=performance.now()) {
   if(gameActive&&forecourt?.parked)updateMarketDelivery(delta);
   updateQuietHud(now);
   updateDeliveryHud();
+  if(gameActive&&prompt.hidden&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()&&!shiftState.panelMode&&
+    !staffMonitorZoomActive&&!posZoomActive&&!forecourt?.driving&&!stationHome?.action&&redCarSeat()<0){
+    const caption=desertRoutine?.episodeCaption?.(playerBody.position);
+    if(caption)setQuietHudText(prompt,caption);
+  }
   stationHome?.tickBus(now);
   if(online.isHost&&!gameActive)broadcastSharedHomeBus();
   updateManualDoors(now);
@@ -14972,7 +14977,7 @@ function animate(timestamp=performance.now()) {
       resolvePlayerCollision(previousX,previousZ);
       if(desertSurface){
         const p=playerBody.position;
-        const groundY=desertSurface.walkHeightAt(p.x,p.z);
+        const groundY=neighborhoodView?.floorAt(p.x,p.z)??desertSurface.walkHeightAt(p.x,p.z);
         p.y=THREE.MathUtils.damp(p.y,groundY,24,delta);
         if(Math.abs(p.y-groundY)<.001)p.y=groundY;
       }

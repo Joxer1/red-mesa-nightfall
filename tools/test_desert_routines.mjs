@@ -149,3 +149,28 @@ test('every action line uses a named and locally packaged Turkish recording',()=
   const view=readFileSync(new URL('../son-cikis/desert-routines-view.mjs',import.meta.url),'utf8');
   assert.doesNotMatch(view,/if\([^\n]*rabbit[^\n]*pos[^\n]*hypot/);
 });
+
+test('all nine camp episodes vary by time of day and the room packet recreates their props and poses',()=>{
+  const observed=new Set();
+  for(const [profile,hour] of [[1,11],[2,18],[3,23]]){
+    for(let day=0;day<6;day++){
+      for(const phase of createCampDay(map,122,day,{profile}).filter(p=>p.episode)){
+        observed.add(phase.activity);
+        const actors=campFrame(map,phase,3).actors;
+        assert.ok(actors.some(a=>a.scene.item&&a.scene.weight>.8));
+      }
+    }
+    const host=createCampRoutine({map,makeSeed:()=>122}),guest=createCampRoutine({map,makeSeed:()=>999});
+    let episode=null;
+    for(let t=0;t<400;t++){
+      const step=host.tick(.5,{hour});
+      if(step.phase.episode&&step.t>2){episode=step;break;}
+    }
+    assert.ok(episode);
+    guest.sync(host.snapshot());
+    const mirrored=guest.tick(0,{guest:true});
+    assert.equal(mirrored.id,episode.id);
+    assert.deepEqual(mirrored.frame.actors.map(a=>a.scene),episode.frame.actors.map(a=>a.scene));
+  }
+  assert.equal(observed.size,9);
+});

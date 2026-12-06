@@ -47,8 +47,10 @@ export function planNeighborhoodHomes(road,{far,blocked=()=>false,groundAt=()=>0
       break;
     }
   }
-  const reserve=(x,z)=>homes.some(h=>Math.abs(x-h.x)<h.width*.66&&z>h.z-2.8&&z<h.z+h.width*.64+1||
-    h.out.slice(1).some((end,i)=>laneGap({x,z},h.out[i],end)<1.18));
+  const reserve=(x,z,padding=0)=>homes.some(h=>
+    (Math.abs(x-h.x)<h.width*.53+padding&&z>h.z-2.8-padding&&z<h.z+h.width*.60+padding)||
+    h.out.slice(1).some((end,i)=>laneGap({x,z},h.out[i],end)<1.18+padding*.5));
+
   return {far:curb,homes,reserve};
 }
 function split(poly,plane){
@@ -100,8 +102,69 @@ function registerBounds(boxes,h,halfDoor){
   add((left-halfDoor)/2,0,(-halfDoor-left)/2,.14);
   add((right+halfDoor)/2,0,(right-halfDoor)/2,.14);
 }
-export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0,collisionBoxes=[],warmVisual=()=>{},mobile=false}={}){
-  if(!T||!root||!plan?.homes.length)return {get ready(){return false;},tick(){}};
+export function neighborhoodFloor(home,groundAt){
+  const k=home.width/1.45;
+  const top=Math.max(home.y,...[-.50,-.25,0,.25,.50].flatMap(x=>
+    [0,.19,.38,.57,.75].map(z=>groundAt(home.x+x*k,home.z+z*k))))+.055;
+  return {top,halfWidth:.50*k,depth:.75*k};
+}
+function furnishHouse(T,parent,home,floor,collisionBoxes,mobile){
+  const {halfWidth,depth,top}=floor,y=top-home.y;
+  const houseColor=[0xb38562,0x6a847b,0x84738e,0x91845f][(Number(home.id.split('-').at(-1))-1)%4];
+  const wood=0x74513d,linen=0xdad0b5,tile=0x989a86,clay=0xc39877,dark=0x3a3b36;
+  const materials=new Map(),dimensions=new T.BoxGeometry(1,1,1);
+  function block(name,x,z,w,d,h,color,bottom=0,solid=false){
+    if(!materials.has(color))materials.set(color,new T.MeshStandardMaterial({color,roughness:.92}));
+    const mesh=new T.Mesh(dimensions,materials.get(color));
+    mesh.name=name;mesh.position.set(x,y+bottom+h*.5,z);mesh.scale.set(w,h,d);mesh.receiveShadow=!mobile;parent.add(mesh);
+    if(solid)collisionBoxes.push({x:home.x+x,z:home.z+z,halfX:w*.5,halfZ:d*.5,y1:top+bottom+h,part:'neighborhood-furniture'});
+    return mesh;
+  }
+  block('Ahşap döşeme',0,depth*.5,halfWidth*2,depth,.20,wood,-.20);
+  for(let i=0;i<13;i++){
+    const plank=halfWidth*2/13;
+    block('Döşeme tahtası',-halfWidth+plank*(i+.5),depth*.5,plank-.009,depth-.025,.009,
+      [0x8d6d54,0x96775c,0x81634e,0x886953][i%4]);
+  }
+  // One clear route from front door to the back of the room.
+  block('Kilim',0,depth*.46,1.55,depth*.39,.012,houseColor);
+  for(const x of [-.68,.68])block('Kilim şeridi',x,depth*.46,.048,depth*.36,.013,linen);
+  block('Arka iç duvar',0,depth-.05,halfWidth*2,.12,2.25,0xd2b491,0,true);
+  for(const x of [-halfWidth+.06,halfWidth-.06])
+    block('Yan iç duvar',x,depth*.50,.12,depth,2.25,0xd2b491,0,true);
+  block('Yatak çerçevesi',-halfWidth+.84,depth-.94,1.36,1.73,.36,wood,0,true);
+  block('Yatak',-halfWidth+.84,depth-.94,1.31,1.69,.17,linen,.36);
+  block('Yorgan',-halfWidth+.84,depth-1.12,1.32,1.26,.065,houseColor,.53);
+  block('Yastık',-halfWidth+.84,depth-.35,.84,.34,.11,0xede6d7,.53);
+  block('Komodin',-halfWidth+1.76,depth-.35,.43,.43,.45,wood,0,true);
+  block('Yatak lambası',-halfWidth+1.76,depth-.35,.26,.23,.24,clay,.45);
+  block('Mutfak dolabı',halfWidth-.42,depth-.96,.71,1.72,.87,wood,0,true);
+  block('Mutfak tezgâhı',halfWidth-.42,depth-.96,.76,1.76,.075,linen,.87);
+  block('Lavabo',halfWidth-.42,depth-.66,.50,.48,.025,tile,.945);
+  block('Musluk',halfWidth-.20,depth-.66,.037,.04,.16,dark,.945);
+  for(const z of [depth-1.45,depth-1.17])block('Ocak gözü',halfWidth-.40,z,.28,.20,.019,dark,.945);
+  block('Kanepe kaidesi',-halfWidth+.46,1.04,.76,1.45,.34,houseColor,0,true);
+  block('Kanepe minderi',-halfWidth+.45,1.04,.70,1.31,.14,houseColor,.34);
+  block('Kanepe sırtı',-halfWidth+.10,1.04,.16,1.43,.49,houseColor,.36);
+  const tableX=halfWidth-.78;
+  block('Yemek masası',tableX,1.12,.83,.84,.082,wood,.74,true);
+  for(const x of [-.30,.30])for(const z of [-.29,.29])block('Masa ayağı',tableX+x,1.12+z,.072,.072,.75,wood);
+  block('Tabak',tableX+.07,1.15,.25,.23,.026,linen,.822);
+  block('Bardak',tableX-.21,1.12,.09,.09,.13,houseColor,.822);
+  block('Aile fotoğrafı çerçevesi',0,depth-.129,.66,.033,.43,wood,1.61);
+  block('Aile fotoğrafı',0,depth-.153,.53,.021,.31,linen,1.67);
+  for(const [x,h,color] of [[-.14,.19,0x765148],[.06,.23,houseColor],[.18,.14,0x8b7058]])
+    block('Fotoğraftaki siluet',x,depth-.169,.085,.010,h,color,1.69);
+  block('Duvar rafı',0,depth-.17,1.29,.24,.05,wood,1.23);
+  for(let i=0;i<3;i++)block('Kitap',-.29+.13*i,depth-.18,.095,.14,.21,[clay,houseColor,tile][i],1.28);
+  const shade=new T.Mesh(new T.CylinderGeometry(.16,.29,.22,8),new T.MeshBasicMaterial({color:0xf6d49a}));
+  shade.name='Tavan lambası';shade.position.set(0,y+2.13,depth*.48);parent.add(shade);
+  const light=new T.PointLight(0xffd4a2,8,6,2);
+  light.position.set(0,y+1.99,depth*.48);parent.add(light);light.visible=false;
+  return light;
+}
+export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0,surfaceAt=groundAt,collisionBoxes=[],warmVisual=()=>{},mobile=false}={}){
+  if(!T||!root||!plan?.homes.length)return {get ready(){return false;},tick(){},floorAt(){}};
   const group=new T.Group();group.name='Mahalle · evler ve kaldırımlar';root.add(group);
   const pave=[];
   function strip(a,b,width){
@@ -135,7 +198,7 @@ export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0
     const template=new T.Group();template.add(source);
     source.position.set(-.075,0,-.269);template.updateMatrixWorld(true);
     source.traverse(o=>{if(o.isMesh)trimEntrance(T,o,.184,.302,.064);});
-    const darkMat=new T.MeshStandardMaterial({color:0x49372f,roughness:1});
+    const darkFoundation=new T.MeshStandardMaterial({color:0x665449,roughness:1});
     const wood=new T.MeshStandardMaterial({color:0x52746b,roughness:.88});
     const brass=new T.MeshStandardMaterial({color:0xeaad62,roughness:.7});
     const doorGeo=new T.BoxGeometry(.182,.30,.019),handleGeo=new T.BoxGeometry(.026,.017,.030);
@@ -149,19 +212,50 @@ export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0
         o.material=o.material.clone();o.material.color.multiply(new T.Color(h.palette));o.material.roughness=.98;
         o.receiveShadow=!mobile;o.castShadow=!mobile;
       });
-      const vestibule=new T.Mesh(new T.BoxGeometry(.22,.35,.028),darkMat);vestibule.position.set(0,.15,-.18);house.add(vestibule);
+      const floor=neighborhoodFloor(h,(x,z)=>Math.max(groundAt(x,z),surfaceAt(x,z))),interior=new T.Group();
+      interior.name='İç mekân · '+h.id;interior.position.set(h.x,h.y,h.z);group.add(interior);
+      const light=furnishHouse(T,interior,h,floor,collisionBoxes,mobile);
+      // The original mesh is hollow. Lift the facade and door with the floor
+      // so a sloped desert lot never cuts the doorway or pokes through boards.
+      house.position.y=floor.top-.025;
+      const foundationDepth=Math.max(.36,floor.top-Math.min(h.y,groundAt(h.x-floor.halfWidth,h.z),groundAt(h.x+floor.halfWidth,h.z),
+        groundAt(h.x-floor.halfWidth,h.z+floor.depth),groundAt(h.x+floor.halfWidth,h.z+floor.depth))+.18);
+      const apron=new T.Mesh(new T.BoxGeometry(floor.halfWidth*2,foundationDepth,floor.depth),darkFoundation);
+      apron.position.set(0,floor.top-h.y-foundationDepth*.5-.022,floor.depth*.50);interior.add(apron);
+      const ramp=new T.BufferGeometry(),rampWidth=k*.108;
+      const lowLeft=groundAt(h.x-rampWidth,h.z-.72)-h.y+.043,lowRight=groundAt(h.x+rampWidth,h.z-.72)-h.y+.043;
+      const landing=floor.top-h.y+.005;
+      ramp.setAttribute('position',new T.Float32BufferAttribute([
+        -rampWidth,lowLeft,-.72, -rampWidth,landing,0, rampWidth,lowRight,-.72,
+        rampWidth,lowRight,-.72, -rampWidth,landing,0, rampWidth,landing,0
+      ],3));ramp.computeVertexNormals();
+      const entryStep=new T.Mesh(ramp,darkFoundation);entryStep.name='Kapı eşiği rampası';interior.add(entryStep);
       const hinge=new T.Group();hinge.name='Mahalle kapısı';hinge.position.set(-.091,0,.002);house.add(hinge);
       const panel=new T.Mesh(doorGeo,wood);panel.position.set(.091,.15,0);hinge.add(panel);
       const handle=new T.Mesh(handleGeo,brass);handle.position.set(.154,.15,.012);hinge.add(handle);
-      group.add(house);rotations.push({h,hinge,open:0});
+      group.add(house);rotations.push({h,hinge,open:0,floor,light});
       registerBounds(collisionBoxes,h,k*.091);
     }
     ready=true;warmVisual(group);
   },undefined,()=>{});
-  return {get ready(){return ready;},tick(delta,people=[]){
+  return {get ready(){return ready;},
+    floorAt(x,z){
+      for(const {h,floor} of rotations){
+        const depth=z-h.z;
+        if(Math.abs(x-h.x)>floor.halfWidth||depth>=floor.depth||depth<-.72)continue;
+        if(depth>=0)return floor.top;
+        if(Math.abs(x-h.x)<.72){
+          const t=cl((depth+.72)/.72,0,1);
+          return groundAt(x,z)+(floor.top-groundAt(x,z))*t;
+        }
+      }
+    },
+    tick(delta,people=[]){
+
     const f=1-Math.exp(-Math.max(0,Math.min(delta,.1))*11);
     for(const item of rotations){
-      const {h,hinge}=item;
+      const {h,hinge,light}=item;
+      light.visible=people.some(p=>p&&gap(p,h)<10);
       const nearby=people.some(p=>Math.abs((p?.x??Infinity)-h.x)<1.33&&Math.abs((p?.z??Infinity)-h.z)<2.2);
       item.open+=(Number(nearby)-item.open)*f;hinge.rotation.y=-1.68*item.open;
     }
