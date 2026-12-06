@@ -1,4 +1,5 @@
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH} from './shop-shelves.mjs';
+import {DRINK_SHELF_BUY,DRINK_SHELF_SELL,MAX_DRINK_SHELVES,shelfIdType,installedShelfCount} from './market-shelf-types.mjs?v=typed1';
 
 export const MAX_MARKET_SHELVES=5;
 export const MAX_PALLET_BOXES=10;
@@ -12,6 +13,18 @@ export function marketFixturePose(raw,{snap=false}={}){
   if(!raw||!finite(raw.x)||!finite(raw.z)||Math.abs(raw.x)>2000||Math.abs(raw.z)>2000||
      !Number.isInteger(raw.turn)||raw.turn<0||raw.turn>3)return null;
   return {x:snap?quant(raw.x):raw.x,z:snap?quant(raw.z):raw.z,turn:raw.turn};
+}
+// A first-person floor target uses a horizontal range. Clamping the 3D ray
+// length instead pushed the shelf toward the player when looking down.
+export function marketFixtureAim(eye,direction,turn,{floor=.15,maxRange=3.6}={}){
+  if(!eye||!direction||![eye.x,eye.y,eye.z,direction.x,direction.y,direction.z,floor,maxRange].every(finite)||
+     maxRange<=0||eye.y<=floor)return null;
+  const horizontal=Math.hypot(direction.x,direction.z);
+  if(horizontal<.00001)return marketFixturePose({x:eye.x,z:eye.z,turn},{snap:true});
+  const reach=direction.y<-.00001?
+    Math.min(maxRange,(eye.y-floor)*horizontal/-direction.y):maxRange;
+  return marketFixturePose({x:eye.x+direction.x/horizontal*reach,
+    z:eye.z+direction.z/horizontal*reach,turn},{snap:true});
 }
 function staticBox(box){
   if(!box)return null;
@@ -29,7 +42,6 @@ export function marketFixtureBounds(raw,size,margin=0){
 }
 function inside(a,b){return a.minX>=b.minX-EDGE&&a.maxX<=b.maxX+EDGE&&a.minZ>=b.minZ-EDGE&&a.maxZ<=b.maxZ+EDGE;}
 function clashes(a,b){return a.minX<b.maxX-EDGE&&a.maxX>b.minX+EDGE&&a.minZ<b.maxZ-EDGE&&a.maxZ>b.minZ+EDGE;}
-function containsPoint(b,x,z){return x>b.minX+EDGE&&x<b.maxX-EDGE&&z>b.minZ+EDGE&&z<b.maxZ-EDGE;}
 export function marketFixtureDistance(raw,size,actor){
   const b=marketFixtureBounds(raw,size);
   if(!b||!actor||![actor.x,actor.z].every(finite))return Infinity;
@@ -43,16 +55,19 @@ export function normalizeMarketFixtureLayout(input,{legacyPoses={},idPool=[],max
   max=Math.max(0,Math.min(MAX_MARKET_SHELVES,clampInt(max,MAX_MARKET_SHELVES)));
   const allowed=new Set([...idPool,...Object.keys(legacyPoses)]);
   const installed=[],poses={};
+  const typed=[...allowed].some(id=>shelfIdType(id)==='drink');
+  let foods=0,drinks=0;
   for(const id of Array.isArray(input?.installed)?input.installed.slice(0,32):[]){
-    if(installed.length>=max)break;
+    const drink=shelfIdType(id)==='drink';
+    if(drink?drinks>=MAX_DRINK_SHELVES:foods>=max)continue;
     if(typeof id!=='string'||!SHELF_ID.test(id)||!allowed.has(id)||installed.includes(id))continue;
     const stored=has(input?.poses||{},id)?input.poses[id]:null;
     const pose=marketFixturePose(stored)||marketFixturePose(legacyPoses[id]);
     if(!pose)continue;
-    installed.push(id);poses[id]=pose;
+    installed.push(id);poses[id]=pose;if(drink)drinks++;else foods++;
   }
   installed.sort();
-  return {installed,available:clampInt(input?.available,max-installed.length),poses};
+  return {installed,available:clampInt(input?.available,max-foods),poses,...(typed?{drinkAvailable:clampInt(input?.drinkAvailable,MAX_DRINK_SHELVES-drinks)}:{})};
 }
 
 function routeExists(route,blocks){
@@ -65,11 +80,16 @@ function routeExists(route,blocks){
   const width=Math.floor((area.maxX-area.minX)/step)+1;
   const depth=Math.floor((area.maxZ-area.minZ)/step)+1;
   if(width<1||depth<1||width*depth>8000)return false;
-  const inflated=blocks.map(b=>({minX:b.minX-radius,maxX:b.maxX+radius,minZ:b.minZ-radius,maxZ:b.maxZ+radius}));
+  // Mark occupied spans instead of testing every off-map/world collider at
+  // every sample. This also keeps preview validation cheap on mobile.
   const cells=new Uint8Array(width*depth);
-  for(let j=0;j<depth;j++)for(let i=0;i<width;i++){
-    const x=area.minX+i*step,z=area.minZ+j*step;
-    cells[j*width+i]=inflated.some(b=>containsPoint(b,x,z))?1:0;
+  for(const b of blocks){
+    const i0=Math.max(0,Math.floor((b.minX-radius+EDGE-area.minX)/step)+1);
+    const i1=Math.min(width-1,Math.ceil((b.maxX+radius-EDGE-area.minX)/step)-1);
+    const j0=Math.max(0,Math.floor((b.minZ-radius+EDGE-area.minZ)/step)+1);
+    const j1=Math.min(depth-1,Math.ceil((b.maxZ+radius-EDGE-area.minZ)/step)-1);
+    if(i0>i1||j0>j1)continue;
+    for(let j=j0;j<=j1;j++)cells.fill(1,j*width+i0,j*width+i1+1);
   }
   const node=point=>{
     if(!point||![point.x,point.z].every(finite))return -1;
@@ -108,7 +128,8 @@ export function marketPlacementValid(raw,{size,regions=[],blockers=[],corridors=
     const r=finite(actor.radius)?Math.max(0,Math.min(2,actor.radius)):.35;
     if(clashes(candidate,staticBox({x:actor.x,z:actor.z,halfX:r,halfZ:r})))return {ok:false,code:'occupied'};
   }
-  if(route&&!routeExists(route,[...walls,...shelves,candidate]))return {ok:false,code:'path'};
+  const routeWalls=Array.isArray(route?.blockers)?route.blockers.map(staticBox).filter(Boolean):walls;
+  if(route&&!routeExists(route,[...routeWalls,...shelves,candidate]))return {ok:false,code:'path'};
   return {ok:true,code:'ok'};
 }
 
@@ -118,38 +139,44 @@ export function marketFixtureAction(previous,request={},geometry={}){
   let cash=request.cash;
   const reject=code=>({code,layout,cash});
   if(!canEdit||!finite(cash))return reject('invalid');
+  const type=['remove','move'].includes(action)?shelfIdType(id):(request.shelfType==='drink'?'drink':'food');
+  if(type==='drink'&&!Object.hasOwn(layout,'drinkAvailable'))return reject('invalid');
+  const inventory=type==='drink'?'drinkAvailable':'available';
+  const sizeForId=geometry.sizeForId||(()=>geometry.size);
+  const configuredSize=type==='drink'?geometry.drinkSize:geometry.size;
+  const buy=type==='drink'?DRINK_SHELF_BUY:SHOP_SHELF_BUY,sell=type==='drink'?DRINK_SHELF_SELL:SHOP_SHELF_SELL;
   if(action==='buy'){
-    const cap=geometry.max===undefined?MAX_MARKET_SHELVES:clampInt(geometry.max,MAX_MARKET_SHELVES);
-    if(layout.installed.length+layout.available>=cap)return reject('limit');
-    if(cash<SHOP_SHELF_BUY)return reject('funds');
-    if(cash-SHOP_SHELF_BUY<(request.stockReserve||0))return reject('stock-reserve');
-    layout.available++;cash-=SHOP_SHELF_BUY;
+    const cap=type==='drink'?MAX_DRINK_SHELVES:geometry.max===undefined?MAX_MARKET_SHELVES:clampInt(geometry.max,MAX_MARKET_SHELVES);
+    if(installedShelfCount(layout,type)+layout[inventory]>=cap)return reject('limit');
+    if(cash<buy)return reject('funds');
+    if(cash-buy<(request.stockReserve||0))return reject('stock-reserve');
+    layout[inventory]++;cash-=buy;
   }else if(action==='sell'){
-    if(!layout.available)return reject('no-shelf');
-    layout.available--;cash+=SHOP_SHELF_SELL;
+    if(!layout[inventory])return reject('no-shelf');
+    layout[inventory]--;cash+=sell;
   }else if(action==='install'||action==='move'||action==='remove'){
     const index=layout.installed.indexOf(id);
     if(action!=='install'){
       if(index<0)return reject('empty-slot');
-      if(marketFixtureDistance(layout.poses[id],geometry.size,actor)>SHOP_SHELF_REACH)return reject('distance');
+      if(marketFixtureDistance(layout.poses[id],sizeForId(id),actor)>SHOP_SHELF_REACH)return reject('distance');
       if(isBusy(id,action))return reject('in-use');
     }
     if(action==='remove'){
-      layout.installed.splice(index,1);delete layout.poses[id];layout.available++;
+      layout.installed.splice(index,1);delete layout.poses[id];layout[inventory]++;
     }else{
-      if(action==='install'&&!layout.available)return reject('no-shelf');
+      if(action==='install'&&!layout[inventory])return reject('no-shelf');
       const wanted=marketFixturePose(request.pose,{snap:true});
       if(!wanted)return reject('invalid');
-      if(marketFixtureDistance(wanted,geometry.size,actor)>(geometry.placeReach??3.2))return reject('distance');
-      const fixtures=layout.installed.filter(k=>action!=='move'||k!==id).map(k=>marketFixtureBounds(layout.poses[k],geometry.size)).filter(Boolean);
-      const verdict=marketPlacementValid(wanted,{...geometry,fixtures:[...(geometry.fixtures||[]),...fixtures]});
+      if(marketFixtureDistance(wanted,configuredSize,actor)>(geometry.placeReach??3.2))return reject('distance');
+      const fixtures=layout.installed.filter(k=>action!=='move'||k!==id).map(k=>marketFixtureBounds(layout.poses[k],sizeForId(k))).filter(Boolean);
+      const verdict=marketPlacementValid(wanted,{...geometry,size:configuredSize,fixtures:[...(geometry.fixtures||[]),...fixtures]});
       if(!verdict.ok)return reject(verdict.code);
       const key=action==='move'?id:[...new Set([...(geometry.idPool||[]),...Object.keys(geometry.legacyPoses||{})])].find(
-        k=>typeof k==='string'&&SHELF_ID.test(k)&&!layout.installed.includes(k)
+        k=>typeof k==='string'&&SHELF_ID.test(k)&&shelfIdType(k)===type&&!layout.installed.includes(k)
       );
       if(!key)return reject('limit');
       layout.poses[key]=wanted;
-      if(action==='install'){layout.available--;layout.installed.push(key);layout.installed.sort();}
+      if(action==='install'){layout[inventory]--;layout.installed.push(key);layout.installed.sort();}
       return {code:action,layout,cash,id:key};
     }
   }else return reject('invalid');

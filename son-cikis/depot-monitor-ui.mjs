@@ -11,7 +11,7 @@
 // ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 const ART={"package":[["path",{"d":"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"}],["path",{"d":"M12 22V12"}],["polyline",{"points":"3.29 7 12 12 20.71 7"}],["path",{"d":"m7.5 4.27 9 5.15"}]],"sparkles":[["path",{"d":"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"}],["path",{"d":"M20 2v4"}],["path",{"d":"M22 4h-4"}],["circle",{"cx":"4","cy":"20","r":"2"}]],"shield-check":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"m9 12 2 2 4-4"}]],"contact-round":[["path",{"d":"M16 2v2"}],["path",{"d":"M17.915 21a6 6 0 1 0-12 0"}],["path",{"d":"M8 2v2"}],["circle",{"cx":"12","cy":"11","r":"4"}],["rect",{"x":"3","y":"3","width":"18","height":"18","rx":"2"}]],"fuel":[["path",{"d":"M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0v-6.998a2 2 0 0 0-.59-1.42L18 5"}],["path",{"d":"M14 21V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v16"}],["path",{"d":"M2 21h13"}],["path",{"d":"M3 9h11"}]],"receipt-text":[["path",{"d":"M13 16H8"}],["path",{"d":"M14 8H8"}],["path",{"d":"M16 12H8"}],["path",{"d":"M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"}]],"trending-up":[["path",{"d":"M16 7h6v6"}],["path",{"d":"m22 7-8.5 8.5-5-5L2 17"}]],"shopping-cart":[["path",{"d":"m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18"}],["path",{"d":"M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25"}],["circle",{"cx":"18","cy":"20","r":"2"}],["circle",{"cx":"8","cy":"20","r":"2"}]],"warehouse":[["path",{"d":"M18 21V10a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1v11"}],["path",{"d":"M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 1.132-1.803l7.95-3.974a2 2 0 0 1 1.837 0l7.948 3.974A2 2 0 0 1 22 8z"}],["path",{"d":"M6 13h12"}],["path",{"d":"M6 17h12"}]],"bone":[["path",{"d":"M17 10c.7-.7 1.69 0 2.5 0a2.5 2.5 0 1 0 0-5 .5.5 0 0 1-.5-.5 2.5 2.5 0 1 0-5 0c0 .81.7 1.8 0 2.5l-7 7c-.7.7-1.69 0-2.5 0a2.5 2.5 0 0 0 0 5c.28 0 .5.22.5.5a2.5 2.5 0 1 0 5 0c0-.81-.7-1.8 0-2.5Z"}]]};
 const TABS=[
-  ['products','Ürünler','package'],['premium','Premium','sparkles'],['shelves','Raflar','warehouse'],
+  ['products','Yiyecek','package'],['drinks','İçecek','package'],['premium','Premium','sparkles'],['shelves','Raflar','warehouse'],
   ['security','Güvenlik','shield-check'],['staff','Personel','contact-round'],['pumps','Pompacı','fuel'],
   ['billing','Fatura','receipt-text'],['growth','Gelişim','trending-up']
 ];
@@ -83,7 +83,7 @@ function renderHero(ctx,buttons,{icon,title,price,info,extra,actions}){
   actions.forEach((a,i)=>btn(ctx,buttons,{x:24+(split?i*496:0),y:668,w:split?480:976,h:66,action:a.action,...(a.id===undefined?{}:{id:a.id})},a.label,a));
 }
 function renderProducts(ctx,buttons,s,money){
-  const premium=s.tab==='premium';
+  const premium=s.tab==='premium',drink=s.tab==='drinks';
   if(s.stockUnlocked===false){
     heading(ctx,'İlk vardiya','Önce bir raf satın al');
     rect(ctx,24,248,976,254,C.card,C.stroke);
@@ -93,11 +93,12 @@ function renderProducts(ctx,buttons,s,money){
     btn(ctx,buttons,{x:166,y:434,w:302,h:50,action:'tab',id:'shelves'},'RAFLAR SEKMESİ',{tone:'primary',icon:'warehouse'});
     return;
   }
-  heading(ctx,premium?'Özel seri':'Tedarik kataloğu',premium?'Premium koliler':'Stok kolileri');
-  const cards=(premium?s.premium:s.products)||[];
+  heading(ctx,premium?'Özel seri':'Tedarik kataloğu',premium?'Premium koliler':drink?'İçecek kolileri':'Yiyecek kolileri');
+  const cards=(premium?s.premium:drink?s.drinks:s.products)||[];
   const total=s.totals||{};
-  for(const [i,p] of cards.slice(0,3).entries()){
-    const x=24+i*332,y=247,w=312,h=321;
+  const w=cards.length>=4?230:312;
+  for(const [i,p] of cards.slice(0,4).entries()){
+    const x=24+i*(w+20),y=247,h=321;
     const qty=s.cart?.[p.id]||0;
     rect(ctx,x,y,w,h,C.card,C.stroke);
     rect(ctx,x+12,y+11,w-24,126,C.tile);
@@ -107,12 +108,13 @@ function renderProducts(ctx,buttons,s,money){
     }else drawIcon(ctx,'package',x+w/2-39,y+38,78);
     txt(ctx,p.name,x+16,y+160,{bold:true,size:20,width:w-32});
     txt(ctx,money(p.price),x+16,y+197,{bold:true,size:28,color:C.price,width:155});
-    txt(ctx,'KOLİ / 6 ADET',x+w-15,y+195,{size:14,color:C.muted,align:'right',width:125});
-    txt(ctx,p.detail||(p.retail?'Adet satış fiyatı '+money(p.retail):'6 ürün'),x+16,y+222,{size:16,color:C.muted,width:w-32});
+    txt(ctx,'6 ADET',x+w-15,y+195,{size:14,color:C.muted,align:'right',width:75});
+    const allowed=s.canOrderProduct?.(p.kind)!==false;
+    txt(ctx,allowed?(p.detail||(p.retail?'Adet satış fiyatı '+money(p.retail):'6 ürün')):'Önce uygun rafı satın al',x+16,y+222,{size:16,color:C.muted,width:w-32});
     const minus={x:x+14,y:y+254,w:63,h:50,action:'qty',id:p.id,delta:-1};
     const plus={x:x+w-77,y:y+254,w:63,h:50,action:'qty',id:p.id,delta:1};
     btn(ctx,buttons,minus,'−',{active:qty>0});
-    btn(ctx,buttons,plus,'+',{active:(total.cartons||0)<s.maxCartons&&qty<s.maxCartons,tone:'primary'});
+    btn(ctx,buttons,plus,'+',{active:allowed&&(total.cartons||0)<s.maxCartons&&qty<s.maxCartons,tone:'primary'});
     txt(ctx,qty,x+w/2,y+287,{bold:true,size:26,align:'center'});
   }
   rect(ctx,24,582,976,58,C.top,C.stroke);
@@ -124,9 +126,9 @@ function renderProducts(ctx,buttons,s,money){
   txt(ctx,'PALETTE '+freeSlots+' BOŞ YER',39,671,{size:16,color:C.muted});
   const label=s.pending?'SİPARİŞ ALINDI · TESLİMAT HAZIRLANIYOR':
     !total.cartons?'SİPARİŞ İÇİN KOLİ SEÇ':total.cartons>freeSlots?'PALETTE YETERLİ YER YOK':
-    s.cash<total.total?'YETERSİZ BAKİYE':'SİPARİŞİ ONAYLA · '+money(total.total);
+    s.orderTypesAllowed===false?'UYGUN RAF AL VEYA SEPETİ DÜZELT':s.cash<total.total?'YETERSİZ BAKİYE':'SİPARİŞİ ONAYLA · '+money(total.total);
   btn(ctx,buttons,{x:24,y:692,w:976,h:57,action:'order'},label,{
-    active:!s.pending&&total.cartons>0&&total.cartons<=freeSlots&&s.cash>=total.total,tone:'primary'});
+    active:!s.pending&&s.orderTypesAllowed!==false&&total.cartons>0&&total.cartons<=freeSlots&&s.cash>=total.total,tone:'primary'});
 }
 function grid(ctx,buttons,entries){
   entries.forEach((item,i)=>{
@@ -142,17 +144,30 @@ function grid(ctx,buttons,entries){
 }
 function renderSecondary(ctx,buttons,s,money){
   const available=s.available||0,installed=s.installed||0;
-  const reserve=s.stockReserve||0,afterShelf=s.cash-s.shelfBuy;
+  const reserve=s.stockReserve||0;
   const ownedPumps=s.stationProgress?.pumps||[];
   if(s.tab==='shelves'){
     heading(ctx,'Mağaza düzeni','Raf ekipmanı');
-    renderHero(ctx,buttons,{icon:'warehouse',title:'Market rafı',price:money(s.shelfBuy),
-      info:['Her rafta 6 ürüne yer var.','Markette H / RAF, R / DÖNDÜR, E / KULLAN.',reserve?'İlk koli ve nakliye için ayrılan para: '+money(reserve):'Boş rafı taşı veya depoya kaldırıp burada sat.'],
-      extra:'Depoda '+available+'   ·   Kurulu '+installed+'   ·   En fazla '+s.maxShelves,
-      actions:[
-        {action:'shelf-buy',label:available+installed>=s.maxShelves?'RAF SINIRINA ULAŞILDI':afterShelf<0?'YETERSİZ BAKİYE':afterShelf<reserve?'ÖNCE İLK KOLİYİ SİPARİŞ ET':'RAF AL · '+money(s.shelfBuy),tone:'primary',active:available+installed<s.maxShelves&&afterShelf>=reserve},
-        {action:'shelf-sell',label:available?'DEPODAN SAT · '+money(s.shelfSell):'DEPODA SATILACAK RAF YOK',active:available>0}
-      ]});
+    const cards=[
+      {id:'food',title:'Yiyecek rafı',available,installed,max:s.maxShelves,buy:s.shelfBuy,sell:s.shelfSell,reserve:s.foodReserve??reserve},
+      {id:'drink',title:'İçecek soğutucusu',available:s.drinkAvailable||0,installed:s.drinkInstalled||0,max:s.drinkShelfMax||2,buy:s.drinkShelfBuy||155,sell:s.drinkShelfSell||110,reserve:s.drinkReserve??reserve}
+    ];
+    cards.forEach((card,i)=>{
+      const x=24+i*498, y=246, w=478;
+      rect(ctx,x,y,w,344,C.card,C.stroke);
+      drawIcon(ctx,i?'package':'warehouse',x+24,y+26,66);
+      txt(ctx,card.title,x+107,y+53,{bold:true,size:24,width:340});
+      txt(ctx,money(card.buy),x+107,y+91,{bold:true,size:31,color:C.price});
+      txt(ctx,i?'Sadece şişe ve içecekler.':'Sadece yiyecekler.',x+24,y+136,{size:20,color:C.muted,width:430});
+      txt(ctx,'Depoda '+card.available+'  ·  Kurulu '+card.installed+' / '+card.max,x+24,y+175,{size:19,bold:true,width:430});
+      if(card.reserve)txt(ctx,'İlk koli için ayrılan para: '+money(card.reserve),x+24,y+210,{size:16,color:C.muted,width:430});
+      const capped=card.available+card.installed>=card.max, balance=s.cash-card.buy;
+      const label=capped?'RAF SINIRINA ULAŞILDI':balance<0?'YETERSİZ BAKİYE':balance<card.reserve?'ÖNCE İLK KOLİYİ SİPARİŞ ET':'RAF AL · '+money(card.buy);
+      btn(ctx,buttons,{x:x+21,y:y+232,w:w-42,h:48,action:'shelf-buy',id:card.id},label,{tone:'primary',active:!capped&&balance>=card.reserve});
+      btn(ctx,buttons,{x:x+21,y:y+288,w:w-42,h:42,action:'shelf-sell',id:card.id},card.available?'DEPODAN SAT · '+money(card.sell):'DEPODA SATILACAK RAF YOK',{active:card.available>0});
+    });
+    txt(ctx,'H / RAF: kurulum   ·   R: döndür   ·   T: raf türü',24,617,{size:17,color:C.muted,width:976});
+    return;
   }else if(s.tab==='security'){
     heading(ctx,'İstasyon güvenliği','Giriş nöbeti');
     renderHero(ctx,buttons,{icon:'bone',title:'Bekçi köpeği',price:s.dogOwned?'NÖBETÇİ VAR':money(s.dogCost),
@@ -196,6 +211,9 @@ function renderSecondary(ctx,buttons,s,money){
     });
     opts.push({id:'neighborhood',price:s.neighborhoodPrice,title:'Mahalle müşterileri',action:'station-neighborhood',
       owned:s.stationProgress?.neighborhood===true,ready:shop&&ownedPumps.length>0,icon:'trending-up',detail:'Müşteri ağını genişlet',lock:'ÖNCE BİR POMPA AÇ'});
+    if(Number.isFinite(s.marketDeliveryUnlockPrice))opts.push({id:'delivery-service',price:s.marketDeliveryUnlockPrice,
+      title:'Eve sipariş servisi',action:'station-delivery-service',owned:s.stationProgress?.deliveryService===true,
+      ready:shop,icon:'package',detail:'Telefonu aç, sipariş taşı',lock:'ÖNCE MARKETİ AÇ'});
     grid(ctx,buttons,opts.slice(0,6).map(o=>({...o,price:o.owned?'AKTİF':money(o.price),active:!o.owned&&o.ready&&!s.guest&&s.cash>=o.price,
       label:o.owned?'AKTİF':!o.ready?o.lock:s.guest?'SADECE ODA SAHİBİ':s.cash<o.price?'YETERSİZ BAKİYE':'SATIN AL'})));
   }
@@ -215,13 +233,14 @@ export function paintDepotMonitor(ctx,state){
   txt(ctx,money(s.cash),870,66,{size:24,bold:true,align:'right',width:170});
   btn(ctx,buttons,{x:898,y:19,w:103,h:62,action:'close'},'KAPAT');
   for(const [i,[id,label,icon]] of TABS.entries()){
-    const b={x:24+i*123,y:110,w:115,h:55,action:'tab',id};
+    const cell=976/TABS.length;
+    const b={x:24+i*cell,y:110,w:cell-6,h:55,action:'tab',id};
     btn(ctx,buttons,b,label,{tone:s.tab===id?'primary':'standard',icon});
   }
-  if(s.tab==='products'||s.tab==='premium')renderProducts(ctx,buttons,s,money);
+  if(s.tab==='products'||s.tab==='drinks'||s.tab==='premium')renderProducts(ctx,buttons,s,money);
   else renderSecondary(ctx,buttons,s,money);
   if(s.notice){
-    const product=s.tab==='products'||s.tab==='premium',y=product?650:633;
+    const product=s.tab==='products'||s.tab==='drinks'||s.tab==='premium',y=product?650:633;
     rect(ctx,24,y,976,33,C.alert);
     txt(ctx,s.notice,37,y+23,{bold:true,size:16,color:C.dark,width:952});
   }

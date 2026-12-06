@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cashierAction,cashierJob,cashierStatus,cashierDialogueLines,CASHIER_COST,PREMIUM_PRODUCTS,baseProductKind,
-  isStoreProduct,premiumCart,premiumLabelKind,SUPPLIER_IDS} from '../son-cikis/store-economy.mjs';
+  isStoreProduct,premiumCart,premiumLabelKind,SUPPLIER_IDS,DRINK_PRODUCTS,specialtyCart,
+  specialtyLabelKind,specialtyProduct,storeProductDetails,supplierStockReserve} from '../son-cikis/store-economy.mjs';
 import {cleanShiftSave,SHIFT_SAVE_VERSION} from '../son-cikis/shift-save.mjs';
+import {productPackaging} from '../son-cikis/product-packaging.mjs';
 
 test('hire deducts 3000 once; leave/reinstate are free; firing does not refund',()=>{
   assert.deepEqual(cashierAction('none','hire',2999),{status:'none',cash:2999,result:'poor'});
@@ -53,7 +55,7 @@ test('premium carts conserve original variant and charge per unit',()=>{
   assert.equal(premiumCart([{kind:'product-box'}]),null);
   assert.equal(isStoreProduct('some-other-id'),false);
 });
-test('v1 save roundtrips cashier status and all premium variants; retains legacy saves',()=>{
+test('v1 save roundtrips cashier status and all store variants; retains legacy saves',()=>{
   const xyz={x:0,y:0,z:0};
   const world={cash:400,stock:1,served:0,shopOpened:false,generatorFound:false,
     doors:{store:false,staff:false,garage:false},redCar:{x:0,z:0,yaw:0,fuel:12},
@@ -61,7 +63,7 @@ test('v1 save roundtrips cashier status and all premium variants; retains legacy
   const save={version:SHIFT_SAVE_VERSION,savedAt:10,player:{position:xyz,yaw:0,pitch:0,character:'cashier',color:'#ffffff'},world};
   assert.deepEqual(cleanShiftSave(save),save);
   world.cashier='leave';
-  for(const [slot,p] of PREMIUM_PRODUCTS.entries()){
+  for(const [slot,p] of [...PREMIUM_PRODUCTS,...DRINK_PRODUCTS].entries()){
     world.supplier[p.id]=1;
     world.shelves[0].products.push({slot,kind:p.kind});
     world.crates.push({id:'p'+slot,kind:p.kind,position:xyz,yaw:0,items:[p.kind]});
@@ -103,4 +105,43 @@ test('starter cash covers first carton after three shelves, even when a fourth s
   assert.equal(supplierQuantity(1.7),1);
   assert.equal(supplierStockReserve(products,{stocked:true}),0);
   assert.equal(marketFixtureAction(layout,{action:'buy',canEdit:true,stockReserve:0,cash:cash-85+50}).code,'buy');
+});
+
+
+test('drink cartons have unique shelf SKUs, visible packages, accessible prices and intact starter reserve',()=>{
+  assert.equal(DRINK_PRODUCTS.length,3);
+  const codes=new Set();
+  for(const p of DRINK_PRODUCTS){
+    assert.ok(!PREMIUM_PRODUCTS.includes(p)&&SUPPLIER_IDS.includes(p.id));
+    assert.equal(baseProductKind(p.kind),'product-bottle');
+    assert.equal(specialtyProduct(p.kind),p);
+    assert.equal(specialtyLabelKind(p.label),p.kind);
+    assert.equal(storeProductDetails(p.kind),p);
+    assert.ok(isStoreProduct(p.kind));
+    assert.ok(80<p.price&&p.price<150&&p.retail*6>p.price);
+    const packaging=productPackaging(p.label,p.kind);
+    assert.equal(packaging.name,p.label);
+    assert.equal(packaging.color,p.color);
+    codes.add(packaging.code);
+  }
+  assert.equal(codes.size,3);
+  assert.deepEqual(storeProductDetails('product-bottle'),{label:'Soğuk su',retail:15});
+  assert.equal(supplierStockReserve([{kind:'product-bottle',price:80},...PREMIUM_PRODUCTS,...DRINK_PRODUCTS]),100);
+});
+
+test('specialty orders preserve real shelf SKU mixed with other stock and charge only the picked units',()=>{
+  for(const drink of DRINK_PRODUCTS){
+    const bottles=[1,2,3].map(slot=>({kind:drink.kind,shelfId:'s1',slot}));
+    const basic={kind:'product-bottle',shelfId:'s2',slot:0};
+    const premium={kind:'premium-bottle',shelfId:'s2',slot:1};
+    const stock=[...bottles,basic,premium];
+    assert.equal(specialtyCart(stock,()=>.8),null);
+    const cart=specialtyCart(stock,()=>0);
+    assert.deepEqual(cart.picks,bottles.slice(0,2));
+    assert.equal(cart.catalog.total,drink.retail*2);
+    assert.deepEqual(cart.catalog.items,['2 × '+drink.label]);
+    assert.deepEqual(specialtyCart(bottles,()=>.8).picks,bottles.slice(0,2));
+    assert.equal(premiumCart(bottles,()=>0),null);
+    assert.equal(specialtyCart(stock,(()=>{let n=0;return()=>n++===0?.1:.99;})()).picks[0],premium);
+  }
 });

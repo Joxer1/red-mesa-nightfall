@@ -1,3 +1,4 @@
+import {acceptsShelfProduct} from '../son-cikis/market-shelf-types.mjs';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {test} from 'node:test';
@@ -55,11 +56,11 @@ test('only one player can pick up, and only that player can restore the actual s
   assert.equal(t.thiefReservedSlot(shelf,1),false);
 });
 test('guest shelf snapshot removes the stolen item instead of displaying a duplicate',()=>{
-  const shelf={id:'shelf',generatedProducts:[]};
+  const shelf={id:'shelf',type:'food',generatedProducts:[]};
   let detached=0;
   const product=slot=>({userData:{sharedShelfSlot:slot,sharedShelfKind:'product-box'},parent:{remove:()=>detached++}});
   shelf.generatedProducts=[product(0),product(1)];
-  const scope=system(['syncSharedShelfProducts'],{shelfInteractionPoints:[shelf],addSharedShelfProduct:()=>{}});
+  const scope=system(['syncSharedShelfProducts'],{shelfInteractionPoints:[shelf],acceptsShelfProduct,addSharedShelfProduct:()=>{}});
   scope.syncSharedShelfProducts([{id:'shelf',products:[{slot:1,kind:'product-box'}]}]);
   assert.equal(detached,1);
   assert.deepEqual(shelf.generatedProducts.map(p=>p.userData.sharedShelfSlot),[1]);

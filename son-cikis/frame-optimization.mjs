@@ -16,7 +16,7 @@ export function unchangedCratePose(root,parent,position,yaw){
     close(p.z,position?.z)&&close(root.rotation?.y,yaw);
 }
 export function sameShelfPlacements(a,b){
-  if(a.available!==b.available||a.installed.length!==b.installed.length)return false;
+  if(a.available!==b.available||(a.drinkAvailable||0)!==(b.drinkAvailable||0)||a.installed.length!==b.installed.length)return false;
   return a.installed.every((id,i)=>{
     if(id!==b.installed[i])return false;
     const p=a.poses[id],q=b.poses[id];

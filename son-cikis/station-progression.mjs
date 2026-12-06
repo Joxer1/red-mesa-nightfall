@@ -5,15 +5,20 @@ export const STATION_PUMP_UPGRADES=Object.freeze([
   Object.freeze({id:'pump-a2',label:'A2',price:3500}),
 ]);
 export const STATION_NEIGHBORHOOD_PRICE=1800;
+export const MARKET_DELIVERY_UNLOCK_PRICE=900;
 const IDS=STATION_PUMP_UPGRADES.map(p=>p.id);
 export function normalizeStationProgression(raw){
   const pumps=Array.isArray(raw?.pumps)?IDS.filter(id=>raw.pumps.includes(id)):[];
-  return {shopOpened:raw?.shopOpened===true,pumps,neighborhood:pumps.length>0&&raw?.neighborhood===true};
+  const shopOpened=raw?.shopOpened===true;
+  return {shopOpened,pumps,neighborhood:pumps.length>0&&raw?.neighborhood===true,
+    ...(shopOpened&&raw?.deliveryService===true?{deliveryService:true}:{})};
 }
 export function restoreStationProgression(world){
   if(!world||typeof world!=='object')return normalizeStationProgression();
-  if(Object.hasOwn(world,'progression'))return normalizeStationProgression(world.progression);
-  return {shopOpened:world.shopOpened===true,pumps:[...IDS],neighborhood:true};
+  const state=Object.hasOwn(world,'progression')?normalizeStationProgression(world.progression):
+    {shopOpened:world.shopOpened===true,pumps:[...IDS],neighborhood:true};
+  // Existing saves that already paid for the automated courier keep access.
+  return state.shopOpened&&world.marketCourierHired===true?{...state,deliveryService:true}:state;
 }
 export function stationProgressionAction(current,{action,id,cash,cleanupComplete,stockedShelf}={}){
   const state=normalizeStationProgression(current);
@@ -23,6 +28,13 @@ export function stationProgressionAction(current,{action,id,cash,cleanupComplete
     if(cleanupComplete!==true)return result('cleanup');
     if(stockedShelf!==true)return result('stock');
     state.shopOpened=true;return result('opened');
+  }
+  if(action==='delivery-service'){
+    if(!state.shopOpened)return result('closed');
+    if(state.deliveryService)return result('already');
+    if(!Number.isFinite(cash)||cash<MARKET_DELIVERY_UNLOCK_PRICE)return result('poor');
+    state.deliveryService=true;
+    return result('bought',cash-MARKET_DELIVERY_UNLOCK_PRICE);
   }
   if(action!=='pump'&&action!=='neighborhood')return result('invalid');
   if(!state.shopOpened)return result('closed');

@@ -1,9 +1,10 @@
 import {strict as a} from 'node:assert';
 import {test} from 'node:test';
-import {createMarketCleanup,cleanupActionFrame,readMarketCleanup,syncMarketCleanup} from '../son-cikis/market-cleanup.mjs';
+import {createMarketCleanup,cleanupActionFrame,readMarketCleanup,syncMarketCleanup,CLEANUP_THROW_SECONDS} from '../son-cikis/market-cleanup.mjs';
 const spots=[{id:'cup',kind:'trash',x:0,y:0,z:0},{id:'stain',kind:'mop',x:1,y:0,z:1}];
 const at=(x=0,z=0)=>({x,y:0,z,speed:0});
 const world=()=>createMarketCleanup({fresh:true,spots});
+const bin={x:4,y:.8,z:1};
 test('migrated worlds remain clean and resumed onboarding preserves completed spots',()=>{
   const old=createMarketCleanup({spots,saved:{}});
   a.equal(old.snapshot(0).enabled,false);
@@ -12,7 +13,9 @@ test('migrated worlds remain clean and resumed onboarding preserves completed sp
   const w=world();
   w.start('host','cup',at(),0);
   w.tick(1.6,()=>at());
-  w.start('guest','stain',at(1,1),2);
+  w.beginDispose('host',bin,at(3,1),2);
+  w.tick(2.7,()=>at(3,1));
+  w.start('guest','stain',at(1,1),3);
   const resumed=createMarketCleanup({spots,saved:w.save()});
   a.equal(resumed.snapshot(0).spots[0].clean,true);
   a.deepEqual(resumed.snapshot(0).actions,[]);
@@ -29,7 +32,7 @@ test('rejects impossible actors and positions; exclusively reserves spot',()=>{
   a.equal(w.nearest(at()).id,'stain');
   a.equal(w.start('host','stain',at(),0).ok,false);
   a.equal(w.start('guest','stain',at(1,1),0).ok,true);
-  a.equal(w.tick(1.6,id=>id==='host'?at():at(1,1))[0].completed,true);
+  a.equal(w.tick(1.6,id=>id==='host'?at():at(1,1))[0].pickedUp,true);
   a.equal(w.tick(3,()=>at(1,1))[0].completed,true);
 });
 test('movement, disconnect, cooldown, and stale clock cannot complete a dirty spot',()=>{
@@ -61,8 +64,55 @@ test('snapshot revision and per-actor animation progress never move backward',()
 test('native cues are bounded and retain distinct contact phases',()=>{
   a.equal(cleanupActionFrame({kind:'trash'},0).carried,false);
   a.equal(cleanupActionFrame({kind:'trash'},1).carried,true);
-  a.equal(cleanupActionFrame({kind:'trash'},3).carried,false);
+  a.equal(cleanupActionFrame({kind:'trash',phase:'carry'},3).carried,true);
+  a.equal(cleanupActionFrame({kind:'trash',phase:'dispose'},CLEANUP_THROW_SECONDS).throw,1);
   a.equal(cleanupActionFrame({kind:'mop'},3).stroke,0);
   a.ok(Math.abs(cleanupActionFrame({kind:'mop'},.9).stroke)>.1);
   a.equal(cleanupActionFrame({kind:'bogus'},.9),null);
+});
+
+
+test('pickup reserves but does not clean; host accepts a nearby disposal exactly once at arrival',()=>{
+  const w=world();
+  a.equal(w.start('host','cup',at(),0).ok,true);
+  a.equal(w.tick(1.6,()=>at())[0].pickedUp,true);
+  const carried=w.snapshot(2);
+  a.equal(carried.spots[0].clean,false);
+  a.equal(carried.actions[0].phase,'carry');
+  a.equal(w.tick(3,()=>at(3,1)).length,0);
+  a.equal(w.start('guest','cup',at(),3).ok,false);
+  a.equal(w.beginDispose('guest',bin,at(3,1),3).ok,false);
+  a.equal(w.beginDispose('host',bin,at(1,1),3).ok,false);
+  a.equal(w.beginDispose('host',bin,{...at(3,1),busy:true},3).ok,false);
+  a.equal(w.beginDispose('host',bin,at(3,1),3).ok,true);
+  a.equal(w.beginDispose('host',bin,at(3,1),3.1).ok,false);
+  a.equal(w.tick(3.59,()=>at(3,1)).length,0);
+  a.equal(w.tick(3.61,()=>at(3,1))[0].completed,true);
+  a.deepEqual(w.save().cleaned,['cup']);
+  a.equal(w.tick(4,()=>at(3,1)).length,0);
+});
+
+test('unfinished held trash returns to the floor on disconnect or saved game reload',()=>{
+  const w=world();
+  w.start('guest','cup',at(),0);w.tick(2,()=>at());
+  a.deepEqual(w.save().cleaned,[]);
+  a.equal(createMarketCleanup({spots,saved:w.save()}).nearest(at()).id,'cup');
+  a.equal(w.tick(3,()=>null)[0].completed,false);
+  a.equal(w.nearest(at()).id,'cup');
+  a.equal(w.start('newbie','cup',at(),3).ok,true);
+});
+
+test('guest mirrors carry and throw at different clock phases, rejecting impossible packets',()=>{
+  const w=world();w.start('guest','cup',at(),0);
+  const work=syncMarketCleanup(null,w.snapshot(.45),30);
+  w.tick(1.7,()=>at());
+  const carryRaw=w.snapshot(2),carry=syncMarketCleanup(work,carryRaw,31.55);
+  a.equal(carry.actions[0].elapsed,1.6);
+  a.equal(carry.actions[0].phase,'carry');
+  a.equal(w.beginDispose('guest',bin,at(3,1),2).ok,true);
+  const throwingRaw=w.snapshot(2.1),throwing=syncMarketCleanup(carry,throwingRaw,31.65);
+  a.ok(throwing.actions[0].elapsed<.12);
+  a.deepEqual(throwing.actions[0].bin,bin);
+  a.equal(readMarketCleanup({...throwingRaw,actions:[{...throwingRaw.actions[0],bin:{...bin,x:Infinity}}]}).actions.length,0);
+  a.equal(syncMarketCleanup(throwing,carryRaw,31.7),throwing);
 });

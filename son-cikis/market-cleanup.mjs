@@ -1,6 +1,8 @@
 const MAX_SPOTS = 32;
 const RANGE = 1.75;
 const MAX_DRIFT = .65;
+const BIN_RANGE = 2.4;
+export const CLEANUP_THROW_SECONDS = .60;
 const ACTOR = /^[\w.-]{1,100}$/;
 const SPOT = /^[\w.-]{1,40}$/;
 const RULES = Object.freeze({ trash: 1.6, mop: 3 });
@@ -19,11 +21,18 @@ export function marketCleanupPrompt(kind) {
 
 export function cleanupActionFrame(action, elapsed) {
   if (!hasKind(action?.kind) || !finite(elapsed)) return null;
+  if (action.kind === 'trash' && action.phase === 'carry')
+    return {progress:1, bend:0, contact:1, lift:1, carried:true, stroke:0};
+  if (action.kind === 'trash' && action.phase === 'dispose') {
+    const p = clamp(elapsed / CLEANUP_THROW_SECONDS);
+    return {progress:p, bend:0, contact:1-smooth((p-.29)/.06), lift:1,
+      carried:p<.34, throw:p>=1?1:clamp((p-.34)/.66), stroke:0};
+  }
   const p = clamp(elapsed / RULES[action.kind]);
   if (action.kind === 'trash') {
     return { progress:p, bend: smooth(p/.33)*(1-smooth((p-.54)/.38)),
       contact: smooth((p-.16)/.23)*(1-smooth((p-.8)/.14)),
-      lift: smooth((p-.43)/.32), carried: p>=.43 && p<.93, stroke:0 };
+      lift: smooth((p-.43)/.32), carried: p>=.43, stroke:0 };
   }
   const work = clamp((p-.18)/.66);
   const contact = smooth((p-.1)/.13)*(1-smooth((p-.77)/.23));
@@ -65,6 +74,21 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null}={}) {
     revision++;
     return {ok:true,action:{actorId,spotId,kind:spot.kind,token:action.token,elapsed:0}};
   }
+  function beginDispose(actorId, bin, pose, now) {
+    const action=actions.get(actorId);
+    if (action?.phase!=='carry') return {ok:false,reason:'not-carried'};
+    if (!validPoint(bin) || !validPoint(pose) || pose.busy || pose.airborne ||
+        Math.abs(pose.y-bin.y)>1.35 || dist(pose,bin)>BIN_RANGE)
+      return {ok:false,reason:'position'};
+    now=time(now);
+    if (now===null) return {ok:false,reason:'position'};
+    action.phase='dispose';
+    action.bin={x:bin.x,y:bin.y,z:bin.z};
+    action.origin={x:pose.x,y:pose.y,z:pose.z};
+    action.started=now;
+    revision++;
+    return {ok:true};
+  }
   function end(action,now,completed) {
     actions.delete(action.actorId);
     reserved.delete(action.spotId);
@@ -81,11 +105,25 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null}={}) {
     for (const action of actions.values()) {
       const pose=getActor(action.actorId);
       const spot=known.get(action.spotId);
+      if (action.phase==='carry') {
+        if (!validPoint(pose) || pose.busy) changes.push(end(action,now,false));
+        continue;
+      }
+      if (action.phase==='dispose') {
+        if (!validPoint(pose) || pose.busy || dist(pose,action.origin)>MAX_DRIFT ||
+            Math.abs(pose.y-action.origin.y)>.4) changes.push(end(action,now,false));
+        else if (now-action.started>=CLEANUP_THROW_SECONDS) changes.push(end(action,now,true));
+        continue;
+      }
       if (!mayAct(pose,spot) || dist(pose,action.origin)>MAX_DRIFT ||
         Math.abs(pose.y-action.origin.y)>.4) {
         changes.push(end(action,now,false));
       } else if (now-action.started>=RULES[action.kind]) {
-        changes.push(end(action,now,true));
+        if(action.kind==='trash'){
+          action.phase='carry';
+          revision++;
+          changes.push({actorId:action.actorId,spotId:action.spotId,completed:false,pickedUp:true});
+        }else changes.push(end(action,now,true));
       }
     }
     return changes;
@@ -110,9 +148,10 @@ export function createMarketCleanup({fresh=false, spots=[], saved=null}={}) {
     return {version:1,revision,enabled:activeWorld,
       spots:activeWorld?[...known.values()].map(s=>({...s,clean:cleaned.has(s.id)})):[],
       actions:[...actions.values()].map(a=>({actorId:a.actorId,spotId:a.spotId,kind:a.kind,token:a.token,
-        elapsed:Math.min(RULES[a.kind],Math.max(0,now-a.started))}))};
+        ...(a.phase?{phase:a.phase}:{}),...(a.bin?{bin:{...a.bin}}:{}),
+        elapsed:a.phase==='carry'?RULES.trash:Math.min(a.phase==='dispose'?CLEANUP_THROW_SECONDS:RULES[a.kind],Math.max(0,now-a.started))}))};
   }
-  return {start,tick,cancel,nearest,save,snapshot};
+  return {start,beginDispose,tick,cancel,nearest,save,snapshot};
 }
 
 // A room snapshot is presentation-only for guests. The host starts/ticks authority
@@ -132,9 +171,14 @@ export function readMarketCleanup(raw) {
     if (!a || !isId(a.actorId,ACTOR) || !isId(a.spotId,SPOT)) continue;
     const s=spots.get(a.spotId);
     if (!s || s.clean || a.kind!==s.kind || actors.has(a.actorId) || reserved.has(a.spotId) ||
-      !Number.isSafeInteger(a.token) || a.token<1 || a.token>raw.revision || !finite(a.elapsed) || a.elapsed<0 || a.elapsed>RULES[s.kind]) continue;
+      !Number.isSafeInteger(a.token) || a.token<1 || a.token>raw.revision || !finite(a.elapsed) || a.elapsed<0) continue;
+    const phase=a.phase;
+    if (phase!==undefined && (s.kind!=='trash' || (phase!=='carry' && phase!=='dispose'))) continue;
+    if (phase==='dispose' && !validPoint(a.bin)) continue;
+    if (a.elapsed>(phase==='dispose'?CLEANUP_THROW_SECONDS:RULES[s.kind])) continue;
     actors.add(a.actorId);reserved.add(a.spotId);
-    actions.push({actorId:a.actorId,spotId:a.spotId,kind:s.kind,token:a.token,elapsed:a.elapsed});
+    actions.push({actorId:a.actorId,spotId:a.spotId,kind:s.kind,token:a.token,elapsed:a.elapsed,
+      ...(phase?{phase}:{}),...(phase==='dispose'?{bin:{x:a.bin.x,y:a.bin.y,z:a.bin.z}}:{})});
   }
   return {version:1,revision:raw.revision,enabled:true,spots:[...spots.values()],actions};
 }
@@ -145,8 +189,8 @@ export function syncMarketCleanup(previous, raw, receivedAt) {
   if (previous) {
     if (receivedAt<previous.receivedAt) return previous;
     for (const a of next.actions) {
-      const old=previous.actions.find(o=>o.actorId===a.actorId && o.spotId===a.spotId && o.token===a.token);
-      if (old) a.elapsed=Math.max(a.elapsed,Math.min(RULES[a.kind],old.elapsed+receivedAt-previous.receivedAt));
+      const old=previous.actions.find(o=>o.actorId===a.actorId && o.spotId===a.spotId && o.token===a.token && o.phase===a.phase);
+      if (old) a.elapsed=Math.max(a.elapsed,Math.min(a.phase==='dispose'?CLEANUP_THROW_SECONDS:RULES[a.kind],old.elapsed+receivedAt-previous.receivedAt));
     }
   }
   return {...next,receivedAt};
