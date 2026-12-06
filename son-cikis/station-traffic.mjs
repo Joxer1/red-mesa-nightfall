@@ -7,6 +7,8 @@ import {planStationCrossing,newCrossingSignal,stepCrossingSignal,crossingFrame,c
   crossingVehicleOccupies,crossingVehicleNose,crossingStopGap,createStationCrossingView} from './station-crossing.mjs?v=zebra1';
 // Lane geometry follows the authored road tiles and two sample lane offsets.
 import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=1";
+const STATION_ROAD_TILES=18,OPEN_ROAD_TILES=43,ROAD_END_RUNOUT=30;
+const OUTER_VIEW=130,OUTER_APPROACH=24,OUTER_TURNOUT=35;
 export function stationRoadPlan(layout) {
   const items=layout?.items||[];
   const roads=items.filter(item=>item.part==='road-tile').sort((a,b)=>a.position[0]-b.position[0]);
@@ -18,10 +20,12 @@ export function stationRoadPlan(layout) {
   const approach=find('kerb-4')?.[0]??last-20;
   const near=find('road-sedan')?.[2]??z-width*.25;
   const far=find('road-pickup')?.[2]??z+width*.25;
-  const extra=18, tiles=[];
+  const extra=OPEN_ROAD_TILES,tiles=[];
   for(let n=1;n<=extra;n++)tiles.push(first-n*length,last+n*length);
   const plan={
-    west:first-(extra+.5)*length,east:last+(extra+.5)*length,first,last,z,y,width,length,
+    west:first-(extra+.5)*length,east:last+(extra+.5)*length,
+    stationWest:first-(STATION_ROAD_TILES+.5)*length,stationEast:last+(STATION_ROAD_TILES+.5)*length,
+    first,last,z,y,width,length,
     yaw:(road.rotY||0)*Math.PI/180,tiles,near,far,approach,
     pullStart:approach+14,pullEnd:approach+4.4,
     holdZ:near-2.9,mergeEnd:approach-12
@@ -30,10 +34,20 @@ export function stationRoadPlan(layout) {
   return plan;
 }
 
+// Let the car leave the asphalt and turn in a sandy runout before
+// reaching the playable perimeter. Don't resize unrelated north/south routes.
+export function stationDriveBounds(bounds,road){
+  if(!bounds||!road||![bounds.minX,bounds.maxX,road.west,road.east].every(Number.isFinite))return bounds;
+  return {...bounds,minX:Math.min(bounds.minX,road.west-ROAD_END_RUNOUT),
+    maxX:Math.max(bounds.maxX,road.east+ROAD_END_RUNOUT)};
+}
+const coreWest=road=>road.stationWest??road.west;
+const coreEast=road=>road.stationEast??road.east;
+
 const CAPACITY=3, QUEUE_GAP=6.4, MAX_HIGHWAY=10;
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const smooth=t=>t*t*(3-2*t);
-const wrapLane=(plan,direction)=>direction>0?plan.west+2:plan.east-2;
+const wrapLane=(plan,direction)=>direction>0?coreWest(plan)+2:coreEast(plan)-2;
 const queueGoal=(plan,index)=>plan.pullEnd+index*QUEUE_GAP;
 function turnTick(car,plan,dt,merging=false){
   const startX=car.turnX;
@@ -49,7 +63,7 @@ function turnTick(car,plan,dt,merging=false){
   if(t===1){car.phase=merging?'cruise':'waiting';car.age=0;}
 }
 export function newHighwayState(){
-  return {clock:0,signal:newCrossingSignal(),nextWest:2,nextEast:4,resumeDemand:0,westTrips:0,eastTrips:0,serial:0,sequence:0,queue:[],cars:[],horn:null,shout:null,skid:null,rageHit:null,voiceTurns:{blocked:0,glare:0,queue:0,departure:0},lastQueueHorn:-Infinity};
+  return {clock:0,signal:newCrossingSignal(),nextWest:2,nextEast:4,resumeDemand:0,westTrips:0,eastTrips:0,serial:0,sequence:0,queue:[],cars:[],horn:null,shout:null,skid:null,rageHit:null,voiceTurns:{blocked:0,glare:0,queue:0,departure:0},lastQueueHorn:-Infinity,outerCars:[],outerLanes:new Map(),outerSerial:0};
 }
 function horn(state,car,repeat,kind){
   state.horn={id:++state.sequence,x:car.x,z:car.z,repeat,...(kind?{kind}:null)};
@@ -234,7 +248,7 @@ function tickDriverReaction(state,car,dt,actors,moving){
   if(reaction.elapsed>=(tantrum?QUEUE_MELTDOWN.duration:comic?comicDuration:hornDuration))car.reaction=null;
 }
 function trafficCanAppear(state,plan,car,actors,isBlocked,minGap){
-  if(car.x<=plan.west+1||car.x>=plan.east-1)return false;
+  if(car.x<=coreWest(plan)+1||car.x>=coreEast(plan)-1)return false;
   const myLength=car.style==='truck'?2.69:2.27;
   for(const offset of [0,-myLength,myLength])if(isBlocked(car,car.x+offset,car.z))return false;
   if(actors.some(a=>Number.isFinite(a?.x)&&Number.isFinite(a?.z)&&Math.hypot(a.x-car.x,a.z-car.z)<minGap))return false;
@@ -272,7 +286,7 @@ export function restoreHighway(state,plan,checkpoint,day,actors=[],isBlocked=()=
   state.resumeDemand=Math.max(0,wanted-state.queue.length);
   const starts=profile.quiet?[[-1,59],[1,60]]:[[-1,52],[1,54],[1,96]];
   const walker=actors.find(a=>Number.isFinite(a?.x)&&Number.isFinite(a?.z)&&Math.abs(a.z-plan.z)<33&&
-    Math.abs(a.x-plan.approach)>70&&a.x>plan.west+7&&a.x<plan.east-7);
+    Math.abs(a.x-plan.approach)>70&&a.x>coreWest(plan)+7&&a.x<coreEast(plan)-7);
   for(const [i,[direction,distance]] of starts.entries()){
     // On save loads outside the station, use another valid position if a
     // player or parked car occupies an otherwise safe oncoming lane point.
@@ -309,7 +323,7 @@ function spawnLane(state,plan,direction,random,actors,isBlocked,profile,fuelPump
   const join=direction<0&&(resumeLine||wantsFuelStop(trip,profile.quiet,fuelPumps));
   const style=join?'visitor':(state.serial+1)%3===0?'truck':'sedan';
   const starts=trip===1?[64,91,118]:[];
-  const options=[...starts.map(gap=>clamp(plan.approach-direction*gap,plan.west+2,plan.east-2)),wrapLane(plan,direction)];
+  const options=[...starts.map(gap=>clamp(plan.approach-direction*gap,coreWest(plan)+2,coreEast(plan)-2)),wrapLane(plan,direction)];
   for(const x of options){
     const car=laneVehicle(plan,direction,style,x,0);
     if(!trafficCanAppear(state,plan,car,actors,isBlocked,24))continue;
@@ -348,6 +362,68 @@ function capMotion(car,motion,gap,dt){
   const travel=Math.min(motion.travel,gap,(Math.min(speed,envelope)+safeSpeed)*.5*dt);
   return {...motion,speed:travel>=gap-.003?0:safeSpeed,travel};
 }
+// Outer lanes are separate traffic, not extra drives to the fuel queue.
+// Only a relevant observer starts each 2-car stretch, including a room guest.
+// An empty stretch contributes no moving cars, collision objects or audio.
+function stepOuterHighway(state,plan,dt,random,isBlocked,actors,observers){
+  const cars=state.outerCars??=[],timers=state.outerLanes??=new Map();
+  if(!Number.isFinite(plan.stationWest)||!Number.isFinite(plan.stationEast)||!observers.length){
+    if(cars.length)cars.length=0;
+    if(timers.size)timers.clear();
+    return;
+  }
+  const zones=[
+    {side:'west',a:plan.west+3,b:plan.stationWest-3},
+    {side:'east',a:plan.stationEast+3,b:plan.east-3}
+  ];
+  for(const {side,a,b} of zones){
+    const eyes=observers.filter(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.z)&&
+      p.x>=a-OUTER_APPROACH&&p.x<=b+OUTER_APPROACH&&Math.abs(p.z-plan.z)<=OUTER_TURNOUT);
+    if(!eyes.length||b-a<80){
+      for(let i=cars.length-1;i>=0;i--)if(cars[i].side===side)cars.splice(i,1);
+      timers.delete(side);
+      continue;
+    }
+    const clock=timers.get(side)||{next:[.55,1.45],time:0};
+    timers.set(side,clock);clock.time+=dt;
+    const near=(x,max)=>eyes.some(p=>Math.abs(p.x-x)<=max);
+    for(let i=cars.length-1;i>=0;i--){
+      const car=cars[i];if(car.side!==side)continue;
+      if(!near(car.x,OUTER_VIEW)){cars.splice(i,1);continue;}
+      const reach=car.speed*dt,person=frontBlockingPlayer(car,actors,7),
+        rest=person?Math.max(0,person.gap-(car.style==='truck'?3.05:2.72)):Infinity;
+      const safeGap=Math.min(rest,followingGap(cars,car));
+      const travel=Math.min(reach,safeGap),ahead=car.x+car.direction*travel;
+      if(!isBlocked(car,ahead+car.direction*(car.style==='truck'?2.73:2.28),car.z))car.x=ahead;
+      if(car.x<=a||car.x>=b)cars.splice(i,1);
+    }
+    for(const [slot,direction] of [-1,1].entries()){
+      if(clock.time<clock.next[slot]||cars.some(c=>c.side===side&&c.direction===direction))continue;
+      // Spawn behind the direction of travel, not beside an onlooker or car.
+      // At a world end only the safely attainable direction is introduced.
+      clock.next[slot]=clock.time+1.05;
+      const ordered=[...eyes].sort((u,v)=>direction*(u.x-v.x));
+      let spawned=false;
+      for(const eye of ordered){
+        for(const n of [78,101,58]){
+          const x=clamp(eye.x-direction*n,a+1,b-1);
+          if(direction*(eye.x-x)<38||
+             observers.some(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.z)&&Math.hypot(p.x-x,p.z-plan.z)<48))continue;
+          const serial=(state.outerSerial||0)+1,style=serial%3===0?'truck':'sedan';
+          const car=laneVehicle(plan,direction,style,x,13.5+random()*2.5);
+          const nose=style==='truck'?2.72:2.28;
+          if([-nose,0,nose].some(xShift=>isBlocked(car,x+xShift,car.z))||
+             cars.some(c=>Math.abs(c.z-car.z)<2.05&&Math.abs(c.x-car.x)<14))continue;
+          state.outerSerial=serial;
+          cars.push({...car,id:1000000+serial,side,outer:true});
+          clock.next[slot]=clock.time+12+random()*6;spawned=true;break;
+        }
+        if(spawned)break;
+      }
+    }
+  }
+}
+
 export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>false,actors=[],highBeam=null,day=1,crossingContext={}) {
   const dt=clamp(Number.isFinite(delta)?delta:0,0,1);
   if(!dt)return state;
@@ -517,7 +593,9 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
     }
     car.x=proposed;
   }
-  state.cars=state.cars.filter(car=>car.phase==='crash'?car.age<TRAFFIC_CRASH.gone:car.x>plan.west&&car.x<plan.east);
+  state.cars=state.cars.filter(car=>car.phase==='crash'?car.age<TRAFFIC_CRASH.gone:car.x>coreWest(plan)&&car.x<coreEast(plan));
+  const observers=Array.isArray(crossingContext.observers)?crossingContext.observers:actors;
+  stepOuterHighway(state,plan,dt,random,isBlocked,actors,observers);
   return state;
 }
 export function waitingHighwayDriver(state,plan){
@@ -534,7 +612,7 @@ function currentTrafficRageHit(state){
   return e?.until>state.clock?{id:e.id,target:e.target,remaining:Math.round((e.until-state.clock)*1000)}:null;
 }
 export function highwaySnapshot(state){
-  return {cars:state.cars.map(({id,phase,age,x,z,yaw,style,appearance,advance,reaction,skid,brakeAge,crash,punch})=>({id,phase,age,x,z,yaw,style,appearance,advance,skid,brakeAge,crash:crash?{...crash}:null,punch:punch?{...punch}:null,
+  return {cars:[...state.cars,...(state.outerCars||[])].map(({id,phase,age,x,z,yaw,style,outer,appearance,advance,reaction,skid,brakeAge,crash,punch})=>({id,phase,age,x,z,yaw,style,...(outer?{outer:true}:{}),appearance,advance,skid,brakeAge,crash:crash?{...crash}:null,punch:punch?{...punch}:null,
       reaction:reaction?{...reaction,target:reaction.target?{...reaction.target}:null}:null})),
     crossing:crossingFrame(state.signal),queueCount:state.queue.length,horn:state.horn,shout:state.shout,skid:state.skid,rageHit:currentTrafficRageHit(state)};
 }
@@ -865,7 +943,8 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
         object.rotation.set(slide*.025,angleBlend(object.rotation.y,target.yaw+Math.sin(slideAge*16)*slide*.093,t),
           Math.sin(slideAge*16+1)*slide*.031,'YXZ');
       }
-      object.visible=true;
+      const viewer=target.outer?getListener():null;
+      object.visible=!target.outer||!viewer||Math.hypot(target.x-viewer.x,target.z-viewer.z)<=145;
       const roadGesture=target.reaction?.kind==='road-warning'||target.reaction?.kind==='road-rage';
       const frame=queueDriverFrame(target.reaction);
       const key=target.reaction?.lineKey;
@@ -884,7 +963,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       const hw=target.style==='truck'?2.69:2.23,hd=target.style==='truck'?1.05:.96;
       const c=Math.abs(Math.cos(object.rotation.y)),s=Math.abs(Math.sin(object.rotation.y));
       collider.halfX=c*hd+s*hw;collider.halfZ=c*hw+s*hd;
-      if(!['crash','bypass','road-punch'].includes(target.phase)&&(waiting||Math.abs(target.x-plan.approach)<78)){
+      if(!['crash','bypass','road-punch'].includes(target.phase)&&(waiting||target.outer||Math.abs(target.x-plan.approach)<78)){
         if(!collisionBoxes.includes(collider))collisionBoxes.push(collider);
       }else uncollide(entry);
       if(waiting&&target.style==='visitor')waitingVisitors.push({object,collider,target,vis});

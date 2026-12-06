@@ -1,4 +1,4 @@
-import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=1';
+import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin} from './bus-cabin.mjs?v=fleet1';
 import {BUS_SERVICE,BUS_NPCS,busRideSegment,busDoorAmount,busPassengerCue,busNpcCabinFrame,busMarketPassengerCue} from './bus-passengers.mjs?v=fleet1';
@@ -630,22 +630,40 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     busModel=fleet.every(unit=>unit.ready);
     if(!busModel)busFailed=true;
   },undefined,()=>{busFailed=true;});
+  let mountedHouseExterior=null, requestedHouseFallback=false;
   function loadHouse(gltf,ranch){
-    const sizes=fit(gltf.scene,outsideHouse,10.4,'x');
-    if(!sizes)return;
-    if(ranch){
-      // The Kenney Type G facade is at Z=-.269 and its door at X=-.075 in
-      // the author's coordinates; the shipped GLB is turned to face +Z.
-      // Put that physical opening on the old door/porch/teleport plane.
-      gltf.scene.parent.position.x-=sizes.k*.075;
-      gltf.scene.parent.position.z+=FRONT_Z-sizes.k*.269;
+    const staging=new THREE.Group();
+    staging.name='One clipped house exterior';
+    staging.visible=false;outsideHouse.add(staging);
+    try{
+      const sizes=fit(gltf.scene,staging,10.4,'x');
+      if(!sizes){staging.removeFromParent();return false;}
+      // Both shipped models still include their original printed doors.
+      // Align the facade before cutting the opening: Type G has a left
+      // offset, while Type A has its door centered but a deeper front wall.
+      gltf.scene.parent.position.x-=sizes.k*(ranch?.075:0);
+      gltf.scene.parent.position.z+=FRONT_Z-sizes.k*(ranch?.269:.344);
+      cutKenneyEntrance(THREE,outsideHouse,gltf.scene);
+    }catch(error){
+      staging.removeFromParent();
+      console.warn('Ev cephesi hazırlanamadı:',error);
+      return false;
     }
-    cutKenneyEntrance(THREE,outsideHouse,gltf.scene);
+    mountedHouseExterior?.removeFromParent();
+    mountedHouseExterior=staging;staging.visible=true;
+    if(!houseModel)collisionBoxes.push(...doorBlocks);
     houseModel=true;doorPivot.visible=true;
-    collisionBoxes.push(...doorBlocks);updateHouseDoor(0);
+    updateHouseDoor(0);
+    return true;
   }
-  loader?.load(HOME_ASSETS.house,gltf=>loadHouse(gltf,true),undefined,()=>
-    loader?.load(HOME_ASSETS.houseFallback,gltf=>loadHouse(gltf,false),undefined,()=>{}));
+  function loadFallbackHouse(){
+    if(requestedHouseFallback||houseModel)return;
+    requestedHouseFallback=true;
+    loader?.load(HOME_ASSETS.houseFallback,gltf=>loadHouse(gltf,false),undefined,()=>{});
+  }
+  loader?.load(HOME_ASSETS.house,gltf=>{
+    if(!loadHouse(gltf,true))loadFallbackHouse();
+  },undefined,loadFallbackHouse);
   function isHomePosition(position){
     return !!position&&Math.abs(position.x-plan.inside.x)<HOME_ZONE&&Math.abs(position.z-plan.inside.z)<2.95;
   }
@@ -667,7 +685,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       const door=houseDoorControl();
       // An open leaf swings beyond the frame's interaction circle. Use the
       // actual moving handle too so a player can close it from that side.
-      const inReach=dist(position,doorPosition)<1.56||(!doorClosed&&dist(position,door.handle(door.sideAt(position)))<1.24);
+      const inReach=dist(position,doorPosition)<1.56||(!doorClosed&&dist(position,doorPosition)<1.94&&dist(position,door.handle(door.sideAt(position)))<1.88);
       if(inReach)return {label:doorClosed?'KAPIYI AÇ':'KAPIYI KAPAT',action:'door'};
     }
     if(!isHomePosition(position))return null;

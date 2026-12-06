@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRedCar,createRedCarLook,RED_CAR_TANK,redCarFuelPump,redCarCollides,redCarExitPosition,redCarSeatPosition,redCarCockpitEye,redCarAutoGear,redCarGearRequest,redCarShiftFrame,redCarStationBay} from '../son-cikis/player-car.mjs';
+import {redCarSoundFrame} from '../son-cikis/assets/station-scenery/red-car-audio.mjs';
 import {redCarSteeringWheelAngle} from '../son-cikis/assets/station-scenery/player-car-cabin.mjs';
 const start={x:2,z:3,yaw:0};
 const bounds={minX:-20,maxX:20,minZ:-20,maxZ:20};
@@ -281,4 +282,42 @@ test('standard front wheels turn left and right with a tighter inside radius and
   assert.deepEqual(redCarWheelAngles(0),{left:0,right:0});
   assert.ok(redCarRackRequest(1,3)>.9);
   assert.ok(redCarRackRequest(1,17)<.36);
+});
+
+test('driver enters silently, throttle ignites once, passenger exit does not kill idle, driver exit does',()=>{
+  const car=createRedCar(start),guest=createRedCar(start);
+  car.activate();car.enter('driver',start);car.enter('friend',start);
+  const frame=(gas,brake=false)=>{car.input('driver',{gas,steer:.45,brake},time+=16.7);car.step(1/60,time,bounds);};
+  let time=0;
+  frame(0);frame(1,true);
+  assert.equal(car.pose.engineOn,false);
+  assert.equal(car.pose.engineCue,0);
+  frame(1);frame(1);
+  assert.equal(car.pose.engineOn,true);assert.equal(car.pose.engineCue,1);
+  guest.sync(car.snapshot());
+  assert.equal(guest.pose.engineOn,true);
+  assert.equal(guest.pose.engineCue,1);
+  assert.ok(guest.pose.engineLoad>0);
+  for(let i=0;i<70;i++)frame(0,true);
+  assert.equal(car.pose.engineOn,true);
+  assert.equal(car.pose.engineCueLeft,0);
+  car.remove('friend');assert.equal(car.pose.engineOn,true);
+  car.remove('driver');assert.equal(car.pose.engineOn,false);
+  assert.equal(car.pose.engineCue,2);
+  assert.ok(car.pose.engineCueLeft>0);
+  guest.sync(car.snapshot());assert.equal(guest.pose.engineOn,false);
+});
+
+test('car sound uses listener radius, changing rev, and moving-only hard-brake skid',()=>{
+  const heard=(distance,changes={})=>redCarSoundFrame({speed:18,gear:'D3',engineOn:true,engineLoad:.8,...changes},
+    {x:distance,z:0},{x:0,z:0});
+  assert.ok(heard(3).gain>heard(18).gain);
+  assert.equal(heard(60).gain,0);
+  assert.ok(heard(15).pan>.5);
+  assert.ok(heard(1).driveRate>heard(1,{speed:0,engineLoad:0}).driveRate);
+  assert.equal(heard(1,{speed:0,braking:1}).skid,0);
+  assert.equal(heard(1,{braking:.2}).skid,0);
+  assert.ok(heard(1,{braking:1}).skid>.1);
+  assert.equal(heard(1,{engineOn:false}).idle,0);
+  assert.equal(heard(1,{engineOn:false}).drive,0);
 });

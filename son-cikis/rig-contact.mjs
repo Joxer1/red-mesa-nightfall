@@ -38,13 +38,19 @@ export function stockInventoryPhase(hands){
 // then lets go. The garage is motorized and only uses a short switch press.
 export const MANUAL_DOORS=Object.freeze(['home','staff','garage']);
 export const MANUAL_DOOR_MS=Object.freeze({home:1050,staff:1050,garage:1240});
+export const DOOR_APPROACH_MS=575;
+export const manualDoorDuration=(kind,move)=>MANUAL_DOOR_MS[kind]+(kind==='home'&&move?.approach?DOOR_APPROACH_MS:0);
 export function manualDoorFrame(kind,now,move){
   if(!Object.hasOwn(MANUAL_DOOR_MS,kind)||!move)return null;
-  const t=clamp((now-move.at)/MANUAL_DOOR_MS[kind],0,1);
+  const elapsed=Math.max(0,now-move.at),lead=manualDoorDuration(kind,move)-MANUAL_DOOR_MS[kind];
+  const preparing=lead>0&&elapsed<lead;
+  const approachT=lead>0?clamp(elapsed/lead,0,1):1;
+  const t=clamp((elapsed-lead)/MANUAL_DOOR_MS[kind],0,1);
   const hand=kind==='garage'
     ?contactWindow(clamp(t/.64,0,1),.33,.17):contactWindow(t,.22,.56);
   const swing=easeContact((t-.22)/.56);
-  return {t,hand,progress:move.open?swing:1-swing};
+  const lean=move.lean?(preparing?easeContact((approachT-.52)/.48):1-easeContact((t-.70)/.29))*move.lean:0;
+  return {t,hand,progress:move.open?swing:1-swing,preparing,approachT,lean};
 }
 // Use the closed frame's normal, not the rotating leaf, to reliably
 // keep the player's feet on the side from which they took the handle.
@@ -133,7 +139,13 @@ export function makeManualDoorStance(position,yaw,handle,retreat){
   }
   return {x:position.x,z:position.z,yaw:start,facing};
 }
-export function manualDoorStanceFrame(move,t){
+export function manualDoorStanceFrame(move,t,frame){
+  if(frame?.preparing&&move?.approach&&move.stance){
+    const p=move.approach,u=easeContact((frame.approachT-.025)/.90);
+    const facing=move.stance.yaw,yaw=Number.isFinite(move.approachYaw)?move.approachYaw:facing;
+    return {x:p.x0+(p.x1-p.x0)*u,z:p.z0+(p.z1-p.z0)*u,moving:u>0&&u<1,
+      yaw:wrapDoorYaw(yaw+wrapDoorYaw(facing-yaw)*easeContact(frame.approachT/.84))};
+  }
   if(!move?.stance||!Number.isFinite(t))return null;
   const stance=move.stance;
   const feet=manualDoorRetreatFrame(move.retreat,t,move.open);
@@ -174,10 +186,10 @@ function readDoorStance(value){
      ![value.yaw,value.facing].every(n=>Number.isFinite(n)&&Math.abs(n)<=Math.PI+.001))return null;
   return {x:value.x,z:value.z,yaw:value.yaw,facing:value.facing};
 }
-function readDoorRetreat(value){
+function readDoorRetreat(value,min=.12){
   if(!value||![value.x0,value.z0,value.x1,value.z1].every(n=>Number.isFinite(n)&&Math.abs(n)<2000))return null;
   const distance=Math.hypot(value.x1-value.x0,value.z1-value.z0);
-  if(distance<.12||distance>.98)return null;
+  if(distance<min||distance>.98)return null;
   return {x0:value.x0,z0:value.z0,x1:value.x1,z1:value.z1};
 }
 export function readManualDoorMoves(packet,previous,now){
@@ -188,7 +200,7 @@ export function readManualDoorMoves(packet,previous,now){
     if(!Number.isSafeInteger(row.id)||row.id<1||typeof row.open!=='boolean'||
        typeof row.actor!=='string'||!row.actor||row.actor.length>128||
        ![1,-1].includes(row.side)||!Number.isFinite(row.elapsed)||row.elapsed<0||
-       row.elapsed>MANUAL_DOOR_MS[kind]+200)continue;
+       row.elapsed>MANUAL_DOOR_MS[kind]+(kind==='home'?DOOR_APPROACH_MS:0)+200)continue;
     if(old?.id>row.id){accepted[kind]=old;continue;}
     if(old?.id===row.id){
       // Ordered snapshots can refine their start time, but must never push a
@@ -202,6 +214,12 @@ export function readManualDoorMoves(packet,previous,now){
     const stance=readDoorStance(row.stance);
     if(stance&&(!retreat||Math.hypot(stance.x-retreat.x0,stance.z-retreat.z0)<.02))
       accepted[kind].stance=stance;
+    const approach=kind==='home'&&!row.open?readDoorRetreat(row.approach,.09):null;
+    if(approach&&stance&&Math.hypot(stance.x-approach.x1,stance.z-approach.z1)<.02){
+      accepted[kind].approach=approach;
+      if(Number.isFinite(row.approachYaw)&&Math.abs(row.approachYaw)<=Math.PI+.001)accepted[kind].approachYaw=row.approachYaw;
+      accepted[kind].lean=Number.isFinite(row.lean)?clamp(row.lean,0,1):0;
+    }
   }
   return accepted;
 }
