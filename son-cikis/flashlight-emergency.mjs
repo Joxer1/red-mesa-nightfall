@@ -1,6 +1,6 @@
-import {rescueTimings,readRescueTransportPlan,sharedRescueFrame} from './rescue-transport.mjs?v=side-transfer1';
+import {rescueTimings,readRescueTransportPlan,sharedRescueFrame} from './rescue-transport.mjs?v=patient-first1';
 import {CHASE,createRoadEmergencyCinematic,emergencyChaseFrame} from './road-emergency-cinematic.mjs?v=1';
-import {installRescueStretcherView,createRescueCarrierGrip} from './rescue-stretcher-view.mjs?v=2';
+import {installRescueStretcherView,createRescueCarrierGrip} from './rescue-stretcher-view.mjs?v=patient-first1';
 export {CHASE};
 // A stylized, time-based game scene. The host owns the encounter and sends poses,
 // never controls, to guests; visual and sound cues are derived from its clock.
@@ -475,11 +475,16 @@ export function createFlashlightEmergencyView({
           const height=stretcher.y-floor,settingDown=patient.phase==='recover';
           const crouch=frame.lifting?(frame.crouchWeight??1-(stretcher.carryWeight??0)):
             settingDown?ease((.94-height)/.52):0;
-          if(crouch>.001)poseTreatment(medic,{age:T.walkEnd+1200,index:i,victim:stretcher,groundAt,
-            source:'rescue',lifting:true,sceneAge:age,strength:crouch});
+          if(crouch>.001){
+            const hands=frame.transferHands;
+            const contact=hands?{x:(hands[0].x+hands[1].x)*.5,y:patient.position.y,z:(hands[0].z+hands[1].z)*.5}:null;
+            poseTreatment(medic,{age:T.walkEnd+1200,index:i,victim:contact??stretcher,groundAt,patientContact:contact,
+              source:'rescue',lifting:true,sceneAge:age,strength:crouch,lowReach:frame.lowReach});
+          }
           const grip=frame.gripWeight??(frame.lifting?ease((height-.52)/.27):
             settingDown?ease((height-.46)/.26):ease((height-.55)/.34));
-          poseCarrier(medic,patient,i,grip,stretcher);
+          if(frame.transferWeight>.001)poseCarrier(medic,patient,i,frame.transferWeight,null,frame.transferHands);
+          else poseCarrier(medic,patient,i,grip,stretcher);
         }
         continue;
       }

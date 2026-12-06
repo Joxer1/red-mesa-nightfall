@@ -491,6 +491,11 @@
           <span id="mobile-performance-status" role="status" aria-live="polite"></span>
         </div>
         <div class="menu-graphics-performance">
+          <label class="menu-field" for="camera-sway-mode">Adımda kamera sallanması</label>
+          <select id="camera-sway-mode" aria-describedby="camera-sway-note"><option value="auto">Otomatik</option><option value="normal">Normal</option><option value="light">Hafif</option><option value="off">Kapalı</option></select>
+          <span id="camera-sway-note">Otomatik, cihazın hareketi azaltma tercihini kullanır.</span>
+        </div>
+        <div class="menu-graphics-performance">
           <label class="menu-field" for="npc-voice-enabled">NPC konuşma sesi</label>
           <select id="npc-voice-enabled" aria-describedby="npc-voice-note"><option value="on">Açık</option><option value="off">Kapalı</option></select>
           <span id="npc-voice-note">Kapatsan da konuşma yazıları görünür. Oyuncu sesli sohbeti, oda sohbetinden kapatılır.</span>
@@ -652,7 +657,7 @@ import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware
   holdBusinessEgress,marketDoorManualAllowed,placardAim,stepBusinessEgress} from './business-entrance.mjs?v=1';
 
 import {mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from './local-player-body.mjs?v=steady-arms1';
-import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing} from './player-gait.mjs?v=local-body1';
+import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing,viewSwayMode,viewSwayStrength} from './player-gait.mjs?v=sway1';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {roomFrameDecision,unchangedCratePose,sameShelfPlacements,mergeOpaqueScenery} from './frame-optimization.mjs?v=typed1';
@@ -718,11 +723,11 @@ import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDu
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=expedition1';
 import {createDesertRoutineView} from './desert-routines-view.mjs?v=camp-spatial1';
 import {createStoryRigPerformance} from './living-story-view.mjs?v=1';
-import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING,DEALER_RESCUE_TIMING,CHASE} from './flashlight-emergency.mjs?v=side-transfer1';
-import {createRescueRiseRig,rescueRisePose} from './rescue-rise.mjs?v=1';
-import {createRescuePatientPose} from './rescue-stretcher-view.mjs?v=2';
-import {makeRescueTransportPlan,rescueTimings} from './rescue-transport.mjs?v=side-transfer1';
-import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v=1';
+import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING,DEALER_RESCUE_TIMING,CHASE} from './flashlight-emergency.mjs?v=patient-first1';
+import {createRescueRiseRig,rescueRisePose} from './rescue-rise.mjs?v=patient-first1';
+import {createRescuePatientPose} from './rescue-stretcher-view.mjs?v=patient-first1';
+import {makeRescueTransportPlan,rescueTimings,rescueMarketCamera} from './rescue-transport.mjs?v=patient-first1';
+import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v=patient-first1';
 import {createFlashlightSocial,readFlashlightSocialPacket} from './flashlight-social.mjs?v=driver2';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=stable-lights1';
@@ -782,7 +787,7 @@ const dealerShowCamera=new THREE.PerspectiveCamera(51,innerWidth/innerHeight,.1,
 const dealerShowLook=new THREE.Vector3();
 let dealerShowFrame=null,dealerShowInView=false,localDealerOffer=null,localDealerIncidentUntil=0;
 let pendingDealerRecovery=null,lastDealerRecoveryId=0;
-let localRescueAvatar=null,localRescueAvatarTag='',rescueCameraActive=false;
+let localRescueAvatar=null,localRescueAvatarTag='',rescueCameraActive=false,rescueCameraShot='';
 const rescueCam=new THREE.PerspectiveCamera(54,innerWidth/innerHeight,.12,worldDistance.cameraFar);
 const rescuePatientPose=createRescuePatientPose(THREE);
 const rescueRiseRig=createRescueRiseRig(THREE,contactBones,solveContactArm);
@@ -8613,7 +8618,7 @@ function syncGameEmergency(incident,now=performance.now()){
   if(doneAt!==null&&packet.target===flashlightActorId()&&packet.id>lastDealerRecoveryId&&
      (!pendingDealerRecovery||pendingDealerRecovery.id<packet.id||pendingDealerRecovery.id===packet.id&&Boolean(timing)&&!pendingDealerRecovery.shared)&&
      [d?.x,d?.y,d?.z].every(Number.isFinite)){
-    pendingDealerRecovery={id:packet.id,at:now+Math.max(0,doneAt-scene.age),shared:Boolean(timing),position:{x:d.x,y:d.y,z:d.z}};
+    pendingDealerRecovery={id:packet.id,at:now+Math.max(0,doneAt-scene.age),shared:Boolean(timing),position:{x:d.x,y:d.y,z:d.z},yaw:timing?scene.frame?.recoveryYaw:undefined};
   }else if(doneAt!==null&&pendingDealerRecovery?.id===packet.id){
     pendingDealerRecovery.at=Math.min(pendingDealerRecovery.at,now+Math.max(0,doneAt-scene.age));
   }
@@ -8625,10 +8630,10 @@ function sendUpdatedRescueRoute(incident){
 }
 function settleDealerRecovery(now){
   if(!pendingDealerRecovery||now<pendingDealerRecovery.at)return;
-  const {id,position}=pendingDealerRecovery;
+  const {id,position,yaw}=pendingDealerRecovery;
   pendingDealerRecovery=null;lastDealerRecoveryId=id;
   playerBody.position.set(position.x,position.y,position.z);
-  playerBody.rotation.y=storeRotation;lookYawPivot.rotation.y=0;pitchPivot.rotation.x=0;
+  playerBody.rotation.y=Number.isFinite(yaw)?yaw-Math.PI:storeRotation;lookYawPivot.rotation.y=0;pitchPivot.rotation.x=0;
   for(const key in keys)keys[key]=false;
   resetMobileInput();
   if(online.ready)sendOnlineState(now,true);
@@ -16167,10 +16172,29 @@ function ensureRescueAvatar(){
   actor.visible=false;scene.add(actor);localRescueAvatar=actor;localRescueAvatarTag=tag;
   return actor;
 }
+function rescueMarketViewBlocked(eye,aim){
+  const dx=eye.x-aim.x,dy=eye.y-aim.y,dz=eye.z-aim.z;
+  for(const b of collisionBoxes){
+    if(b===storeDoor.blocker||b.part==='market-customer'||b===shiftState.customer?.collider)continue;
+    if(!Number.isFinite(b.y1)||b.y1<aim.y||b.y0>eye.y)continue;
+    if(Math.abs(b.x-aim.x)>Math.abs(dx)+b.halfX||Math.abs(b.z-aim.z)>Math.abs(dz)+b.halfZ)continue;
+    // Analytic segment/AABB intersection, avoiding scene raycasts each frame.
+    let enter=.08,exit=1;
+    for(const [v,d,l,h] of [[aim.x,dx,b.x-b.halfX-.08,b.x+b.halfX+.08],
+        [aim.y,dy,b.y0??0,b.y1+.08],[aim.z,dz,b.z-b.halfZ-.08,b.z+b.halfZ+.08]]){
+      if(Math.abs(d)<1e-6){if(v<l||v>h){exit=-1;break;}continue;}
+      const a=(l-v)/d,c=(h-v)/d;
+      enter=Math.max(enter,Math.min(a,c));exit=Math.min(exit,Math.max(a,c));
+      if(enter>exit)break;
+    }
+    if(enter<=exit)return true;
+  }
+  return false;
+}
 function renderRescueCamera(record,down,delta,timestamp){
   if(localRescueAvatar)localRescueAvatar.visible=false;
   if(!gameActive||!down||!record?.frame||record.incident.target!==flashlightActorId()){
-    rescueCameraActive=false;return false;
+    rescueCameraActive=false;rescueCameraShot='';return false;
   }
   const {incident,frame,age}=record;
   const p=frame.position,heading=frame.yaw;
@@ -16186,8 +16210,9 @@ function renderRescueCamera(record,down,delta,timestamp){
   }
   const timing=rescueTimings(incident);
   const dealerFocus=incident.source==='dealer'&&age<Math.min(4250,timing?.driveTo??4250);
-  let eyeY,eyeX,eyeZ;
+  let eyeY,eyeX,eyeZ,shot='field';
   if(dealerFocus){
+    shot='dealer';
     const d=incident.driver,midX=(p.x+d.x)*.5,midZ=(p.z+d.z)*.5;
     const sep=Math.hypot(d.x-p.x,d.z-p.z);
     const dx=sep>.1?(d.x-p.x)/sep:1,dz=sep>.1?(d.z-p.z)/sep:0;
@@ -16196,25 +16221,33 @@ function renderRescueCamera(record,down,delta,timestamp){
     // The forecourt-side view must stay on the same side of the showroom glazing.
     if(eyeZ<(dealerPlan?.z??-Infinity)+8.5)eyeZ=Math.max(eyeZ,(dealerPlan?.z??0)+11.5);
   }else if(frame.transport){
+    shot='ambulance';
     const v=frame.van,fx=Math.sin(v.yaw),fz=Math.cos(v.yaw);
     rescueIntent.set(v.x+fx*.55,v.y+1.1,v.z+fz*.55);
     eyeX=v.x-fx*5.8+fz*2.9;eyeZ=v.z-fz*5.8-fx*2.9;eyeY=v.y+3.05;
   }else if(frame.phase==='unload'||frame.recovering){
-    const door=storeDoor.position,fx=Math.sin(storeRotation),fz=Math.cos(storeRotation);
-    const bed=frame.recovering&&frame.stretcher?.visible?frame.stretcher:null;
-    const offset=bed?Math.sign((p.x-bed.x)*fz+(bed.z-p.z)*fx)*.84:0;
-    rescueIntent.set(bed?(p.x+bed.x)*.5:p.x,p.y+(frame.transferPhase==='get-up'?.83:.57),bed?(p.z+bed.z)*.5:p.z);
-    // Stay on the path through the real doorway. Once inside, widen just
-    // enough to show both the mattress and the player landing beside it.
-    eyeX=p.x+fx*2.65+fz*offset;eyeZ=p.z+fz*2.65-fx*offset;eyeY=Math.max(door.y,p.y)+1.99;
+    const market=rescueMarketCamera(frame,{...record.incident.rescue.door,yaw:storeDoor.yaw},(eye,aim)=>{
+      if(rescueMarketViewBlocked(eye,aim))return true;
+      const dx=eye.x-aim.x,dz=eye.z-aim.z,span=dx*dx+dz*dz||1;
+      return frame.medics.some(m=>{
+        if(!m.visible)return false;
+        const t=((m.x-aim.x)*dx+(m.z-aim.z)*dz)/span;
+        if(t<.14||t>1.14)return false;
+        const u=Math.min(1,t),height=aim.y+(eye.y-aim.y)*u;
+        return height<m.y+1.94&&Math.hypot(aim.x+dx*u-m.x,aim.z+dz*u-m.z)<.43;
+      });
+    });
+    const eye=market.eye;
+    rescueIntent.set(market.aim.x,market.aim.y,market.aim.z);
+    eyeX=eye.x;eyeY=eye.y;eyeZ=eye.z;shot=market.shot;
   }else{
     rescueIntent.set(p.x,p.y+.75,p.z);
     eyeX=p.x+Math.cos(heading)*2.65+Math.sin(heading)*1.15;
     eyeZ=p.z-Math.sin(heading)*2.65+Math.cos(heading)*1.15;eyeY=p.y+1.95;
   }
   rescueEye.set(eyeX,Math.max(eyeY,(desertSurface?.walkHeightAt(eyeX,eyeZ)??0)+1.15),eyeZ);
-  const t=rescueCameraActive?1-Math.exp(-12*delta):1;
-  rescueCameraActive=true;
+  const t=rescueCameraActive&&shot===rescueCameraShot?1-Math.exp(-12*delta):1;
+  rescueCameraActive=true;rescueCameraShot=shot;
   rescueCam.position.lerp(rescueEye,t);rescueLook.lerp(rescueIntent,t);rescueCam.lookAt(rescueLook);
   if(rescueCam.aspect!==camera.aspect){rescueCam.aspect=camera.aspect;rescueCam.updateProjectionMatrix();}
   const hands=firstPersonHands.root,was=hands.visible;hands.visible=false;
@@ -16449,6 +16482,14 @@ function renderCharacterPreview(delta){
 // Supplied by resolved player displacement, not the incoming key state.
 const localViewGait=makeViewGait();
 const reduceViewMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const CAMERA_SWAY_KEY='red-mesa.camera-sway.v1',cameraSwayControl=document.getElementById('camera-sway-mode');
+let cameraSwayMode='auto';
+try{cameraSwayMode=viewSwayMode(localStorage.getItem(CAMERA_SWAY_KEY));}catch{}
+cameraSwayControl.value=cameraSwayMode;
+cameraSwayControl.addEventListener('change',()=>{
+  cameraSwayMode=viewSwayMode(cameraSwayControl.value);
+  try{localStorage.setItem(CAMERA_SWAY_KEY,cameraSwayMode);}catch{}
+});
 
 let gameSoundPools={};
 const lastGameSoundIndex={};
@@ -16712,7 +16753,7 @@ function animate(timestamp=performance.now()) {
   if(emergencyPosition)playerBody.position.set(emergencyPosition.x,emergencyPosition.y,emergencyPosition.z);
   settleDealerRecovery(now);
   if(emergency?.recovering){
-    playerBody.rotation.y=storeRotation;lookYawPivot.rotation.y=0;pitchPivot.rotation.x=0;
+    playerBody.rotation.y=emergency.yaw-Math.PI;lookYawPivot.rotation.y=0;pitchPivot.rotation.x=0;
   }
   const dealerIncident=sharedRescue?.incident.source==='dealer'&&sharedRescue.age<6200?sharedRescue:null;
   vehicleDealership?.setIncidentActive?.(now<localDealerIncidentUntil,dealerIncident?.incident,dealerIncident?.age);
@@ -16738,12 +16779,13 @@ function animate(timestamp=performance.now()) {
   const homeSleeping=viewMode==='sleep'||viewMode==='home-action';
   const localPet=guardDogPetFrame(guardDogId());
   let frameTravel=0;
-  let frameSprinting=false;
+  let frameSprinting=false,allowWalkSway=false;
 
   if(gameActive || controls.isLocked) {
     const cleanup=marketCleanupAction(marketActorId(),now/1000);
     const interfaceLocked=worldMinimap.isExpanded()||vehicleDealership?.isOpen()||Boolean(emergency)||npcTalkPanel.isOpen()||roomChat.isOpen()||posZoomActive||staffMonitorZoomActive||riding||homeSleeping||
       Boolean(manualDoorForActor(manualDoorActor(),now))||Boolean(cleanup&&cleanup.phase!=='carry')||Boolean(localPet);
+    allowWalkSway=gameActive&&viewMode==='walk'&&!interfaceLocked&&!shiftState.panelMode&&mobileLandscape;
     const wantsCrouch=!interfaceLocked && Boolean(keys.KeyC||keys.ControlLeft||keys.ControlRight||mobileCrouch);
     const crouchTarget=localPet?localPet.press*.86:wantsCrouch?1:0;
     crouchBlend+=(crouchTarget-crouchBlend)*(1-Math.exp(-delta*10));
@@ -16836,8 +16878,10 @@ function animate(timestamp=performance.now()) {
       (scanPulsing||shiftState.order.scanned<shiftState.order.scanItems.length));
     showCheckoutScannerGrip(firstPersonHands.scannerRig,scannerActive);
   }
+  const deviceReducesMotion=reduceViewMotion?.matches===true;
   const gait=stepViewGait(localViewGait,{delta,travel:frameTravel,sprinting:frameSprinting,crouch:crouchBlend,
-    mobile:MOBILE_GPU_MODE,reduceMotion:reduceViewMotion?.matches===true});
+    mobile:MOBILE_GPU_MODE,reduceMotion:cameraSwayMode==='auto'&&deviceReducesMotion,
+    cameraSway:allowWalkSway?viewSwayStrength(cameraSwayMode,deviceReducesMotion):0});
   if(gait.footfall)playGameSound(gait.run>.54?'run':'walk');
   const useHomeCamera=updateHomeView(viewMode,delta);
   if(useHomeCamera){

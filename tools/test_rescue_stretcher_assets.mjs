@@ -199,3 +199,31 @@ test('native medic hips, spine and planted legs stay outside deck footprint thro
     }
   }
 });
+
+test('original crew meshes actually make hand contact during the low deck patient transfer',{skip:!characters},async()=>{
+  const assets=await Promise.all(['paramedic-f','paramedic'].map(async id=>parse(await readFile(join(characters,id+'.glb')))));
+  const victim={x:16,y:.05,z:24};
+  const door={x:-6,y:.03,z:-11.52,yaw:0},destination={x:-6,y:.06,z:-13.8};
+  const rescue=makeRescueTransportPlan({victim,door,destination,road:{z:18,width:8},spaceAt:()=>victim.y});
+  const packet={source:'road',victim,rescue},t=rescueTimings(packet);
+  for(const [i,{scene:actor,animations}] of assets.entries()){
+    const overlay=createMedicTreatment({THREE}),grip=createRescueCarrierGrip(THREE);
+    const mixer=new THREE.AnimationMixer(actor);
+    mixer.clipAction(animations.find(c=>c.name==='idle')).play();
+    const wrists=['Left','Right'].map(side=>actor.getObjectByName('mixamorig'+side+'Hand'));
+    const errors=[];
+    for(let age=t.load;age<t.settled;age+=39){
+      const f=sharedRescueFrame(packet,age),m=f.medics[i];
+      actor.position.set(m.x,m.y,m.z);actor.rotation.y=m.yaw;
+      mixer.setTime((age-t.load)/1000*.83);
+      const center={x:(m.transferHands[0].x+m.transferHands[1].x)/2,y:f.position.y,z:(m.transferHands[0].z+m.transferHands[1].z)/2};
+      overlay.apply(actor,{index:i,weight:m.crouchWeight,victim:center,age,patientContact:center,lowReach:m.lowReach,groundAt:()=>victim.y});
+      grip.poseCarrier(actor,f,i,m.transferWeight,null,m.transferHands);
+      for(const [hand,wrist] of wrists.entries()){
+        errors.push(wrist.getWorldPosition(new THREE.Vector3()).distanceTo(vector(m.transferHands[hand])));
+      }
+      grip.restoreCarrierPose();overlay.restore();
+    }
+    assert(Math.max(...errors)<.12,'Crew '+i+' maximum hand offset: '+Math.max(...errors).toFixed(3)+' m');
+  }
+});
