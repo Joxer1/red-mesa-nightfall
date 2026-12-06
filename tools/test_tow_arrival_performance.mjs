@@ -46,3 +46,57 @@ test('the tow model and cable warm while off-screen, before a network visual arr
   assert.equal(view.install(gltf),view.carrier);
   assert.deepEqual(queued,[['Station roadside assistance tow truck',false],['Towing cable',false]]);
 });
+
+test('empty car cannot auto-warp and an unreachable tow ends with a small roadside reserve',()=>{
+  const home={x:24,z:6,yaw:Math.PI/2};
+  const bounds={minX:-120,maxX:120,minZ:-110,maxZ:110};
+  const r=createRedCar(home);
+  r.activate();
+  r.clear(); // The saved intro/parking request may still be pending.
+  r.sync({...r.snapshot(),x:-70,z:12,yaw:1.2,fuel:0});
+  const events=[];
+  const controller=createRedCarRecovery({redCar:r,bounds:()=>bounds,announce:text=>events.push(text)});
+  for(let i=0;i<99;i++){
+    controller.tick(.1,i*100);
+    r.step(.1,i*100,bounds);
+  }
+  assert.equal(r.enter('driver',r.pose),'tow');
+  assert.deepEqual([r.pose.x,r.pose.z],[-70,12]);
+  for(let i=100;i<248;i++)controller.tick(.1,i*100);
+  assert.equal(r.pose.tow,null);
+  assert.equal(r.fuel,3);
+  assert.equal(r.enter('driver',r.pose),'ok');
+  assert.equal(events.length,1);
+});
+
+test('host evacuates, drops an empty car at a pump, and allows boarding after refueling',()=>{
+  const home={x:32,z:7,yaw:Math.PI/2},pump={id:'rescue',x:32,z:-6.35};
+  const target={x:32,z:-9,yaw:Math.PI/2,pumpId:pump.id};
+  const bounds={minX:-150,maxX:150,minZ:-120,maxZ:120};
+  const r=createRedCar(home);
+  r.activate();
+  r.sync({...r.snapshot(),x:-50,z:-9,yaw:Math.PI/2,fuel:0,seats:['driver','passenger',null,null]});
+  const stage=new Set();
+  let evacuation=0,time=0;
+  const controller=createRedCarRecovery({
+    redCar:r,bounds:()=>bounds,targets:()=>({fuel:[target],parking:[home]}),
+    evacuate(){evacuation++;for(const id of r.occupants().filter(Boolean))assert.equal(r.leave(id,()=>true).status,'ok');}
+  });
+  for(let i=0;i<600&&!r.pose.recoveryHold;i++){
+    time=i*100;
+    if(!controller.tick(.1,time))r.step(.1,time,bounds);
+    if(r.pose.tow)stage.add(r.pose.tow.stage);
+  }
+  assert.equal(evacuation,1);
+  assert.ok(r.pose.recoveryHold);
+  assert.deepEqual([...stage],['arrive','hook','carry','release']);
+  assert.deepEqual([r.pose.x,r.pose.z],[target.x,target.z]);
+  assert.equal(r.enter('driver',r.pose),'tow');
+  assert.equal(r.startFuel('driver',r.pose,[pump]),'ok');
+  for(let i=1;i<=160;i++){time+=100;controller.tick(.1,time);r.step(.1,time,bounds);}
+  assert.equal(r.pose.tow,null);
+  assert.equal(r.pose.recoveryHold,false);
+  assert.equal(r.fueling,null);
+  assert.equal(r.enter('driver',r.pose),'ok');
+  assert.equal(r.enter('passenger',r.pose),'ok');
+});

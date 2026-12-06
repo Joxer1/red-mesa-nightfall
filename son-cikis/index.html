@@ -634,13 +634,13 @@ import {CHECKOUT_CONTACT,CHECKOUT_SPEECH_RANGE,checkoutApproachCandidates,checko
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,SUPPLIER_SHIPPING,supplierMayOrderStock,supplierStockReserve,supplierOrderStatus,supplierQuantity,DRINK_PRODUCTS,specialtyProduct,specialtyLabelKind,specialtyCart,storeProductDetails,baseProductKind,isStoreProduct,premiumProduct,premiumLabelKind} from './store-economy.mjs?v=typed1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createForecourt} from './forecourt.js?v=wide-audio1';
+import {createForecourt} from './forecourt.js?v=fuel-tow1';
 import {RED_CAR_BOARD_MS,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
 import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
-import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=engine-audio1';
+import {RED_CAR_SEATS,RED_CAR_TANK,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=fuel-tow1';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
 import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,courierGaitScale,
   startCourierRest,tickCourierPerformance,requestCourierHurry,courierPerformancePacket,mirrorCourierPerformance,
@@ -650,10 +650,10 @@ import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE
   remoteStockPose,stockInventoryPhase,MANUAL_DOORS,manualDoorDuration,manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,manualDoorSweepClear,readManualDoorMoves,makeManualDoorStance,manualDoorStanceFrame,manualDoorFootFrame,manualDoorGripStrength}
   from './rig-contact.mjs?v=door-approach1';
 import {hingedDoorCoordinates,hingedDoorWrist,hingedDoorReach,doorRetreatFit,planHingedDoorApproach,manualDoorLeanForGrip} from './hinged-door-pose.mjs?v=approach1';
-import {createPoliceDispatch,createPoliceResponseVisual,warmPoliceSiren,policeTransition,POLICE_TIMING} from './police-response.mjs?v=ride1';
-import {createArrivalWarmup} from './vehicle-arrival.mjs?v=1';
+import {createPoliceDispatch,primePoliceDispatchRoute,createPoliceResponseVisual,warmPoliceSiren,policeTransition,POLICE_TIMING} from './police-response.mjs?v=ride2';
+import {createArrivalWarmup,createArrivalDrawPrimer} from './vehicle-arrival.mjs?v=idle-budget1';
 import {patrolSeatFrame,patrolLocalToWorld,patrolWorldToLocal,readPatrolSeatMotion} from './patrol-seating.mjs?v=1';
-import {createThiefFloorContact} from './thief-floor-contact.mjs?v=1';
+import {createThiefFloorContact} from './thief-floor-contact.mjs?v=2';
 import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=staged2';
 import {ARREST_BONES,ARREST_MOTIONS} from './assets/police-open/staged-arrest-data.mjs';
@@ -688,7 +688,7 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=delivery2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP} from './station-home.mjs?v=approach1';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP} from './station-home.mjs?v=arrival-budget1';
 import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
@@ -954,8 +954,12 @@ function scheduleArrivalWarmup(run){
   if(window.requestIdleCallback)window.requestIdleCallback(run,{timeout:1100});
   else setTimeout(run,40);
 }
-const warmVehicleVisual=createArrivalWarmup({renderer,scene,camera,schedule:scheduleArrivalWarmup,
-  prepare:()=>sceneLightBudget?.update(camera,performance.now())});
+function scheduleMeshWarmup(run){
+  if(window.requestIdleCallback)window.requestIdleCallback(run,{timeout:72});
+  else setTimeout(run,32);
+}
+const warmVehicleVisual=createArrivalWarmup({renderer,scene,camera,schedule:scheduleMeshWarmup,
+  prepare:()=>sceneLightBudget?.update(camera,performance.now()),primeDraw:createArrivalDrawPrimer(THREE,renderer)});
 function renderGameScene(view,now){
   sceneLightBudget?.update(view,now);
   renderer.render(scene,view);
@@ -7040,6 +7044,8 @@ async function loadPolyMollyScene() {
     createBusinessSign();
     primePoliceArrivalVisual();
     primeOpenPoliceAssets();
+    scheduleArrivalWarmup(()=>{if(storePosition)primePoliceDispatchRoute(THREE,storePosition,storeRotation);});
+    scheduleTheftActorWarmup();
     primePoliceCone();
     stationHome=createStationHome({THREE,root:worldMapRoot,loader:polyLoader,layout,collisionBoxes,mobile:MOBILE_GPU_MODE,warmVisual:warmVehicleVisual,
       canRunService:()=>gameActive&&forecourt?.parked,createBusActor:createBusServiceActor,
@@ -7160,6 +7166,7 @@ async function loadPolyMollyScene() {
     setTimeout(()=>{
       void mapStartupAssets(background,MOBILE_GPU_MODE?1:3,async entry=>{
         await loadCharacter(entry);
+        scheduleTheftActorWarmup();
         populateCharacterSelection(characters,false);
       }).catch(error=>console.warn('Ek karakterler yüklenemedi:',error));
     },0);
@@ -8899,15 +8906,27 @@ function thiefReservedSlot(shelf,slot){
 function thiefNotice(text){
   interactionToastText=text;interactionToastUntil=performance.now()+2200;
 }
-function thiefNPC(role,preparing=false){
-  if(role==='officer'&&!preparing&&standbyPoliceOfficer){
-    const npc=standbyPoliceOfficer;standbyPoliceOfficer=null;
-    const controller=npc.instance.userData.animationController;
-    if(controller)animatedMixers.push(controller);
-    return npc;
-  }
+function theftCharacterId(role){
   const roster=role==='officer'?['detective','yard-worker','office-worker','gas-attendant-f']:['camper','office-worker','gas-attendant-f'];
-  const characterId=roster.find(id=>activeCharacters?.has(id));
+  return roster.find(id=>activeCharacters?.has(id));
+}
+function thiefNPC(role,preparing=false){
+  const characterId=theftCharacterId(role);
+  if(!preparing){
+    const npc=theftStandby.get(role);
+    if(npc){
+      theftStandby.delete(role);
+      if(npc.characterId===characterId){
+        const controller=npc.instance.userData.animationController;
+        if(controller)animatedMixers.push(controller);
+        npc.instance.visible=true;
+        return npc;
+      }
+      // The preferred cast model loaded since the warmup. Retire the old
+      // hidden fallback outside the event frame.
+      scheduleArrivalWarmup(()=>thiefRemoveNPC(npc));
+    }
+  }
   if(!characterId)return null;
   // The full-sized detective rig has hip, knee and ankle joints. The older
   // J-Toastie rig has boot pivots only and cannot physically sit in this car.
@@ -8922,7 +8941,7 @@ function thiefNPC(role,preparing=false){
   const bindHip=contactBones(instance).hips?.position.clone();
   startCharacterAnimation(instance,src,'walk');
   const floorContact=role==='thief'?createThiefFloorContact(THREE,instance):null;
-  return {instance,badge,openOfficer,bindHip,floorContact,mode:'walk',role,phase:role==='officer'?'approach':'arriving',hits:0};
+  return {instance,badge,openOfficer,bindHip,floorContact,characterId,mode:'walk',role,phase:role==='officer'?'approach':'arriving',hits:0};
 }
 function thiefRemoveNPC(npc){
   if(!npc)return;
@@ -8938,6 +8957,7 @@ function thiefRemoveNPC(npc){
   npc.openOfficer?.dispose();
   npc.badge?.material?.map?.dispose();
   npc.badge?.material?.dispose();
+  scheduleTheftActorWarmup(npc.role);
 }
 function thiefMode(npc,mode){
   if(!npc||npc.mode===mode)return;
@@ -9053,22 +9073,40 @@ function tryHitThief(actor,now=performance.now()){
   }else thiefSetPhase(npc,'stunned',now);
   return true;
 }
-let openOfficerSource=null,openCuffSource=null,openSceneAssetsStarted=false,openSceneCuffs=null,standbyPoliceOfficer=null;
-function warmStandbyPoliceOfficer(){
-  if(!openOfficerSource||standbyPoliceOfficer)return;
-  const npc=thiefNPC('officer',true);
-  if(!npc)return;
-  npc.instance.visible=false;
-  const index=animatedMixers.indexOf(npc.instance.userData.animationController);
-  if(index>=0)animatedMixers.splice(index,1);
-  standbyPoliceOfficer=npc;
-  warmVehicleVisual(npc.instance);
+let openOfficerSource=null,openCuffSource=null,openSceneAssetsStarted=false,openSceneCuffs=null;
+const theftStandby=new Map(),theftWarmPending=new Set();
+function scheduleTheftActorWarmup(only){
+  for(const role of only?[only]:['officer','thief']){
+    if(theftWarmPending.has(role)||!theftCharacterId(role)||theftStandby.get(role)?.characterId===theftCharacterId(role))continue;
+    theftWarmPending.add(role);
+    scheduleArrivalWarmup(()=>{
+      theftWarmPending.delete(role);
+      const old=theftStandby.get(role);
+      if(old?.characterId===theftCharacterId(role))return;
+      const npc=thiefNPC(role,true);
+      if(!npc)return;
+      npc.instance.visible=false;
+      const controller=npc.instance.userData.animationController;
+      const index=animatedMixers.indexOf(controller);
+      if(index>=0)animatedMixers.splice(index,1);
+      // Bind the clips used as the officer sits / thief falls, without
+      // advancing the standby actor or changing its initial walk action.
+      for(const mode of role==='thief'?['idle','run']:['idle']){
+        if(!controller)break;
+        const clip=chooseClip(controller.animations,mode);
+        if(clip&&!controller.actions.has(clip.name))controller.actions.set(clip.name,controller.mixer.clipAction(clip));
+      }
+      theftStandby.set(role,npc);
+      if(old)thiefRemoveNPC(old);
+      warmVehicleVisual(npc.instance,{urgent:true});
+    });
+  }
 }
 function primeOpenPoliceAssets(){
   if(openSceneAssetsStarted)return;
   openSceneAssetsStarted=true;
   polyLoader.load('./assets/police-open/jtoastie-officer.glb',
-    gltf=>{openOfficerSource=gltf;scheduleArrivalWarmup(warmStandbyPoliceOfficer);},undefined,()=>{});
+    gltf=>{openOfficerSource=gltf;scheduleTheftActorWarmup('officer');},undefined,()=>{});
   polyLoader.load('./assets/police-open/cc0-handcuffs.glb',gltf=>{
     const src=gltf.scene,box=new THREE.Box3().setFromObject(src),size=box.getSize(new THREE.Vector3());
     if(box.isEmpty()||size.x<.001)return;
@@ -11168,7 +11206,7 @@ function startGame(saveMode='solo',resume=false) {
   if(!resume)markShiftSaveSession(saveMode);
   primePoliceCone();
   primeOpenPoliceAssets();
-  scheduleArrivalWarmup(warmStandbyPoliceOfficer);
+  scheduleTheftActorWarmup();
   ensureGameAudio();
   preparePunchAudio();
   warmFlashlightWarning();
@@ -14486,7 +14524,7 @@ function evacuateRedCarForTow(){
   for(const id of [...car.occupants()]){
     if(!id)continue;
     const connection=id===redCarId()?null:online.connections.get(id);
-    if(id!==redCarId()&&!connection)continue;
+    if(id!==redCarId()&&!connection){car.remove(id);redCarBoardMoves.delete(id);continue;}
     const seat=car.seatOf(id),clear=pos=>redCarExitClear(pos)&&
       (id===redCarId()||Math.hypot(playerBody.position.x-pos.x,playerBody.position.z-pos.z)>.70)&&
       ![...online.remotePlayers.values()].some(p=>p.id!==id&&car.seatOf(p.id)<0&&p.target&&Math.hypot(p.target.x-pos.x,p.target.z-pos.z)<.70);

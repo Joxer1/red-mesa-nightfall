@@ -49,6 +49,20 @@ const camper=(await load(join(characterPath,'camper.glb'))).scene;
 const bones=pose.contactBones(camper),support=createThiefFloorContact(THREE,camper),rest={x:0,y:0,z:0};
 assert.ok(support.sampled>350);
 const bindHip=bones.hips.position.clone(),base=Object.fromEntries(Object.entries(bones).map(([k,b])=>[k,b.quaternion.clone()]));
+const nativeV=new THREE.Vector3();
+const naiveClearance=(root,floorAt)=>{
+  let low=Infinity;
+  root.updateWorldMatrix(true,true);
+  root.traverse(mesh=>{
+    if(!mesh.isSkinnedMesh)return;
+    const count=mesh.geometry.getAttribute('position').count;
+    for(let i=0;i<count;i++){
+      mesh.getVertexPosition(i,nativeV).applyMatrix4(mesh.matrixWorld);
+      low=Math.min(low,nativeV.y-floorAt(nativeV.x,nativeV.z));
+    }
+  });
+  return low;
+};
 let minPre=Infinity,minAfter=Infinity,meanCost=0,n=0;
 for(const yaw of [0,Math.PI/3,Math.PI,Math.PI*1.5])for(const t of [.18,.36,.48,.64,.71,.82,1]){
   camper.position.set(0,.15,0);camper.rotation.y=yaw;
@@ -56,11 +70,26 @@ for(const yaw of [0,Math.PI/3,Math.PI,Math.PI*1.5])for(const t of [.18,.36,.48,.
   pose.applyStagedBodyMotion({bindHip},bones,pose.sampleArrestMotion('fall',t),easeContact(t/.19));
   const sample=floor===.162&&yaw===Math.PI?((x,z)=>floor+.028*x-.019*z):()=>floor;
   const start=performance.now(),result=support.correct(bones.hips,sample,easeContact((t-.36)/.36));meanCost+=performance.now()-start;n++;
-  const gap=support.clearance(sample);minPre=Math.min(minPre,result.gap);minAfter=Math.min(minAfter,gap);
+  const gap=support.clearance(sample);
+  assert.ok(Math.abs(gap-naiveClearance(camper,sample))<1e-8,'packed contact differs from native skin');
+  minPre=Math.min(minPre,result.gap);minAfter=Math.min(minAfter,gap);
   assert.ok(gap>=.0105,'visible mesh intersects the floor '+gap);
   if(t>=.82)assert.ok(gap<.015,'body floats above floor '+gap);
 }
 console.log('Falling mesh: before '+minPre.toFixed(3)+' m; after '+minAfter.toFixed(3)+' m; '+support.sampled+' supports; avg '+(meanCost/n).toFixed(2)+' ms CPU');
+// The contact sampler follows deformed positions if the character has facial
+// or body morphs, even when their undeformed position is a duplicate.
+const morphing=new THREE.SkinnedMesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial());
+const morphGeometry=morphing.geometry;
+const vecAttr=arr=>new THREE.Float32BufferAttribute(arr,3);
+morphGeometry.setAttribute('position',vecAttr([0,0,0,0,0,0,0,1,0]));
+morphGeometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute([0,0,0,0,0,0,0,0,0,0,0,0],4));
+morphGeometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute([1,0,0,0,1,0,0,0,1,0,0,0],4));
+morphGeometry.morphAttributes.position=[vecAttr([0,0,0,0,-.4,0,0,1,0])];
+const morphBone=new THREE.Bone();morphing.add(morphBone);
+morphing.bind(new THREE.Skeleton([morphBone]));
+morphing.updateMorphTargets();morphing.morphTargetInfluences[0]=1;
+assert.ok(Math.abs(createThiefFloorContact(THREE,morphing).clearance(()=>0)+.4)<1e-6);
 const patrol=(await load(new URL('../son-cikis/assets/police/patrol-kenney.glb',import.meta.url))).scene;
 const hull=new THREE.Box3().setFromObject(patrol,true),size=hull.getSize(new THREE.Vector3());
 const tint=new THREE.MeshBasicMaterial({transparent:true,opacity:.24,side:THREE.DoubleSide});
