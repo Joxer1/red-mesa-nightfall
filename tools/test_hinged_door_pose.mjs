@@ -63,3 +63,37 @@ test('home opening away from furniture uses one collision-safe same-side move fo
    assert(!blocked(a.x,a.z));
   }
 });
+
+test('short walk and lean serialize before an inward close without crossing the sill',async()=>{
+  const {planHingedDoorApproach,manualDoorLeanForGrip}=await import('../son-cikis/hinged-door-pose.mjs');
+  const {DOOR_APPROACH_MS,manualDoorDuration}=await import('../son-cikis/rig-contact.mjs');
+  const center={x:0,z:0},normal={x:0,z:1},start={x:-.04,z:-.62};
+  const handle={x:-.66,y:1.03,z:1.12};
+  const blocked=(x,z)=>Math.abs(x)>.43&&z>-.18;
+  const finish=pos=>{
+    const lean=manualDoorLeanForGrip(pos,handle,0);
+    if(lean===null)return null;
+    const retreat=manualDoorRetreat(pos,center,normal,-1,blocked,{diagonal:true});
+    return retreat?{retreat,lean}:null;
+  };
+  const plan=planHingedDoorApproach({start,center,normal,side:-1,handle,blocked,finish});
+  assert.ok(plan&&plan.lean>0&&plan.approach.z1<0&&plan.approach.z1>start.z);
+  const {approach,lean,retreat}=plan;
+  const end={x:approach.x1,z:approach.z1};
+  const row={id:1,actor:'visitor',open:false,side:-1,elapsed:325,approach,lean,retreat,
+    stance:makeManualDoorStance(end,0,handle,retreat)};
+  const host={...row,at:1000};
+  const guest=readManualDoorMoves({home:row},null,3325).home;
+  assert.equal(manualDoorDuration('home',host),1050+DOOR_APPROACH_MS);
+  for(let t=0;t<=1600;t+=25){
+    const a=manualDoorFrame('home',1000+t,host),b=manualDoorFrame('home',3000+t,guest);
+    assert.deepEqual(a,b);
+    const feet=manualDoorStanceFrame(host,a.t,a);
+    assert.equal(blocked(feet.x,feet.z),false);
+    assert.ok(feet.z<0);
+    if(t<DOOR_APPROACH_MS){assert.ok(a.preparing);assert.equal(a.hand,0);assert.equal(a.progress,1);}
+    if(a.progress<1)assert.ok(a.hand>.98||a.t>.78);
+  }
+  assert.equal(planHingedDoorApproach({start,center,normal,side:-1,handle,blocked:()=>true,finish}),null);
+  assert.equal(readManualDoorMoves({home:{...row,approach:{...approach,x1:80}}},null,3325).home.approach,undefined);
+});

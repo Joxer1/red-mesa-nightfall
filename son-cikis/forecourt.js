@@ -4,10 +4,12 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=arrival3';
 import {createTowTruckView} from './tow-truck-view.mjs?v=arrival2';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=cull-grid1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=wide-road1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
+import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles} from './player-car.mjs?v=handling2';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles} from './player-car.mjs?v=engine-audio1';
+import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=1';
 import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=hinge-boarding2';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
 import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=npc-speech1';
@@ -121,7 +123,7 @@ function dressApproach(root, models, highway, collisionBoxes) {
   }
   // Yucca clusters and loose stones. Keep both carriageways and the parking apron clear.
   for (let i=0;i<37;i++) {
-    const x=west+4+i*5.4;
+    const x=(highway.stationWest??west)+4+i*5.4;
     const depth=i%2===0 ? z+10+(i*7%13) : (x>35 ? z-9-(i*3%7) : z+16+(i*3%7));
     const size=.68+(i*11%7)*.09;
     put('stone',x+.83,.11,depth+.3,.65,.53,.45,0x926e54,0,i);
@@ -199,13 +201,14 @@ function dressApproach(root, models, highway, collisionBoxes) {
     block(signX,signZ+d,.09,.09);
   }
   const material=new THREE.MeshStandardMaterial({roughness:1,flatShading:true});
-  for (const [shape,instances] of Object.entries(batches)) {
-    const mesh=new THREE.InstancedMesh(shapes[shape],material,instances.length);
-    instances.forEach(([matrix,color],i)=>{
-      mesh.setMatrixAt(i,matrix);
-      mesh.setColorAt(i,new THREE.Color(color));
-    });
-    root.add(mesh);
+  for(const [shape,instances] of Object.entries(batches)){
+    const poses=instances.map(([matrix,color])=>({matrix,color,x:matrix.elements[12],z:matrix.elements[14]}));
+    for(const rows of spatialBatches(poses,62)){
+      const mesh=new THREE.InstancedMesh(shapes[shape],material,rows.length);mesh.name='Roadside details '+shape;
+      rows.forEach(({matrix,color},i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,new THREE.Color(color));});
+      mesh.computeBoundingSphere();mesh.matrixAutoUpdate=false;
+      root.add(mesh);
+    }
   }
 }
 
@@ -365,7 +368,8 @@ function createMobileRadioMedia(){
   }catch{return null;}
 }
 
-export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, getUnlockedPumps=()=>null, trafficAudio=()=>null, trafficListener=()=>null, makeCrashDriver=()=>null, setCrashDriverAnimation=()=>{}, getPlayerCarOccupant=()=>null, clonePlayerCarOccupant=()=>null, evacuateRedCar=()=>{}, warmVisual=()=>{}, mobile=false}) {
+export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, getUnlockedPumps=()=>null, trafficAudio=()=>null, trafficListener=()=>null, trafficListenerYaw=()=>0, makeCrashDriver=()=>null, setCrashDriverAnimation=()=>{}, getPlayerCarOccupant=()=>null, clonePlayerCarOccupant=()=>null, evacuateRedCar=()=>{}, warmVisual=()=>{}, mobile=false}) {
+  const redCarSound=createRedCarSound({getContext:trafficAudio,getListener:trafficListener,getYaw:trafficListenerYaw});
   const items = new Map(layout.items.map(item => [item.id,item]));
   const at = id => new THREE.Vector3().fromArray(items.get(id).position);
   const bay = at('bay-patio-0'), adjacent = at('bay-patio-1');
@@ -533,6 +537,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     towBounds=bounds;
     if(!guest&&!(towReady&&recovery.tick(dt,now,players)))redCar.step(dt,now,bounds,collisionBoxes,ownerBlock,players);
     const pose=redCar.render(dt,guest);
+    redCarSound.update(dt,redCar.pose,pose,redCar.ready,redCar.occupants()[0]!==null);
     const roof=1.49*(1-Math.cos(pose.roll))*.5+.91*Math.abs(Math.sin(pose.roll));
     owner.position.set(pose.x,roof+(redCar.pose.recoveryBusy?pose.lift:0),pose.z);
     owner.rotation.set(0,pose.yaw,pose.roll,'YXZ');
@@ -991,7 +996,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       const pose=redCar.pose,extent=redCarExtent(pose.yaw);
       vehicles.push({x:pose.x,z:pose.z,direction:Math.sin(pose.yaw)>=0?1:-1,halfX:extent.halfX,halfZ:extent.halfZ});
     }
-    traffic.tick(dt,actors,redCar.ready&&redCar.pose.headlights===2?redCar.pose:null,day,{occupied:crossingContext.occupied,vehicles,fuelPumps:unlocked.length});
+    traffic.tick(dt,actors,redCar.ready&&redCar.pose.headlights===2?redCar.pose:null,day,{occupied:crossingContext.occupied,vehicles,fuelPumps:unlocked.length,observers:crossingContext.observers});
     if(!laneOwner)laneOwner=serviceList.find(unit=>unit.sale.phase==='arriving'||(unit.sale.phase==='leaving'&&unit.visitor.position.x>=exitX-8))??null;
     const waiting=!laneOwner?traffic.waiting():null;
     if(waiting&&'queued-driver:'+waiting.id!==heldEmergencyDriver&&forecourtTime>=nextAdmission){

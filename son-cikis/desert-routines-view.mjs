@@ -1,10 +1,11 @@
-import {CAMPERS,campFrame,createCampRoutine,campDiscoveryPoint,campStashPoint,campRabbitStash} from './desert-routines.mjs?v=camp-episodes3';
+import {CAMPERS,campFrame,createCampRoutine,campObserverNear,campPhaseNear,campDiscoveryPoint,campStashPoint,campRabbitStash} from './desert-routines.mjs?v=expedition1';
 import {campRabbitPoints,ease,preferAnimalClip} from './camp-motion.mjs?v=1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
 import {campDialogueSpeechLevel} from './camp-dialogue.mjs?v=2';
 import {campFoleyCues,createCampFoley} from './camp-foley.mjs?v=water1';
 import {campWaterPoint} from './camp-douse.mjs?v=1';
 import {campBootTrack,campMocapPhase,createCampBootGrounding} from './camp-grounded-gait.mjs?v=upright1';
+import {installCampReadyMotion,campReadyMode,campReadySample} from './camp-ready-motion.mjs?v=library1';
 const at=(p,x,z)=>({x:p.x+x,z:p.z+z});
 const filenames={hearth:'campfire_stones',embers:'campfire_logs',seat:'log_large',pile:'log_stack',shelter:'tent_smallOpen',
   'find-east':'rock_smallD','find-west':'log_large',wood:'log_large',hare:'rabbit',cover:'rock_smallD',obstacle:'rock_smallD',torch:'torch',waterCup:'glass'};
@@ -17,6 +18,8 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
   const basePose=new Map(), quat=new THREE.Quaternion(), tmp=new THREE.Vector3(), tmp2=new THREE.Vector3(), world=new THREE.Vector3();
   const down=new THREE.Vector3(0,-1,0),forward=new THREE.Vector3(0,0,1);
   let listenerPosition=null,stage=null,current=null,viewReady=false,nextLoad=0,loaded=false,savedHare=null;
+  let localCamp=false,localHare=false,visualDt=0;
+  const inRange=(p,listener,range)=>p&&listener&&Math.hypot(listener.x-p.x,listener.z-p.z)<range;
   function terrain(p){return groundAt(p.x,p.z)||0;}
   function model(key,p,extent,vertical=false){
     if(!models[key])return null;
@@ -107,7 +110,7 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
       const info=CAMPERS[i],instance=createActor([info.model]);
       if(instance){
         instance.name=info.name+' · '+info.role;instance.userData.campIdentity=info;
-        actors[i]={instance,facing:null,clip:null,pose:null,lamp:0};
+        actors[i]={instance,facing:null,clip:null,pose:null,lamp:0,ready:installCampReadyMotion(THREE,instance,bonesOf(instance))};
       }
     }
     props.hearth??=model('hearth',map.camp,1.02);
@@ -149,8 +152,8 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
   function placeHare(frame){
     if(!savedHare)return;
     const {wrapper}=savedHare,h=frame.rabbit,p=h?.pos;
-    wrapper.visible=Boolean(p);
-    if(!p)return;
+    wrapper.visible=Boolean(p&&localHare&&inRange(p,listenerPosition,mobile?27:40));
+    if(!wrapper.visible)return;
     animalPose(h,current.age);
     wrapper.position.set(p.x,terrain(p)+(h.rise||0),p.z);
     wrapper.rotation.set(h.pitch||0,h.yaw,0,'YXZ');
@@ -323,7 +326,7 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
     palm.y+=item==='map'?.035:.016;
     put(prop,palm,body.rotation.y,tilt,0);
   }
-  function moveFound(body,b,pose,action){
+  function moveFound(body,b,pose,action,mode){
     const item=props['carry-'+pose.carrying];
     if(!item)return;
     const stash=campStashPoint(map), spot=campDiscoveryPoint(current.phase.point), p=pose.carryProgress;
@@ -336,20 +339,22 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
     const stow=pose.stowed||0;
     if(stow>.997){put(item,strap,body.rotation.y+.17,-.24,.21);return;}
     const aim=(low?low.clone().lerp(high,p):high).lerp(strap,stow*.92);
-    const hand=handAt(body,b,'right',aim,.98);
+    const hand=mode==='carry'&&!stow?b.righthand?.getWorldPosition(new THREE.Vector3()):
+      handAt(body,b,'right',aim,mode==='pickup'?.74*(1-p):.98);
     if(!hand)return;
     const grip=hand.clone();grip.y-=.046;
     // Keep the same entity at the contact point until the hand has closed.
     const itemPos=(low?grounded(destination).lerp(grip,p):grip).lerp(strap,stow);
     put(item,itemPos,body.rotation.y+.3,.23*p-.45*stow,.21*stow);
   }
-  function moveGame(body,b,pose,frame){
+  function moveGame(body,b,pose,frame,mode){
     if(!savedHare)return;
     const animal=savedHare.wrapper,action=frame.activity,p=pose.gameCarry;
     const place=action==='light'?campRabbitStash(map):campRabbitPoints(map,true).grip;
     const low=action==='hunt-end'||action==='light'?grounded(place,.19):null;
     const high=body.localToWorld(v3(-.25,.84,.36));
-    const hand=handAt(body,b,'left',low?low.clone().lerp(high,p):high,.98);
+    const hand=mode==='carry'?b.righthand?.getWorldPosition(new THREE.Vector3()):
+      handAt(body,b,mode==='pickup'?'right':'left',low?low.clone().lerp(high,p):high,mode==='pickup'?.72*(1-p):.98);
     if(!hand)return;
     animalPose({alert:.40},current.age,p);
     hand.y-=.08;
@@ -412,67 +417,97 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
       points.needsUpdate=true;steam.visible=true;steam.material.opacity=phase.steam*.29;
     }
   }
-  function showProps(frame,dt){
-    if(!stage.visible)return;
-    const t=current.t,g=frame.fire;
+  function showProps(frame){
+    const t=current?.t??0,g=localCamp?frame?.fire||0:0;
     flame.visible=g>.008;
-    flame.material.opacity=g*(.7+.16*Math.sin(t*10.1)+.11*Math.cos(t*6.4));
-    flame.scale.set((.57+.10*Math.sin(t*12))*(.48+.52*g),(.88+.13*Math.sin(t*9))*(.25+.75*g),1);
-    flame.position.set(map.camp.x,terrain(map.camp)+.39,map.camp.z);
     light.intensity=g*(6.0+.85*Math.sin(t*9.6));
-    placeHare(frame);
+    if(flame.visible){
+      flame.material.opacity=g*(.7+.16*Math.sin(t*10.1)+.11*Math.cos(t*6.4));
+      flame.scale.set((.57+.10*Math.sin(t*12))*(.48+.52*g),(.88+.13*Math.sin(t*9))*(.25+.75*g),1);
+      flame.position.set(map.camp.x,terrain(map.camp)+.39,map.camp.z);
+    }
+    placeHare(frame??{});
   }
   function creatureRest(frame){
     animalPose({alert:.18},current.age);
     put(savedHare.wrapper,grounded(campRabbitStash(map)),.78,0,0);
   }
   return {
-    tick(dt,listener,{guest=false,enabled=true,render=true,hour}={}){
-      current=clock.tick(dt,{guest,enabled,hour});listenerPosition=listener;
-      const active=Boolean(render&&current&&listener);
+    tick(dt,listener,{guest=false,enabled=true,render=true,hour,observers=null}={}){
+      listenerPosition=render?listener:null;
+      const nearby=Boolean(listenerPosition&&campObserverNear(map,listenerPosition));
+      // A guest-only region consumes exactly the host's scalar schedule.
+      // Only the player actually nearby materializes terrain/rig poses.
+      const observed=enabled&&(observers?observers.some(p=>campObserverNear(map,p)):nearby);
+      const viewDistance=mobile?29:43, decorDistance=mobile?33:48;
+      const campNear=Boolean(nearby&&inRange(map.camp,listenerPosition,decorDistance));
+      const obstacleNear=Boolean(nearby&&inRange(map.obstacle,listenerPosition,decorDistance));
+      const coverNear=Boolean(nearby&&inRange(map.finish,listenerPosition,decorDistance));
+      const rabbitNear=campNear||coverNear||Boolean(nearby&&inRange(map.brush,listenerPosition,decorDistance));
+      current=clock.tick(dt,{guest,enabled,observed,hour,
+        sample:(phase,t)=>nearby&&(campPhaseNear(phase,t,listenerPosition,viewDistance)||(rabbitNear?'props':false))});
       const frame=current?.frame;
-      const visible=active&&[map.camp,...frame.actors.map(p=>p.pos)].some(p=>Math.hypot(listener.x-p.x,listener.z-p.z)<(mobile?36:52));
+      const actorNear=frame?.actors.some(p=>inRange(p.pos,listenerPosition,viewDistance));
+      const visible=Boolean(actorNear||campNear||obstacleNear||coverNear);
+      localCamp=campNear;localHare=rabbitNear;visualDt=Math.min(.075,Math.max(0,dt||0));
       if(visible){
         warm();
-        if(!viewReady|| (nextLoad-=dt)<=0){prep();viewReady=true;nextLoad=.65;}
+        if(!viewReady||(nextLoad-=dt)<=0){prep();viewReady=true;nextLoad=.65;}
       }
       stage.visible=visible;
       if(!visible){beam.intensity=0;light.intensity=0;}
+      for(const key of ['hearth','embers','seat0','seat1','pile','shelter','waterCup'])
+        if(props[key])props[key].visible=campNear;
+      if(props.obstacle)props.obstacle.visible=obstacleNear;
+      if(props.cover)props.cover.visible=coverNear;
       for(let i=0;i<actors.length;i++){
         const a=actors[i];if(!a)continue;
-        const {instance}=a;instance.visible=visible;
-        if(!visible){a.pose=null;continue;}
-        const p=frame.actors[i],o=p.pos;
+        const {instance}=a,p=frame?.actors[i];
+        const shown=Boolean(p&&inRange(p.pos,listenerPosition,viewDistance));
+        const wasVisible=instance.visible;
+        instance.visible=shown;
+        if(!shown){a.pose=null;a.facing=null;a.lamp=0;a.faceAt=null;continue;}
+        const o=p.pos;
         a.pose=p;
-        a.lamp+= (p.lamp-a.lamp)*(1-Math.exp(-Math.min(dt,.2)*7));
+        if(!wasVisible)a.lamp=p.lamp;
+        else a.lamp+=(p.lamp-a.lamp)*(1-Math.exp(-Math.min(dt,.2)*7));
         instance.position.set(o.x,terrain(o)+(instance.userData.characterGroundOffsetY||0),o.z);
         const d=p.yaw-(a.facing??p.yaw);
         a.facing=(a.facing??p.yaw)+Math.atan2(Math.sin(d),Math.cos(d))*Math.min(1,dt*8);
         instance.rotation.y=a.facing;
-        const clip=p.moving?(p.run?'run':'walk'):'idle';
-        if(a.clip!==clip){setAnimation(instance,clip);a.clip=clip;}
-        instance.userData.animationController?.current?.setEffectiveTimeScale(p.sneak?.69:p.moving?p.run?1.12:.87:1);
+        const motion=campReadyMode(frame,p,current.t,i,a.ready);
+        a.readyMotion=motion;
+        if(a.clip!==motion.clip){setAnimation(instance,motion.clip);a.clip=motion.clip;}
       }
       if(visible){
-        showProps(frame,dt);
-        const {t,id,phase}=current;
-        for(const cue of campFoleyCues(phase,frame))if(t>=cue.at&&t<cue.at+.18){
-          const point=cue.hare?frame.rabbit?.pos:frame.actors[cue.actor]?.pos;
-          foley.cue(cue.id,id+'-'+cue.id,point,listener);
+        showProps(frame);
+        if(frame){
+          const {t,id,phase}=current;
+          for(const cue of campFoleyCues(phase,frame))if(t>=cue.at&&t<cue.at+.18){
+            const point=cue.hare?frame.rabbit?.pos:frame.actors[cue.actor]?.pos;
+            foley.cue(cue.id,id+'-'+cue.id,point,listenerPosition);
+          }
         }
+      }
+      // On frames with only scenery/no local pose, do not leave behind
+      // attached props, fire light, or a previously activated flashlight.
+      if(!actorNear){beam.intensity=0;water.visible=steam.visible=false;
+        if(props.torch)props.torch.visible=false;
+        for(const item of storyProps.values())item.visible=false;
+        for(const key of ['find-east','find-west','wood'])if(props['carry-'+key])props['carry-'+key].visible=false;
       }
     },
     episodeCaption(listener){
-      if(!stage.visible||!current?.frame.episode||current.t<.9||current.t>5||!listener)return null;
+      if(!stage.visible||!current?.frame?.episode||current.t<.9||current.t>5||!listener)return null;
       return current.frame.actors.some(p=>Math.hypot(p.pos.x-listener.x,p.pos.z-listener.z)<9)?current.frame.episode:null;
     },
     upcoming(listener){
-      if(!current?.next||!stage.visible||!listener||current.phase.duration-current.t>4.5)return [];
+      if(!current?.frame||!current?.next||!stage.visible||!listener||current.phase.duration-current.t>4.5)return [];
       if(!current.next.lines.length||!current.frame.actors.some(p=>Math.hypot(p.pos.x-listener.x,p.pos.z-listener.z)<20))return [];
       return current.next.lines;
     },
     timeline(listener){
-      if(!stage.visible||!current||!current.phase.lines.length)return null;
+      if(!stage.visible||!current?.frame||!current.phase.lines.length)return null;
       const {phase,t,id}=current;
       const a=anchor(0),b=anchor(1);
       if(!a||!b)return null;
@@ -482,7 +517,7 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
         lines:phase.lines.map(({who,...line})=>({...line,anchor:()=>anchor(who)}))};
     },
     applyPoses(){
-      if(!stage.visible||!current)return;
+      if(!stage.visible||!current?.frame)return;
       const {frame,t}=current;
       for(const item of storyProps.values())item.visible=false;
       water.visible=steam.visible=false;
@@ -491,7 +526,7 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
         props.waterCup.quaternion.identity();
       }
       beam.intensity=0;if(props.torch)props.torch.visible=false;
-      if(frame.gameAtCamp&&savedHare){
+      if(localCamp&&frame.gameAtCamp&&savedHare){
         creatureRest(frame);
       }
       for(const key of ['find-east','find-west','wood']){
@@ -508,15 +543,36 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
         const a=actors[i];if(!a?.pose)continue;
         const body=a.instance,p=a.pose,b=bonesOf(body);
         const controller=body.userData.animationController,base=controller?.current;
+        controller?.mixer.update(visualDt);
         if(base){
           const span=base.getClip().duration;
-          if(span>0)base.time=(p.moving?campMocapPhase(p.walkMeters,p.run?'run':p.sneak?'sneak':'walk')*span:current.age*.85+i*.31)%span;
+          if(span>0){
+            const motion=a.readyMotion;
+            base.time=motion?.mode==='fallback'&&p.moving?
+              campMocapPhase(p.walkMeters,p.run?'run':p.sneak?'sneak':'walk')*span:
+              campReadySample(motion?.mode,span,p.walkMeters,current.age,i,motion?.pickup);
+          }
           controller.mixer.update(0);
         }
+        const mode=a.readyMotion?.mode;
+        const sourced=mode&&mode!=='fallback'&&mode!=='idle';
         const lookingAt={...p.look,y:terrain(p.look)+p.lookHeight};
         for(const side of ['left','right'])for(const bone of [b[side+'arm'],b[side+'forearm'],b[side+'hand']])remember(bone);
-        poseLower(body,b,p,i);
-        perform(body,{lookAt:lookingAt,gesture:p.gesture,speaking:p.speaking,weight:p.speaking?.74:p.moving?.28:.62,elapsed:current.age+i*.31});
+        if(sourced&&!(p.trip?.hit>.015)){
+          // Preserve the borrowed leg, knee and arm curves. Small height-only
+          // correction seats the actual boot soles on our sloping desert.
+          body.updateMatrixWorld(true);
+          const gap=Math.min(boots.soleDistance(body,'left'),boots.soleDistance(body,'right'));
+          if(Number.isFinite(gap)&&b.hips){
+            const correction=THREE.MathUtils.clamp(.003-gap,mode==='run'?0:-.045,.24);
+            if(Math.abs(correction)>.002){
+              remember(b.hips);
+              const hip=b.hips.getWorldPosition(new THREE.Vector3());hip.y+=correction;
+              b.hips.position.copy(b.hips.parent.worldToLocal(hip));
+            }
+          }
+        }else poseLower(body,b,p,i);
+        perform(body,{lookAt:lookingAt,gesture:sourced?'listen':p.gesture,speaking:p.speaking,weight:p.speaking?.74:p.moving?.28:.62,elapsed:current.age+i*.31});
         if(p.trip?.arm>.03){
           holdPosition(body,b,'right',[.35,.92,.61],p.trip.arm);
           holdPosition(body,b,'left',[-.37,1.07,.49],p.trip.arm);
@@ -526,14 +582,15 @@ export function createDesertRoutineView({THREE,root,loader,map,groundAt,createAc
         const pick=i===0&&frame.activity==='hunt-end'&&frame.rabbit;
         if(p.reach>.02&&(!p.carrying||pick)){
           const q=pick?frame.rabbit.pos:shown?campDiscoveryPoint(shown.point):at(map.camp,-.14,.49);
-          handAt(body,b,pick?'left':'right',grounded(q,pick?.19:shown?.095:.22),p.reach);
+          const strength=mode==='pickup'?p.reach*.75*ease(((a.readyMotion?.pickup??0)-.19)/.17)*ease((.63-(a.readyMotion?.pickup??0))/.16):p.reach;
+          handAt(body,b,pick&&mode!=='pickup'?'left':'right',grounded(q,pick?.19:shown?.095:.22),strength);
         }
         if(p.scene)moveEpisodeItem(body,b,p,i,t);
-        if(p.carrying)moveFound(body,b,p,frame.activity);
-        if(p.gameBag)moveGame(body,b,p,frame);
+        if(p.carrying)moveFound(body,b,p,frame.activity,mode);
+        if(p.gameBag)moveGame(body,b,p,frame,mode);
         if(i===0){
           drawTorch(body,b,p,a.lamp*(p.stance>.35?1-p.stance:1));
-          if(frame.douse?.grab>.004)douseCamp(body,b,frame.douse,t);
+          if(localCamp&&frame.douse?.grab>.004)douseCamp(body,b,frame.douse,t);
         }
         if(listenerPosition&&Math.hypot(p.pos.x-listenerPosition.x,p.pos.z-listenerPosition.z)<(mobile?14:23)&&
             (!Number.isFinite(a.faceAt)||Math.abs(current.age-a.faceAt)>(mobile?.054:.036))){

@@ -30,7 +30,8 @@ test('contact pauses at both pickup and release, then settles back to neutral',(
 test('world contact target replicates and wrist poses are rebuilt between animated frames',()=>{
   assert.match(source,/targetWorld:action\.targetWorld\?\.toArray/);
   assert.match(source,/if\(packet\.contactLocked===true\)remote\.action\.contactLocked=true/);
-  assert.match(source,/restoreRemoteMixerPose\(remote\);\s*resetContactRoot\(remote\);/);
+  assert.match(source,/restoreRemoteMixerPose\(remote\);\s*if\(remote\.doorRootReturn&&remote\.avatar\)\{\s*remote\.avatar\.position\.copy\(remote\.doorRootReturn\);remote\.doorRootReturn=null;\s*\}\s*resetContactRoot\(remote\);/);
+  assert.match(source,/remote\.doorRootReturn\?\?=body\.position\.clone\(\);/);
   assert.match(source,/restoreActorContact\(marketOfficer\);\s*(?:restoreActorContact\(shiftState\.customer\);\s*)?for\(const entry of animatedMixers\)entry\.mixer\.update\(delta\);\s*applyThiefContactRigs\(now\);/);
 });
 
