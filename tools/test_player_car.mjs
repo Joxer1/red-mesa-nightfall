@@ -152,8 +152,8 @@ test('horn events are spatial, short lived, increasing and driver-authorized',()
   assert.equal(car.accessory('driver','horn',NaN),false);
   assert.equal(car.accessory('driver','horn',100),true);
   assert.equal(car.accessory('driver','horn',475),false);
-  assert.deepEqual(car.snapshot().horn,{id:1,x:start.x,z:start.z});
-  guest.sync(car.snapshot());assert.deepEqual(guest.horn,{id:1,x:start.x,z:start.z});
+  assert.deepEqual(car.snapshot().horn,{id:1,x:start.x,z:start.z,age:0});
+  guest.sync(car.snapshot());assert.deepEqual(guest.horn,{id:1,x:start.x,z:start.z,age:0});
   car.step(0,651,bounds,[]);
   assert.equal(car.snapshot().horn,null);
   assert.equal(car.accessory('driver','horn',760),true);

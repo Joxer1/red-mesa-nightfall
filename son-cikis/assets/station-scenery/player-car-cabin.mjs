@@ -373,7 +373,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
     const spoke=box(wheel,'Steering spoke',[-Math.sin(angle)*.095,Math.cos(angle)*.095,0],[.034,.139,.023],trim);
     spoke.rotation.z=angle;
   }
-  box(wheel,'Horn pad',[0,0,-.017],[.115,.083,.042],charcoal);
+  const hornPad=box(wheel,'Horn pad',[0,0,-.017],[.115,.083,.042],charcoal);
   batchCabinTrim(T,cockpit,[windowButton]);
   const skin=tone(0xba896e),pants=tone(0x34353c),hair=tone(0x342826);
   function createOccupant(i,anchor){
@@ -452,20 +452,22 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
   return {
     setViewer(slot){viewer=slot;},
     boarding,
-    update(dt,pose,seats,visualFor,boardingFrames=[]){
+    update(dt,pose,seats,visualFor,boardingFrames=[],horn=null){
       boarding.apply(boardingFrames);
       if(pose.windowSerial!==prevWindow){prevWindow=pose.windowSerial;windowAge=0;}
       const step=Math.max(0,dt);windowAge+=step;
       const gazeWeight=1-Math.exp(-Math.min(.25,step)*16);
       const shift=automatic?{angle:0,grip:0,shifting:false}:redCarShiftFrame(pose.gear,pose.shift,pose.turnGrip);
-      const windowHand=shift.shifting||shift.grip>.04?0:pulse(windowAge,.30,.57);
-      const gearHand=shift.grip;
+      const hornReach=horn?.reach||0;
+      const windowHand=(shift.shifting||shift.grip>.04?0:pulse(windowAge,.30,.57))*(1-hornReach);
+      const gearHand=shift.grip*(1-hornReach);
       if(windowAge>=.17)glassOpen+=(Number(pose.windowsOpen)-glassOpen)*(1-Math.exp(-step*8));
       for(const {mesh,y,travel=.57} of sidePanes){
         mesh.position.y=y-travel*glassOpen;mesh.visible=glassOpen<.94;
       }
       windowButton.position.y=.937-.006*windowHand;
       wheel.rotation.z=redCarSteeringWheelAngle(pose.steering);
+      hornPad.position.z=-.017+.009*(horn?.press||0);
       gaugeNeedles[0].rotation.z=1.88-3.76*Math.min(Math.abs(pose.speed||0)/19,1);
       gaugeNeedles[1].rotation.z=1.56-3.10*Math.min(Math.abs(pose.speed||0)/17+.10,1);
       shifterPivot.rotation.x=shift.angle;
@@ -534,6 +536,12 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
               elbow.lerp(new T.Vector3(side*(side===1?.233:.182),.860,.172),bend);
               if(side===1)finger=windowHand;
             }
+            if(side===-1&&hornReach>.001){
+              hornPad.localToWorld(contact.set(0,0,-.023));
+              r.seatGroup.worldToLocal(contact);
+              wrist.lerp(contact,hornReach);
+              elbow.lerp(new T.Vector3(-.155,.888,.154),hornReach);
+            }
           }
           if(r.rig){
             if(outfitArm){
@@ -544,7 +552,9 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
               const palmWorld=r.seatGroup.localToWorld(wrist.clone());
               const reach=side===1?windowHand:gearHand;
               const gripDir=new T.Vector3(side*.12,-.14,1).lerp(
-                new T.Vector3(side===1?.55:-.73,side===1?-.19:-.31,.62),reach).normalize().applyQuaternion(seatWorld);
+                new T.Vector3(side===1?.55:-.73,side===1?-.19:-.31,.62),reach);
+              if(side===-1)gripDir.lerp(new T.Vector3(.43,.46,.78),hornReach);
+              gripDir.normalize().applyQuaternion(seatWorld);
               const handWorld=hand.getWorldQuaternion(new T.Quaternion());
               const offset=hand.localToWorld(palmCenter.clone()).sub(hand.getWorldPosition(new T.Vector3()));
               if(offset.lengthSq()>1e-5){

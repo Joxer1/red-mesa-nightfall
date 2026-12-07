@@ -389,7 +389,7 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
       setEngine(false);resetGear();clearControl();parkPending=false;parkAge=0;
     },
     snapshot(){return {ready,...pose,tow:pose.tow?{...pose.tow}:null,shift:pose.shift?{...pose.shift}:null,fuel,fueling,seats:[...seats],
-      horn:horn?{id:horn.id,x:horn.x,z:horn.z}:null};},
+      horn:horn?{id:horn.id,x:horn.x,z:horn.z,age:clamp(clock-lastHonk,0,HORN_PACKET_WINDOW)}:null};},
     sync(packet){
       if(!packet||![packet.x,packet.z,packet.yaw,packet.speed].every(Number.isFinite)||
          !Array.isArray(packet.seats)||packet.seats.length!==4)return;
@@ -435,7 +435,7 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
       pose.turnGrip=vehicle.automatic?0:clamp(number(packet.turnGrip),0,1);
       const event=packet.horn;
       horn=event&&Number.isSafeInteger(event.id)&&event.id>0&&Number.isFinite(event.x)&&Number.isFinite(event.z)
-        ?{id:event.id,x:event.x,z:event.z}:null;
+        ?{id:event.id,x:event.x,z:event.z,age:clamp(number(event.age),0,HORN_PACKET_WINDOW)}:null;
       if(horn)hornSequence=Math.max(hornSequence,horn.id);
       for(let i=0;i<4;i++)seats[i]=typeof packet.seats[i]==='string'&&packet.seats[i]?packet.seats[i]:null;
     },

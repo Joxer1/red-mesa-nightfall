@@ -153,10 +153,10 @@ export function firstPersonHandData(side='right',pose='open',press=0){
       shell([
         [x,.004,z+.015,radius,thick,.95],
         [x+spread*.13,-.003,z-length*.15,radius*.95,thick,.98],
-        [x+spread*.22,-.009,z-length*.41,radius*.86,thick*.92,1],
-        [x+spread*.23,-.018,z-length*.65,radius*.74,thick*.84,.98],
-        [x+spread*.17,-.028,z-length*.77,radius*.54,thick*.70,.95],
-        [x+spread*.08,-.035,z-length*.81,radius*.21,thick*.31,.93]
+        [x+spread*.22,-.013,z-length*.41,radius*.86,thick*.92,1],
+        [x+spread*.19,-.026,z-length*.61,radius*.74,thick*.84,.98],
+        [x+spread*.11,-.039,z-length*.71,radius*.54,thick*.70,.95],
+        [x+spread*.04,-.046,z-length*.75,radius*.21,thick*.31,.93]
       ],7);
     }else if(clasp||tap){
       shell([

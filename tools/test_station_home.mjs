@@ -215,7 +215,8 @@ test('autonomous host bus runs with no player and mirrors NPC boarding at real s
   assert.equal(busRideSegment(BUS_SERVICE.midStart+.1).key,'mid');
   assert.equal(busPassengerCue(guest,6,3).mode,'wait');
   assert.equal(busPassengerCue(guest,14,1).mode,'exit');
-  assert.equal(busPassengerCue(guest,16.4,3).mode,'board');
+  assert.equal(busPassengerCue(guest,16.4,3).mode,'gather');
+  assert.equal(busPassengerCue(guest,17.1,3).mode,'board');
   assert.equal(busPassengerCue(guest,21,3).mode,'seated');
   assert.equal(busPassengerCue(guest,22,1).mode,'walk-away');
   assert.equal(stepHomeBus(host,BUS_SERVICE.ride).event,'dock-arrived');
@@ -267,8 +268,9 @@ test('opposite bus lanes can run concurrently with independent waits, reservatio
   stepHomeBus(toVillage,HOME_DURATIONS.departure);
   stepHomeBus(toStation,9.25);
   assert.equal(toVillage.phase,'riding');assert.equal(toStation.phase,'boarding');
-  assert.equal(busMarketPassengerCue(toStation,1.65,0).mode,'board');
-  assert.equal(busMarketPassengerCue(toStation,6.0,1).mode,'seated');
+  assert.equal(busMarketPassengerCue(toStation,1.65,0).mode,'gather');
+  assert.equal(busMarketPassengerCue(toStation,2.15,0).mode,'board');
+  assert.equal(busMarketPassengerCue(toStation,7.3,1).mode,'seated');
   assert.equal(busPassengerCue(toStation,6.0,1).mode,'wait','ambient should wait while reserved actors use stairs');
   assert.equal(stepHomeBus(toStation,.75).event,'departed');
   toVillage.crossingHold=true;

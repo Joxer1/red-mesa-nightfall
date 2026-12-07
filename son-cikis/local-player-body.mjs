@@ -171,3 +171,38 @@ export function withLocalBodyView(camera,enabled,draw){
   try{return draw();}
   finally{camera.layers.mask=mask;}
 }
+
+// There is no rest-pose contribution in locomotion. Starting a fade from
+// zero after the vehicle mixer stopped, or restarting a fade mid-stride,
+// leaves weight for Three.js to fill with the GLB's outstretched bind pose.
+export function blendLocalLocomotion(rig,name,delta){
+  const choices=rig.actions;
+  const next=choices[name]||choices.walk||choices.idle;
+  if(!next)return null;
+  if(rig.currentAction!==next||!next.isScheduled()){
+    const actions=[...new Set([choices.idle,choices.walk,choices.run,next].filter(Boolean))];
+    const from=actions.map(action=>action.isScheduled()&&action.enabled?action.getEffectiveWeight():0);
+    const sum=from.reduce((total,w)=>total+w,0);
+    if(!next.isScheduled())next.reset().setEffectiveWeight(0).play();
+    rig.currentAction=next;
+    rig.locomotionBlend=null;
+    if(sum<.001){
+      next.setEffectiveWeight(1);
+      for(const a of actions)if(a!==next&&a.isScheduled())a.stop();
+      return next;
+    }
+    rig.locomotionBlend={from:from.map((w,i)=>[actions[i],w/sum]),age:0};
+  }
+  const blend=rig.locomotionBlend;
+  if(blend){
+    blend.age+=Math.max(0,Number.isFinite(delta)?delta:0);
+    const t=clamp(blend.age/.18),e=t*t*(3-2*t);
+    for(const [action,w] of blend.from){
+      const weight=w*(1-e)+(action===next?e:0);
+      if(weight>0||action===next)action.setEffectiveWeight(weight);
+      else if(action.isScheduled())action.stop();
+    }
+    if(t>=1)rig.locomotionBlend=null;
+  }else next.setEffectiveWeight(1);
+  return next;
+}

@@ -1,3 +1,4 @@
+import {surfaceBuffer,tireContactMix,tireSurfaceLevels} from '../../surface-audio.mjs?v=1';
 const clamp=(v,lo=0,hi=1)=>Math.max(lo,Math.min(hi,v));
 const num=v=>Number.isFinite(v)?v:0;
 const smooth=v=>{const t=clamp(v);return t*t*(3-2*t);};
@@ -36,7 +37,7 @@ export function redCarSoundFrame(state,source,listener,yaw=0){
 
 const fileNames=['idle','drive','skid','start','stop','gear'];
 const samplesByContext=new WeakMap();
-export function createRedCarSound({getContext,getListener,getYaw=()=>0}){
+export function createRedCarSound({getContext,getListener,getYaw=()=>0,surfaceAt}){
   let context,master,pan,engineTone,buffers,loops={},shots=new Set(),lastCue=0,lastGear='N',lastShift=0,elapsed=0,ignitionUntil=0,pending=[];
   function quiet(){
     for(const entry of [...Object.values(loops),...shots]){
@@ -69,11 +70,14 @@ export function createRedCarSound({getContext,getListener,getYaw=()=>0}){
     }
   }
   function create(name,gain,rate,repeat){
-    if(!buffers?.[name])return null;
+    const [mode,kind]=name.split(':');
+    const authored=mode==='skid'&&kind==='asphalt'?buffers?.skid:buffers?.[name];
+    const buffer=authored||(kind?surfaceBuffer(context,kind,mode):null);
+    if(!buffer)return null;
     const source=context.createBufferSource(),volume=context.createGain();
-    source.buffer=buffers[name];source.loop=repeat;
+    source.buffer=buffer;source.loop=repeat;
     volume.gain.value=repeat?0:gain;source.playbackRate.value=rate;
-    source.connect(volume);volume.connect(name==='skid'||name==='gear'?master:engineTone??master);
+    source.connect(volume);volume.connect(kind||name==='gear'?master:engineTone??master);
     const entry={name,source,volume};
     source.onended=()=>{source.disconnect();volume.disconnect();shots.delete(entry);};
     source.start();
@@ -134,6 +138,18 @@ export function createRedCarSound({getContext,getListener,getYaw=()=>0}){
     const run=elapsed>=ignitionUntil?1:.27;
     loop('idle',frame.idle*run,frame.idleRate,now);
     loop('drive',frame.drive*run,frame.driveRate,now);
-    loop('skid',frame.skid,.83+Math.min(1,Math.abs(num(state.speed))/20)*.25,now);
+    // Use the interpolated vehicle origin, not the driver/listener position:
+    // an outside spectator hears rolling and slides follow the moving car.
+    const speed=Math.abs(num(state.speed)),disabled=Boolean(state.recoveryBusy||Math.abs(num(state.roll))>.16);
+    const levels=tireSurfaceLevels({speed,skid:frame.skid,disabled},
+      speed>.27&&!disabled?tireContactMix(location,surfaceAt):{});
+    for(const [kind,mix] of Object.entries(levels)){
+      loop('roll:'+kind,mix.roll,mix.rate,now);
+      loop('skid:'+kind,mix.skid,mix.rate,now);
+    }
+    for(const key of Object.keys(loops)){
+      const colon=key.indexOf(':');
+      if(colon>=0&&!levels[key.slice(colon+1)])loop(key,0,1,now);
+    }
   }};
 }

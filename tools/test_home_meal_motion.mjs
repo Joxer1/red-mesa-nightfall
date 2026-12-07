@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createHomeMealRig,homeMealContact,homeMealStage} from '../son-cikis/home-meal-motion.mjs';
+import {createHomeCupWater,homeDrinkFill} from '../son-cikis/home-cup-water.mjs';
 import {contactTriangle} from '../son-cikis/rig-contact.mjs';
 
 test('home eating is place, grip, two bites, then release without resizing the hands',()=>{
@@ -13,16 +14,20 @@ test('home eating is place, grip, two bites, then release without resizing the h
   assert.equal(homeMealStage(.225).hold,true);
   assert.deepEqual(pose(.20,0).center.toArray(),fixed.toArray());
   for(const t of [.392,.70]){
-    const p=pose(t,1),rawTip=new T.Vector3(.081,.004,.079*p.portion);
+    const p=pose(t,1),rawTip=new T.Vector3(.081*p.width,.004,.079*p.portion);
     const tip=rawTip.applyQuaternion(p.orientation).add(p.center);
     assert.ok(tip.distanceTo(mouth)<=.007,'the toast edge, not the wrist, is the mouth contact');
     for(const g of p.hands){
       const at=g.pad.clone().sub(p.center).applyQuaternion(p.orientation.clone().invert());
-      assert.ok(Math.abs(at.x-(g.side<0?-.051:.094))<1e-9,'use the real diagonal/straight sandwich sides');
+      assert.ok(Math.abs(at.x-(g.side<0?-.051:.094)*p.width)<1e-9,'use the real diagonal/straight sandwich sides');
       assert.equal(Math.sign(at.x),g.side);
     }
   }
   assert.equal(homeMealStage(.81).hold,false);
+  const footprint=t=>homeMealStage(t).width*homeMealStage(t).portion;
+  assert.equal(footprint(.35),1,'no shrinking during the lift');
+  assert.ok(footprint(.51)<.59&&footprint(.51)>.54,'the first bite removes a visible fraction');
+  assert.ok(footprint(.80)<.27,'move both dimensions visibly by the second bite');
 });
 const entry=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
 test('both local and remote eating route through the same rig',()=>{
@@ -60,7 +65,7 @@ test('both toast grips meet the shipped GLB instead of a rectangular proxy',asyn
   for(const [t,bite] of [[.218,0],[.42,1],[.52,0],[.69,1],[.8,.13]]){
     const pose=homeMealContact(T,new T.Vector3(),new T.Vector3(0,.28,.31),new T.Quaternion(),{t,mouth:bite});
     anchor.position.copy(pose.center);anchor.quaternion.copy(pose.orientation);
-    anchor.scale.set(1,1,pose.portion);anchor.updateMatrixWorld(true);
+    anchor.scale.set(pose.width,1,pose.portion);anchor.updateMatrixWorld(true);
     for(const grip of pose.hands){
       const cast=new T.Raycaster(grip.pad.clone().addScaledVector(grip.palm,-.10),grip.palm,.015,.15);
       const hit=cast.intersectObject(anchor,true)[0];
@@ -68,6 +73,36 @@ test('both toast grips meet the shipped GLB instead of a rectangular proxy',asyn
       assert.ok(Math.abs(grip.along.dot(grip.palm))<.001,'fingers follow the side face rather than enter it');
     }
   }
+});
+
+test('liquid stays within the real hexagonal glass and empties only during the sip',async()=>{
+  globalThis.ProgressEvent??=class {};
+  const file=new URL('../son-cikis/assets/station-home/interior/cup.glb',import.meta.url);
+  const {scene}=await new GLTFLoader().parseAsync(noImages(readFileSync(file)),'');
+  const glass=new T.Group(),bounds=new T.Box3().setFromObject(scene);
+  glass.scale.set(.11,.21,.11).divide(bounds.getSize(new T.Vector3()));
+  scene.position.copy(bounds.getCenter(new T.Vector3())).negate();glass.add(scene);
+  const parent=new T.Group(),water=createHomeCupWater(T);parent.add(water,glass);
+  const getPositions=()=>water.geometry.attributes.position;
+  let last=Infinity;
+  for(const [t,tilt] of [[.1,0],[.35,.40],[.44,.62],[.53,.82],[.64,.82],[.69,.82]]){
+    parent.rotation.x=tilt;
+    const fill=homeDrinkFill(t);water.userData.setFill(fill);parent.updateMatrixWorld(true);
+    assert.ok(fill<=last);last=fill;
+    if(t>=.69){assert.equal(water.visible,false);continue;}
+    assert.ok(water.visible);
+    const points=getPositions(),heights=[];
+    for(let i=0;i<6;i++){
+      const v=new T.Vector3().fromBufferAttribute(points,i+6);
+      assert.ok(v.y>=-.08&&v.y<=.099,'water cannot escape the actual rim or bottom');
+      assert.ok(Math.hypot(v.x,v.z)<.042,'water cannot escape the actual glass walls');
+      if(v.y>-.078&&v.y<.097)heights.push(parent.localToWorld(v).y);
+    }
+    if(heights.length>=2)assert.ok(Math.max(...heights)-Math.min(...heights)<.001,'surface is horizontal while the glass tilts');
+  }
+  assert.equal(homeDrinkFill(.35),homeDrinkFill(0));
+  assert.ok(homeDrinkFill(.54)>0&&homeDrinkFill(.54)<.6);
+  assert.ok(entry.includes('remote.homeProp.userData.updateLiquid(frame.t)'));
 });
 
 const ids=process.env.SON_CIKIS_MEAL_TEST_AVATARS?.split(',')||[];

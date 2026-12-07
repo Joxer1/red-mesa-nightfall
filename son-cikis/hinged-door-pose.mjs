@@ -1,4 +1,4 @@
-import {easeContact,manualDoorRetreatFrame,manualDoorSweepClear} from './rig-contact.mjs?v=push-pull1';
+import {easeContact,manualDoorRetreatFrame,manualDoorSweepClear} from './rig-contact.mjs?v=right-pull1';
 
 export function hingedDoorCoordinates(THREE,leaf,{base=0,angle,span,grab},side,progress){
   const parent=leaf.parent;
