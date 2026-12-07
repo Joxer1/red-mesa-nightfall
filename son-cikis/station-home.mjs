@@ -1,4 +1,4 @@
-import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=1';
+import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=wake2';
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';
@@ -779,6 +779,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         yaw:Number.isFinite(view.yaw)?view.yaw:Math.PI/2,
         pitch:Number.isFinite(view.pitch)?view.pitch:-.13};
       if(kind==='sleep'){
+        busy.bodyYaw=Number.isFinite(view.bodyYaw)?view.bodyYaw:busy.yaw;
         busy.nightAtStart=opts.night===true;busy.floorStart={x:position.x,y:position.y||.021,z:position.z};updateSleepCamera();
       }else updateActivityCamera();
       sound(kind==='wash'?'slideStart':kind==='sleep'?'accept':'button');
@@ -787,7 +788,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   }
   function updateSleepCamera(){
     const f=sleepFrame(busy.time);
-    sleepBody=homeBedMotion(busy.time,HOME_SLEEP,bedLayout,busy.floorStart,busy.yaw);
+    sleepBody=homeBedMotion(busy.time,HOME_SLEEP,bedLayout,busy.floorStart,busy.bodyYaw);
     const {eye,...look}=homeBedEye(sleepBody,busy.start,busy.yaw,busy.pitch);
     sleepCamera={position:new THREE.Vector3(eye.x,eye.y,eye.z),...look,blink:f.blink};
     if(f.morning)completeHomeSleep(busy,needs,onSleep);
