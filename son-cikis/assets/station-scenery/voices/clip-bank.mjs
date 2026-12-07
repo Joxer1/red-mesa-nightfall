@@ -1,5 +1,5 @@
 import {COURIER_VOICE_CLIPS} from '../../../courier-voice-clips.mjs?v=1';
-import {MARKET_QUEUE_CLIPS} from '../../../market-queue-clips.mjs?v=1';
+import {MARKET_QUEUE_CLIPS} from '../../../market-queue-clips.mjs?v=comedy1';
 import {CAMP_DIALOGUE_CLIPS} from '../../../camp-dialogue-data.mjs?v=2';
 import {ROUTINE_CLIPS} from '../../../desert-routines-clips.mjs?v=1';
 import {CHECKOUT_SCRIPTED_CLIPS} from './checkout-scripted-clips.mjs?v=1';

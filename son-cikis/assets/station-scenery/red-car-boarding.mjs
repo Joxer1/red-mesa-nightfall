@@ -1,5 +1,5 @@
 import {RED_CAR_CABIN_SEATS,redCarOffset} from '../../player-car.mjs';
-export const RED_CAR_BOARD_MS=1850;
+export const RED_CAR_BOARD_MS=1850,RED_CAR_EXIT_MS=2350;
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
 const ease=n=>{n=clamp(n);return n*n*(3-2*n);};
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -31,10 +31,43 @@ export function selectRedCarBoarding(car,start,seats,actor,serial,now){
   const mark=slot=>Math.abs(forward-doorZ(slot))-(slot===0?.22:0);
   return free.sort((a,b)=>mark(a.slot)-mark(b.slot))[0];
 }
+export function makeRedCarExit(car,landing,slot,actor,serial,now){
+  if(!RED_CAR_CABIN_SEATS[slot]||!car||!landing||
+     ![car.x,car.z,car.yaw,landing.x,landing.z].every(n=>finite(n)))return null;
+  const side=redCarBoardSide(slot),dx=landing.x-car.x,dz=landing.z-car.z;
+  if(side*(Math.cos(car.yaw)*dx-Math.sin(car.yaw)*dz)<1.7)return null;
+  return {id:serial,actor,slot,at:now,x:landing.x,z:landing.z,y:0,yaw:car.yaw+Math.PI,pitch:0,exit:true};
+}
+function exitFrame(move,car,t,side,anchor){
+  // Contact inside, push, clear the sill, turn back and close from beside
+  // the hinged leaf, then take the last clearing step.
+  const opens=ease((t-.09)/.20),cross=ease((t-.29)/.29),step=ease((t-.86)/.14),
+    close=ease((t-.71)/.15),settle=ease((t-.85)/.15);
+  const seated=1-ease((t-.29)/.24),duck=ease((t-.24)/.11)*(1-ease((t-.49)/.13));
+  const seat=land(car,anchor.x,anchor.z,0),sill=land(car,side*1.43,anchor.z,0);
+  const forward=car.yaw+Math.PI,out=car.yaw-side*Math.PI/2,inward=car.yaw+side*Math.PI/2;
+  let yaw=forward+gap(forward,out)*ease((t-.16)/.28);
+  yaw+=gap(yaw,inward)*ease((t-.53)/.18);
+  yaw+=gap(yaw,forward)*settle;
+  const pose={x:mix(mix(seat.x,sill.x,cross),move.x,step),y:0,
+    z:mix(mix(seat.z,sill.z,cross),move.z,step),yaw};
+  const seatEye=land(car,anchor.x,anchor.z+.084,anchor.eyeY);
+  const insideGrip=ease(t/.09)*(1-ease((t-.29)/.10));
+  const outerGrip=ease((t-.60)/.11)*(1-ease((t-.85)/.065));
+  const innerLook=ease(t/.14)*(1-ease((t-.33)/.18));
+  const lookDoor=Math.max(innerLook,outerGrip);
+  const eye={x:mix(pose.x,seatEye.x,seated),y:mix(1.66-.45*duck,seatEye.y,seated),
+    z:mix(pose.z,seatEye.z,seated),yaw:yaw+gap(yaw,t<.49?out:inward)*lookDoor,
+    pitch:-.22*lookDoor};
+  return {t,side,pose,eye,duck,seated,settled:seated,shown:true,done:t>=1,exit:true,
+    door:opens*(1-close),grip:Math.max(insideGrip,outerGrip),inside:t<.50,
+    hand:side>0?'left':'right',step,walking:(t>.42&&t<.58)||t>.87};
+}
 export function redCarBoardingFrame(move,car,now){
   const anchor=RED_CAR_CABIN_SEATS[move?.slot];
   if(!anchor||!car||!finite(now,1e16)||!finite(move.at,1e16))return null;
-  const t=clamp((now-move.at)/RED_CAR_BOARD_MS),side=redCarBoardSide(move.slot);
+  const t=clamp((now-move.at)/(move.exit?RED_CAR_EXIT_MS:RED_CAR_BOARD_MS)),side=redCarBoardSide(move.slot);
+  if(move.exit)return exitFrame(move,car,t,side,anchor);
   const approach=ease(t/.25), duck=ease((t-.33)/.19)*(1-ease((t-.74)/.18)),cross=ease((t-.43)/.37);
   const seated=ease((t-.58)/.24),settled=ease((t-.73)/.13);
   const standing=land(car,side*1.28,doorZ(move.slot),0);
@@ -60,15 +93,15 @@ export function readRedCarBoardings(packet,previous,now,seats){
   for(const r of Array.isArray(packet)?packet.slice(0,4):[]){
     if(!r||typeof r.actor!=='string'||r.actor.length<1||r.actor.length>128||
        !Number.isSafeInteger(r.id)||r.id<1||!RED_CAR_CABIN_SEATS[r.slot]||seats[r.slot]!==r.actor||
-       ![r.x,r.y,r.z,r.yaw].every(n=>finite(n))||!finite(r.elapsed,RED_CAR_BOARD_MS+180)||r.elapsed<0)continue;
+       ![r.x,r.y,r.z,r.yaw].every(n=>finite(n))||!finite(r.elapsed,(r.exit===true?RED_CAR_EXIT_MS:RED_CAR_BOARD_MS)+180)||r.elapsed<0)continue;
     const old=previous?.get(r.actor);
     if(old&&old.id>=r.id){
       moves.set(r.actor,old.id>r.id?old:{...old,at:Math.min(old.at,now-r.elapsed)});
-    }else moves.set(r.actor,{id:r.id,actor:r.actor,slot:r.slot,x:r.x,y:r.y,z:r.z,yaw:r.yaw,pitch:clamp(finite(r.pitch)?r.pitch:0,-1.1,1.1),at:now-r.elapsed});
+    }else moves.set(r.actor,{id:r.id,actor:r.actor,slot:r.slot,x:r.x,y:r.y,z:r.z,yaw:r.yaw,pitch:clamp(finite(r.pitch)?r.pitch:0,-1.1,1.1),...(r.exit===true?{exit:true}:{}),at:now-r.elapsed});
   }
   return moves;
 }
-export const snapshotRedCarBoardings=(moves,now)=>Array.from(moves.values(),({at,...r})=>({...r,elapsed:clamp(now-at,0,RED_CAR_BOARD_MS+180)}));
+export const snapshotRedCarBoardings=(moves,now)=>Array.from(moves.values(),({at,...r})=>({...r,elapsed:clamp(now-at,0,(r.exit?RED_CAR_EXIT_MS:RED_CAR_BOARD_MS)+180)}));
 
 // The original sedan has native front hinge pivots, and one indexed rear
 // door mesh containing disconnected left/right sheets. Keep the author’s
@@ -146,9 +179,12 @@ export function buildRedCarBoardingDoors(T,owner,sidePanes){
   return {
     addTrim(index,mesh){const d=doors[index];if(d)d.attach(mesh);return mesh;},
     apply(frames){for(let i=0;i<doors.length;i++)if(doors[i])doors[i].rotation.y=reset[i]-redCarBoardSide(i)*1.08*(frames[i]?.door||0);},
-    grip(slot){
-      const d=doors[slot];
-      return d?d.localToWorld(d.userData.grip?new T.Vector3(...d.userData.grip):new T.Vector3(redCarBoardSide(slot)*.040,.94,slot<2?-.74:-.66)):null;
+    grip(slot,inside=false){
+      const d=doors[slot];if(!d)return null;
+      const side=redCarBoardSide(slot);
+      const p=d.userData.grip?new T.Vector3(...d.userData.grip):new T.Vector3(side*.040,.94,slot<2?-.74:-.66);
+      if(inside){p.x-=side*.125;p.y-=.11;p.z+=.13;}
+      return d.localToWorld(p);
     },
     doors
   };

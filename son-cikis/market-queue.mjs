@@ -1,5 +1,5 @@
 import {isStoreProduct} from './store-economy.mjs?v=typed1';
-import {MARKET_QUEUE_CLIPS} from './market-queue-clips.mjs?v=1';
+import {MARKET_QUEUE_CLIPS} from './market-queue-clips.mjs?v=comedy1';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -74,9 +74,10 @@ export function marketFrontDue(s,id,waiting,day,progress='',quiet=false){
   const hash=Array.from(id).reduce((h,c)=>(h*33+c.charCodeAt(0))>>>0,17);
   return (quiet||s.clock>=s.busyUntil)&&s.clock>=s.frontSince+marketQueueTiming(day).front+hash%19+(quiet?13:hash%4===0?0:18);
 }
+const complaintCount=Object.keys(MARKET_QUEUE_CLIPS).length;
 export function marketCreateCue(s,customer,rowId,front=false){
   const voice=marketQueueVoice(customer);
-  const key='market_queue_depart_'+mod(s.voiceSerial++,6);
+  const key='market_queue_depart_'+mod(s.voiceSerial++,complaintCount);
   const duration=MARKET_QUEUE_CLIPS[key][voice][0].duration;
   const cue={id:++s.serial,rowId,front,voice,key,at:s.clock,duration:endOf(duration)};
   s.busyUntil=s.clock+cue.duration+3.6;
@@ -187,12 +188,18 @@ export function marketQueueAdvanceRow(row,target,delta,speed,occupants=[]){
   if(!done)row.pace=marketQueueWalkPace(travel,dt);
   return done;
 }
-export function marketComplaintPose(elapsed,duration){
+export function marketComplaintPose(elapsed,duration,key=''){
   const ramp=(a,b)=>clamp((elapsed-a)/(b-a),0,1);
   const blend=t=>t*t*(3-2*t);
   const stance=blend(ramp(.02,.55))*(1-blend(ramp(duration-.43,duration)));
   const wave=(Math.sin(elapsed*7.1)+.4*Math.sin(elapsed*13.6))*stance;
-  return {stance,wave,nod:Math.sin(elapsed*10.4)*stance,emphasis:blend(ramp(.57,.95))*(1-blend(ramp(duration-.76,duration-.41)))};
+  const variant=Number(typeof key==='string'?key.slice(20):0)||0;
+  const comic=variant>=6,style=variant%3;
+  const accent=comic?blend(ramp(.58,.92))*(1-blend(ramp(duration-.76,duration-.41))):0;
+  const pattern=style===1?.33:style===2?.6:1;
+  return {stance,wave:wave*(comic?pattern:1),nod:Math.sin(elapsed*10.4)*stance,
+    emphasis:blend(ramp(.57,.95))*(1-blend(ramp(duration-.76,duration-.41))),
+    shrug:style===0?accent:0,watch:style===1?accent:0,lean:style===2?accent:0};
 }
 
 // Most shoppers choose a stocked item. A limited number arrives looking for a

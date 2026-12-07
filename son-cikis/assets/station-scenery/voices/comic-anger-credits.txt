@@ -1,0 +1,7 @@
+Synthetic Turkish character voices (drivers and market customers)
+Local rendering: Enpe AI TTS Turbo6 (Apache-2.0)
+https://huggingface.co/Enpeai/enpe-ai-tts
+Inference reference: https://huggingface.co/spaces/Enpeai/enpe-ai-tts-demo
+Training data attributions (from Enpe model card): antalia-voice-corpus and
+alania-tr-250h-24k CC BY 4.0 subsets; Vocos-mel-24khz MIT; normalizer-tr Apache-2.0.
+No online synthesis, model download, account, or microphone permission in the game.

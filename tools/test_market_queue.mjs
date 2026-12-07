@@ -62,8 +62,8 @@ test('every complaint variant has local male and female audio and bounded sprite
     assert.match(key,/^market_queue_depart_\d+$/);
     for(const sex of ['f','m']){
       const c=clip[sex][0];
-      assert.ok(c.duration>1&&c.duration<8&&c.at<35);
-      assert.ok(readFileSync(new URL('../son-cikis/assets/station-scenery/voices/'+c.bank+'.mp3',import.meta.url)).length>120000);
+      assert.ok(c.duration>1&&c.duration<8&&c.at<48);
+      assert.ok(readFileSync(new URL('../son-cikis/assets/station-scenery/voices/'+c.bank+'.mp3',import.meta.url)).length>80000);
     }
   }
 });

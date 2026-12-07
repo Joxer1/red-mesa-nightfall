@@ -1,4 +1,4 @@
-import {buildRedCarBoardingDoors} from './red-car-boarding.mjs?v=hinge2';
+import {buildRedCarBoardingDoors} from './red-car-boarding.mjs?v=hinge-exit1';
 import {RED_CAR_CABIN_SEATS,redCarShiftFrame,normalizeRedCarHeadLook} from '../../player-car.mjs?v=handling1';
 
 export function isCabinBeltCap(vertices){

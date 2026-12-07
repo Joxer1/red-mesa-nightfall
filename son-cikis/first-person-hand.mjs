@@ -66,7 +66,7 @@ export function flashlightThumbRings(side='left',press=0){
 // A low-poly, anatomically tapered hand, with wrist bevel, metacarpal ridge,
 // unequal finger lengths, bent phalanges, and an opposed/mirrored thumb.
 export function firstPersonHandData(side='right',pose='open',press=0){
-  const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight',tap=pose==='tap',scanner=pose==='scanner';
+  const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight',tap=pose==='tap',scanner=pose==='scanner',meal=pose==='meal';
   const position=[], color=[], index=[], paths=[];
   function point(v,light){
     const id=position.length/3;position.push(...v);color.push(light,light*.993,light*.982);return id;
@@ -147,6 +147,17 @@ export function firstPersonHandData(side='right',pose='open',press=0){
         [x,-.006,z-length*.91,radius*.55,thick*.68,.95],
         [x,-.006,z-length,radius*.19,thick*.24,.94]
       ],7);
+    }else if(meal){
+      // Bread is between the palms. A shallow finger flex instead of a closed
+      // cylinder grip keeps the fingertips on the near side of the bread.
+      shell([
+        [x,.004,z+.015,radius,thick,.95],
+        [x+spread*.13,-.003,z-length*.15,radius*.95,thick,.98],
+        [x+spread*.22,-.009,z-length*.41,radius*.86,thick*.92,1],
+        [x+spread*.23,-.018,z-length*.65,radius*.74,thick*.84,.98],
+        [x+spread*.17,-.028,z-length*.77,radius*.54,thick*.70,.95],
+        [x+spread*.08,-.035,z-length*.81,radius*.21,thick*.31,.93]
+      ],7);
     }else if(clasp||tap){
       shell([
         [x,0,z+.016,radius,thick,.95],
@@ -182,7 +193,13 @@ export function firstPersonHandData(side='right',pose='open',press=0){
       .map(([x,...r])=>[x*mirror,...r]),8);
     return {position,color,index,paths};
   }
-  const thumb=closed?[
+  const thumb=meal?[
+    [.050,-.005,.020,.024,.020,.95],
+    [.069,-.014,.006,.023,.018,1],
+    [.078,-.023,-.015,.019,.017,.98],
+    [.070,-.032,-.033,.015,.012,.96],
+    [.055,-.040,-.049,.008,.006,.94]
+  ]:closed?[
     [.054,-.005,.002,.024,.017,.96],[.071,-.022,-.018,.023,.019,1],
     [.063,-.036,-.049,.021,.016,.97],[.037,-.046,-.072,.017,.013,.96],
     [.020,-.044,-.079,.008,.008,.95]

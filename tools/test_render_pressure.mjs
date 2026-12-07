@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createRenderPressure,createAdaptiveSceneScale} from '../son-cikis/render-pressure.mjs';
+import {createRenderPressure,createAdaptiveSceneScale,isSoftwareWebGL} from '../son-cikis/render-pressure.mjs';
 
 function gpu(){
   const done=new Set(),checks=[],deleted=[];
@@ -49,4 +49,19 @@ test('resolution lowers slowly under sustained pressure and restores on real hea
   assert.equal(value,.76);
   scale.reset();
   assert.equal(scale.sample(now+1),1);
+});
+
+
+test('GPU backlog counts even when input frames still arrive at 60 FPS',()=>{
+  const scale=createAdaptiveSceneScale();
+  let now=10,value=scale.sample(now);
+  for(let i=0;i<42;i++)value=scale.sample(now+=16,true);
+  assert.equal(value,.88);
+});
+
+test('software renderer detection is optional and does not classify hardware as software',()=>{
+  const gl=name=>({getExtension:()=>({UNMASKED_RENDERER_WEBGL:37446}),getParameter:key=>key===37446?name:null});
+  assert.equal(isSoftwareWebGL(gl('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))')),true);
+  assert.equal(isSoftwareWebGL(gl('ANGLE (NVIDIA, GeForce GTX 1650 Direct3D11)')),false);
+  assert.equal(isSoftwareWebGL({getExtension:()=>null}),false);
 });

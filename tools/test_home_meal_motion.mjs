@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import * as T from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {createHomeMealRig,homeMealContact,homeMealStage} from '../son-cikis/home-meal-motion.mjs';
+import {contactTriangle} from '../son-cikis/rig-contact.mjs';
+
+test('home eating is place, grip, two bites, then release without resizing the hands',()=>{
+  const fixed=new T.Vector3(0,1.093,0),mouth=new T.Vector3(0,1.48,.24),face=new T.Quaternion();
+  const pose=(t,amount)=>homeMealContact(T,fixed,mouth,face,{t,mouth:amount});
+  assert.equal(homeMealStage(.19).hold,false);
+  assert.equal(homeMealStage(.225).hold,true);
+  assert.deepEqual(pose(.20,0).center.toArray(),fixed.toArray());
+  for(const t of [.392,.70]){
+    const p=pose(t,1),rawTip=new T.Vector3(0,0,.095*p.portion);
+    const tip=rawTip.applyQuaternion(p.orientation).add(p.center);
+    assert.ok(tip.distanceTo(mouth)<=.007,'the toast edge, not the wrist, is the mouth contact');
+    for(const g of p.hands){
+      const at=g.pad.clone().sub(p.center).applyQuaternion(p.orientation.clone().invert());
+      assert.ok(Math.abs(at.x)>.10,'no wrist target is inside the bread');
+      assert.equal(Math.sign(at.x),g.side);
+    }
+  }
+  assert.equal(homeMealStage(.81).hold,false);
+});
+const entry=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
+test('both local and remote eating route through the same rig',()=>{
+  assert.ok(entry.includes('homeMealVisual(avatar,playerBody,frame,fixture,localMeal,true)'));
+  assert.ok(entry.includes('homeMealVisual(avatar,group,frame,fixture,remote.homeProp)'));
+  assert.ok(entry.includes('stationHome?.updateActivityVisual(nativeMeal)'));
+});
+const sameSolver=Function('THREE','contactTriangle',entry.slice(entry.indexOf('function swingJointToWorld('),entry.indexOf('function resetContactRoot('))+'\nreturn solveContactArm;')(T,contactTriangle);
+function noImages(buffer){
+  const json=JSON.parse(buffer.subarray(20,20+buffer.readUInt32LE(12)).toString());
+  for(const m of json.materials||[]){
+    for(const k of ['normalTexture','occlusionTexture','emissiveTexture'])delete m[k];
+    if(m.pbrMetallicRoughness)for(const k of ['baseColorTexture','metallicRoughnessTexture'])delete m.pbrMetallicRoughness[k];
+  }
+  delete json.images;delete json.textures;
+  const start=28+buffer.readUInt32LE(12);
+  json.buffers[0].uri='data:application/octet-stream;base64,'+buffer.subarray(start).toString('base64');
+  return JSON.stringify(json);
+}
+function boneMap(actor){
+  const out={};
+  actor.traverse(b=>{if(b.isBone)out[b.name.toLowerCase().replace(/^mixamorig:?/,'').replace(/[^a-z0-9]/g,'')]=b;});
+  return out;
+}
+const ids=process.env.SON_CIKIS_MEAL_TEST_AVATARS?.split(',')||[];
+test('real Poly Molly model wrists, palms and elbows maintain reach and limb length through both bites',{skip:!ids.length},async()=>{
+  globalThis.ProgressEvent??=class {};
+  for(const file of ids){
+    const asset=await new GLTFLoader().parseAsync(noImages(readFileSync(file)),'');
+    const actor=asset.scene,root=new T.Group();root.add(actor);
+    root.position.set(0,0,.35);actor.rotation.y=Math.PI;
+    const mix=new T.AnimationMixer(actor);mix.clipAction(asset.animations.find(a=>a.name==='idle')).play();mix.update(.2);
+    const bones=boneMap(actor),vec=()=>new T.Vector3(),pos=b=>b.getWorldPosition(vec());
+    const rig=createHomeMealRig(T,()=>bones,sameSolver,()=>new T.Group());
+    const fixture=new T.Vector3(0,1.093,0),face=new T.Quaternion();
+    const armLengths=key=>[pos(bones[key+'arm']).distanceTo(pos(bones[key+'forearm'])),pos(bones[key+'forearm']).distanceTo(pos(bones[key+'hand']))];
+    const initial=['left','right'].map(armLengths);
+    for(const [t,amount] of [[.217,0],[.34,.62],[.40,1],[.52,0],[.68,1],[.79,.11]]){
+      rig.restore(actor);
+      const mouth=pos(bones.head).add(new T.Vector3(0,-.075,-.135));
+      const pose=homeMealContact(T,fixture,mouth,face,{t,mouth:amount});
+      rig.apply(actor,pose);
+      for(const [i,key] of ['left','right'].entries()){
+        const grip=pose.hands[i],wrist=bones[key+'hand'];
+        const expected=grip.pad.clone().addScaledVector(grip.along,-.081);
+        assert.ok(pos(wrist).distanceTo(expected)<.030,file+' '+t+' '+key+' wrist miss '+pos(wrist).distanceTo(expected));
+        armLengths(key).forEach((d,j)=>assert.ok(Math.abs(d-initial[i][j])<1e-6,'no arm stretch'));
+        assert.ok(Math.abs(pos(bones[key+'forearm']).x)>.135,'elbow stays outside the torso centre');
+      }
+    }
+    rig.restore(actor);
+    assert.equal(actor.getObjectByName('hand_L').visible,true);
+    assert.equal(actor.getObjectByName('hand_R').visible,true);
+  }
+});

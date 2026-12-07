@@ -87,3 +87,21 @@ export function manualDoorLeanForGrip(point,handle,groundY,arm=.72){
   }
   return null;
 }
+
+// Travel outside the ribs on approach/release. Exact contact is permitted
+// only ahead of the torso or outside the corresponding shoulder plane.
+export function hingedDoorArmRoute(THREE,actor,shoulder,rest,goal,blend){
+  const a=actor.worldToLocal(shoulder.clone()),r=actor.worldToLocal(rest.clone()),g=actor.worldToLocal(goal.clone());
+  const side=Math.sign(a.x)||-1;
+  const reach=Math.max(0,Math.min(1,blend));
+  const minimum=Math.max(.21,Math.abs(a.x)+.035);
+  const routed=r.lerp(g,reach);
+  // Keep the full hand width clear of the chest. Once the wrist clears
+  // the front of the rib cage it can smoothly continue across to the latch.
+  const guard=1-easeContact((routed.z-a.z-.16)/.10);
+  const outside=minimum+.015*Math.sin(Math.PI*reach);
+  routed.x+=side*Math.max(0,outside-side*routed.x)*guard;
+  const touching=reach>.975&&routed.distanceToSquared(g)<.0004;
+  return {side,position:actor.localToWorld(routed),touching,
+    pole:new THREE.Vector3(side,-.74,.46)};
+}

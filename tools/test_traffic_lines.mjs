@@ -34,7 +34,7 @@ test('nine distinct Turkish traffic lines have matching bounded local audio file
   }
   assert.equal(all.size,9);
   assert.ok(size<90000);
-  for(const key of [null,'constructor','../blocked-1','queue-0','blocked-4','glare-2.mp3','blocked-1\n'])assert.equal(trafficDriverLine(key),null);
+  for(const key of [null,'constructor','../blocked-1','queue-0','blocked-8','glare-2.mp3','blocked-1\n'])assert.equal(trafficDriverLine(key),null);
 });
 test('repeated obstructions rotate lines from the host instead of repeating the same shout',()=>{
   const state=isolated(), keys=[];
@@ -42,7 +42,7 @@ test('repeated obstructions rotate lines from the host instead of repeating the 
     state.cars=[through(11+i)];
     keys.push(untilShout(state,[{id:'walker',x:6,z:road.far}]));
   }
-  assert.deepEqual(keys,['blocked-1','blocked-2','blocked-3','blocked-1']);
+  assert.deepEqual(keys,['blocked-1','blocked-2','blocked-3','blocked-4']);
 });
 test('oncoming high beams and long pump queue announcements choose matching context',()=>{
   const glare=isolated(), car=through(11);

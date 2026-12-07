@@ -1,7 +1,8 @@
+import {COMIC_DRIVER_CLIPS} from './comic-driver-clips.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {normalizeTrafficCheckpoint,trafficDayProfile} from './traffic-day.mjs?v=1';
-import {recordedDriverFace,trafficSpeechDuration} from './station-speech.mjs?v=1';
-import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=npc-speech1';
+import {recordedDriverFace,trafficSpeechDuration} from './station-speech.mjs?v=comic-anger1';
+import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=camp-spatial-comedy1';
 import {recordedNpcSpeechFrame} from './npc-speech-face.mjs?v=1';
 import {planStationCrossing,newCrossingSignal,stepCrossingSignal,crossingFrame,crossingRoadOccupied,
   crossingVehicleOccupies,crossingVehicleNose,crossingStopGap,createStationCrossingView} from './station-crossing.mjs?v=zebra1';
@@ -84,12 +85,13 @@ const DRIVER_LINES=Object.freeze({
 });
 export function trafficDriverLine(key){
   if(typeof key!=='string')return null;
+  if(Object.hasOwn(COMIC_DRIVER_CLIPS,key))return COMIC_DRIVER_CLIPS[key].text;
   const match=/^(blocked|glare|queue|departure)-([1-3])$/.exec(key);
   return match?.[0]===key?(DRIVER_LINES[match[1]][Number(match[2])-1]??null):null;
 }
 function driverShout(state,car,reaction,context){
   const cycle=state.voiceTurns[context]++;
-  const key=context+'-'+(1+cycle%DRIVER_LINES[context].length);
+  const key=context+'-'+(1+cycle%(DRIVER_LINES[context].length+4));
   reaction.lineKey=key;
   state.shout={id:++state.sequence,x:car.x,z:car.z,key};
   reaction.voiceId=state.shout.id;
@@ -183,6 +185,15 @@ export function queueDriverFrame(reaction){
   if(!reaction||!['comic','horn','meltdown','road-warning','road-rage','queue-exit'].includes(reaction.kind)||!Number.isFinite(reaction.elapsed))return empty;
   const {elapsed:t,kind,target,repeat}=reaction,isComic=kind==='comic';
   const ramp=(a,b)=>smooth(clamp((t-a)/(b-a),0,1));
+  const line=Object.hasOwn(COMIC_DRIVER_CLIPS,reaction.lineKey)?COMIC_DRIVER_CLIPS[reaction.lineKey]:null;
+  const beat=kind==='queue-exit'?QUEUE_DEPARTURE.yell:kind==='meltdown'?QUEUE_MELTDOWN.yell:ROAD_RAGE.shout;
+  const comic=line?ramp(beat-.12,beat+.09)*(1-ramp(beat+.72,beat+1.26)):0;
+  // Telegraph, accent, settle. The host's clip id doubles as the pose
+  // selector, so observers never roll a different animation.
+  const style=line?.gesture??0;
+  const appeal=comic*(style===0?1:style===1?.42:.18);
+  const doubleTake=comic*(style===1?1:style===2?.38:.15)*Math.sin((t-beat)*10);
+  const recoil=comic*(style===2?1:style===0?.32:.14)*Math.sin(clamp((t-beat+.1)/.63,0,1)*Math.PI);
   if(kind==='road-warning'||kind==='road-rage'){
     const angry=kind==='road-rage',contact=angry?ROAD_RAGE.horn:.18;
     const strike=(at)=>ramp(at-.09,at)*(1-ramp(at+.08,at+.21));
@@ -190,7 +201,7 @@ export function queueDriverFrame(reaction){
     const uproar=angry?ramp(.10,.32)*(1-ramp(2.06,2.51)):0;
     return {...empty,target,elapsed:t,road:true,rage:uproar,look:ramp(0,.18)*(1-ramp(angry?2.14:.51,angry?2.48:.84)),
       hornArm:ramp(0,contact-.02)*(1-ramp(angry?.80:.43,angry?1.13:.70)),
-      hornPress:pulse,flip:angry?ramp(.73,.98)*(1-ramp(1.37,1.65)):0,
+      hornPress:pulse,appeal,doubleTake,recoil,shrug:appeal*.82,flip:angry?ramp(.73,.98)*(1-ramp(1.37,1.65)):0,
       bonk:angry?.41*pulse-.18*Math.sin(t*19)*uproar:0,
       yell:angry?ramp(.64,.86)*(1-ramp(2.13,2.43)):0};
   }
@@ -200,11 +211,11 @@ export function queueDriverFrame(reaction){
     const frustration=ramp(.17,.36)*(1-ramp(2.43,duration));
     return {...empty,target,elapsed:t,look:frustration,hornArm:ramp(0,.30)*(1-ramp(.56,.86)),
       hornPress:press,yell:ramp(yell-.03,yell+.09)*(1-ramp(2.61,2.75)),
-      shrug:frustration*(.58+.25*Math.sin(Math.PI*(t-.43))),exit:true};
+      shrug:clamp(frustration*(.58+.25*Math.sin(Math.PI*(t-.43)))+appeal*.38,0,1),appeal,doubleTake,recoil,exit:true};
   }
   if(kind==='meltdown'){
     const {contact,yell}=QUEUE_MELTDOWN;
-    return {...empty,elapsed:t,
+    return {...empty,elapsed:t,appeal,doubleTake,recoil,shrug:appeal*.68,
       // Brief anticipation, one soft head-to-wheel tap, then recoil.
       bonk:-.19*ramp(.04,.28)*(1-ramp(.28,.42))+ramp(.35,contact)*(1-ramp(contact+.075,1.04)),
       hornPress:ramp(contact-.035,contact)*(1-ramp(contact+.065,contact+.17)),
@@ -686,15 +697,17 @@ const TRAFFIC_VOICE_RANGE=24;
 const rantBytes=new Map();
 const rantAudioBuffers=new WeakMap();
 function warmRant(key){
-  if(trafficDriverLine(key)&&!rantBytes.has(key)&&typeof fetch==='function'){
-    const url=new URL(`./assets/police-open/traffic-voices/${key}.mp3`,import.meta.url);
-    rantBytes.set(key,fetch(url).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null));
+  const bank=Object.hasOwn(COMIC_DRIVER_CLIPS,key)?'comic-driver-v1':key;
+  if(trafficDriverLine(key)&&!rantBytes.has(bank)&&typeof fetch==='function'){
+    const url=new URL('./assets/police-open/traffic-voices/'+bank+'.mp3',import.meta.url);
+    rantBytes.set(bank,fetch(url).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null));
   }
-  return rantBytes.get(key);
+  return rantBytes.get(bank);
 }
 function warmTrafficAudio(){
   for(const [context,lines] of Object.entries(DRIVER_LINES))
     for(let i=1;i<=lines.length;i++)warmRant(context+'-'+i);
+  warmRant('blocked-4');
 }
 function playRant(audio,listener,event,activeVoices,offset=0){
   if(!audio||audio.state!=='running'||!npcVoiceEnabled()||!trafficDriverLine(event.key))return;
@@ -704,24 +717,28 @@ function playRant(audio,listener,event,activeVoices,offset=0){
   if(!bytes)return;
   if(!rantAudioBuffers.has(audio))rantAudioBuffers.set(audio,new Map());
   const cache=rantAudioBuffers.get(audio);
-  if(!cache.has(event.key))cache.set(event.key,bytes.then(data=>data?audio.decodeAudioData(data.slice(0)):null).catch(()=>null));
+  const clip=Object.hasOwn(COMIC_DRIVER_CLIPS,event.key)?COMIC_DRIVER_CLIPS[event.key]:null;
+  const bank=clip?'comic-driver-v1':event.key;
+  if(!cache.has(bank))cache.set(bank,bytes.then(data=>data?audio.decodeAudioData(data.slice(0)):null).catch(()=>null));
   const start=audio.currentTime,epoch=activeVoices.epoch;
-  void cache.get(event.key).then(buffer=>{
+  void cache.get(bank).then(buffer=>{
     if(epoch!==activeVoices.epoch||!buffer||audio.state!=='running'||!npcVoiceEnabled()||audio.currentTime-start>.75)return;
     const player=audio.createBufferSource(),gain=audio.createGain();
     player.buffer=buffer;
     gain.gain.value=.46/(1+(distance/10)**2);
     player.connect(gain);gain.connect(audio.destination);
     const elapsed=Math.max(0,Math.min(2.75,offset))+Math.max(0,audio.currentTime-start);
-    if(elapsed>=buffer.duration){player.disconnect();gain.disconnect();return;}
-    const timing={player,ctx:audio,buffer,start:audio.currentTime,offset:elapsed,text:trafficDriverLine(event.key),anger:.75};
+    const duration=clip?.duration??buffer.duration,clipAt=clip?.at??0;
+    const left=Math.min(duration-elapsed,buffer.duration-clipAt-elapsed);
+    if(left<=0){player.disconnect();gain.disconnect();return;}
+    const timing={player,ctx:audio,buffer,start:audio.currentTime,offset:elapsed,clipAt,duration,text:trafficDriverLine(event.key),anger:.75};
     activeVoices.set(event.id,timing);
     const dispose=()=>{
       if(activeVoices.get(event.id)===timing)activeVoices.delete(event.id);
       player.disconnect();gain.disconnect();
     };
     player.onended=dispose;
-    try{player.start(timing.start,elapsed);}catch{dispose();}
+    try{player.start(timing.start,clipAt+elapsed,left);}catch{dispose();}
   });
 }
 export function activeQueueDepartureVoice(packet){
@@ -881,7 +898,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       }
       const amount=frame.rage||0;
       body.position.set(-.57-.10*amount,target.style==='truck'?1.37:1.16,.25);
-      body.rotation.set(.08*Math.sin(frame.elapsed*17)*amount,-.74*amount,.16*amount);
+      body.rotation.set(.08*Math.sin(frame.elapsed*17)*amount-.18*(frame.recoil||0),-.74*amount+.19*(frame.doubleTake||0),.16*amount+.13*(frame.appeal||0));
       if(entry.roadRig){
         body.rotation.y+=(frame.look||0)*-.18;
         const eyes=frame.target&&{x:frame.target.x,y:1.58,z:frame.target.z};

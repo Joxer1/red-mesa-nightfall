@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {hingedDoorCoordinates,hingedDoorReach,hingedDoorWrist,doorRetreatFit} from '../son-cikis/hinged-door-pose.mjs';
+import {hingedDoorCoordinates,hingedDoorReach,hingedDoorWrist,hingedDoorArmRoute,doorRetreatFit} from '../son-cikis/hinged-door-pose.mjs';
 import {manualDoorFrame,manualDoorRetreat,manualDoorSweepClear,manualDoorStanceFrame,makeManualDoorStance,readManualDoorMoves} from '../son-cikis/rig-contact.mjs';
 
 function sampleDoor(angle,dimensions={span:.90,grab:[.83,.10,.048]},yaw=0){
@@ -96,4 +96,38 @@ test('short walk and lean serialize before an inward close without crossing the 
   }
   assert.equal(planHingedDoorApproach({start,center,normal,side:-1,handle,blocked:()=>true,finish}),null);
   assert.equal(readManualDoorMoves({home:{...row,approach:{...approach,x1:80}}},null,3325).home.approach,undefined);
+});
+
+test('reach travels clear of the ribcage from either side and pins a forward handle',()=>{
+  const actor=new THREE.Group();
+  actor.position.set(14,.2,27);actor.rotation.y=1.84;actor.scale.setScalar(.91);
+  actor.updateMatrixWorld(true);
+  const world=(x,y,z)=>actor.localToWorld(new THREE.Vector3(x,y,z));
+  for(const side of [-1,1]){
+    const shoulder=world(.19*side,1.38,0),rest=world(.195*side,.96,.02),goal=world(.11*side,1.05,.48);
+    for(let i=0;i<100;i++){
+      const p=hingedDoorArmRoute(THREE,actor,shoulder,rest,goal,i/100),local=actor.worldToLocal(p.position);
+      assert.equal(p.side,side);assert.equal(p.pole.x,side);
+      if(local.z<.16)assert(local.x*side>=.225-1e-8);
+    }
+    const locked=hingedDoorArmRoute(THREE,actor,shoulder,rest,goal,1);
+    assert.equal(locked.touching,true);
+    assert(locked.position.distanceTo(goal)<1e-8);
+    const behind=hingedDoorArmRoute(THREE,actor,shoulder,rest,world(0,1.20,-.12),1);
+    assert.equal(behind.touching,false);
+    assert(actor.worldToLocal(behind.position).x*side>=.225-1e-8);
+  }
+});
+
+test('dedicated door start and later host refinements share actor and phase with each observer',()=>{
+  const event={id:17,actor:'guest-one',side:-1,open:true,elapsed:0,stance:{x:0,z:-.61,yaw:3,facing:3}};
+  const firsts=[1000,8300].map(now=>readManualDoorMoves({staff:event},null,now));
+  for(const i of [0,1]){
+    const now=i?8300:1000;
+    const patch=readManualDoorMoves({staff:{...event,elapsed:90}},firsts[i],now+100);
+    assert.equal(patch.staff.actor,'guest-one');
+    assert.equal(patch.staff.at,now); // delayed world snapshots cannot rewind
+    const frame=manualDoorFrame('staff',now+440,patch.staff);
+    assert(frame.hand>.98&&frame.progress>0);
+  }
 });
