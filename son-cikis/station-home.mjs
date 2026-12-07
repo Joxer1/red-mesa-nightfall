@@ -5,7 +5,7 @@ import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=right-pull1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';
 import {BUS_SERVICE,BUS_NPCS,busRideSegment,busDoorAmount,busPassengerCue,busNpcCabinFrame,busMarketPassengerCue} from './bus-passengers.mjs?v=stop-life1';
-import {BUS_DOCK_OFFSET,BUS_LATE_AT,busExcessDelay,busWaitPose} from './bus-stop-life.mjs?v=1';
+import {BUS_DOCK_OFFSET,BUS_LATE_AT,BUS_LATE_WARM_FROM,busExcessDelay,busServicePace,busWaitPose} from './bus-stop-life.mjs?v=smoke-bench1';
 export const HOME_ASSETS=Object.freeze({
   bus:'./assets/station-home/replacement-bus.glb',
   house:'./assets/station-home/kenney-ranch-house.glb',
@@ -1121,6 +1121,8 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         approach:cue.mode==='gather'?cue.amount:0,age,trip:unit.state.trip,
         complaintAge:Number.isFinite(complaintAt)?age-complaintAt:-1});
       waiting.y=Math.max(-.12,groundAt(waiting.x,waiting.z)??0);
+      waiting.waitPerformance.prewarm=waiting.waitPerformance.canComplain&&
+        late>=BUS_LATE_WARM_FROM&&!Number.isFinite(complaintAt);
       return waiting;
     }
     const location=cue.mode==='seated'?worldBus:dock;
@@ -1161,7 +1163,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     if(!(unit.state.marketMask&mask)){unit.state.marketMask|=mask;onBusChange();}
     return true;
   }
-  let nextBusClone=0,waitVoice=null;
+  let nextBusClone=0,waitVoice=null,waitPreview=null;
   // Use squared distances for rider visibility and a much smaller range
   // for people behind translucent glass. Outdoor boarding actors keep
   // their full range and all riders retain identical authoritative paths.
@@ -1172,7 +1174,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   }
   function lateBusPose(now,dt,viewer){
     const mounted=busForActor(getBusActor());
-    waitVoice=null;
+    waitVoice=waitPreview=null;
     for(const unit of fleet){
       if(unit.ready&&now>=nextBusClone&&now>=unit.loadAt&&unit.crowd.some(o=>!o)){
         nextBusClone=now+100;
@@ -1201,16 +1203,20 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         actor.visible=near;
         if(near){
           poseBusActor(actor,frame,dt);
-          if(frame.waitPerformance?.annoyed&&crowdNear(viewer,frame.x,frame.z,12)){
+          const speaking=frame.waitPerformance?.annoyed;
+          if((speaking||frame.waitPerformance?.prewarm)&&crowdNear(viewer,frame.x,frame.z,speaking?11:15)){
             const d=viewer?Math.hypot(viewer.x-frame.x,viewer.z-frame.z):0;
-            if(!waitVoice||d<waitVoice.distance)
-              waitVoice={actor,frame,distance:d,id:'bus-delay-'+unit.from+'-'+unit.state.trip+'-'+cue.dock,index:i,trip:unit.state.trip};
+            const current=speaking?waitVoice:waitPreview;
+            if(!current||d<current.distance){
+              const line={actor,frame,distance:d,id:'bus-delay-'+unit.from+'-'+unit.state.trip+'-'+cue.dock,index:i,trip:unit.state.trip};
+              if(speaking)waitVoice=line;else waitPreview=line;
+            }
           }
         }
       }
     }
   }
-  function busWaitVoice(){return waitVoice;}
+  function busWaitVoice(preview=false){return preview?waitVoice||waitPreview:waitVoice;}
   function disembark(previous){
     const slot=previous.seats.indexOf(getBusActor());
     if(slot<0||!previous.from)return;
@@ -1307,12 +1313,12 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       if(isBusAuthority()){
         if(state.phase!=='idle'){
           unit.idle=0;
-          const safe=crossingSafeStep(unit,dt);
+          const pace=busServicePace(state,BUS_SERVICE.midStart),safe=crossingSafeStep(unit,dt*pace);
           const delay=state.phase==='approach'?'delayOrigin':
             state.phase==='riding'&&state.elapsed<BUS_SERVICE.midStart?'delayMid':null;
           if(delay){
             const previousDelay=state[delay]||0;
-            state[delay]=busExcessDelay(previousDelay,dt,safe.dt,safe.hold);
+            state[delay]=busExcessDelay(previousDelay,dt,safe.dt,safe.hold||pace<.999);
             if(previousDelay<BUS_LATE_AT&&state[delay]>=BUS_LATE_AT){
               const key=delay==='delayOrigin'?'complaintOriginAt':'complaintMidAt';
               state[key]=state.elapsed+safe.dt+state[delay];changed=true;
@@ -1334,7 +1340,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         }
         unit.elapsed=state.elapsed;
       }else if(state.phase!=='idle'){
-        const ahead=Math.min(.16,Math.max(0,unit.elapsed-state.elapsed+dt));
+        const ahead=Math.min(.16,Math.max(0,unit.elapsed-state.elapsed+dt*busServicePace(state,BUS_SERVICE.midStart)));
         unit.elapsed=state.elapsed+(state.crossingHold?0:crossingSafeStep(unit,ahead).dt);
       }
     }

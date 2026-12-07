@@ -270,6 +270,18 @@
 #start #join-row,#start #online-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;margin:7px 0 0}
 #start #join-row #join-code{letter-spacing:.08em;font-variant-numeric:tabular-nums}
 #start #join-row .menu-button{width:auto}
+#start #open-rooms-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0}
+#public-rooms-panel{width:min(510px,calc(100vw - 24px));max-height:min(84dvh,620px);margin:auto;padding:16px;border:1px solid #987247;border-radius:10px;background:#191b1c;color:#fff0dc;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+#public-rooms-panel::backdrop{background:#08090bd9}
+#public-rooms-panel header,#public-rooms-panel footer,#public-rooms-panel li{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#public-rooms-panel h2{margin:0;color:#ffd19b;font-size:20px}
+#public-rooms-panel button{min-height:44px;padding:5px 10px;font-size:13px;margin:0;letter-spacing:0;white-space:nowrap}
+#public-rooms-panel ul{list-style:none;padding:0;margin:9px 0}
+#public-rooms-panel li{padding:7px 0;border-bottom:1px solid #e4b88028}
+#public-rooms-panel li small{display:block;color:#d7c0a3}
+#public-rooms-panel li strong{overflow-wrap:anywhere}
+#public-rooms-status{margin:10px 0;color:#d7c0a3;font-size:13px}
+
 #start #room-status{min-height:0;margin:8px 0 0;color:#d5ba9c;font:11px/1.35 system-ui,sans-serif}
 #start #character-setup{margin:0;padding:0;border:0;background:transparent;display:grid;grid-template-columns:minmax(84px,146px) minmax(0,1fr);gap:12px;align-items:start}
 #start #character-preview{width:100%;height:auto;aspect-ratio:150/178;border:1px solid var(--menu-line);border-radius:9px;background:radial-gradient(ellipse at 50% 57%,#755139,#272124 65%,#191b1e)}
@@ -350,7 +362,7 @@
     <div id="net-hud-content">
       <div id="net-hud-line">Bağlantı hazırlanıyor...</div>
       <div>ODA: <span id="room-code-display">------</span></div>
-      <div class="net-hud-actions"><button id="copy-room-code">KODU KOPYALA</button><button id="leave-online">ODADAN ÇIK</button></div>
+      <div class="net-hud-actions"><button id="copy-room-code">KODU KOPYALA</button><button id="room-listing-toggle" type="button" aria-pressed="false" hidden>Listeye aç</button><button id="leave-online">ODADAN ÇIK</button></div>
       <div class="net-hud-return">Fareyi yeniden kullanmak için oyun alanına tıkla.</div>
     </div>
   </div>
@@ -418,7 +430,7 @@
       <p id="sub">GECE VARDİYASI</p>
       <p class="menu-story menu-new-copy">Depoyu doldur, kasayı açık tut. Çöl karardığında sıradan bir vardiya diye bir şey yok.</p>
       <p class="menu-story menu-pause-copy">Vardiyaya dön, kaydını yönet veya oyun ayarlarını aç.</p>
-      <div class="menu-location" aria-hidden="true"><span>ÇÖL YOLU</span><span>1–4 OYUNCU</span></div>
+      <div class="menu-location" aria-hidden="true"><span>ÇÖL YOLU</span><span>1–8 OYUNCU</span></div>
     </header>
     <main class="menu-console" aria-label="Oyun menüsü">
       <nav class="menu-nav" aria-label="Oyun menüsü sekmeleri" role="tablist">
@@ -429,18 +441,23 @@
       </nav>
       <section class="menu-view" id="menu-view-play" role="tabpanel" aria-labelledby="menu-tab-play">
         <h2><span class="menu-new-copy">Vardiyaya başla</span><span class="menu-pause-copy">Vardiya devam ediyor</span></h2>
-        <p class="menu-help menu-new-copy">Tek başına oyna veya arkadaşlarınla aynı istasyonu işlet.</p>
+        <p class="menu-help menu-new-copy">Tek başına oyna veya diğer oyuncularla aynı istasyonu işlet.</p>
         <p class="menu-help menu-pause-copy">Kaldığın yerden devam edebilirsin.</p>
         <button id="play" disabled>Tek oyunculu oyna</button>
         <button id="menu-world-map" class="menu-button" type="button" aria-haspopup="dialog" disabled>Dünya haritası</button>
         <div id="online-controls">
-          <p id="online-title">Arkadaşlarla oyna <span aria-hidden="true">·</span> <span>4 oyuncuya kadar</span></p>
+          <p id="online-title">Çevrim içi oyna <span aria-hidden="true">·</span> <span>8 oyuncuya kadar</span></p>
           <label class="menu-field" for="player-name">Oyuncu adı</label>
           <input id="player-name" maxlength="16" autocomplete="nickname" placeholder="İsteğe bağlı">
           <div id="online-actions">
-            <button id="create-room" disabled>Oda oluştur</button>
+            <button id="create-room" disabled>Özel oda</button>
             <button id="open-friends" type="button" aria-haspopup="dialog">Arkadaşlar</button>
           </div>
+          <div id="open-rooms-actions">
+            <button id="create-public-room" type="button" disabled>Açık oda kur</button>
+            <button id="open-public-rooms" type="button" aria-haspopup="dialog" disabled>Açık odalar</button>
+          </div>
+          <p class="menu-help">Açık odalara arkadaş eklemeden katılabilirsin. Özel odalar listelenmez.</p>
           <div id="join-row">
             <input id="join-code" maxlength="6" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Altı karakterli oda kodu" placeholder="Oda kodu">
             <button id="join-room" disabled>Katıl</button>
@@ -529,6 +546,12 @@
     </main>
   </div>
 </div>
+<dialog id="public-rooms-panel" aria-labelledby="public-rooms-title">
+  <header><h2 id="public-rooms-title">Açık odalar</h2><form method="dialog"><button id="public-rooms-close">Kapat</button></form></header>
+  <p id="public-rooms-status" role="status" aria-live="polite">Odalar aranıyor…</p>
+  <ul id="public-rooms-list" aria-label="Katılabileceğin odalar"></ul>
+  <footer><button id="refresh-public-rooms" type="button">Listeyi yenile</button></footer>
+</dialog>
 <script id="game-menu-navigation">
 (() => {
   const menu=document.getElementById('start');
@@ -596,7 +619,7 @@
   document.addEventListener('keydown',event=>{
     const editing=event.target?.closest?.('input,select,textarea,[contenteditable]');
     if(event.key!=='Escape'||event.repeat||menu.style.display==='none'||editing||
-       document.getElementById('friends-panel').open)return;
+       (document.getElementById('friends-panel').open||document.getElementById('public-rooms-panel').open))return;
     if(current!=='play'){
       event.preventDefault();
       showTab('play',true);
@@ -705,9 +728,10 @@ import {createThiefFloorContact} from './thief-floor-contact.mjs?v=2';
 import {createOpenOfficer} from './open-officer.mjs?v=1';
 import {comicBeat,roadsideConeProgress,COMIC_ARREST_MS,COMIC_CUFF_MS} from './police-comedy.mjs?v=staged2';
 import {ARREST_BONES,ARREST_MOTIONS} from './assets/police-open/staged-arrest-data.mjs';
-import {createFirstPersonHand,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashlight,advanceFlashlight} from './first-person-hand.mjs?v=bites2';
+import {createFirstPersonHand,FLASHLIGHT_GRIP,FLASHLIGHT_ANIMATION,sampleFlashlight,advanceFlashlight} from './first-person-hand.mjs?v=bus-smoke1';
 import {READY_HANDS_URL,installReadyHandRig,createReadyHand,createCartoonLimbMaterial,createCartoonSleeveGeometry,setReadyHandPressure} from './ready-hand-rig.mjs?v=bites2';
 import {makeMonitorTouch,readMonitorTouch,monitorTouchPoint,monitorTouchFrame,checkoutScreenDistance,poseFirstPersonMonitorTouch,poseRemoteMonitorTouch,restoreRemoteMonitorTouch} from './monitor-touch.mjs?v=pos-caption1';
+import {hostPublicRoom,fetchPublicRooms} from './public-rooms.mjs?v=1';
 import {createFriendIdentity,createFriendBook,createFriendTransport,normalizeFriendCode,formatFriendCode} from './friends.mjs?v=1';
 import {SHOP_SHELF_BUY,SHOP_SHELF_SELL,SHOP_SHELF_REACH} from './shop-shelves.mjs?v=setup1';
 import {shelfSlotLimit,shelfSlotValid,shelfSlotSide,shelfStockFace,chooseShelfStockSlot,foodShelfContact} from './market-shelf-face.mjs?v=1';
@@ -742,11 +766,14 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=delivery2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeActivityFrame,homeCupSipPose,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=home-stop-life1';
+import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
+import {BUS_CIGARETTE,busSmokeHandTarget} from './bus-smoke-gesture.mjs?v=1';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeActivityFrame,homeCupSipPose,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=bus-stop-polish1';
+import {WAIT_BENCH_THIGH_HEIGHT,waitingBenchLegTargets} from './assets/station-home/waiting-bench-seat.mjs?v=1';
 import {createHomeMealRig,homeMealContact,homeMealStage} from './home-meal-motion.mjs?v=bites2';
 import {homeBedMotion,createHomeBedRig} from './home-bed-motion.mjs?v=mattress-fit1';
 import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
-import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
+import {mountRoomChat,roomChatText,createRoomChatThrottle,ROOM_MAX_PLAYERS} from './assets/station-scenery/room-chat.mjs?v=room-eight1';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
 import {createNpcSpeechFace} from './npc-speech-face.mjs?v=1';
 import {currentNpcSpeechFace,playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=camp-spatial-bus1';
@@ -888,7 +915,7 @@ function createStartupRenderer(Renderer){
 }
 function showStartupFailure(message){
   document.getElementById('note').textContent=message;
-  for(const id of ['play','create-room','join-room'])document.getElementById(id).disabled=true;
+  for(const id of ['play','create-room','join-room','create-public-room','open-public-rooms'])document.getElementById(id).disabled=true;
   const retry=document.getElementById('retry-startup');
   retry.hidden=false;
   retry.onclick=()=>location.reload();
@@ -7471,7 +7498,7 @@ async function loadPolyMollyScene() {
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
     note.textContent='Market ve kasa hazır · '+placed+' yerleşim · yol ve pompalar hazır · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
     mapReady=true;
-    for(const id of ['play','create-room','join-room','menu-world-map'])document.getElementById(id).disabled=false;
+    for(const id of ['play','create-room','join-room','menu-world-map','create-public-room','open-public-rooms'])document.getElementById(id).disabled=false;
     updateShiftSaveMenu();
     // Menu and gameplay no longer await the rest of the 3D character library.
     setTimeout(()=>{
@@ -12061,7 +12088,7 @@ const online = {
   monitorLockQueues:{cashier:[],depot:[]},
   pendingMonitorRequests:new Set()
 };
-const MAX_PLAYERS = 4;
+const MAX_PLAYERS = ROOM_MAX_PLAYERS;
 const acceptedChatPeers=new WeakSet(),roomChatThrottle=createRoomChatThrottle(),roomLocalChatThrottle=createRoomChatThrottle();
 const roomAvatarVoice=createRoomAvatarVoice({THREE,getAudio:()=>punchAudioContext,
   getDistance:avatar=>{const p=avatar.matrixWorld.elements;return Math.hypot(p[12]-playerBody.position.x,p[14]-playerBody.position.z);}});
@@ -12278,6 +12305,92 @@ window.addEventListener('pageshow',event=>{
 let localNetworkLocomotion='idle';
 let lastSharedStockSignature='';
 const roomStatus = document.getElementById('room-status');
+const publicRoomsPanel=document.getElementById('public-rooms-panel');
+const publicRoomsRows=document.getElementById('public-rooms-list');
+const publicRoomsStatus=document.getElementById('public-rooms-status');
+const publicRoomsRefresh=document.getElementById('refresh-public-rooms');
+let publicRoom=null,publicRoomFetch=null,publicRoomRefreshTimer=null,publicRoomLast='';
+let publicJoinTimer=null;
+const listingToggle=document.getElementById('room-listing-toggle');
+function renderRoomListing(){
+  listingToggle.hidden=!online.isHost||!online.ready||!online.peer?.open;
+  listingToggle.setAttribute('aria-pressed',String(Boolean(publicRoom)));
+  listingToggle.textContent=publicRoom?'Listeden kaldır':'Listeye aç';
+}
+function stopPublicRoom(){
+  publicRoom?.stop();publicRoom=null;renderRoomListing();
+}
+function startPublicRoom(peer){
+  stopPublicRoom();
+  if(online.peer!==peer||!online.isHost||!online.ready||!peer.open)return;
+  publicRoom=hostPublicRoom({Peer:window.Peer,roomPeer:peer,getRoom:()=>({
+    code:online.roomCode,name:online.playerName,count:Math.min(MAX_PLAYERS,online.remotePlayers.size+1)
+  })});
+  renderRoomListing();
+}
+listingToggle.addEventListener('click',()=>{
+  if(!online.isHost||!online.ready||!online.peer?.open)return;
+  if(publicRoom){
+    stopPublicRoom();setOnlineStatus('Oda listeden kaldırıldı. Kodu bilenler katılabilir.');
+  }else{
+    startPublicRoom(online.peer);setOnlineStatus('Oda herkese açık listede görünecek.');
+  }
+});
+function failPublicRoomJoin(text){
+  if(!online.publicJoin)return false;
+  leaveOnline(false);
+  setOnlineStatus(text);
+  return true;
+}
+async function refreshPublicRooms({showBusy=false}={}){
+  if(!publicRoomsPanel.open||publicRoomFetch)return;
+  if(typeof window.Peer!=='function'){publicRoomsStatus.textContent='Çevrim içi hizmet yüklenemedi. Sayfayı yenile.';return;}
+  const request=new AbortController();
+  publicRoomFetch=request;publicRoomsRefresh.disabled=true;
+  if(showBusy)publicRoomsStatus.textContent='Odalar aranıyor…';
+  try{
+    const rooms=await fetchPublicRooms({Peer:window.Peer,signal:request.signal});
+    if(request.signal.aborted||!publicRoomsPanel.open)return;
+    const rows=rooms.filter(row=>row.code!==online.roomCode);
+    const signature=JSON.stringify(rows);
+    if(signature!==publicRoomLast){
+      publicRoomLast=signature;
+      publicRoomsRows.replaceChildren(...rows.map(row=>{
+        const li=document.createElement('li'),label=document.createElement('div'),title=document.createElement('strong');
+        const info=document.createElement('small'),button=document.createElement('button');
+        title.textContent=row.name+' · '+row.code;info.textContent=row.count+'/'+MAX_PLAYERS+' oyuncu';
+        label.append(title,info);button.type='button';button.disabled=row.count>=MAX_PLAYERS;
+        button.textContent=button.disabled?'Dolu':'Katıl';
+        button.setAttribute('aria-label',button.textContent+' · '+row.code);
+        button.addEventListener('click',()=>{
+          publicRoomsPanel.close();
+          document.getElementById('join-code').value=row.code;
+          joinOnlineRoom({publicListing:true});
+        });
+        li.append(label,button);return li;
+      }));
+    }
+    publicRoomsStatus.textContent=rows.length?rows.length+' açık oda':'Şu anda listelenen açık oda yok.';
+  }catch{
+    if(!request.signal.aborted&&publicRoomsPanel.open)
+      publicRoomsStatus.textContent='Oda listesine ulaşılamadı. Kodla katılabilir ya da tekrar deneyebilirsin.';
+  }finally{
+    if(publicRoomFetch===request){publicRoomFetch=null;publicRoomsRefresh.disabled=false;}
+  }
+}
+function openPublicRooms(){
+  if(publicRoomsPanel.open)return;
+  publicRoomLast='';publicRoomsRows.replaceChildren();
+  publicRoomsPanel.showModal();
+  void refreshPublicRooms({showBusy:true});
+  publicRoomRefreshTimer=setInterval(()=>{if(!document.hidden)void refreshPublicRooms();},16000);
+}
+publicRoomsPanel.addEventListener('close',()=>{
+  publicRoomFetch?.abort();publicRoomFetch=null;publicRoomsRefresh.disabled=false;
+  clearInterval(publicRoomRefreshTimer);publicRoomRefreshTimer=null;
+});
+publicRoomsPanel.addEventListener('keydown',event=>event.stopPropagation());
+publicRoomsRefresh.addEventListener('click',()=>void refreshPublicRooms({showBusy:true}));
 const netHud = document.getElementById('net-hud');
 const netHudToggle=document.getElementById('net-hud-toggle');
 const netHudStorageKey='red-mesa.net-hud.v1.'+(MOBILE_GPU_MODE?'mobile':'desktop');
@@ -14150,10 +14263,11 @@ function removeRemotePlayer(id) {
 function updateRemoteCount() {
   const count=online.remotePlayers.size+(online.peer?1:0);
   netHudLine.textContent=(online.isHost?'Oda sahibi':'Misafir')+' · '+count+'/'+MAX_PLAYERS+' oyuncu';
+  publicRoom?.update();
   if(friendPanel.open)renderFriends();
 }
 function sendToAllGuests(message,exceptPeerId='') {
-  for(const [id,connection] of online.connections) if(id!==exceptPeerId) sendConnection(connection,message);
+  for(const [id,connection] of online.connections) if(id!==exceptPeerId&&acceptedChatPeers.has(connection)) sendConnection(connection,message);
 }
 function applySharedAction(action,payload={},peerId){
   if(!online.isHost||flashlightEmergencyView.isDown(peerId,performance.now()))return;
@@ -14370,10 +14484,13 @@ function applySharedAction(action,payload={},peerId){
 }
 
 function hostHandleMessage(connection,message) {
-  if(!message || typeof message!=='object') return;
+  if(!message||typeof message!=='object'||online.connections.get(connection.peer)!==connection)return;
+  if(message.type!=='join'&&!acceptedChatPeers.has(connection))return;
   if(message.type==='join') {
-    if(!online.remotePlayers.has(connection.peer) && online.connections.size>MAX_PLAYERS-1) {
-      sendConnection(connection,{type:'room-full'}); connection.close(); return;
+    if(acceptedChatPeers.has(connection))return;
+    if(online.remotePlayers.size>=MAX_PLAYERS-1){
+      sendConnection(connection,{type:'room-full'});
+      setTimeout(()=>connection.close(),250);return;
     }
     const initial=message.player||{};
     const player={
@@ -14382,13 +14499,13 @@ function hostHandleMessage(connection,message) {
       yaw:SPAWN_YAW,pitch:0,flashlight:false
     };
     updateRemotePlayer(player);
+    acceptedChatPeers.add(connection);
     sendConnection(connection,{
       type:'welcome',host:localPlayerState(),players:snapshotAllPlayers(),
       world:snapshotSharedWorldState(),monitorLocks:{...online.monitorLocks}
     });
     sendToAllGuests({type:'player-joined',player},connection.peer);
     updateRemoteCount();
-    acceptedChatPeers.add(connection);
     publishRoomVoiceRoster();
   } else if(message.type==='room-chat-submit'){
     const sender=acceptedChatPeers.has(connection)?online.remotePlayers.get(connection.peer):null;
@@ -14443,21 +14560,23 @@ function hostHandleMessage(connection,message) {
     interactionToastUntil=performance.now()+4000;
     sendToAllGuests(message);
   } else if(message.type==='leave') {
-    acceptedChatPeers.delete(connection);
-    roomChatThrottle.remove(connection.peer);
-    releaseMonitorLocksForPeer(connection.peer);
-    removeRemotePlayer(connection.peer);
-    sendToAllGuests({type:'player-left',id:connection.peer},connection.peer);
-    publishRoomVoiceRoster();
+    connection.close();
   }
 }
 function attachHostConnection(connection) {
+  if(online.connections.has(connection.peer)){connection.close();return;}
   online.connections.set(connection.peer,connection);
-  connection.on('data',message=>hostHandleMessage(connection,message));
+  const handshakeDeadline=setTimeout(()=>{if(!acceptedChatPeers.has(connection))connection.close();},15000);
+  connection.on('data',message=>{
+    hostHandleMessage(connection,message);
+    if(acceptedChatPeers.has(connection))clearTimeout(handshakeDeadline);
+  });
   connection.on('close',()=>{
-    acceptedChatPeers.delete(connection);
-    roomChatThrottle.remove(connection.peer);
+    clearTimeout(handshakeDeadline);
+    if(online.connections.get(connection.peer)!==connection)return;
     online.connections.delete(connection.peer);
+    if(!acceptedChatPeers.delete(connection))return;
+    roomChatThrottle.remove(connection.peer);
     releaseMonitorLocksForPeer(connection.peer);
     removeRemotePlayer(connection.peer);
     sendToAllGuests({type:'player-left',id:connection.peer});
@@ -14472,9 +14591,10 @@ function handleGuestMessage(message) {
     if(message.host) updateRemotePlayer(message.host);
     for(const player of (message.players||[])) updateRemotePlayer(player);
     online.ready=true;
+    if(online.publicJoin){online.publicJoin=false;clearTimeout(publicJoinTimer);startGame('guest');}
     applyMonitorLockSnapshot(message.monitorLocks||{});
     if(message.world)applySharedWorldState(message.world);
-    setOnlineStatus('Odaya bağlandın. Arkadaşların katılabilir!');
+    setOnlineStatus('Odaya bağlandın.');
     updateRemoteCount();
     roomChat.active(online.peer,online.roomCode,[online.hostConnection?.peer]);
   } else if(message.type==='vehicle-garage-result'){
@@ -14569,8 +14689,12 @@ function handleGuestMessage(message) {
     interactionToastText='Jeneratörün kabloları kesilmiş.';
     interactionToastUntil=performance.now()+4000;
   } else if(message.type==='room-full') {
-    setOnlineStatus('Bu oda dolu. Başka bir oda kodu dene.');
-    leaveOnline(false);
+    if(!failPublicRoomJoin('Bu oda dolu (8/8). Başka bir açık oda seç.')){
+      leaveOnline(false);gameActive=false;startScreen.style.display='grid';
+      shiftHudElement.style.display='none';showMobileControls(false);
+      if(controls.isLocked)controls.unlock();
+      setOnlineStatus('Bu oda dolu (8/8). Başka bir oda seç.');
+    }
   }
 }
 function connectAsGuest(peer,code) {
@@ -14585,7 +14709,8 @@ function connectAsGuest(peer,code) {
   });
   connection.on('data',handleGuestMessage);
   connection.on('close',()=>{
-    if(online.peer){
+    if(online.peer===peer){
+      if(failPublicRoomJoin('Oda sahibi artık çevrim içi değil. Başka bir oda seç.'))return;
       resetRoomChat();
       clearRedCarRoom();
       stationHome?.resetBus();
@@ -14594,7 +14719,11 @@ function connectAsGuest(peer,code) {
       online.ready=false;
     }
   });
-  connection.on('error',error=>setOnlineStatus('Bağlantı hatası: '+(error.type||error.message||'bilinmeyen hata')));
+  connection.on('error',error=>{
+    if(online.peer!==peer)return;
+    if(!failPublicRoomJoin('Bu odaya bağlanılamadı. Başka bir oda seç.'))
+      setOnlineStatus('Bağlantı hatası: '+(error.type||error.message||'bilinmeyen hata'));
+  });
 }
 function openSavedRoom(){
   if(typeof window.Peer!=='function'){
@@ -14603,7 +14732,7 @@ function openSavedRoom(){
   }
   createOnlineRoom({fromSave:true});
 }
-function createOnlineRoom({fromSave=false}={}) {
+function createOnlineRoom({fromSave=false,listed=false}={}) {
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
   if(online.peer)leaveOnline(false);else {releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
   stationHome?.resetBus();
@@ -14630,12 +14759,14 @@ function createOnlineRoom({fromSave=false}={}) {
     roomCodeDisplay.textContent=online.roomCode;
     updateRemoteCount();
     publishRoomVoiceRoster();
+    if(listed&&!fromSave)startPublicRoom(peer);
+    else renderRoomListing();
     if(fromSave){
       clearTimeout(savedRoomTimer);savedRoomConnecting=false;
       shiftSaveMessage='Kayıttan oda açıldı. Yeni kod: '+online.roomCode;
       updateShiftSaveMenu();
     }
-    setOnlineStatus(fromSave?'Kayıttan oda hazır. Yeni kodu arkadaşlarına gönder.':'Oda hazır. Kodu arkadaşlarına gönder.');
+    setOnlineStatus(fromSave?'Kayıttan oda hazır. Yeni kodu arkadaşlarına gönder.':listed?'Açık oda hazır. Oyuncular listeden veya kodla katılabilir.':'Özel oda hazır. Kodu arkadaşlarına gönder.');
   });
   peer.on('connection',connection=>attachHostConnection(connection));
   peer.on('error',error=>{
@@ -14645,14 +14776,17 @@ function createOnlineRoom({fromSave=false}={}) {
     if(error.type==='unavailable-id') setOnlineStatus('Oda kodu çakıştı. Tekrar ODA OLUŞTUR düğmesine bas.');
     else setOnlineStatus('Oda bağlantı hatası: '+(error.type||error.message||'bilinmeyen hata'));
   });
-  peer.on('disconnected',()=>setOnlineStatus('Sinyal sunucusuyla bağlantı koptu. Mevcut oyuncular kalabilir.'));
+  peer.on('disconnected',()=>{
+    if(online.peer!==peer)return;
+    stopPublicRoom();setOnlineStatus('Sinyal sunucusuyla bağlantı koptu. Mevcut oyuncular kalabilir.');
+  });
   peer.on('close',()=>{
     if(online.peer!==peer)return;
-    resetRoomChat();
+    stopPublicRoom();resetRoomChat();
     if(fromSave&&savedRoomConnecting)showRestoreFailure();else setOnlineStatus('Oda kapandı.');
   });
 }
-function joinOnlineRoom() {
+function joinOnlineRoom({publicListing=false}={}) {
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
   const code=document.getElementById('join-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(!/^[A-Z0-9]{6}$/.test(code)){setOnlineStatus('Lütfen 6 karakterli oda kodu gir.');return;}
@@ -14661,17 +14795,24 @@ function joinOnlineRoom() {
   online.playerName=getPlayerName(); online.roomCode=code; online.isHost=false; online.ready=false;
   roomCodeDisplay.textContent=code; netHud.style.display='block';
   setOnlineStatus('Bağlantı kuruluyor...');
-  startGame('guest');
+  online.publicJoin=publicListing;
+  if(publicListing){
+    clearTimeout(publicJoinTimer);
+    publicJoinTimer=setTimeout(()=>failPublicRoomJoin('Oda yanıt vermedi. Listeyi yenileyip tekrar dene.'),16000);
+  }else startGame('guest');
   const peer=new window.Peer(undefined,{debug:1});
   online.peer=peer;
   peer.on('open',()=>connectAsGuest(peer,code));
   peer.on('error',error=>{
+    if(online.peer!==peer)return;
+    if(failPublicRoomJoin('Odaya bağlanılamadı. Listeyi yenileyip tekrar dene.'))return;
     console.error('PeerJS katılma hatası:',error);
     setOnlineStatus('Bağlantı kurulamadı: '+(error.type||error.message||'bilinmeyen hata'));
   });
-  peer.on('close',()=>{if(online.peer===peer){resetRoomChat();setOnlineStatus('Bağlantı kapandı.');}});
+  peer.on('close',()=>{if(online.peer===peer&&!failPublicRoomJoin('Oda bağlantısı kapandı.')){resetRoomChat();setOnlineStatus('Bağlantı kapandı.');}});
 }
 function leaveOnline(unlock=true) {
+  stopPublicRoom();clearTimeout(publicJoinTimer);online.publicJoin=false;
   marketDelivery?.reset(online.isHost&&marketDelivery.state.hired);
   manualDoorMoves={};
   resetRoomChat();
@@ -14697,7 +14838,7 @@ function leaveOnline(unlock=true) {
   for(const connection of online.connections.values()){try{connection.close();}catch{}}
   online.connections.clear();
   if(online.peer){try{online.peer.destroy();}catch{}}
-  online.peer=null;online.hostConnection=null;online.roomCode='';online.isHost=false;online.ready=false;
+  online.peer=null;online.hostConnection=null;online.roomCode='';online.isHost=false;online.ready=false;renderRoomListing();
   online.monitorLocks={cashier:null,depot:null};
   online.monitorLockQueues={cashier:[],depot:[]};
   online.pendingMonitorRequests.clear();
@@ -14940,8 +15081,10 @@ setInterval(()=>{
   if(friendIdentity){friendTransport?.retry();void flushFriendQueue();if(friendPanel.open)renderFriends();}
 },24000);
 if(storedFriendProfile?.keys)void bootFriends();
-document.getElementById('create-room').addEventListener('click',createOnlineRoom);
-document.getElementById('join-room').addEventListener('click',joinOnlineRoom);
+document.getElementById('create-room').addEventListener('click',()=>createOnlineRoom());
+document.getElementById('create-public-room').addEventListener('click',()=>createOnlineRoom({listed:true}));
+document.getElementById('open-public-rooms').addEventListener('click',openPublicRooms);
+document.getElementById('join-room').addEventListener('click',()=>joinOnlineRoom());
 document.getElementById('copy-room-code').addEventListener('click',async()=>{
   if(!online.roomCode||!online.ready)return;
   try{await navigator.clipboard.writeText(online.roomCode);netHudLine.textContent='Oda kodu kopyalandı · '+online.roomCode;}
@@ -14949,6 +15092,7 @@ document.getElementById('copy-room-code').addEventListener('click',async()=>{
 });
 document.getElementById('leave-online').addEventListener('click',()=>leaveOnline(true));
 window.addEventListener('beforeunload',()=>{
+  stopPublicRoom();
   if(online.hostConnection)sendConnection(online.hostConnection,{type:'leave'});
   sendToAllGuests({type:'player-left',id:online.peer?online.peer.id:''});
   if(online.peer)online.peer.destroy();
@@ -15560,6 +15704,35 @@ function plantBusPassenger(remote,seat,weight=1){
     boot.updateWorldMatrix(true,true);
   }
 }
+// Shelters have a taller bench and a deep front plank, unlike a minibus.
+function plantWaitingBench(actor,direct,pose,hold){
+  const legs=[];
+  for(const side of ['left','right']){
+    const thigh=direct[side+'upleg'],shin=direct[side+'leg'],boot=direct[side+'foot'];
+    if(thigh&&shin&&boot)legs.push({thigh,shin,boot,toe:direct[side+'toebase']});
+  }
+  if(!direct.hips||!legs.length)return;
+  const weight=pose.sit,blend=easeContact(weight/.27);
+  const worldHip=direct.hips.getWorldPosition(new THREE.Vector3());
+  const thighY=legs.reduce((y,leg)=>y+leg.thigh.getWorldPosition(new THREE.Vector3()).y,0)/legs.length;
+  actor.position.addScaledVector(new THREE.Vector3(pose.cushion.x-worldHip.x,
+    pose.cushion.y+WAIT_BENCH_THIGH_HEIGHT-thighY,pose.cushion.z-worldHip.z),weight);
+  actor.updateWorldMatrix(true,true);
+  const forward=new THREE.Vector3(Math.sin(pose.yaw),0,Math.cos(pose.yaw));
+  for(const {thigh,shin,boot,toe} of legs){
+    const start=thigh.getWorldPosition(new THREE.Vector3());
+    const beforeKnee=shin.getWorldPosition(new THREE.Vector3()),beforeFoot=boot.getWorldPosition(new THREE.Vector3());
+    const targets=waitingBenchLegTargets(start,forward,start.distanceTo(beforeKnee),beforeKnee.distanceTo(beforeFoot),pose.y);
+    hold(thigh);hold(shin);hold(boot);
+    swingJointToWorld(thigh,shin,new THREE.Vector3().copy(targets.knee),blend);
+    swingJointToWorld(shin,boot,new THREE.Vector3().copy(targets.ankle),blend);
+    if(toe){
+      const aimed=boot.getWorldPosition(new THREE.Vector3()).addScaledVector(forward,.18);
+      aimed.y-=.055;
+      swingJointToWorld(boot,toe,aimed,blend);
+    }
+  }
+}
 function createBusServiceActor(ids){
   const actor=createLivingActor(ids);
   if(!actor)return null;
@@ -15578,36 +15751,92 @@ const busServiceBones=new WeakMap();
 let busStopPropKit=null;
 function busStopProp(actor,saved){
   if(saved.waitProp)return saved.waitProp;
+  const c=BUS_CIGARETTE;
   busStopPropKit??={
-    paper:new THREE.CylinderGeometry(.008,.008,.073,5),
-    coal:new THREE.SphereGeometry(.011,5,4),
+    paper:new THREE.CylinderGeometry(c.radius,c.radius,c.tip-.004,6),
+    filter:new THREE.CylinderGeometry(c.radius,c.radius,c.filter,6),
+    coal:new THREE.CylinderGeometry(c.radius*.94,c.radius,.005,6),
     flame:new THREE.SphereGeometry(1,5,4),
-    lighter:new THREE.BoxGeometry(.026,.063,.016),
-    haze:new THREE.SphereGeometry(1,6,4),
+    lighter:new THREE.BoxGeometry(.019,.036,.013),
+    lid:new THREE.BoxGeometry(.018,.008,.012),
+    haze:new THREE.CylinderGeometry(.27,.055,1,6,1).translate(0,.5,0),
     pale:new THREE.MeshBasicMaterial({color:0xf3e5c7}),
-    ember:new THREE.MeshBasicMaterial({color:0xd46a39}),
+    tan:new THREE.MeshBasicMaterial({color:0xc19259}),
+    coalDark:new THREE.MeshBasicMaterial({color:0x3f332d}),
+    ember:new THREE.MeshBasicMaterial({color:0xc66b49}),
     fire:new THREE.MeshBasicMaterial({color:0xffad49}),
+    steel:new THREE.MeshBasicMaterial({color:0xb7aea4}),
     blue:new THREE.MeshBasicMaterial({color:0x547384}),
-    grey:new THREE.MeshBasicMaterial({color:0xb2b6b4,transparent:true,opacity:.19,depthWrite:false}),
+    grey:new THREE.MeshBasicMaterial({color:0xb2b6b4,transparent:true,opacity:.16,depthWrite:false}),
   };
-  const k=busStopPropKit,stick=new THREE.Group(),paper=new THREE.Mesh(k.paper,k.pale),ember=new THREE.Mesh(k.coal,k.ember),
-    lighter=new THREE.Mesh(k.lighter,k.blue),flame=new THREE.Mesh(k.flame,k.fire),haze=new THREE.Mesh(k.haze,k.grey);
-  paper.position.y=.030;ember.position.y=.072;stick.add(paper,ember);
+  const k=busStopPropKit,stick=new THREE.Group(),paper=new THREE.Mesh(k.paper,k.pale),
+    filter=new THREE.Mesh(k.filter,k.tan),ember=new THREE.Mesh(k.coal,k.coalDark),
+    lighter=new THREE.Group(),lighterBody=new THREE.Mesh(k.lighter,k.blue),lid=new THREE.Mesh(k.lid,k.steel),
+    flame=new THREE.Mesh(k.flame,k.fire),haze=new THREE.Mesh(k.haze,k.grey);
+  paper.position.y=(c.tip-.004)*.5;filter.position.y=-c.filter*.5;ember.position.y=c.tip-.0025;
+  stick.add(paper,filter,ember);
+  lighterBody.position.y=-.023;lid.position.y=-.004;lighter.add(lighterBody,lid);
   actor.add(stick,lighter,flame,haze);
-  return saved.waitProp={stick,lighter,flame,haze};
+  const handVisuals={};
+  for(const side of ['right','left']){
+    const joint=saved.direct[side+'hand'],native=actor.getObjectByName(side==='right'?'hand_R':'hand_L');
+    if(!native||!joint)continue;
+    const hand=createFirstPersonHand(THREE,
+      createCartoonLimbMaterial(THREE,scannerNativeSkin(native),{fallback:true}),side,side==='right'?'cigarette':'grip');
+    hand.scale.setScalar(c.scale); hand.castShadow=hand.receiveShadow=false;
+    hand.visible=false;joint.add(hand);handVisuals[side]={joint,native,hand,was:null};
+  }
+  return saved.waitProp={stick,lighter,flame,haze,ember,kit:k,handVisuals};
+}
+function hideBusSmoke(result){
+  if(!result)return;
+  result.stick.visible=result.lighter.visible=result.flame.visible=result.haze.visible=false;
+  for(const v of Object.values(result.handVisuals)){
+    if(v.was!==null){v.native.visible=v.was;v.was=null;}
+    v.hand.visible=false;
+  }
+}
+function showBusSmokeHand(v,world){
+  if(!v)return;
+  v.was=v.native.visible;v.native.visible=false;v.hand.visible=true;
+  v.hand.quaternion.copy(v.joint.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
+}
+function busSmokeMouthOffset(actor,saved,head,rotation){
+  if(saved.mouth)return saved.mouth;
+  actor.updateMatrixWorld(true);
+  const offset=new THREE.Vector3(-.021,.053,.151),mesh=actor.getObjectByName('head'),
+    vertices=mesh?.geometry?.attributes?.position,indices=mesh?.geometry?.index;
+  const profile=vertices&&indices&&ROOM_AVATAR_FACE_PROFILES.find(h=>vertices.count===h.vertices&&indices.count===h.index&&
+    Math.abs(vertices.getZ(h.eye[0])-h.plane)<.000008&&Math.abs(vertices.getY(h.lip[0])-h.mouthFloor)<.00002);
+  if(profile&&mesh.isSkinnedMesh){
+    // Lip-strip UV geometry is exactly the face profile used for dialogue,
+    // so the animated mouth contact lands on this avatar's mouth, not nose.
+    offset.set(-profile.mouthX*.47,profile.mouthY,profile.plane+.0016);
+    mesh.localToWorld(mesh.applyBoneTransform(profile.lip[0],offset));
+    offset.sub(head).applyQuaternion(rotation.clone().invert());
+  }else if(mesh?.isMesh){
+    const direction=new THREE.Vector3(0,0,1).applyQuaternion(rotation);
+    const origin=head.clone().add(new THREE.Vector3(offset.x,offset.y,.34).applyQuaternion(rotation));
+    const ray=new THREE.Raycaster(origin,direction.negate(),0,.36);
+    const surface=ray.intersectObject(mesh,false)[0];
+    if(surface){
+      offset.copy(surface.point).sub(head).applyQuaternion(rotation.clone().invert());
+      offset.z+=.0015;
+    }
+  }
+  return saved.mouth=offset;
 }
 function poseBusStopWait(actor,pose,saved,hold){
   const {direct}=saved,beat=pose.waitPerformance;
-  if(saved.waitProp){const {stick,lighter,flame,haze}=saved.waitProp;
-    stick.visible=lighter.visible=flame.visible=haze.visible=false;}
+  hideBusSmoke(saved.waitProp);
   if(!beat||!beat.smoke&&beat.fuss<.01)return;
   const forward=new THREE.Vector3(Math.sin(pose.yaw),0,Math.cos(pose.yaw));
   const right=new THREE.Vector3(-Math.cos(pose.yaw),0,Math.sin(pose.yaw));
-  const arm=(side,target,weight)=>{
+  const arm=(side,target,weight,pole=null)=>{
     const a=direct[side+'arm'],f=direct[side+'forearm'],h=direct[side+'hand'];
     if(!a||!f||!h)return null;
     hold(a);hold(f);hold(h);
-    return solveContactArm(actor,a,f,h,target,weight,side==='right'?-1:1);
+    return solveContactArm(actor,a,f,h,target,weight,side==='right'?-1:1,pole);
   };
   const shoulder=direct.rightarm?.getWorldPosition(new THREE.Vector3());
   if(!shoulder)return;
@@ -15619,36 +15848,62 @@ function poseBusStopWait(actor,pose,saved,hold){
       hold(direct.head);direct.head.rotateZ(.11*beat.fuss);
     }
   }
-  if(!beat.smoke||!direct.head)return;
-  const {stick,lighter,flame,haze}=busStopProp(actor,saved);
-  const mouth=direct.head.getWorldPosition(new THREE.Vector3()).addScaledVector(forward,.13);
-  mouth.y-=.115;
-  const palm=shoulder.clone().addScaledVector(forward,.10).addScaledVector(right,.09);
-  palm.y-=.49;
-  palm.lerp(mouth.clone().addScaledVector(forward,.095).addScaledVector(right,.028),beat.puff);
-  const wrist=arm('right',palm,.92);
+  if(!beat.smoke||!direct.head||!direct.righthand||beat.equip<.01)return;
+  const {stick,lighter,flame,haze,ember,kit,handVisuals}=busStopProp(actor,saved);
+  const c=BUS_CIGARETTE,head=direct.head.getWorldPosition(new THREE.Vector3()),
+    q=direct.head.getWorldQuaternion(new THREE.Quaternion()),rightBone=direct.righthand,
+    actorScale=actor.getWorldScale(new THREE.Vector3()).x,rightScale=rightBone.getWorldScale(new THREE.Vector3()).x;
+  const as=new THREE.Vector3();
+  const target=busSmokeHandTarget(THREE,shoulder,head,q,pose.yaw,beat,rightScale,
+    busSmokeMouthOffset(actor,saved,head,q));
+  const wrist=arm('right',target.wrist,beat.equip,new THREE.Vector3(-.72,-.77,.34));
   if(!wrist)return;
+  if(beat.equip>.34)showBusSmokeHand(handVisuals.right,target.orientation);
   actor.updateWorldMatrix(true,false);
-  const propOrigin=wrist.clone().addScaledVector(forward,.047).addScaledVector(right,-.018);
-  const tip=propOrigin.clone().lerp(mouth,.64*beat.puff).addScaledVector(forward,.068*(1-beat.puff));
-  const originLocal=actor.worldToLocal(propOrigin),tipLocal=actor.worldToLocal(tip);
-  stick.position.copy(originLocal);stick.quaternion.setFromUnitVectors(
-    new THREE.Vector3(0,1,0),tipLocal.clone().sub(originLocal).normalize());stick.visible=true;
-  if(beat.light>.05){
-    const lighterWrist=arm('left',tip.clone().add(new THREE.Vector3(0,-.105,0)),beat.light*.96);
-    if(lighterWrist){
-      lighter.position.copy(actor.worldToLocal(lighterWrist.addScaledVector(forward,.048)));
-      lighter.position.y+=.034;lighter.visible=true;
-      flame.position.copy(tipLocal);flame.position.y-=.026;
-      flame.scale.set(.018,.037,.018).multiplyScalar(beat.light);flame.visible=true;
+  const inverse=actor.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const pinch=wrist.clone().add(new THREE.Vector3(...c.pinch).multiplyScalar(c.scale*rightScale).applyQuaternion(target.orientation));
+  const tip=pinch.clone().addScaledVector(target.axis,c.tip*rightScale);
+  stick.position.copy(actor.worldToLocal(pinch));
+  stick.quaternion.copy(inverse).multiply(target.orientation);
+  stick.scale.setScalar(rightScale/actorScale);stick.visible=beat.equip>.34;
+  ember.material=beat.wisp>.01?kit.ember:kit.coalDark;
+  if(beat.light>.008&&direct.lefthand){
+    const up=new THREE.Vector3(0,1,0),
+      z=right.clone().multiplyScalar(-.8).addScaledVector(forward,-.35).addScaledVector(up,-.28).normalize(),
+      y=up.addScaledVector(z,-z.y).normalize(),x=new THREE.Vector3().crossVectors(y,z).normalize(),
+      leftQ=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z)),
+      leftScale=direct.lefthand.getWorldScale(as).x,
+      lighterMount=new THREE.Vector3(.021,-.043,-.063).multiplyScalar(c.scale*leftScale).applyQuaternion(leftQ);
+    const lighterTarget=tip.clone().addScaledVector(y,-.024*leftScale).addScaledVector(x,-.003*leftScale);
+    const actual=arm('left',lighterTarget.clone().sub(lighterMount),beat.light,new THREE.Vector3(.86,-.72,.44));
+    if(actual&&beat.light>.31){
+      showBusSmokeHand(handVisuals.left,leftQ);
+      const actualLighter=actual.clone().add(lighterMount);
+      lighter.position.copy(actor.worldToLocal(actualLighter.clone()));
+      lighter.quaternion.copy(inverse).multiply(leftQ);
+      lighter.scale.setScalar(leftScale/actorScale);lighter.visible=true;
+      if(beat.ignition>.04&&actualLighter.distanceTo(lighterTarget)<.022*leftScale){
+        // The flame belongs to the actual lighter, never the face or hand,
+        // and only burns once its real cap is beneath the ember.
+        const flameHeight=.023*leftScale*beat.ignition;
+        flame.position.copy(actor.worldToLocal(actualLighter.addScaledVector(y,flameHeight*.53)));
+        flame.quaternion.copy(inverse).multiply(leftQ);
+        flame.scale.set(.006,.013,.006).multiplyScalar(beat.ignition*leftScale/actorScale);
+        flame.visible=true;
+      }
     }
-  }else if(beat.puff>.22){
-    haze.position.copy(tipLocal).add(new THREE.Vector3(.025,.087+.10*(1-beat.puff),.048));
-    haze.scale.set(.033,.057,.031).multiplyScalar(.65+beat.puff*.48);haze.visible=true;
+  }
+  if(beat.wisp>.04&&stick.visible){
+    const drift=new THREE.Vector3(0,1,0).addScaledVector(forward,.19)
+      .addScaledVector(right,.15*Math.sin(beat.age*3.4)).normalize();
+    haze.position.copy(actor.worldToLocal(tip));
+    haze.quaternion.copy(inverse).multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),drift));
+    haze.scale.set(.038,.084,.035).multiplyScalar((.72+beat.wisp*.56)*rightScale/actorScale);
+    haze.visible=true;
   }
 }
-function busStopWaitTimeline(listener){
-  const cue=stationHome?.busWaitVoice();
+function busStopWaitTimeline(listener,preview=false){
+  const cue=stationHome?.busWaitVoice(preview);
   if(!cue?.actor.visible)return null;
   const {frame,actor,id,trip}=cue,voice='m';
   const key=trip%2?'bus_stop_late_swore':'market_queue_depart_3';
@@ -15700,7 +15955,8 @@ function poseBusServiceActor(actor,pose,delta){
       foot.quaternion.copy(foot.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(rotation));
     }
   }
-  if(pose.sit>.01){
+  if(pose.sit>.01&&pose.benchSeat)plantWaitingBench(actor,direct,pose,hold);
+  else if(pose.sit>.01){
     for(const bone of Object.values(camel))hold(bone);
     const cushion=new THREE.Vector3(pose.cushion.x,pose.cushion.y,pose.cushion.z);
     plantBusPassenger({group:actor,bones:camel},{cushion,floor:{y:pose.y},yaw:pose.yaw+Math.PI},pose.sit);
@@ -17250,10 +17506,13 @@ function tickDesertRoutine(delta,enabled,render=enabled){
   if(render){
     warmNpcTimeline(desertRoutine?.upcoming?.(position));
     if(stationProgress.deliveryService)warmNpcTimeline(marketDelivery?.upcoming(position));
+    warmNpcTimeline(busStopWaitTimeline(position,true)?.lines);
   }
   if(render&&staffDeliveryState.courier&&distanceTo(staffDeliveryState.courier.position)<14)
     warmNpcTimeline(courierVoicePreview());
-  syncNpcTimeline(render?((stationProgress.deliveryService?marketDelivery?.timeline(position):null)??checkoutFarewellTimeline(position)??staffCourierTimeline(position)??marketWaitTimeline(position)??busStopWaitTimeline(position)??forecourt?.dialogueTimeline?.(position)??desertRoutine?.timeline(position,THREE.MathUtils.lerp(1.66,1.08,crouchBlend))):null);
+  // Give a nearby short bus complaint one continuous slice of the shared
+  // caption/audio channel. A routine market or camp loop used to mute it.
+  syncNpcTimeline(render?(busStopWaitTimeline(position)??(stationProgress.deliveryService?marketDelivery?.timeline(position):null)??checkoutFarewellTimeline(position)??staffCourierTimeline(position)??marketWaitTimeline(position)??forecourt?.dialogueTimeline?.(position)??desertRoutine?.timeline(position,THREE.MathUtils.lerp(1.66,1.08,crouchBlend))):null);
   recordedNpcFaces.pose(render?currentNpcSpeechFace():null,performance.now());
 }
 const desktopIdleFrameState={next:NaN};
