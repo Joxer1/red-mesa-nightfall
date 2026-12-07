@@ -24,7 +24,8 @@ function getArm(mesh){
 
 export function mountFirstPersonBody(THREE,model,{groundAt}={}){
   const V=THREE.Vector3,Q=THREE.Quaternion;
-  const bones={},arms=[],touched=new Map();
+  const bones={},arms=[],bedMask=[],touched=new Map();
+  let bedMasked=false;
   const forward=new V(),target=new V(),ray=new V(),pole=new V(),kneeTarget=new V(),ankleTarget=new V();
   const hip=new V(),joint=new V(),p=new V(),q=new Q(),parentQ=new Q();
   const turn=new Q(),ax=new V(1,0,0),armSpin=new Q();
@@ -39,6 +40,9 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
     // Do not alter source GLB geometry, materials, or avatar visibility.
     // Poly Molly uses separate head/neck, torso, arm and footwear meshes.
     if(HEAD.test(nameOf(obj))){obj.visible=false;return;}
+    // The authored bed eye is close to the chest while sitting up.
+    // Only the local camera loses the torso in bed; the observer rig is untouched.
+    if(!/^(upperleg|lowerleg|leg|foot|toe|shoe|boot)/.test(nameOf(obj)))bedMask.push([obj,obj.visible]);
     obj.layers.set(LOCAL_BODY_LAYER);
     obj.castShadow=false;obj.receiveShadow=false;
     if(obj.isSkinnedMesh)obj.frustumCulled=false;
@@ -52,7 +56,13 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
     if(!bone||touched.has(bone))return;
     touched.set(bone,{position:bone.position.clone(),rotation:bone.quaternion.clone()});
   }
+  function setBedView(active){
+    if(!active&&!bedMasked)return;
+    for(const [mesh,visible] of bedMask)mesh.visible=active?false:visible;
+    bedMasked=active;
+  }
   function restore(){
+    setBedView(false);
     turnSteps.restore();
     for(const [bone,state] of touched){bone.position.copy(state.position);bone.quaternion.copy(state.rotation);}
     touched.clear();
@@ -149,7 +159,7 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
     turnSteps.pose(delta,turningAllowed&&!moving&&amount<.025);
     return worldArms;
   }
-  return {restore,pose,campWalk:()=>createCampWalkClip(THREE,bones)};
+  return {restore,pose,setBedView,campWalk:()=>createCampWalkClip(THREE,bones)};
 }
 
 export function withLocalBodyView(camera,enabled,draw){

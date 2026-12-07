@@ -1,4 +1,4 @@
-// One reversible bed sequence. The time comes from the validated home action;
+// One bed sequence with a separate forward wake exit. The time comes from the validated home action;
 // the pose is measured against the same installed bed on every client.
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
@@ -12,6 +12,7 @@ const BEDSIDE_YAW=-Math.PI/2, PILLOW_YAW=-Math.PI;
 export function homeBedMotion(time,timing,bed,from,startYaw=0){
   if(!bed||!from)return null;
   const seconds=clamp(Number(time)||0,0,timing.duration);
+  const waking=seconds>=timing.stand;
   const t=seconds<timing.lying?seconds/timing.lying:seconds<timing.stand?1:1-(seconds-timing.stand)/(timing.duration-timing.stand);
   const approach=between(t,0,.32),sit=between(t,.24,.57),turn=between(t,.54,.75),
     recline=between(t,.56,1);
@@ -19,7 +20,10 @@ export function homeBedMotion(time,timing,bed,from,startYaw=0){
   // First back up to the side of the mattress, then sit, then turn.
   const floor=Number(from.y)||.021, fromYaw=Number.isFinite(startYaw)?startYaw:0;
   const near={x:bed.edge+.19,y:floor,z:bed.hipZ};
-  const root=lerp({...from,y:floor},near,approach);
+  // Rise at the open side, then take one step directly away from the
+  // mattress. Never reverse all the way into the original interaction view.
+  const exit={x:bed.edge+.48,y:floor,z:bed.hipZ};
+  const root=lerp(waking?exit:{...from,y:floor},near,waking?between(t,0,.22):approach);
   const pivot=lerp({x:bed.edge-.105,y:bed.mattress+.219,z:bed.hipZ},
     {x:bed.x,y:bed.mattress+.168,z:bed.hipZ},between(t,.61,.85));
   pivot.y+=.068*between(t,.58,.69)*(1-between(t,.79,.91));
@@ -27,7 +31,7 @@ export function homeBedMotion(time,timing,bed,from,startYaw=0){
   // initial view to the pillow yaw while the body is already turning.
   const sideYaw=fromYaw+yawDelta(fromYaw,BEDSIDE_YAW);
   const bedYaw=sideYaw+yawDelta(BEDSIDE_YAW,PILLOW_YAW);
-  const yaw=mix(fromYaw,sideYaw,between(t,.055,.37))+(bedYaw-sideYaw)*turn;
+  const yaw=(waking?sideYaw:mix(fromYaw,sideYaw,between(t,.055,.37)))+(bedYaw-sideYaw)*turn;
   const feet=[-1,1].map((sign,i)=>{
     const v=clamp((t-(i===0?.52:.59))/(i===0?.41:.40));
     const s=between(v,.14,.92),elevation=between(v,0,.51);
@@ -39,21 +43,21 @@ export function homeBedMotion(time,timing,bed,from,startYaw=0){
   });
   return {t,root,pivot,near,yaw,bodyStartYaw:fromYaw,approach,sit,turn,recline,feet,step:approach<1&&t>.025&&t<.30,
     bed,lean:.10*Math.sin(Math.PI*sit)*(1-recline)+Math.PI*.5*recline,
-    asym:Math.sin(Math.PI*recline)*.20,waking:seconds>=timing.stand};
+    asym:Math.sin(Math.PI*recline)*.20,waking};
 }
 
-export const homeBedHeadWeight=frame=>1-between(frame.t,0,.35);
+export const homeBedHeadWeight=frame=>frame.waking?0:1-between(frame.t,0,.35);
 
 export function homeBedEye(frame,start,startYaw,startPitch=0){
   const {root,bed,approach,sit,recline}=frame;
-  const prep={x:root.x,y:start.y-.065*Math.sin(approach*Math.PI),z:root.z};
+  const prep={x:root.x,y:(frame.waking?root.y+1.66:start.y)-.065*Math.sin(approach*Math.PI),z:root.z};
   const seated={x:bed.edge-.073,y:bed.mattress+.73,z:bed.hipZ-.054};
   const head={x:bed.x,y:bed.pillowY+.125,z:bed.pillowZ+.04};
   // Low, smooth arc, synchronized to sitting/lying rather than a linear
   // teleport from standing eyes to a separate pillow camera.
   const eye=lerp(lerp(prep,seated,sit),head,recline);
   // Inherit torso yaw throughout the action. Only fade the ordinary
-  // head-look offset from/to the player's unmodified walking view.
+  // head-look offset from the incoming view. Wake looking into the room.
   const headLook=yawDelta(frame.bodyStartYaw,startYaw)*homeBedHeadWeight(frame);
   const headPitch=startPitch*homeBedHeadWeight(frame);
   return {eye,yaw:frame.yaw+headLook,pitch:mix(headPitch,1.34,recline)-sit*(1-recline)*.14,

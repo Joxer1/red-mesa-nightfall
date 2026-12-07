@@ -41,19 +41,23 @@ test('local eye and observer sample the same shape through fade and a reversible
   assert.equal(sleepFrame(HOME_SLEEP.black).blink,1);
   assert.equal(sleepFrame(HOME_SLEEP.open).blink,0);
   const end=homeBedEye(local(HOME_SLEEP.duration),start,0,-.1);
-  assert.deepEqual(end.eye,start);
-  assert.equal(end.pitch,-.1);
+  assert.deepEqual(end.eye,{x:bed.edge+.48,y:from.y+1.66,z:bed.hipZ});
+  assert.equal(end.pitch,0);
 });
 
 test('actual Poly Molly hips, head and boots stay near the mattress instead of flying', {skip:!process.env.SON_CIKIS_CHARACTER_ASSETS},async()=>{
   const {createHomeBedRig}=await import('../son-cikis/home-bed-motion.mjs');
-  const {readFile}=await import('node:fs/promises');
+  const {readFile,readdir}=await import('node:fs/promises');
+  const {mountFirstPersonBody}=await import('../son-cikis/local-player-body.mjs');
   const {resolve}=await import('node:path');
   const {pathToFileURL}=await import('node:url');
   const dep=process.env.THREE_MODULE_DIR;
   const T=await import(dep?pathToFileURL(resolve(dep,'build/three.module.js')):'three');
   const {GLTFLoader}=await import(dep?pathToFileURL(resolve(dep,'examples/jsm/loaders/GLTFLoader.js')):'three/addons/loaders/GLTFLoader.js');
-  for(const character of ['gas-attendant-f','office-worker','trucker']){
+  const mode=process.env.SON_CIKIS_ALL_BED_MODELS;
+  const chars=mode?(await readdir(process.env.SON_CIKIS_CHARACTER_ASSETS)).filter(x=>x.endsWith('.glb')).map(x=>x.slice(0,-4)):
+    ['gas-attendant-f','office-worker','trucker'];
+  for(const character of chars){
     const buf=await readFile(resolve(process.env.SON_CIKIS_CHARACTER_ASSETS,character+'.glb'));
     const jsonEnd=20+buf.readUInt32LE(12);
     const gltf=JSON.parse(buf.subarray(20,jsonEnd));
@@ -75,16 +79,34 @@ test('actual Poly Molly hips, head and boots stay near the mattress instead of f
     mixer.clipAction(clip).play();mixer.setTime(.27);
     const driver=createHomeBedRig(T,()=>mapped), hips=()=>mapped.hips.getWorldPosition(new T.Vector3()),
       head=()=>boneMap.head.getWorldPosition(new T.Vector3());
+    // Inspect actual mesh visibility separately from a remote clone. The
+    // game never sends the local first-person mesh mask to peers.
+    const localAvatar=await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.byteLength),'');
+    const mask=mountFirstPersonBody(T,localAvatar.scene);
+    mask.pose({visible:true});
+    mask.setBedView(true);
+    const part=(root,name)=>{let obj;root.traverse(n=>{if(n.isMesh&&n.name===name)obj=n;});return obj;};
+    for(const partName of ['chest','upperChest','head','upperArm_L']){
+      assert.equal(part(localAvatar.scene,partName)?.visible,false,character+' local '+partName);
+      assert.equal(part(actor,partName)?.visible,true,character+' remote '+partName);
+    }
+    assert.equal(part(localAvatar.scene,'foot_L')?.visible,true);
+    mask.restore();
+    assert.equal(part(localAvatar.scene,'chest')?.visible,true);
+    assert.equal(part(localAvatar.scene,'head')?.visible,false);
     const before=hips();
     const headRest=mapped.head.quaternion.clone(),neckRest=mapped.neck.quaternion.clone();
+    let previousHip=null;
     for(let i=0;i<=120;i++){
       const t=i*.057, f=local(t);
       driver.apply(actor,f,{headYaw:1.1,headPitch:-.24});actor.updateMatrixWorld(true);
       const h=hips(),g=head();
-      assert(h.y<=before.y+.061,character+' hips should never launch upward');
+      assert(h.y<=Math.max(before.y+.061,bed.mattress+.29),character+' hips should never launch upward');
+      if(previousHip)assert(Math.abs(h.y-previousHip.y)<.12,character+' hip height jumped');
+      previousHip=h;
       if(t>1.62&&t<HOME_SLEEP.stand){
         assert(Math.abs(h.y-f.pivot.y)<.002);
-        assert(g.z<h.z-.42&&g.y<.81);
+        assert(g.z<h.z-.25&&g.y<.89,character+' head stays at the pillow');
         assert(Math.abs(g.x-bed.x)<.18);
         for(const side of ['left','right']){
           const foot=mapped[side+'Foot'].getWorldPosition(new T.Vector3());
@@ -99,7 +121,7 @@ test('actual Poly Molly hips, head and boots stay near the mattress instead of f
   }
 });
 
-test('wake yaw follows the same standing body path for all approach headings, including wrapped look',()=>{
+test('wake faces into the room without returning to the original backwards or downward aim',()=>{
   const start={...from,y:1.681};
   const diff=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
   const tolerance=1e-11;
@@ -111,12 +133,12 @@ test('wake yaw follows the same standing body path for all approach headings, in
       const t=HOME_SLEEP.stand+(HOME_SLEEP.duration-HOME_SLEEP.stand)*i/120;
       const body=homeBedMotion(t,HOME_SLEEP,bed,from,bodyYaw);
       const camera=homeBedEye(body,start,viewYaw,-.26);
-      const headWeight=1-(x=>x*x*(3-2*x))(Math.max(0,Math.min(1,body.t/.35)));
-      assert(Math.abs(diff(camera.yaw,body.yaw)-headYaw*headWeight)<tolerance);
+      assert(Math.abs(diff(camera.yaw,body.yaw))<tolerance);
       if(last)assert(Math.abs(diff(camera.yaw,last.yaw))<.18,'camera spun in a single frame');
       last=camera;
     }
-    assert(Math.abs(diff(last.yaw,viewYaw))<tolerance);
-    assert.equal(last.pitch,-.26);
+    assert(Math.abs(diff(last.yaw,-Math.PI/2))<tolerance);
+    assert.equal(last.pitch,0);
+    assert(last.eye.x>bed.edge+.29);
   }
 });

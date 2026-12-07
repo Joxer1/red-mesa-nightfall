@@ -1,4 +1,4 @@
-import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=wake2';
+import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=wake3';
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';
@@ -343,7 +343,7 @@ export function prepareBusActorCulling(actor){
   return actor;
 }
 export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mobile=false,
-    notice=()=>{},teleport=()=>{},onSleep=()=>{},sound=()=>{},getPlayerView=()=>null,handRig=()=>null,
+    notice=()=>{},teleport=()=>{},onSleep=()=>{},onWake=()=>{},sound=()=>{},getPlayerView=()=>null,handRig=()=>null,
     getBusActor=()=>'solo',isBusAuthority=()=>true,sendBusAction=()=>false,onBusChange=()=>{},
     onDoorRequest=null,warmVisual=()=>{},canRunService=()=>false,createBusActor=()=>null,poseBusActor=()=>{},groundAt=()=>0,
     limitBusTravel=(_car,meters)=>meters}){
@@ -977,6 +977,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   }
   function finishAction(key){
     if(key==='sleep'){
+      if(sleepBody&&sleepCamera)onWake({position:sleepBody.root,yaw:sleepCamera.yaw,pitch:sleepCamera.pitch});
       sleepCamera=sleepBody=null;
       notice('Uyandın. Enerjin doldu.');
     }else{
