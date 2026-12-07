@@ -915,7 +915,8 @@ function createStartupRenderer(Renderer){
 }
 function showStartupFailure(message){
   document.getElementById('note').textContent=message;
-  for(const id of ['play','create-room','join-room','create-public-room','open-public-rooms'])document.getElementById(id).disabled=true;
+  for(const id of ['play','create-room','join-room'])document.getElementById(id).disabled=true;
+  for(const id of ['create-public-room','open-public-rooms'])document.getElementById(id).disabled=true;
   const retry=document.getElementById('retry-startup');
   retry.hidden=false;
   retry.onclick=()=>location.reload();
@@ -7498,7 +7499,8 @@ async function loadPolyMollyScene() {
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
     note.textContent='Market ve kasa hazır · '+placed+' yerleşim · yol ve pompalar hazır · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
     mapReady=true;
-    for(const id of ['play','create-room','join-room','menu-world-map','create-public-room','open-public-rooms'])document.getElementById(id).disabled=false;
+    for(const id of ['play','create-room','join-room','menu-world-map'])document.getElementById(id).disabled=false;
+    for(const id of ['create-public-room','open-public-rooms'])document.getElementById(id).disabled=false;
     updateShiftSaveMenu();
     // Menu and gameplay no longer await the rest of the 3D character library.
     setTimeout(()=>{
