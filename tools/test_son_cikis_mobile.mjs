@@ -6,10 +6,10 @@ import { runInNewContext } from 'node:vm';
 import {mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from '../son-cikis/assets/station-scenery/mobile-budget.mjs';
 
 const page=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
-function scriptFunction(name,next){
+function scriptFunction(name,next,scope={}){
   const start=page.indexOf('function '+name+'('),end=page.indexOf(next,start);
   assert.ok(start>=0&&end>start,name);
-  return runInNewContext('('+page.slice(start,end).trim()+')');
+  return runInNewContext('('+page.slice(start,end).trim()+')',scope);
 }
 
 test('phone styling is selected on Android and iPad but not touch-capable PC',()=>{
@@ -39,7 +39,7 @@ test('phone frame pacing maintains 30 fps across common high-refresh displays',(
   assert.ok(next(200,state,1000/15)>.06);
 });
 
-test('four graphics levels adapt and leave the default desktop rendering intact',()=>{
+test('four graphics levels preserve mobile limits and manual desktop presets',()=>{
   const ceiling=scriptFunction('mobileResolutionCeiling','const MOBILE_PERFORMANCE_KEY');
   assert.ok(ceiling(844,390,3)>=1.25);
   assert.equal(ceiling(844,390,1),1);
@@ -57,7 +57,13 @@ test('four graphics levels adapt and leave the default desktop rendering intact'
   assert.equal(smooth.ratio,.72);
   assert.equal(quality.ratio,1);
   assert.equal(mobileBudgetRatio(mobileFrameBudget('high'),1.1),1.1);
-  assert.match(page,/renderer\.setPixelRatio\(MOBILE_GPU_MODE\?mobileCurrentPixelRatio:desktopGraphicsRatio\(desktopGraphicsMode,devicePixelRatio\)\)/);
+  assert.match(page,/renderer\.setPixelRatio\(MOBILE_GPU_MODE\?mobileCurrentPixelRatio:desktopRenderRatio\(\)\)/);
+  const renderRatio=(desktopGraphicsMode,softwareGraphics)=>scriptFunction('desktopRenderRatio','function tickDesktopSceneScale(',{
+    desktopGraphicsRatio,desktopGraphicsMode,softwareGraphics,devicePixelRatio:1.5
+  });
+  assert.equal(renderRatio('auto',false)(),1.5);
+  assert.equal(renderRatio('auto',true)(),1.5*.82);
+  for(const mode of ['low','medium','high'])assert.equal(renderRatio(mode,true)(),desktopGraphicsRatio(mode,1.5));
   assert.match(page,/worldDistanceProfile\(MOBILE_GPU_MODE\)/);
   assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)\{if\(!renderRescueCamera\(sharedRescue,emergency,delta,timestamp\)&&!renderDealerShow\(delta,timestamp\)\)renderGameScene\(camera,timestamp\)/);
   assert.equal(desktopGraphicsRatio('auto',1.8),1.5);

@@ -31,7 +31,11 @@ test('world contact target replicates and wrist poses are rebuilt between animat
   assert.match(source,/targetWorld:action\.targetWorld\?\.toArray/);
   assert.match(source,/if\(packet\.contactLocked===true\)remote\.action\.contactLocked=true/);
   assert.match(source,/restoreRemoteMixerPose\(remote\);\s*if\(remote\.doorRootReturn&&remote\.avatar\)\{\s*remote\.avatar\.position\.copy\(remote\.doorRootReturn\);remote\.doorRootReturn=null;\s*\}\s*resetContactRoot\(remote\);/);
-  assert.match(source,/remote\.doorRootReturn\?\?=body\.position\.clone\(\);/);
+  const reach=source.slice(source.indexOf('function poseHingedDoorActor('),source.indexOf('function updateManualDoors('));
+  assert.match(reach,/swingJointToWorld\(spine,arm,/);
+  assert.match(reach,/solveContactArm\(actor,arm,fore,hand,route\.position,/);
+  assert.doesNotMatch(reach,/actor\.(?:position|scale)\b/,'native bend must not shift or stretch the observer model');
+  assert.match(source,/poseHingedDoorActor\(remote\.avatar,bones,grip,active\.frame\)/);
   assert.match(source,/restoreActorContact\(marketOfficer\);\s*(?:restoreActorContact\(shiftState\.customer\);\s*)?for\(const entry of animatedMixers\)\{\s*if\(entry\.advanceSharedWalk\)entry\.advanceSharedWalk\(delta\);else entry\.mixer\.update\(delta\);\s*\}\s*applyThiefContactRigs\(now\);/);
 });
 
