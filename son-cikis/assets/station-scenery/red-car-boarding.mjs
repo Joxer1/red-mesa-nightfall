@@ -41,30 +41,51 @@ export function makeRedCarExit(car,landing,slot,actor,serial,now){
   return {id:serial,actor,slot,at:now,x:landing.x,z:landing.z,y:0,yaw:car.yaw+Math.PI,pitch:0,exit:true};
 }
 function exitFrame(move,car,t,side,anchor){
-  // Inside handle first; lean and move the first knee before the aperture
-  // clears. The seat, sill and doorstep are independent spatial targets.
-  const opens=beat(t,.09,.27),cross=beat(t,.27,.59),step=beat(t,.86,1),
-    close=beat(t,.71,.86),settle=beat(t,.85,1);
-  const seated=1-beat(t,.16,.54),duck=beat(t,.035,.36)*(1-beat(t,.47,.65));
-  const seat=land(car,anchor.x,anchor.z,0),sill=land(car,side*1.43,anchor.z,0);
+  // Rotate on the cushion, lead foot finds the pavement, hip travels
+  // under the roof edge, trailing foot clears, and only then stand.
+  const opens=beat(t,.09,.29),cross=.54*beat(t,.31,.44)+.46*beat(t,.44,.61),step=beat(t,.83,1),
+    close=beat(t,.74,.88),settle=beat(t,.82,1);
+  const leadPlant=beat(t,.25,.43),trailPlant=beat(t,.42,.59);
+  const rise=beat(t,.52,.71),brace=beat(t,.035,.35)*(1-beat(t,.53,.72));
+  const seated=1-beat(t,.39,.64);
+  const seat=land(car,anchor.x,anchor.z,0),sill=land(car,side*1.34,anchor.z,0);
   const forward=car.yaw+Math.PI,out=car.yaw-side*Math.PI/2,inward=car.yaw+side*Math.PI/2;
-  let yaw=forward+gap(forward,out)*beat(t,.14,.44);
-  yaw+=gap(yaw,inward)*beat(t,.53,.70);
+  let yaw=forward+gap(forward,out)*beat(t,.15,.37);
+  // Turn the torso towards the open leaf in the same direction on both
+  // mirrored exits: do not choose the sign of an ambiguous 180° delta.
+  yaw+=side*Math.PI*beat(t,.54,.73);
   yaw+=gap(yaw,forward)*settle;
   const pose={x:mix(mix(seat.x,sill.x,cross),move.x,step),y:0,
     z:mix(mix(seat.z,sill.z,cross),move.z,step),yaw};
-  const seatEye=land(car,anchor.x,anchor.z+.084,anchor.eyeY);
-  const insideGrip=beat(t,.015,.09)*(1-beat(t,.23,.34));
-  const outerGrip=beat(t,.60,.71)*(1-beat(t,.86,.92));
-  const lookDoor=Math.max(beat(t,0,.14)*(1-beat(t,.33,.50)),outerGrip);
-  const eye={x:mix(pose.x,seatEye.x,seated),y:mix(1.66,seatEye.y,seated)-.40*duck,
-    z:mix(pose.z,seatEye.z,seated),yaw:yaw+gap(yaw,t<.49?out:inward)*lookDoor,
-    pitch:-.20*lookDoor-.12*duck};
-  return {t,side,pose,eye,duck,seated,settled:seated,shown:true,done:t>=1,exit:true,
+  const insideGrip=beat(t,.015,.09)*(1-beat(t,.25,.36));
+  const outerGrip=beat(t,.62,.74)*(1-beat(t,.88,.96));
+  const insideLook=beat(t,0,.15)*(1-beat(t,.28,.47));
+  const {x,z}=land(car,mix(anchor.x,side*1.34,cross),anchor.z+.084*(1-cross),0);
+  const eye={x:mix(x,move.x,step),y:mix(anchor.eyeY-.135*brace,1.66,rise),
+    z:mix(z,move.z,step),yaw:yaw+gap(yaw,out)*insideLook+gap(yaw,inward)*outerGrip,
+    pitch:-.16*insideLook-.18*brace-.10*outerGrip};
+  const ankle=(x,z,y,w)=>({...land(car,x,z,y),weight:w});
+  // Both anchors stop in world-space during transfer; the final shuffle
+  // releases them back into the authored walk rather than skating them.
+  const groundBlend=1-beat(t,.89,1);
+  const lead=ankle(mix(anchor.x+side*.095,side*1.36,leadPlant),anchor.z+mix(.28,.12,leadPlant),
+    mix(.535,0,leadPlant)+.16*impulse(t,.25,.34,.43),beat(t,.11,.23)*groundBlend);
+  const trail=ankle(mix(anchor.x-side*.095,side*1.21,trailPlant),anchor.z+mix(.28,-.135,trailPlant),
+    mix(.535,0,trailPlant)+.18*impulse(t,.42,.49,.59),beat(t,.11,.26)*groundBlend);
+  // Their final adjustments are steps too: one foot stays planted while
+  // the other reaches an ankle-width from the validated landing.
+  for(const [mark,sgn,start,end] of [[lead,side,.84,.945],[trail,-side,.865,1]]){
+    const aim=land(car,sgn*.104,.045,0),shift=beat(t,start,end);
+    mark.x=mix(mark.x,move.x+aim.x-car.x,shift);
+    mark.z=mix(mark.z,move.z+aim.z-car.z,shift);
+    mark.y+=.115*impulse(t,start,(start+end)/2,end);
+  }
+  const stance={lead,trail,pelvis:anchor.cushionY+.049,rise,brace,weight:beat(t,.035,.13)*groundBlend};
+  return {t,side,pose,eye,duck:brace,seated,settled:seated,shown:true,done:t>=1,exit:true,stance,cueActor:move.actor,cueId:move.id,
     door:opens*(1-close),grip:Math.max(insideGrip,outerGrip),inside:t<.50,
-    hand:side>0?'left':'right',step,walking:beat(t,.83,.90)*(1-beat(t,.95,1)),
-    gait:.12+.45*step,leadKnee:impulse(t,.23,.38,.55),trailKnee:impulse(t,.39,.49,.65),
-    pitchBody:.19*duck+.105*insideGrip+.10*outerGrip};
+    hand:(side>0)===(t<.50)?'left':'right',step,walking:beat(t,.87,.94)*(1-beat(t,.96,1)),
+    gait:.12+.45*step,leadKnee:impulse(t,.25,.34,.43),trailKnee:impulse(t,.42,.49,.59),
+    pitchBody:.48*brace+.075*insideGrip+.08*outerGrip};
 }
 
 export function redCarBoardingFrame(move,car,now){
@@ -89,7 +110,7 @@ export function redCarBoardingFrame(move,car,now){
     pitch:mix(mix(move.pitch??0,-.205,beat(t,0,.30))-.12*duck,-.055,settled)};
   const outsideGrip=beat(t,.055,.15)*(1-beat(t,.31,.44)),
     insideGrip=beat(t,.59,.73)*(1-beat(t,.92,1));
-  return {t,side,pose,eye,duck,seated,settled,shown:t<.97,done:t>=1,
+  return {t,side,pose,eye,duck,seated,settled,shown:t<.97,done:t>=1,cueActor:move.actor,cueId:move.id,
     door:beat(t,.15,.34)*(1-beat(t,.74,.95)),inside:t>=.53,
     grip:Math.max(outsideGrip,insideGrip),hand:(side>0)===(t>=.53)?'left':'right',
     step:t<.23?approach:cross,walking:beat(t,.01,.06)*(1-beat(t,.18,.28)),

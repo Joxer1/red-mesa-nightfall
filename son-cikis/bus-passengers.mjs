@@ -11,6 +11,7 @@ export const BUS_NPCS=Object.freeze([
   {ids:['office-worker','trucker'],seat:{x:-BUS_PASSENGER_X,z:-.96,cushionY:1.39},name:'Ara durak yolcusu'},
   {ids:['camper-f','diner-waitress-f'],seat:{x:BUS_PASSENGER_X,z:-1.68,cushionY:1.39},name:'Son durak yolcusu'},
   {ids:['camper','detective'],seat:{x:-BUS_PASSENGER_X,z:-1.68,cushionY:1.39},name:'Ara duraktan binen yolcu'},
+  {ids:['receptionist','gas-attendant-f'],seat:{x:BUS_PASSENGER_X,z:-.96,cushionY:1.39},name:'Ayakta bekleyen yolcu'},
 ]);
 export function busRideSegment(elapsed){
   const {midStart,midEnd,ride}=BUS_SERVICE;
@@ -31,8 +32,9 @@ export function busDoorAmount(state,elapsed){
   return 0;
 }
 function boarding(elapsed,offset,dock){
-  const t=(elapsed-offset)/2.4;
-  return t<0?actor('wait',0,dock):t<1?actor('board',t,dock):actor('seated',1,dock);
+  const time=elapsed-offset, t=(time-1.35)/2.4;
+  return time<0?actor('wait',0,dock):t<0?actor('gather',time/1.35,dock):
+    t<1?actor('board',t,dock):actor('seated',1,dock);
 }
 function exiting(elapsed,offset,dock){
   const t=(elapsed-offset)/2.45;
@@ -41,10 +43,16 @@ function exiting(elapsed,offset,dock){
 export function busPassengerCue(state,elapsed,index){
   if(!state?.service||state.phase==='idle')return null;
   if(index===0)return actor('seated',1,'bus');
+  if(index===4&&(state.marketMask&2))return null;
   if(state.phase==='approach')return index===3?null:actor('wait',0,'origin');
   if(state.phase==='ready'||state.phase==='boarding'){
     const t=elapsed+(state.phase==='boarding'?(state.dwell||0):0);
-    return index===3?null:boarding(t,index===1?(state.marketMask?6.24:.70):2.95,'origin');
+        // Stagger arrivals at the shared narrow step; a reserved inbound
+    // customer takes precedence over the extra ambient rider.
+    const mask=state.marketMask||0;
+    const start=index===1?([.70,3.10,5.45,6.10][mask]??.70):
+      index===4?5.95:mask===2?.89:2.86;
+    return index===3?null:boarding(t,start,'origin');
   }
   if(state.phase==='riding'){
     const at=elapsed-BUS_SERVICE.midStart,span=BUS_SERVICE.midEnd-BUS_SERVICE.midStart;
@@ -52,11 +60,11 @@ export function busPassengerCue(state,elapsed,index){
       if(at<0)return actor('seated',1,'bus');
       return at<span?exiting(at,.63,'mid'):actor('walk-away',u((at-3.08)/14),'mid');
     }
-    if(index===2)return actor('seated',1,'bus');
+    if(index===2||index===4)return actor('seated',1,'bus');
     return at<0?actor('wait',0,'mid'):at<span?boarding(at,3.18,'mid'):actor('seated',1,'bus');
   }
-  if(state.phase==='alighting')return index===1?actor('walk-away',1,'mid'):exiting(elapsed,index===2?.80:3.19,'destination');
-  if(state.phase==='leaving')return index===1?null:exiting(BUS_SERVICE.alight+elapsed,index===2?.80:3.19,'destination');
+  if(state.phase==='alighting')return index===1?actor('walk-away',1,'mid'):exiting(elapsed,index===2?.80:index===4?5.65:3.19,'destination');
+  if(state.phase==='leaving')return index===1?null:exiting(BUS_SERVICE.alight+elapsed,index===2?.80:index===4?5.65:3.19,'destination');
   return null;
 }
 const q=(x,y,z)=>({x,y,z}),mix=(a,b,t)=>q(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t);
@@ -72,7 +80,7 @@ export function busNpcCabinFrame(seat,cue,index){
   const sideEntry=q(-1.50,0,1.28),step=q(-1.09,.39,1.28),lip=q(-.82,.68,1.28),
     forward=q(-.48,BUS_CABIN_FLOOR,1.29),aisle=q(0,BUS_CABIN_FLOOR,1.25),row=q(0,BUS_CABIN_FLOOR,seat.z),
     hips=q(seat.x,BUS_CABIN_FLOOR,seat.z);
-  const wait=q(-2.18-(perSeat%2)*.19,0,1.23+((perSeat%2)?1.42:-.96));
+  const wait=q(-2.20-(perSeat%2)*.13,0,1.23+((perSeat%2)?1.42:-.96));
   const exit=q(-3.18-(perSeat%2)*.58,0,2.42+((perSeat%2)?13.8:-9.4));
   if(mode==='seated')return {at:hips,yaw:0,sit:1,walking:false};
   if(mode==='wait')return {at:wait,yaw:Math.atan2(sideEntry.x-wait.x,sideEntry.z-wait.z),sit:0,walking:false};

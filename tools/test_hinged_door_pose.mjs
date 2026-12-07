@@ -202,3 +202,30 @@ test('upright push holds the nearby grip, follows the leaf and releases past ful
   const distant=hingedDoorPushWrist(THREE,grip,v(.19,1.2,2.2),.45);
   assert.equal(distant.hold,0);
 });
+
+test('pull stance puts the latch at the right shoulder and sends the same turn to observers',()=>{
+  for(const yaw of [-2.4,-.8,0,1.2,2.9]){
+    const pos={x:12,z:7},x=-Math.sin(yaw),z=-Math.cos(yaw);
+    const handle={x:pos.x+x*.62,z:pos.z+z*.62};
+    const pull=makeManualDoorStance(pos,yaw,handle,null,true);
+    const push=makeManualDoorStance(pos,yaw,handle,null,false);
+    const projection=stance=>(handle.x-pos.x)*Math.cos(stance.facing)-(handle.z-pos.z)*Math.sin(stance.facing);
+    assert.ok(projection(pull)>.17&&projection(pull)<.20);
+    assert.ok(Math.abs(projection(push))<1e-8);
+    const host={actor:'p1',id:5,side:1,open:false,at:0,elapsed:450,stance:pull,push:false};
+    const remote=readManualDoorMoves({home:host},null,1450).home;
+    assert.deepEqual(manualDoorStanceFrame(remote,.45),manualDoorStanceFrame(host,.45));
+  }
+});
+
+test('local and observer use one door grip solver; the pull has no free-left-arm reach',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const html=await readFile(new URL('../son-cikis/index.html',import.meta.url),'utf8');
+  const start=html.indexOf('function poseHingedDoorActor(');
+  const body=html.slice(start,html.indexOf('function updateManualDoors(',start));
+  assert.match(html,/poseHingedDoorActor\(actor,bones,grip,frame\)/);
+  assert.match(html,/poseHingedDoorActor\(remote\.avatar,bones,grip,active\.frame\)/);
+  assert.match(body,/rightarm:arm,rightforearm:fore,righthand:hand/);
+  assert.match(body,/if\(frame\.push&&left&&leftFore&&leftHand\)/);
+  assert.match(html,/makeManualDoorStance\(from,facing,hinged\?handle:null,retreat,hinged&&!push\)/);
+});

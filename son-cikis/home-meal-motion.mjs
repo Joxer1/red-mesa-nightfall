@@ -8,21 +8,26 @@ const smooth=(x)=>{const t=clamp(x);return t*t*(3-2*t);};
 const phase=(t,a,b)=>smooth((t-a)/(b-a));
 export function homeMealStage(t){
   const hold=t>=.217&&t<.806;
+  // The dimensions change after contact with the teeth, not during the lift.
+  const firstBite=phase(t,.408,.505),secondBite=phase(t,.704,.792);
   return {
     hold,
     reach:phase(t,.055,.19)*(1-phase(t,.82,.975)),
     carry:phase(t,.217,.345),
-    portion:1-.36*phase(t,.445,.520)-.23*phase(t,.735,.804),
+    width:1-.24*firstBite-.23*secondBite,
+    portion:1-.24*firstBite-.30*secondBite,
   };
 }
 export function homeMealContact(T,fixture,mouth,facing,frame){
   const state=homeMealStage(frame.t),forward=new T.Vector3(0,0,-1).applyQuaternion(facing);
   const up=new T.Vector3(0,1,0),right=new T.Vector3(1,0,0);
   const bite=state.hold?clamp(frame.mouth):0;
-  const tilt=.26*bite;
-  const orientation=facing.clone().multiply(new T.Quaternion().setFromAxisAngle(right,tilt));
+  const tilt=-.10+.28*bite;
+  const roll=.11*(1-bite)*state.carry;
+  const orientation=facing.clone().multiply(new T.Quaternion().setFromAxisAngle(right,tilt*state.carry))
+    .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),roll));
   const rest=fixture.clone(),hover=mouth.clone().addScaledVector(forward,.18).addScaledVector(up,-.26);
-  const tip=new T.Vector3(.081,.004,.079*state.portion).applyQuaternion(orientation);
+  const tip=new T.Vector3(.081*state.width,.004,.079*state.portion).applyQuaternion(orientation);
   const biting=mouth.clone().addScaledVector(forward,.006).sub(tip);
   const center=rest.lerp(hover,state.carry).lerp(biting,bite);
   const hands=[-1,1].map(side=>{
@@ -30,14 +35,17 @@ export function homeMealContact(T,fixture,mouth,facing,frame){
     // while the opposite edge follows x≈1.05z. A mirrored rectangle
     // leaves the left fingers in open air, even with perfect wrist IK.
     // These two contact points were raycast against the fitted GLB.
-    const x=side<0?-.051:.094,z=side<0?-.049:-.027;
+    const x=(side<0?-.051:.094)*state.width,z=side<0?-.049:-.027;
     const pad=new T.Vector3(x,.006,z*state.portion).applyQuaternion(orientation).add(center);
     // Keep the fingers tangential to the corresponding bread edge.
     // Portion scales its depth, so the diagonal changes during bites.
-    const along=(side<0?new T.Vector3(-1.05,.06,-state.portion):new T.Vector3(0,.06,-1))
+    const along=(side<0?new T.Vector3(-1.05*state.width,.12,-state.portion):new T.Vector3(0,.12,-1))
       .normalize().applyQuaternion(orientation);
-    const palm=(side<0?new T.Vector3(state.portion,0,-1.05):new T.Vector3(-1,0,0))
-      .normalize().applyQuaternion(orientation);
+    const palm=(side<0?new T.Vector3(state.portion,0,-1.05*state.width):new T.Vector3(-1,0,0))
+      .normalize().applyQuaternion(orientation)
+      // Turn palms slightly toward the underside; the palm pads stay locked
+      // to the bread and the fingers follow without twisting the wrist.
+      .applyAxisAngle(along,-side*.18);
     return {pad,along,palm,side};
   });
   return {...state,center,orientation,hands};

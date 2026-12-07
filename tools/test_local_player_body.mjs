@@ -2,7 +2,7 @@ import * as nodeFs from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import {LOCAL_BODY_LAYER,mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from '../son-cikis/local-player-body.mjs';
+import {LOCAL_BODY_LAYER,mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView,blendLocalLocomotion} from '../son-cikis/local-player-body.mjs';
 import {campReadySample,CAMP_READY_LIBRARY} from '../son-cikis/camp-ready-motion.mjs';
 import {makeViewGait,stepViewGait} from '../son-cikis/player-gait.mjs';
 
@@ -110,4 +110,33 @@ test('returning to free look clears half-turns left by a temporary pose',()=>{
   assert.ok(forward.x>.999,'look direction and avatar forward agree when standing');
   assert.equal(body.rotation.x,0);
   assert.equal(body.rotation.z,0);
+});
+
+test('locomotion never leaks the T-pose when vehicle animation stops or controls change mid-fade',()=>{
+  const root=new THREE.Group(),shoulder=new THREE.Bone();
+  shoulder.name='upperArm';root.add(shoulder);
+  const mixer=new THREE.AnimationMixer(root),actions={};
+  const expected={idle:1.25,walk:1.45,run:1.06};
+  for(const [name,angle] of Object.entries(expected)){
+    const q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),angle);
+    const values=[...q.toArray(),...q.toArray()];
+    actions[name]=mixer.clipAction(new THREE.AnimationClip(name,1,[
+      new THREE.QuaternionKeyframeTrack('upperArm.quaternion',[0,1],values)
+    ]));
+  }
+  const rig={actions,currentAction:null};
+  const axis=new THREE.Vector3(1,0,0);
+  const sequence=[['walk',.016],['run',.016],['idle',.029],['walk',.020],['run',.044],['walk',.016],['walk',.20]];
+  for(let round=0;round<2;round++){
+    mixer.stopAllAction();rig.currentAction=null;
+    for(const [name,dt] of sequence){
+      blendLocalLocomotion(rig,name,dt);mixer.update(dt);
+      const weight=Object.values(actions).filter(a=>a.isScheduled()).reduce((w,a)=>w+a.getEffectiveWeight(),0);
+      assert.ok(Math.abs(1-weight)<1e-6);
+      assert.ok(axis.clone().applyQuaternion(shoulder.quaternion).y>.85,'arms must stay down, not revert to the bind pose');
+    }
+  }
+  assert.equal(actions.idle.isScheduled(),false);
+  assert.equal(actions.run.isScheduled(),false);
+  assert.equal(actions.walk.getEffectiveWeight(),1);
 });

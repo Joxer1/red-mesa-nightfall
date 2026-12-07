@@ -8,11 +8,12 @@ import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,redCarStationBay,DEFAULT_PLAYER_VEHICLE} from './player-car.mjs?v=durability1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,redCarStationBay,DEFAULT_PLAYER_VEHICLE} from './player-car.mjs?v=horn-cue1';
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
 import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=1';
-import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=1';
-import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=hinge-exit1';
+import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=terrain-tires1';
+import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=horn-palm1';
+import {createRedCarHornCue,createRedCarDoorCues,createRedCarDoorAudio,RED_CAR_HORN_RELEASE} from './assets/station-scenery/red-car-controls-cues.mjs?v=1';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
 import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=npc-speech1';
 
@@ -370,8 +371,8 @@ function createMobileRadioMedia(){
   }catch{return null;}
 }
 
-export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, getUnlockedPumps=()=>null, trafficAudio=()=>null, trafficListener=()=>null, trafficListenerYaw=()=>0, makeCrashDriver=()=>null, setCrashDriverAnimation=()=>{}, getPlayerCarOccupant=()=>null, clonePlayerCarOccupant=()=>null, evacuateRedCar=()=>{}, warmVisual=()=>{}, mobile=false}) {
-  const redCarSound=createRedCarSound({getContext:trafficAudio,getListener:trafficListener,getYaw:trafficListenerYaw});
+export function createForecourt({layout, models, root, collisionBoxes, credit, notice, onPark, handPosition=()=>null, getFuelCharacters=()=>null, getPumpWorkers=()=>null, getUnlockedPumps=()=>null, trafficAudio=()=>null, trafficListener=()=>null, trafficListenerYaw=()=>0, surfaceAt, makeCrashDriver=()=>null, setCrashDriverAnimation=()=>{}, getPlayerCarOccupant=()=>null, clonePlayerCarOccupant=()=>null, evacuateRedCar=()=>{}, warmVisual=()=>{}, mobile=false}) {
+  const redCarSound=createRedCarSound({getContext:trafficAudio,getListener:trafficListener,getYaw:trafficListenerYaw,surfaceAt});
   const items = new Map(layout.items.map(item => [item.id,item]));
   const at = id => new THREE.Vector3().fromArray(items.get(id).position);
   const bay = at('bay-patio-0'), adjacent = at('bay-patio-1');
@@ -464,7 +465,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     part.position.set(x,authoredLamps?.69:.72,authoredLamps?2.328:2.235);
     part.visible=false;owner.add(part);return part;
   });
-  let previousBeam=-1,lastPlayerHonk=0;
+  let previousBeam=-1;
+  const hornCue=createRedCarHornCue(),doorCues=createRedCarDoorCues();
+  const playerDoorAudio=createRedCarDoorAudio(trafficAudio,trafficListener,trafficListenerYaw);
   function setPlayerBeam(mode){
     if(mode===previousBeam)return;
     previousBeam=mode;
@@ -480,27 +483,33 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     playerLamp.target.position.set(0,high?.54:.03,high?36:11);
     lampMat.emissiveIntensity=high?3.2:1.7;
   }
-  function updatePlayerHorn(event){
-    if(!event||event.id<=lastPlayerHonk)return;
-    lastPlayerHonk=event.id;
+  function playPlayerHorn(event,age){
+    if(!event)return;
     const context=trafficAudio(),listener=trafficListener();
     if(!context||context.state!=='running')return;
     const d=listener?Math.hypot(listener.x-event.x,listener.z-event.z):13;
     if(d>62)return;
     const t=context.currentTime,level=.12/(1+(d/12)**2);
+    const duration=Math.max(.028,(RED_CAR_HORN_RELEASE-age)/1000);
+    const peak=Math.min(.022,duration*.3),hold=duration*.72;
     // A short two-tone horn with distance falloff. Nodes release on sound end.
     const gain=context.createGain();
     gain.gain.setValueAtTime(.0001,t);
-    gain.gain.linearRampToValueAtTime(level,t+.022);
-    gain.gain.setValueAtTime(level*.84,t+.24);
-    gain.gain.exponentialRampToValueAtTime(.0001,t+.38);
-    gain.connect(context.destination);
+    gain.gain.linearRampToValueAtTime(level,t+peak);
+    gain.gain.setValueAtTime(level*.84,t+hold);
+    gain.gain.exponentialRampToValueAtTime(.0001,t+duration);
+    const pan=context.createStereoPanner?.();
+    if(pan&&listener){
+      const yaw=trafficListenerYaw()||0,dx=event.x-listener.x,dz=event.z-listener.z;
+      pan.pan.value=Math.max(-1,Math.min(1,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/Math.max(3,d)));
+      gain.connect(pan);pan.connect(context.destination);
+    }else gain.connect(context.destination);
     const voices=[352,470].map(hz=>{
       const osc=context.createOscillator();
       osc.type='triangle';osc.frequency.value=hz;
-      osc.connect(gain);osc.start(t);osc.stop(t+.4);return osc;
+      osc.connect(gain);osc.start(t);osc.stop(t+duration+.018);return osc;
     });
-    voices.at(-1).onended=()=>{for(const osc of voices)osc.disconnect();gain.disconnect();};
+    voices.at(-1).onended=()=>{for(const osc of voices)osc.disconnect();gain.disconnect();pan?.disconnect();};
   }
   owner.name="Player sedan · intro and parked";
   owner.visible=false;
@@ -618,9 +627,17 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       drawnCar.root.position.copy(owner.position);
       drawnCar.root.rotation.copy(owner.rotation);
     }
-    drawnCar.cockpit.update(dt,pose,redCar.occupants(),getPlayerCarOccupant,boardingFrames);
+    const seats=redCar.occupants(),driver=Boolean(seats[0]&&!boardingFrames[0]&&!pose.recoveryBusy);
+    const horn=hornCue(redCar.horn,now,driver);
+    drawnCar.cockpit.update(dt,pose,seats,getPlayerCarOccupant,boardingFrames,driver?horn:null);
+    if(horn.sound)playPlayerHorn(redCar.horn,horn.age);
+    const listener=trafficListener();
+    if(listener&&Math.hypot(listener.x-pose.x,listener.z-pose.z)<22)playerDoorAudio.warm();
+    doorCues(boardingFrames,(slot,kind)=>{
+      const position=drawnCar.cockpit.boarding.grip(slot);
+      if(position)playerDoorAudio.play(kind,position);
+    });
     drawnCar.wheels(pose.steering,pose.recoveryBusy?0:pose.speed*Math.min(dt,.10));
-    updatePlayerHorn(redCar.horn);
     Object.assign(ownerBlock,{x:pose.x,z:pose.z,...redCarExtent(pose.yaw)});
     // Use the exact host position so a just-received guest fill cannot hook
     // the hose to the car's last interpolated driving position.

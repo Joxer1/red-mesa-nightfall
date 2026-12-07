@@ -123,19 +123,23 @@ export function manualDoorRetreatFrame(path,t,opening=false){
     moving:t>start&&t<stop};
 }
 const wrapDoorYaw=yaw=>Math.atan2(Math.sin(yaw),Math.cos(yaw));
-export function makeManualDoorStance(position,yaw,handle,retreat){
+export function makeManualDoorStance(position,yaw,handle,retreat,pull=false){
   if(![position?.x,position?.z,yaw].every(Number.isFinite))return null;
   const start=wrapDoorYaw(yaw);
   let facing=start;
+  // Forward is -Z for the player body. Turning slightly left lines the
+  // anatomical right shoulder up with the latch instead of the chest.
+  const latchYaw=handle?Math.atan2(position.x-handle.x,position.z-handle.z)+
+    (pull?Math.atan2(.19,Math.max(.30,Math.hypot(handle.x-position.x,handle.z-position.z))):0):start;
   if(retreat){
     // Keep the retreat behind the actor. A handle on the far hinge can
     // pull the actor's gaze sideways, but may not turn a backstep forward.
     const back=Math.atan2(retreat.x1-retreat.x0,retreat.z1-retreat.z0);
-    const aiming=handle?Math.atan2(position.x-handle.x,position.z-handle.z):back;
+    const aiming=handle?latchYaw:back;
     facing=wrapDoorYaw(back+clamp(wrapDoorYaw(aiming-back),-.86,.86));
   }
   else if(handle&&Math.hypot(handle.x-position.x,handle.z-position.z)<1.5){
-    const aiming=Math.atan2(position.x-handle.x,position.z-handle.z);
+    const aiming=latchYaw;
     facing=wrapDoorYaw(start+clamp(wrapDoorYaw(aiming-start),-.88,.88));
   }
   return {x:position.x,z:position.z,yaw:start,facing};

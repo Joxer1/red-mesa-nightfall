@@ -94,8 +94,36 @@ test('actual Poly Molly hips, head and boots stay near the mattress instead of f
     mask.restore();
     assert.equal(part(localAvatar.scene,'chest')?.visible,true);
     assert.equal(part(localAvatar.scene,'head')?.visible,false);
+    const localGroup=new T.Group();localGroup.position.copy(group.position);
+    localGroup.add(localAvatar.scene);localAvatar.scene.rotation.y=Math.PI;
+    const localBones={};
+    localAvatar.scene.traverse(n=>{if(n.isBone)localBones[n.name]=n;});
+    const localMap=Object.fromEntries(Object.entries(mapped).map(([name,b])=>[name,b&&localBones[b.name]]));
+    const localMixer=new T.AnimationMixer(localAvatar.scene);
+    localMixer.clipAction(localAvatar.animations.find(a=>a.name==='idle')).play();localMixer.setTime(.27);
+    const localDriver=createHomeBedRig(T,()=>localMap);
+
+    function checkRestPose(model,bones){
+      model.updateWorldMatrix(true,false);model.updateMatrixWorld(true);
+      const minY=name=>new T.Box3().setFromObject(part(model,name),true).min.y;
+      const torso=Math.min(minY('hips'),minY('chest'),minY('upperChest'));
+      assert(Math.abs(torso-bed.mattress)<.015,character+' torso supported by blanket');
+      const p=(side,j)=>bones[side+j].getWorldPosition(new T.Vector3());
+      const center=bones.hips.getWorldPosition(new T.Vector3());
+      assert(p('left','Foot').x-center.x>.060&&p('right','Foot').x-center.x<-.060,character+' ankles are never crossed');
+      for(const [side,mesh] of [['left','L'],['right','R']]){
+        const a=p(side,'UpLeg'),k=p(side,'Leg'),boot=p(side,'Foot');
+        const kneeAngle=k.clone().sub(a).angleTo(boot.clone().sub(k))*180/Math.PI;
+        assert(kneeAngle<13,character+' knee bends only slightly while resting');
+        const heelY=minY('foot_'+mesh);
+        assert(heelY-bed.mattress>-.018&&heelY-bed.mattress<.019,character+' visible heel rests on the blanket');
+        assert(boot.z>center.z+.48,character+' ankle toward the footboard');
+      }
+      const skull=bones.head.getWorldPosition(new T.Vector3());
+      assert(Math.abs(skull.y-(bed.pillowY+.128))<.024,character+' neck supported by the pillow height');
+    }
     const before=hips(),standingRotation=actor.rotation.toArray();
-    const headRest=mapped.head.quaternion.clone(),neckRest=mapped.neck.quaternion.clone();
+    const headRest=mapped.head.quaternion.clone(),neckRest=mapped.neck.quaternion.clone(),headPosition=mapped.head.position.clone();
     let previousHip=null;
     for(let i=0;i<=120;i++){
       const t=i*.057, f=local(t);
@@ -105,7 +133,7 @@ test('actual Poly Molly hips, head and boots stay near the mattress instead of f
       if(previousHip)assert(Math.abs(h.y-previousHip.y)<.12,character+' hip height jumped');
       previousHip=h;
       if(t>1.62&&t<HOME_SLEEP.stand){
-        assert(Math.abs(h.y-f.pivot.y)<.002);
+        assert(h.y>=bed.mattress+.075&&h.y<=f.pivot.y+.02);
         assert(g.z<h.z-.25&&g.y<.89,character+' head stays at the pillow');
         assert(Math.abs(g.x-bed.x)<.18);
         for(const side of ['left','right']){
@@ -113,10 +141,19 @@ test('actual Poly Molly hips, head and boots stay near the mattress instead of f
           assert(foot.z>h.z+.32&&foot.y>.43);
         }
       }
+      if(i===42){
+        checkRestPose(actor,mapped);
+        // The local mask does not change the pose contacts anybody sees.
+        localDriver.apply(localAvatar.scene,f,{local:true});
+        checkRestPose(localAvatar.scene,localMap);
+        assert(localMap.head.getWorldPosition(new T.Vector3()).distanceTo(g)<.001);
+        localDriver.restore(localAvatar.scene);
+      }
       driver.restore(actor);
       assert.deepEqual(actor.rotation.toArray(),standingRotation,character+" restores the original upright yaw axes");
       assert(hips().distanceTo(before)<1e-5);
       assert(mapped.head.quaternion.angleTo(headRest)<1e-6);
+      assert(mapped.head.position.distanceTo(headPosition)<1e-6);
       assert(mapped.neck.quaternion.angleTo(neckRest)<1e-6);
     }
   }

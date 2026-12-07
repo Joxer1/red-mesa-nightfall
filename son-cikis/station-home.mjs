@@ -1,9 +1,11 @@
-import {homeMealStage} from './home-meal-motion.mjs?v=1';
-import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=wake-upright';
-import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
+import {homeMealStage,homeMealContact} from './home-meal-motion.mjs?v=bites2';
+import {createHomeCupWater,homeDrinkFill} from './home-cup-water.mjs?v=1';
+import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=mattress-fit1';
+import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=right-pull1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';
-import {BUS_SERVICE,BUS_NPCS,busRideSegment,busDoorAmount,busPassengerCue,busNpcCabinFrame,busMarketPassengerCue} from './bus-passengers.mjs?v=fleet1';
+import {BUS_SERVICE,BUS_NPCS,busRideSegment,busDoorAmount,busPassengerCue,busNpcCabinFrame,busMarketPassengerCue} from './bus-passengers.mjs?v=stop-life1';
+import {BUS_DOCK_OFFSET,BUS_LATE_AT,busExcessDelay,busWaitPose} from './bus-stop-life.mjs?v=1';
 export const HOME_ASSETS=Object.freeze({
   bus:'./assets/station-home/replacement-bus.glb',
   house:'./assets/station-home/kenney-ranch-house.glb',
@@ -63,7 +65,7 @@ export function homePlan(layout){
   return {roadZ,stationStop,homeStop,stationArrival,homeArrival,midStation,midHome,exterior,inside};
 }
 export function homeTravelState(){
-  return {trip:0,phase:'idle',from:null,elapsed:0,seats:Array(HOME_BUS_CAPACITY).fill(null),arrivedFrom:null,service:false,automatic:false,dwell:0,crossingHold:false,marketMask:0};
+  return {trip:0,phase:'idle',from:null,elapsed:0,seats:Array(HOME_BUS_CAPACITY).fill(null),arrivedFrom:null,service:false,automatic:false,dwell:0,crossingHold:false,marketMask:0,delayOrigin:0,delayMid:0,complaintOriginAt:null,complaintMidAt:null};
 }
 const HOME_PHASE_ORDER={idle:6,approach:0,ready:1,boarding:2,riding:3,alighting:4,leaving:5};
 const busDuration=({phase,service,automatic})=>phase==='boarding'?HOME_DURATIONS.departure:
@@ -142,6 +144,12 @@ export function syncHomeBusSnapshot(state,raw){
     elapsed:raw.phase==='idle'?0:clamp(Number.isFinite(raw.elapsed)?raw.elapsed:0,0,busDuration({phase:raw.phase,service,automatic})),
     service:raw.phase==='idle'?false:service,automatic:raw.phase==='idle'?false:automatic,
     crossingHold:raw.crossingHold===true&&['approach','riding','leaving'].includes(raw.phase),
+    delayOrigin:raw.phase==='idle'?0:Math.max(same?state.delayOrigin||0:0,clamp(Number.isFinite(raw.delayOrigin)?raw.delayOrigin:0,0,75)),
+    delayMid:raw.phase==='idle'?0:Math.max(same?state.delayMid||0:0,clamp(Number.isFinite(raw.delayMid)?raw.delayMid:0,0,75)),
+    complaintOriginAt:raw.phase==='idle'?null:same&&Number.isFinite(state.complaintOriginAt)?state.complaintOriginAt:
+      Number.isFinite(raw.complaintOriginAt)?clamp(raw.complaintOriginAt,0,100):null,
+    complaintMidAt:raw.phase==='idle'?null:same&&Number.isFinite(state.complaintMidAt)?state.complaintMidAt:
+      Number.isFinite(raw.complaintMidAt)?clamp(raw.complaintMidAt,0,100):null,
     marketMask:raw.phase!=='idle'&&Number.isInteger(raw.marketMask)?raw.marketMask&3:0,
     dwell:clamp(Number.isFinite(raw.dwell)?raw.dwell:0,0,HOME_DURATIONS.board),seats,arrivedFrom:raw.phase==='idle'&&['station','home'].includes(raw.arrivedFrom)?raw.arrivedFrom:null
   });
@@ -301,24 +309,24 @@ function cutKenneyEntrance(THREE,house,source){
 function busPath(plan,from,ride){
   const {roadZ,stationStop,homeStop,stationArrival,homeArrival}=plan;
   if(from==='station')return ride?
-    [spot(stationStop.x,roadZ-4.8),spot(stationStop.x-3,roadZ-4.8),spot(stationStop.x-9,roadZ-2),spot(homeArrival.x+18,roadZ-2),spot(homeArrival.x+5,roadZ-3.2),spot(homeArrival.x,roadZ-4.8)]:
-    [spot(stationStop.x+34,roadZ-2),spot(stationStop.x+10,roadZ-2),spot(stationStop.x+5.5,roadZ-3.9),spot(stationStop.x+2,roadZ-4.8),spot(stationStop.x,roadZ-4.8)];
+    [spot(stationStop.x,roadZ-BUS_DOCK_OFFSET),spot(stationStop.x-3,roadZ-BUS_DOCK_OFFSET),spot(stationStop.x-9,roadZ-2),spot(homeArrival.x+18,roadZ-2),spot(homeArrival.x+5,roadZ-3.2),spot(homeArrival.x,roadZ-BUS_DOCK_OFFSET)]:
+    [spot(stationStop.x+34,roadZ-2),spot(stationStop.x+10,roadZ-2),spot(stationStop.x+5.5,roadZ-3.9),spot(stationStop.x+2,roadZ-BUS_DOCK_OFFSET),spot(stationStop.x,roadZ-BUS_DOCK_OFFSET)];
   return ride?
-    [spot(homeStop.x,roadZ+4.8),spot(homeStop.x+3,roadZ+4.8),spot(homeStop.x+9,roadZ+2),spot(stationArrival.x-19,roadZ+2),spot(stationArrival.x-6,roadZ+3.2),spot(stationArrival.x,roadZ+4.8)]:
-    [spot(homeStop.x-13,roadZ+2),spot(homeStop.x-10,roadZ+2),spot(homeStop.x-6,roadZ+3.7),spot(homeStop.x-2,roadZ+4.8),spot(homeStop.x,roadZ+4.8)];
+    [spot(homeStop.x,roadZ+BUS_DOCK_OFFSET),spot(homeStop.x+3,roadZ+BUS_DOCK_OFFSET),spot(homeStop.x+9,roadZ+2),spot(stationArrival.x-19,roadZ+2),spot(stationArrival.x-6,roadZ+3.2),spot(stationArrival.x,roadZ+BUS_DOCK_OFFSET)]:
+    [spot(homeStop.x-13,roadZ+2),spot(homeStop.x-10,roadZ+2),spot(homeStop.x-6,roadZ+3.7),spot(homeStop.x-2,roadZ+BUS_DOCK_OFFSET),spot(homeStop.x,roadZ+BUS_DOCK_OFFSET)];
 }
 
 function busDocks(plan,from){
   const toward=from==='station'?-1:1,road=plan.roadZ;
   const origin=from==='station'?plan.stationStop:plan.homeStop,destination=from==='station'?plan.homeArrival:plan.stationArrival;
   const mid=from==='station'?plan.midStation:plan.midHome;
-  return {road,toward,origin:spot(origin.x,road+toward*4.8),
-    mid:spot(mid.x,road+toward*4.8),destination:spot(destination.x,road+toward*4.8)};
+  return {road,toward,origin:spot(origin.x,road+toward*BUS_DOCK_OFFSET),
+    mid:spot(mid.x,road+toward*BUS_DOCK_OFFSET),destination:spot(destination.x,road+toward*BUS_DOCK_OFFSET)};
 }
 function servicePaths(plan,from){
   const {road,toward:d,origin,mid,destination}=busDocks(plan,from);
-  const pull=(a,z=4.8)=>spot(a.x,road+d*z);
-  const travel=(a,b)=>[a,pull({x:a.x+d*2.5}),pull({x:a.x+d*7.8},2),pull({x:b.x-d*8},2),pull({x:b.x-d*3.2},3.8),pull({x:b.x-d*1.4}),b];
+  const pull=(a,z=BUS_DOCK_OFFSET)=>spot(a.x,road+d*z);
+  const travel=(a,b)=>[a,pull({x:a.x+d*2.5}),pull({x:a.x+d*7.8},2),pull({x:b.x-d*8},2),pull({x:b.x-d*3.2},BUS_DOCK_OFFSET),pull({x:b.x-d*1.4}),b];
   const leave=[destination,pull({x:destination.x+d*2}),pull({x:destination.x+d*7.5},2),pull({x:destination.x+d*30},2),pull({x:destination.x+d*64},2)];
   return {first:travel(origin,mid),last:travel(mid,destination),leave};
 }
@@ -539,6 +547,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   const stationMeshRoot=new THREE.Group();
   stationMeshRoot.name='Ready-made house furniture';homeGroup.add(stationMeshRoot);
   const gridToWorld=(x,y,z)=>new THREE.Vector3(plan.inside.x+x*ROOM_X,y,plan.inside.z+z*ROOM_Z);
+  let counterCupWater=null,guestHadCup=false;
   for(const [id,spec] of Object.entries(layoutAssets)){
     loader?.load('./assets/station-home/interior/'+spec.file,gltf=>{
       const object=gltf.scene;
@@ -555,6 +564,15 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       pivot.position.sub(new THREE.Vector3(centre.x,bounds.min.y,centre.z).multiply(pivot.scale));
       pivot.add(object);stationMeshRoot.add(pivot);
       object.traverse(node=>{if(node.isMesh){node.receiveShadow=true;if(!mobile)node.castShadow=true;}});
+      if(id==='cup'){
+        const glass=new THREE.MeshBasicMaterial({color:0xc9ebee,transparent:true,opacity:.26,depthWrite:false});
+        object.traverse(node=>{if(node.isMesh){
+          node.material=glass;node.renderOrder=11;node.castShadow=false;node.receiveShadow=false;
+        }});
+        counterCupWater=createHomeCupWater(THREE);
+        counterCupWater.position.copy(gridToWorld(spec.at[0],spec.at[1]+h*.5,spec.at[2]));
+        stationMeshRoot.add(counterCupWater);counterCupWater.userData.setFill(homeDrinkFill(0));
+      }
       furnishings.set(id,pivot);
       if(id==='toilet'){
         const lid=object.getObjectByName('cover');
@@ -627,6 +645,16 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const {at,size}=layoutAssets[key==='eat'?'meal':'cup'];
     model.position.sub(gridToWorld(at[0],at[1]+size[1]*.5,at[2]));
     model.visible=true;prop.add(model);prop.name='Shared home '+(key==='eat'?'meal':'cup');
+    if(key==='drink'){
+      const liquid=createHomeCupWater(THREE);
+      prop.add(liquid);
+      prop.userData.updateLiquid=t=>liquid.userData.setFill(homeDrinkFill(t));
+      prop.userData.disposeLiquid=()=>{
+        liquid.geometry.dispose();
+        for(const material of liquid.material)material.dispose();
+      };
+      prop.userData.updateLiquid(0);
+    }
     return prop;
   }
   function activityLocators(key){
@@ -789,7 +817,10 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       if(kind==='sleep'){
         busy.bodyYaw=Number.isFinite(view.bodyYaw)?view.bodyYaw:busy.yaw;
         busy.nightAtStart=opts.night===true;busy.floorStart={x:position.x,y:position.y||.021,z:position.z};updateSleepCamera();
-      }else updateActivityCamera();
+      }else {
+        if(kind==='drink')counterCupWater?.userData.setFill(homeDrinkFill(0));
+        updateActivityCamera();
+      }
       sound(kind==='wash'?'slideStart':kind==='sleep'?'accept':'button');
     }
     return true;
@@ -813,10 +844,15 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const {key,time,start,yaw,pitch}=busy;
     const f=homeActivityFrame(key,time);
     const target=targetForAction(key);
-    const front=target.z+(key==='eat'?.49:.57);
-    const end=new THREE.Vector3(target.x,key==='toilet'?1.32:key==='wash'?1.60:key==='eat'?1.70:1.62,front);
+    const front=target.z+(key==='eat'?.56:.57);
+    const end=new THREE.Vector3(target.x,key==='toilet'?1.32:key==='wash'?1.60:key==='eat'?1.64:1.62,front);
     const eye=start.clone().lerp(end,f.focus);
-    const look=target.clone().sub(end);
+    // Track the toast instead of staring down at the countertop while it
+    // rises to the face. Leave a little space for both hands and the bite.
+    const focusPoint=key==='eat'?homeMealContact(THREE,target,
+      new THREE.Vector3(target.x,1.46,target.z+.215),new THREE.Quaternion(),f).center:target;
+    if(key==='eat')focusPoint.y+=.045*f.grip;
+    const look=focusPoint.clone().sub(end);
     const aimYaw=Math.atan2(-look.x,-look.z);
     const aimPitch=Math.atan2(look.y,Math.hypot(look.x,look.z))+(key==='wash'?.12:0);
     actionCamera={position:eye,yaw:yaw+ANGLE_DELTA(yaw,aimYaw)*f.focus,
@@ -834,7 +870,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     if(toiletLid)toiletLid.node.quaternion.copy(toiletLid.rest);
     if(hiddenHouseProp)hiddenHouseProp.visible=true;
     hiddenHouseProp=null;
-    heldHouseProp?.removeFromParent();heldHouseProp=null;
+    heldHouseProp?.userData.disposeLiquid?.();heldHouseProp?.removeFromParent();heldHouseProp=null;
   }
   function wristArm(anchor,arm,target,elbow){
     anchor.position.copy(target);
@@ -869,29 +905,32 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       right.lerp(grasp,fetch);
       const cup=key==='drink'?homeCupSipPose(
         right.clone().add(new THREE.Vector3(-.054,.032,-.029)),
-        new THREE.Vector3(.014,-.151,-.238),f.mouth):null;
+        new THREE.Vector3(.014,-.120,-.272),f.mouth):null;
       if(cup)right.set(cup.wrist.x,cup.wrist.y,cup.wrist.z);
       else right.lerp(mouth.clone().add(new THREE.Vector3(.086,-.058,-.022)),f.mouth);
       palmGrip=f.grip;
       if(object&&f.grip>.62&&!heldHouseProp){
-        heldHouseProp=object.clone(true);
+        heldHouseProp=cup?createRemoteActivityProp('drink'):object.clone(true);
         heldHouseProp.name=key==='eat'?'Food lifted in the right hand':'Cup lifted in the right hand';
         camera.add(heldHouseProp);hiddenHouseProp=object;object.visible=false;heldHouseProp.visible=true;
+        if(cup&&counterCupWater)counterCupWater.visible=false;
       }
       if(heldHouseProp){
-        const bounds=busy.propBounds??=new THREE.Box3().setFromObject(object);
-        const biteScale=key==='eat'?(f.t>.72?.42:f.t>.44?.72:1):1;
-        const scale=object.scale.clone().multiplyScalar(biteScale);
-        heldHouseProp.scale.copy(scale);
-        heldHouseProp.rotation.set(cup?cup.angle:.29*f.mouth,cup?0:-.28,cup?0:.12);
-        const rawCentre=bounds.getCenter(new THREE.Vector3()).sub(object.position).divide(object.scale);
-        if(cup)heldHouseProp.position.set(cup.center.x,cup.center.y,cup.center.z);
-        else heldHouseProp.position.copy(right).add(new THREE.Vector3(-.054,.061,-.043));
-        heldHouseProp.position.sub(rawCentre.multiply(scale).applyEuler(heldHouseProp.rotation));
-        if(key==='eat'&&f.t>.80)heldHouseProp.visible=false;
-        if(key==='drink'&&f.t>.84){
-          heldHouseProp.visible=false;
-          object.visible=true;
+        if(cup){
+          heldHouseProp.position.set(cup.center.x,cup.center.y,cup.center.z);
+          heldHouseProp.rotation.set(cup.angle,0,0);
+          heldHouseProp.userData.updateLiquid(f.t);
+          if(f.t>.84){heldHouseProp.visible=false;object.visible=true;}
+        }else{
+          const bounds=busy.propBounds??=new THREE.Box3().setFromObject(object);
+          const {width,portion,hold}=homeMealStage(f.t);
+          const scale=object.scale.clone().multiply(new THREE.Vector3(width,.98,portion));
+          heldHouseProp.scale.copy(scale);
+          heldHouseProp.rotation.set(.29*f.mouth,-.28,.12);
+          const rawCentre=bounds.getCenter(new THREE.Vector3()).sub(object.position).divide(object.scale);
+          heldHouseProp.position.copy(right).add(new THREE.Vector3(-.054,.061,-.043));
+          heldHouseProp.position.sub(rawCentre.multiply(scale).applyEuler(heldHouseProp.rotation));
+          if(!hold)heldHouseProp.visible=false;
         }
       }
     }else if(key==='wash'){
@@ -960,6 +999,8 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     }
   }
   function syncRemoteCounterProps(eating,drinking){
+    if(counterCupWater&&!busy&&(drinking||guestHadCup))counterCupWater.userData.setFill(0);
+    guestHadCup=drinking;
     for(const [key,hidden] of [['meal',eating],['cup',drinking]]){
       const prop=furnishings.get(key);
       if(prop&&prop!==hiddenHouseProp)prop.visible=!hidden;
@@ -995,6 +1036,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       notice('Uyandın. Enerjin doldu.');
     }else{
       clearActivityVisual();
+      if(key==='drink')counterCupWater?.userData.setFill(0);
       applyHomeAction(needs,key);
       const info={eat:'Yemek yedin. Açlığın geçti.',drink:'Su içtin. Susuzluğun geçti.',
         toilet:'Sifonu çektin. Şimdi ellerini yıka.',wash:'Ellerini yıkadın ve ağzını çalkaladın.'};
@@ -1065,7 +1107,22 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const {docks,group,scale}=unit,seat=BUS_NPCS[index].seat;
     const worldBus={x:group.position.x,z:group.position.z,yaw:group.rotation.y};
     const dock={...(docks[cue.dock]||docks.origin),yaw:docks.toward*Math.PI/2};
-    const pose=busNpcCabinFrame(seat,cue.mode==='complete'?{mode:'exit',amount:1}:cue,index);
+    const pose=busNpcCabinFrame(seat,cue.mode==='complete'?{mode:'exit',amount:1}:
+      cue.mode==='gather'?{mode:'wait',amount:0}:cue,index);
+    if(cue.mode==='wait'||cue.mode==='gather'){
+      const home=unit.from==='home';
+      const shelter=cue.dock==='mid'?(home?plan.midHome:plan.midStation):(home?plan.homeStop:plan.stationStop);
+      const curb=cabinPoint(pose.at,dock,scale);
+      const middle=cue.dock==='mid',late=middle?unit.state.delayMid:unit.state.delayOrigin;
+      const complaintAt=middle?unit.state.complaintMidAt:unit.state.complaintOriginAt;
+      const age=cue.dock==='mid'?unit.elapsed+(late||0):unit.state.phase==='approach'?unit.elapsed+(late||0):
+        HOME_DURATIONS.approach+(late||0)+unit.elapsed+(unit.state.phase==='boarding'?unit.state.dwell:0);
+      const waiting=busWaitPose({shelter,direction:docks.toward,dock:{name:cue.dock,at:curb,yaw:dock.yaw+busNpcCabinFrame(seat,{mode:'board',amount:0},index).yaw},index,
+        approach:cue.mode==='gather'?cue.amount:0,age,trip:unit.state.trip,
+        complaintAge:Number.isFinite(complaintAt)?age-complaintAt:-1});
+      waiting.y=Math.max(-.12,groundAt(waiting.x,waiting.z)??0);
+      return waiting;
+    }
     const location=cue.mode==='seated'?worldBus:dock;
     const p=cabinPoint(pose.at,location,scale);
     const ground=pose.at.y<.06?Math.max(-.12,groundAt(p.x,p.z)??0):0;
@@ -1074,7 +1131,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     return {x:p.x,y:p.y+ground,z:p.z,yaw:location.yaw+pose.yaw,cushion,seat,
       walk:pose.walking,sit:pose.sit,duck:pose.at.y>=.63&&cue.mode!=='seated'?(1-pose.sit)*.85:0,grips};
   }
-  const marketStages={wait:'waiting',board:'board',seated:'onboard',exit:'alight',complete:'finished'};
+  const marketStages={wait:'waiting',gather:'gather',board:'board',seated:'onboard',exit:'alight',complete:'finished'};
   function crossingVehicles(){
     const vehicles=[];
     for(const unit of fleet){
@@ -1104,7 +1161,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     if(!(unit.state.marketMask&mask)){unit.state.marketMask|=mask;onBusChange();}
     return true;
   }
-  let nextBusClone=0;
+  let nextBusClone=0,waitVoice=null;
   // Use squared distances for rider visibility and a much smaller range
   // for people behind translucent glass. Outdoor boarding actors keep
   // their full range and all riders retain identical authoritative paths.
@@ -1115,6 +1172,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
   }
   function lateBusPose(now,dt,viewer){
     const mounted=busForActor(getBusActor());
+    waitVoice=null;
     for(const unit of fleet){
       if(unit.ready&&now>=nextBusClone&&now>=unit.loadAt&&unit.crowd.some(o=>!o)){
         nextBusClone=now+100;
@@ -1125,7 +1183,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       for(let i=0;i<unit.crowd.length;i++){
         const actor=unit.crowd[i];
         if(!actor)continue;
-        const reserved=i>=2&&(unit.state.marketMask&(1<<(i-2)));
+        const reserved=(i===2||i===3)&&(unit.state.marketMask&(1<<(i-2)));
         const cue=unit.group.visible&&!reserved?busPassengerCue(unit.state,unit.elapsed,i):null;
         if(!cue){actor.visible=false;continue;}
         const seated=cue.mode==='seated';
@@ -1141,10 +1199,18 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         const frame=frameActor(unit,cue,i);
         const near=localRider||crowdNear(viewer,frame.x,frame.z,radius);
         actor.visible=near;
-        if(near)poseBusActor(actor,frame,dt);
+        if(near){
+          poseBusActor(actor,frame,dt);
+          if(frame.waitPerformance?.annoyed&&crowdNear(viewer,frame.x,frame.z,12)){
+            const d=viewer?Math.hypot(viewer.x-frame.x,viewer.z-frame.z):0;
+            if(!waitVoice||d<waitVoice.distance)
+              waitVoice={actor,frame,distance:d,id:'bus-delay-'+unit.from+'-'+unit.state.trip+'-'+cue.dock,index:i,trip:unit.state.trip};
+          }
+        }
       }
     }
   }
+  function busWaitVoice(){return waitVoice;}
   function disembark(previous){
     const slot=previous.seats.indexOf(getBusActor());
     if(slot<0||!previous.from)return;
@@ -1242,6 +1308,17 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         if(state.phase!=='idle'){
           unit.idle=0;
           const safe=crossingSafeStep(unit,dt);
+          const delay=state.phase==='approach'?'delayOrigin':
+            state.phase==='riding'&&state.elapsed<BUS_SERVICE.midStart?'delayMid':null;
+          if(delay){
+            const previousDelay=state[delay]||0;
+            state[delay]=busExcessDelay(previousDelay,dt,safe.dt,safe.hold);
+            if(previousDelay<BUS_LATE_AT&&state[delay]>=BUS_LATE_AT){
+              const key=delay==='delayOrigin'?'complaintOriginAt':'complaintMidAt';
+              state[key]=state.elapsed+safe.dt+state[delay];changed=true;
+            }
+            if(Math.floor(previousDelay*4)!==Math.floor(state[delay]*4))changed=true;
+          }
           if(safe.hold!==state.crossingHold){state.crossingHold=safe.hold;changed=true;}
           const before=state.phase==='riding'&&state.elapsed+safe.dt>=busDuration(state)?homeBusSnapshot(state):null;
           const event=stepHomeBus(state,safe.dt);
@@ -1291,7 +1368,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     activityLocators,createRemoteActivityProp,setHouseDoor,houseDoorControl,
     readRemoteActivity:(packet,position)=>sanitizeHomeActivity(packet,position,stationPoints),
     snapshotActivity:()=>busy?{key:busy.key,seq:busy.seq,elapsed:busy.time}:null,
-    requestBus,syncBus,resetBus,passengerPose,snapshotBus,crossingVehicles,marketBusStop,marketBusPassenger,reserveMarketBusPassenger,
+    requestBus,syncBus,resetBus,passengerPose,snapshotBus,crossingVehicles,busWaitVoice,marketBusStop,marketBusPassenger,reserveMarketBusPassenger,
     releaseBusSeat:actor=>fleet.some(unit=>releaseHomeBusSeat(unit.state,actor)),
     get busReady(){return busModel;},
     get boarding(){return fleet.some(unit=>unit.state.phase==='boarding');},
