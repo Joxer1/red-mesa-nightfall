@@ -1,4 +1,4 @@
-import {firstPersonHandData} from './first-person-hand.mjs?v=point2';
+import {firstPersonHandData} from './first-person-hand.mjs?v=meal1';
 export const READY_HANDS_URL=new URL('./assets/station-scenery/player-hands/wrad-arms.glb?v=1',import.meta.url).href;
 const DIGITS=['index','middle','ring','pinky','thumb'];
 const HEIGHT=.62,TEST_Y=-.27;

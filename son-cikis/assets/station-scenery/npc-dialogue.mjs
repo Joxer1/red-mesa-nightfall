@@ -1,4 +1,4 @@
-import {NPC_CLIP_BANK} from './voices/clip-bank.mjs?v=courier1';
+import {NPC_CLIP_BANK} from './voices/clip-bank.mjs?v=queue-comedy1';
 import {recordedNpcSpeechFrame} from '../../npc-speech-face.mjs?v=1';
 const MAX_RANGE=13, MAX_QUEUE=3, MAX_SEEN=240;
 let config={getAudio:()=>null,isPlaying:()=>true},running=false,active=null,caption=null,generation=0;

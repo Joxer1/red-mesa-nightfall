@@ -1,3 +1,4 @@
+import {homeMealStage} from './home-meal-motion.mjs?v=1';
 import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=wake-upright';
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
@@ -632,7 +633,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     if(key==='sleep')return bedLayout;
     if(key==='toilet')return {cushion:bowl.clone().setY(.535),front:bowl.clone().add(new THREE.Vector3(0,0,.57)).setY(0)};
     const prop=targetForAction(key);
-    return {prop,front:new THREE.Vector3(prop.x,0,prop.z+.60)};
+    return {prop,front:new THREE.Vector3(prop.x,0,prop.z+(key==='eat'?.35:.60))};
   }
   function fit(source,target,len,axis,isBus=false){
     source.updateMatrixWorld(true);
@@ -812,8 +813,8 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const {key,time,start,yaw,pitch}=busy;
     const f=homeActivityFrame(key,time);
     const target=targetForAction(key);
-    const front=target.z+.57;
-    const end=new THREE.Vector3(target.x,key==='toilet'?1.32:key==='wash'?1.60:1.62,front);
+    const front=target.z+(key==='eat'?.49:.57);
+    const end=new THREE.Vector3(target.x,key==='toilet'?1.32:key==='wash'?1.60:key==='eat'?1.70:1.62,front);
     const eye=start.clone().lerp(end,f.focus);
     const look=target.clone().sub(end);
     const aimYaw=Math.atan2(-look.x,-look.z);
@@ -842,10 +843,15 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     arm.scale.y=along.length()/arm.geometry.parameters.height;
     arm.quaternion.setFromUnitVectors(bodyUp,along.normalize());
   }
-  function updateActivityVisual(){
+  function updateActivityVisual(nativeMeal=false){
     const key=busy?.key;
     if(!key||key==='sleep'){if(heldHouseProp||fxRoot.visible&&!remoteFixtures)clearActivityVisual();return;}
     const f=homeActivityFrame(key,busy.time);
+    if(key==='eat'&&nativeMeal){
+      const meal=furnishings.get('meal');
+      if(meal&&homeMealStage(f.t).hold&&!hiddenHouseProp){hiddenHouseProp=meal;meal.visible=false;}
+      return;
+    }
     const rig=handRig(),camera=rig?.camera,hands=rig?.hands;
     if(!camera||!hands)return;
     camera.updateWorldMatrix(true,false);
