@@ -69,16 +69,17 @@ test('actual Poly Molly hips, head and boots stay near the mattress instead of f
     group.position.set(from.x,from.y,from.z);
     const boneMap={};
     actor.traverse(b=>{if(b.isBone)boneMap[b.name.toLowerCase().replace('mixamorig','')]=b;});
-    const mapped={hips:boneMap.hips,spine:boneMap.spine,spine1:boneMap.spine1};
+    const mapped={hips:boneMap.hips,spine:boneMap.spine,spine1:boneMap.spine1,neck:boneMap.neck,head:boneMap.head};
     for(const side of ['left','right'])for(const key of ['UpLeg','Leg','Foot','Arm','ForeArm','Hand'])mapped[side+key]=boneMap[(side+key).toLowerCase()];
     const clip=animations.find(a=>a.name==='idle'),mixer=new T.AnimationMixer(actor);
     mixer.clipAction(clip).play();mixer.setTime(.27);
     const driver=createHomeBedRig(T,()=>mapped), hips=()=>mapped.hips.getWorldPosition(new T.Vector3()),
       head=()=>boneMap.head.getWorldPosition(new T.Vector3());
     const before=hips();
+    const headRest=mapped.head.quaternion.clone(),neckRest=mapped.neck.quaternion.clone();
     for(let i=0;i<=120;i++){
       const t=i*.057, f=local(t);
-      driver.apply(actor,f);actor.updateMatrixWorld(true);
+      driver.apply(actor,f,{headYaw:1.1,headPitch:-.24});actor.updateMatrixWorld(true);
       const h=hips(),g=head();
       assert(h.y<=before.y+.061,character+' hips should never launch upward');
       if(t>1.62&&t<HOME_SLEEP.stand){
@@ -92,6 +93,30 @@ test('actual Poly Molly hips, head and boots stay near the mattress instead of f
       }
       driver.restore(actor);
       assert(hips().distanceTo(before)<1e-5);
+      assert(mapped.head.quaternion.angleTo(headRest)<1e-6);
+      assert(mapped.neck.quaternion.angleTo(neckRest)<1e-6);
     }
+  }
+});
+
+test('wake yaw follows the same standing body path for all approach headings, including wrapped look',()=>{
+  const start={...from,y:1.681};
+  const diff=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+  const tolerance=1e-11;
+  for(let deg=-180;deg<=180;deg+=3)for(const headDeg of [-74,-35,0,35,74]){
+    const bodyYaw=deg*Math.PI/180,headYaw=headDeg*Math.PI/180;
+    const viewYaw=Math.atan2(Math.sin(bodyYaw+headYaw),Math.cos(bodyYaw+headYaw));
+    let last=null;
+    for(let i=0;i<=120;i++){
+      const t=HOME_SLEEP.stand+(HOME_SLEEP.duration-HOME_SLEEP.stand)*i/120;
+      const body=homeBedMotion(t,HOME_SLEEP,bed,from,bodyYaw);
+      const camera=homeBedEye(body,start,viewYaw,-.26);
+      const headWeight=1-(x=>x*x*(3-2*x))(Math.max(0,Math.min(1,body.t/.35)));
+      assert(Math.abs(diff(camera.yaw,body.yaw)-headYaw*headWeight)<tolerance);
+      if(last)assert(Math.abs(diff(camera.yaw,last.yaw))<.18,'camera spun in a single frame');
+      last=camera;
+    }
+    assert(Math.abs(diff(last.yaw,viewYaw))<tolerance);
+    assert.equal(last.pitch,-.26);
   }
 });

@@ -739,8 +739,8 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=delivery2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=bed-grounded1';
-import {homeBedMotion,createHomeBedRig} from './home-bed-motion.mjs?v=1';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=wake2';
+import {homeBedMotion,createHomeBedRig} from './home-bed-motion.mjs?v=wake2';
 import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
@@ -1060,7 +1060,7 @@ const sleepEyelids=document.getElementById('sleep-eyelids');
 const homeViewRotation=new THREE.Euler(0,0,0,'YXZ');
 const homeViewQuaternion=new THREE.Quaternion();
 const homeBedRig=createHomeBedRig(THREE,actor=>{
-  const named=contactBones(actor),bones={hips:named.hips,spine:named.spine,spine1:named.spine1};
+  const named=contactBones(actor),bones={hips:named.hips,spine:named.spine,spine1:named.spine1,neck:named.neck,head:named.head};
   for(const side of ['left','right'])for(const joint of ['UpLeg','Leg','Foot','Arm','ForeArm','Hand'])
     bones[side+joint]=named[(side+joint).toLowerCase()];
   return bones;
@@ -1072,12 +1072,12 @@ function updateHomeView(mode,delta){
     document.documentElement.classList.toggle('station-bus-riding',activeBus);
     document.documentElement.classList.toggle('station-bed-sleeping',sleeping);
     if(activeBus)busHeadLook.reset();
-    if(sleeping||homeAction)sleepWalkView={yaw:getViewYaw(),pitch:pitchPivot.rotation.x};
+    if(sleeping||homeAction)sleepWalkView={yaw:playerBody.rotation.y,headYaw:lookYawPivot.rotation.y,pitch:pitchPivot.rotation.x};
     if(activeBus||sleeping||homeAction){
       resetFlashlight();resetViewGait(localViewGait);
     }
     else if(['sleep','home-action'].includes(lastHomeView)&&sleepWalkView){
-      playerBody.rotation.y=sleepWalkView.yaw;lookYawPivot.rotation.set(0,0,0);
+      playerBody.rotation.y=sleepWalkView.yaw;lookYawPivot.rotation.set(0,sleepWalkView.headYaw,0);
       pitchPivot.rotation.set(sleepWalkView.pitch,0,0);sleepWalkView=null;
     }
     camera.near=activeBus?.062:.1;
@@ -7223,7 +7223,7 @@ async function loadPolyMollyScene() {
       },
       onBusChange:()=>broadcastSharedHomeBus(true),
       onDoorRequest:()=>requestManualDoor('home'),
-      getPlayerView:()=>({yaw:getViewYaw(),pitch:pitchPivot.rotation.x}),
+      getPlayerView:()=>({yaw:getViewYaw(),bodyYaw:playerBody.rotation.y,pitch:pitchPivot.rotation.x}),
       handRig:()=>({camera,hands:firstPersonHands})});
     const desertHome=stationHome?.points;
     createNightDesertHorizon(mapCentre,playBounds,roadPlan,desertHome);
@@ -15416,7 +15416,10 @@ function applyRemoteHomePose(remote,frame){
   if(!locator)return;
   if(key==='sleep'){
     const body=homeBedMotion(frame.elapsed,HOME_SLEEP,locator,remote.target,remote.targetYaw);
-    homeBedRig.apply(avatar,body);
+    homeBedRig.apply(avatar,body,{
+      headYaw:THREE.MathUtils.clamp(remote.targetHeadYaw||0,-MAX_HEAD_YAW,MAX_HEAD_YAW),
+      headPitch:THREE.MathUtils.clamp(remote.targetPitch||0,-MAX_HEAD_PITCH,MAX_HEAD_PITCH)
+    });
     if(remote.homeProp)clearRemoteHomeProp(remote);
     remote.lastRemotePose='home-sleep';
     return;

@@ -5,7 +5,9 @@ const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
 const between=(t,a,b)=>smooth((t-a)/(b-a));
 const mix=(a,b,t)=>a+(b-a)*t;
 const lerp=(a,b,t)=>({x:mix(a.x,b.x,t),y:mix(a.y,b.y,t),z:mix(a.z,b.z,t)});
-const yawTo=(a,b,t)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t;
+const yawDelta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+const yawTo=(a,b,t)=>a+yawDelta(a,b)*t;
+const BEDSIDE_YAW=-Math.PI/2, PILLOW_YAW=-Math.PI;
 
 export function homeBedMotion(time,timing,bed,from,startYaw=0){
   if(!bed||!from)return null;
@@ -21,7 +23,11 @@ export function homeBedMotion(time,timing,bed,from,startYaw=0){
   const pivot=lerp({x:bed.edge-.105,y:bed.mattress+.219,z:bed.hipZ},
     {x:bed.x,y:bed.mattress+.168,z:bed.hipZ},between(t,.61,.85));
   pivot.y+=.068*between(t,.58,.69)*(1-between(t,.79,.91));
-  const yaw=yawTo(yawTo(fromYaw,-Math.PI/2,between(t,.055,.37)),-Math.PI,turn);
+  // Pick the branch for each turn once. Never interpolate directly from the
+  // initial view to the pillow yaw while the body is already turning.
+  const sideYaw=fromYaw+yawDelta(fromYaw,BEDSIDE_YAW);
+  const bedYaw=sideYaw+yawDelta(BEDSIDE_YAW,PILLOW_YAW);
+  const yaw=mix(fromYaw,sideYaw,between(t,.055,.37))+(bedYaw-sideYaw)*turn;
   const feet=[-1,1].map((sign,i)=>{
     const v=clamp((t-(i===0?.52:.59))/(i===0?.41:.40));
     const s=between(v,.14,.92),elevation=between(v,0,.51);
@@ -31,10 +37,12 @@ export function homeBedMotion(time,timing,bed,from,startYaw=0){
     foot.y=mix(standing.y,resting.y,elevation)+.14*Math.sin(Math.PI*v);
     return foot;
   });
-  return {t,root,pivot,near,yaw,approach,sit,turn,recline,feet,step:approach<1&&t>.025&&t<.30,
+  return {t,root,pivot,near,yaw,bodyStartYaw:fromYaw,approach,sit,turn,recline,feet,step:approach<1&&t>.025&&t<.30,
     bed,lean:.10*Math.sin(Math.PI*sit)*(1-recline)+Math.PI*.5*recline,
     asym:Math.sin(Math.PI*recline)*.20,waking:seconds>=timing.stand};
 }
+
+export const homeBedHeadWeight=frame=>1-between(frame.t,0,.35);
 
 export function homeBedEye(frame,start,startYaw,startPitch=0){
   const {root,bed,approach,sit,recline}=frame;
@@ -44,7 +52,11 @@ export function homeBedEye(frame,start,startYaw,startPitch=0){
   // Low, smooth arc, synchronized to sitting/lying rather than a linear
   // teleport from standing eyes to a separate pillow camera.
   const eye=lerp(lerp(prep,seated,sit),head,recline);
-  return {eye,yaw:yawTo(startYaw,frame.yaw,(approach+sit)*.5),pitch:mix(startPitch,1.34,recline)-sit*(1-recline)*.14,
+  // Inherit torso yaw throughout the action. Only fade the ordinary
+  // head-look offset from/to the player's unmodified walking view.
+  const headLook=yawDelta(frame.bodyStartYaw,startYaw)*homeBedHeadWeight(frame);
+  const headPitch=startPitch*homeBedHeadWeight(frame);
+  return {eye,yaw:frame.yaw+headLook,pitch:mix(headPitch,1.34,recline)-sit*(1-recline)*.14,
     roll:frame.asym*.43};
 }
 
@@ -82,7 +94,7 @@ export function createHomeBedRig(T,bonesOf){
     aim(a,b,source.clone().addScaledVector(r,along).addScaledVector(pole.normalize(),Math.sqrt(Math.max(0,aa*aa-along*along))),weight);
     aim(b,c,source.clone().addScaledVector(r,d),weight);
   }
-  function apply(actor,f,{local=false}={}){
+  function apply(actor,f,{local=false,headYaw=0,headPitch=0}={}){
     restore(actor);
     if(!actor?.parent||!f)return false;
     let rig=rigs.get(actor);
@@ -95,7 +107,7 @@ export function createHomeBedRig(T,bonesOf){
     }
     const {b}=rig;
     if(!b.hips)return false;
-    const joints=[b.spine,b.spine1,'left','right'].flatMap(k=>typeof k==='string'?
+    const joints=[b.spine,b.spine1,b.neck,b.head,'left','right'].flatMap(k=>typeof k==='string'?
       ['UpLeg','Leg','Foot','Arm','ForeArm'].map(n=>b[k+n]):[k]).filter(Boolean);
     active.set(actor,{position:actor.position.clone(),rotation:actor.quaternion.clone(),
       bones:joints.map(j=>[j,j.quaternion.clone()]),armMeshes:local?rig.armMeshes.map(m=>[m,m.visible]):[]});
@@ -147,6 +159,14 @@ export function createHomeBedRig(T,bonesOf){
         limb(shoulder,elbow,hand,brace.lerp(tucked,between(f.t,.64,.96)),v(sign*.65,.2,-.28),f.sit);
       }
     }
+    // Use the same head/neck convention as the normal observer view, but
+    // decay the look offset in bed. Restore both joints before the next mixer sample.
+    const look=homeBedHeadWeight(f);
+    for(const [joint,share] of [[b.neck,.30],[b.head,.70]]){
+      if(!joint||look<.001)continue;
+      joint.quaternion.multiply(q().setFromEuler(new T.Euler(-headPitch*look*share,headYaw*look*share,0,'YXZ')));
+    }
+    actor.updateWorldMatrix(true,true);
     return true;
   }
   return {apply,restore};
