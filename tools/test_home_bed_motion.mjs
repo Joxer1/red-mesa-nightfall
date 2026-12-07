@@ -94,7 +94,7 @@ test('actual Poly Molly hips, head and boots stay near the mattress instead of f
     mask.restore();
     assert.equal(part(localAvatar.scene,'chest')?.visible,true);
     assert.equal(part(localAvatar.scene,'head')?.visible,false);
-    const before=hips();
+    const before=hips(),standingRotation=actor.rotation.toArray();
     const headRest=mapped.head.quaternion.clone(),neckRest=mapped.neck.quaternion.clone();
     let previousHip=null;
     for(let i=0;i<=120;i++){
@@ -114,6 +114,7 @@ test('actual Poly Molly hips, head and boots stay near the mattress instead of f
         }
       }
       driver.restore(actor);
+      assert.deepEqual(actor.rotation.toArray(),standingRotation,character+" restores the original upright yaw axes");
       assert(hips().distanceTo(before)<1e-5);
       assert(mapped.head.quaternion.angleTo(headRest)<1e-6);
       assert(mapped.neck.quaternion.angleTo(neckRest)<1e-6);
@@ -141,4 +142,16 @@ test('wake faces into the room without returning to the original backwards or do
     assert.equal(last.pitch,0);
     assert(last.eye.x>bed.edge+.29);
   }
+});
+
+test('observer holds the upright bed exit while waiting for the standing packet',()=>{
+  const packet=receiveHomeActivity(null,{key:'sleep',seq:2,elapsed:6.85},10000);
+  const hold=remoteHomeActivityFrame(packet,10400);
+  assert.equal(hold.key,'sleep');
+  assert.ok(hold.elapsed<HOME_SLEEP.duration,'relay must carry a valid elapsed time');
+  const exit=local(hold.elapsed);
+  assert.ok(Math.abs(exit.root.x-(bed.edge+.48))<.001);
+  assert.equal(exit.lean,0);
+  assert.equal(remoteHomeActivityFrame(packet,11801),null,'stale actions still expire');
+  assert.equal(remoteHomeActivityFrame(receiveHomeActivity(packet,null,10500),10500),null);
 });

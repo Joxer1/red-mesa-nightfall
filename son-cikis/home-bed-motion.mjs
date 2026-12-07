@@ -73,7 +73,9 @@ export function createHomeBedRig(T,bonesOf){
   function restore(actor){
     const old=actor&&active.get(actor);
     if(!old)return;
-    actor.position.copy(old.position);actor.quaternion.copy(old.rotation);
+    // Restoring through a quaternion can express a pure 180° yaw as
+    // X/Z half-turns. The standing controllers edit yaw independently.
+    actor.position.copy(old.position);actor.rotation.copy(old.rotation);
     for(const [b,rotation] of old.bones)b.quaternion.copy(rotation);
     for(const [m,visible] of old.armMeshes)m.visible=visible;
     active.delete(actor);
@@ -113,7 +115,7 @@ export function createHomeBedRig(T,bonesOf){
     if(!b.hips)return false;
     const joints=[b.spine,b.spine1,b.neck,b.head,'left','right'].flatMap(k=>typeof k==='string'?
       ['UpLeg','Leg','Foot','Arm','ForeArm'].map(n=>b[k+n]):[k]).filter(Boolean);
-    active.set(actor,{position:actor.position.clone(),rotation:actor.quaternion.clone(),
+    active.set(actor,{position:actor.position.clone(),rotation:actor.rotation.clone(),
       bones:joints.map(j=>[j,j.quaternion.clone()]),armMeshes:local?rig.armMeshes.map(m=>[m,m.visible]):[]});
     if(local)for(const mesh of rig.armMeshes)mesh.visible=true;
     const root=point(f.root);

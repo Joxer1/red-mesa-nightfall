@@ -141,7 +141,9 @@ export function mountFirstPersonBody(THREE,model,{groundAt}={}){
     const back=.18-.065*amount;
     // Turn the torso under the eye. In movement the horizontal character
     // position remains the normal collision-resolved player body.
-    model.rotation.y=Math.PI+turnYaw;
+    // A bed/contact pose can leave the same orientation expressed as
+    // Euler X/Z flips. Always reconstruct the upright yaw-only pose.
+    model.rotation.set(0,Math.PI+turnYaw,0);
     model.position.set(Math.sin(turnYaw)*back,y,Math.cos(turnYaw)*back);
     if(campWalking&&boots&&bones.hips&&amount<.001){
       model.updateWorldMatrix(true,true);
