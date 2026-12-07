@@ -13,12 +13,12 @@ test('home eating is place, grip, two bites, then release without resizing the h
   assert.equal(homeMealStage(.225).hold,true);
   assert.deepEqual(pose(.20,0).center.toArray(),fixed.toArray());
   for(const t of [.392,.70]){
-    const p=pose(t,1),rawTip=new T.Vector3(0,0,.095*p.portion);
+    const p=pose(t,1),rawTip=new T.Vector3(.081,.004,.079*p.portion);
     const tip=rawTip.applyQuaternion(p.orientation).add(p.center);
     assert.ok(tip.distanceTo(mouth)<=.007,'the toast edge, not the wrist, is the mouth contact');
     for(const g of p.hands){
       const at=g.pad.clone().sub(p.center).applyQuaternion(p.orientation.clone().invert());
-      assert.ok(Math.abs(at.x)>.10,'no wrist target is inside the bread');
+      assert.ok(Math.abs(at.x-(g.side<0?-.051:.094))<1e-9,'use the real diagonal/straight sandwich sides');
       assert.equal(Math.sign(at.x),g.side);
     }
   }
@@ -47,6 +47,29 @@ function boneMap(actor){
   actor.traverse(b=>{if(b.isBone)out[b.name.toLowerCase().replace(/^mixamorig:?/,'').replace(/[^a-z0-9]/g,'')]=b;});
   return out;
 }
+test('both toast grips meet the shipped GLB instead of a rectangular proxy',async()=>{
+  globalThis.ProgressEvent??=class {};
+  const file=new URL('../son-cikis/assets/station-home/interior/meal.glb',import.meta.url);
+  const asset=await new GLTFLoader().parseAsync(noImages(readFileSync(file)),'');
+  const mesh=asset.scene,anchor=new T.Group();
+  const bounds=new T.Box3().setFromObject(mesh);
+  mesh.position.copy(bounds.getCenter(new T.Vector3())).negate();
+  const normalization=new T.Group();
+  normalization.scale.set(.20,.11,.19).divide(bounds.getSize(new T.Vector3()));
+  anchor.add(normalization);normalization.add(mesh);
+  for(const [t,bite] of [[.218,0],[.42,1],[.52,0],[.69,1],[.8,.13]]){
+    const pose=homeMealContact(T,new T.Vector3(),new T.Vector3(0,.28,.31),new T.Quaternion(),{t,mouth:bite});
+    anchor.position.copy(pose.center);anchor.quaternion.copy(pose.orientation);
+    anchor.scale.set(1,1,pose.portion);anchor.updateMatrixWorld(true);
+    for(const grip of pose.hands){
+      const cast=new T.Raycaster(grip.pad.clone().addScaledVector(grip.palm,-.10),grip.palm,.015,.15);
+      const hit=cast.intersectObject(anchor,true)[0];
+      assert.ok(hit&&hit.point.distanceTo(grip.pad)<.007,`both palm pads reach bread during stage ${t}, side ${grip.side}`);
+      assert.ok(Math.abs(grip.along.dot(grip.palm))<.001,'fingers follow the side face rather than enter it');
+    }
+  }
+});
+
 const ids=process.env.SON_CIKIS_MEAL_TEST_AVATARS?.split(',')||[];
 test('real Poly Molly model wrists, palms and elbows maintain reach and limb length through both bites',{skip:!ids.length},async()=>{
   globalThis.ProgressEvent??=class {};
@@ -67,10 +90,10 @@ test('real Poly Molly model wrists, palms and elbows maintain reach and limb len
       rig.apply(actor,pose);
       for(const [i,key] of ['left','right'].entries()){
         const grip=pose.hands[i],wrist=bones[key+'hand'];
-        const expected=grip.pad.clone().addScaledVector(grip.along,-.081);
+        const expected=grip.wrist;
         assert.ok(pos(wrist).distanceTo(expected)<.030,file+' '+t+' '+key+' wrist miss '+pos(wrist).distanceTo(expected));
         armLengths(key).forEach((d,j)=>assert.ok(Math.abs(d-initial[i][j])<1e-6,'no arm stretch'));
-        assert.ok(Math.abs(pos(bones[key+'forearm']).x)>.135,'elbow stays outside the torso centre');
+        assert.ok(Math.abs(pos(bones[key+'forearm']).x)>.112,file+' '+t+' '+key+' elbow x '+pos(bones[key+'forearm']).x);
       }
     }
     rig.restore(actor);

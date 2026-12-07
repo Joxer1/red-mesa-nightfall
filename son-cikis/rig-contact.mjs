@@ -49,8 +49,9 @@ export function manualDoorFrame(kind,now,move){
   const hand=kind==='garage'
     ?contactWindow(clamp(t/.64,0,1),.33,.17):contactWindow(t,.22,.56);
   const swing=easeContact((t-.22)/.56);
-  const lean=move.lean?(preparing?easeContact((approachT-.52)/.48):1-easeContact((t-.70)/.29))*move.lean:0;
-  return {t,hand,progress:move.open?swing:1-swing,preparing,approachT,lean};
+  const push=move.push===true;
+  const lean=!push&&move.lean?(preparing?easeContact((approachT-.52)/.48):1-easeContact((t-.70)/.29))*move.lean:0;
+  return {t,hand,progress:move.open?swing:1-swing,preparing,approachT,lean,push};
 }
 // Use the closed frame's normal, not the rotating leaf, to reliably
 // keep the player's feet on the side from which they took the handle.
@@ -209,6 +210,7 @@ export function readManualDoorMoves(packet,previous,now){
       continue;
     }
     accepted[kind]={id:row.id,actor:row.actor,open:row.open,side:row.side,at:now-row.elapsed};
+    if(kind!=='garage'&&typeof row.push==='boolean')accepted[kind].push=row.push;
     const retreat=(kind==='staff'||kind==='home')?readDoorRetreat(row.retreat):null;
     if(retreat)accepted[kind].retreat=retreat;
     const stance=readDoorStance(row.stance);

@@ -12,7 +12,11 @@ test('all four exits start in their seat, open before crossing the side, close i
   const a=sample(0),expect=redCarCockpitEye(car,seat);
   assert.deepEqual({x:a.eye.x,y:a.eye.y,z:a.eye.z},expect);
   assert.equal(sample(.10).inside,true);
+  assert.ok(sample(.075).pitchBody>.075&&sample(.075).door===0,"the rider leans and reaches before the door opens");
   assert.ok(sample(.10).grip>.98&&sample(.10).door<.01);
+  assert.ok(sample(.19).duck>.25&&sample(.19).seated<1);
+  assert.ok(sample(.37).leadKnee>.85&&sample(.37).trailKnee===0);
+  assert.ok(sample(.51).trailKnee>.9&&sample(.51).leadKnee<.25);
   assert.ok(sample(.42).door>.99&&localX(sample(.42).pose)*side<1.04);
   for(let t=.32;t<.60;t+=.002){
     const f=sample(t);

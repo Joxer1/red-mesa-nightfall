@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {hingedDoorCoordinates,hingedDoorReach,hingedDoorWrist,hingedDoorArmRoute,doorRetreatFit,createDoorEyeFollower} from '../son-cikis/hinged-door-pose.mjs';
+import {hingedDoorCoordinates,hingedDoorReach,hingedDoorWrist,hingedDoorArmRoute,hingedDoorPushesAway,hingedDoorPushWrist,doorRetreatFit,createDoorEyeFollower} from '../son-cikis/hinged-door-pose.mjs';
 import {manualDoorFrame,manualDoorRetreat,manualDoorSweepClear,manualDoorStanceFrame,makeManualDoorStance,readManualDoorMoves} from '../son-cikis/rig-contact.mjs';
 
 function sampleDoor(angle,dimensions={span:.90,grab:[.83,.10,.048]},yaw=0){
@@ -165,4 +165,40 @@ test('eye stays on its side of the actual door panel and can follow around the t
     if(x<1)assert.ok(Math.abs(camera.position.z-side*.095)<1e-8);
     else assert.ok(Math.abs(camera.position.z+side*.24)<1e-8,'outside the moving leaf, follow the full lean');
   }
+});
+
+test('an opening and closing passage swap their push/pull action on each side',()=>{
+  for(const yaw of [0,.82,2.7])for(const angle of [-1.55,1.55]){
+    const {at}=sampleDoor(angle,undefined,yaw);
+    for(const side of [-1,1]){
+      const opensWithPush=angle*side>0;
+      assert.equal(hingedDoorPushesAway(at,side,true),opensWithPush);
+      assert.equal(hingedDoorPushesAway(at,side,false),!opensWithPush);
+    }
+  }
+});
+
+test('the host and guests share push/pull mode; pushing keeps the hand on its timeline but removes the bend',()=>{
+  const row={id:2,actor:'peer',open:false,side:1,elapsed:515,
+    stance:{x:.5,z:0,yaw:0,facing:0},approach:{x0:0,z0:0,x1:.5,z1:0},lean:.72};
+  const now=1340;
+  const push=readManualDoorMoves({home:{...row,push:true}},null,now).home;
+  const pull=readManualDoorMoves({home:{...row,push:false}},null,now).home;
+  const f=manualDoorFrame('home',now+185,push),g=manualDoorFrame('home',now+185,pull);
+  assert.equal(f.push,true);assert.equal(f.lean,0);assert.equal(f.hand,g.hand);assert.equal(f.progress,g.progress);
+  assert.equal(g.push,false);assert.ok(g.lean>.5);
+  assert.equal(readManualDoorMoves({home:{...row,push:false}}, {home:push},now+10).home.push,true);
+});
+
+test('upright push holds the nearby grip, follows the leaf and releases past full reach',()=>{
+  const v=(...args)=>new THREE.Vector3(...args);
+  const grip={center:v(.82,1.1,.055),outward:v(0,0,1),hinge:v(0,0,0),tip:v(1,0,0)};
+  const near=v(.8,1.22,.4);
+  const held=hingedDoorPushWrist(THREE,grip,near,.45);
+  const latch=hingedDoorWrist(THREE,{...grip,approach:near,depth:.089,palmDrop:.024});
+  assert.equal(held.hold,1);assert.ok(held.goal.wrist.distanceTo(latch.wrist)<1e-8);
+  const shoulder=v(.19,1.2,.33),reachable=hingedDoorPushWrist(THREE,grip,shoulder,.45);
+  assert.ok(reachable.goal.wrist.x<.35);assert.equal(reachable.hold,1);
+  const distant=hingedDoorPushWrist(THREE,grip,v(.19,1.2,2.2),.45);
+  assert.equal(distant.hold,0);
 });

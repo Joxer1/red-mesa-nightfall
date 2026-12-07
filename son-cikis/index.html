@@ -680,7 +680,7 @@ import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVeh
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=terrain-nav1';
 import {createForecourt} from './forecourt.js?v=world-polish1';
-import {RED_CAR_BOARD_MS,RED_CAR_EXIT_MS,makeRedCarExit,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=hinge-exit1';
+import {RED_CAR_BOARD_MS,RED_CAR_EXIT_MS,makeRedCarExit,selectRedCarBoarding,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=car-contact-beats2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
 import {CAMP_READY_NAMES,createCampWalkClip,stepSharedCampWalk} from './camp-ready-motion.mjs?v=shared-walk1';
@@ -695,8 +695,8 @@ import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,cour
 import {createCourierFatiguePose,fitCourierPalms} from './courier-fatigue-pose.mjs?v=1';
 import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT,
   remoteStockPose,stockInventoryPhase,MANUAL_DOORS,manualDoorDuration,manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,manualDoorSweepClear,readManualDoorMoves,makeManualDoorStance,manualDoorStanceFrame,manualDoorFootFrame,manualDoorGripStrength}
-  from './rig-contact.mjs?v=door-approach1';
-import {hingedDoorCoordinates,hingedDoorWrist,hingedDoorReach,hingedDoorArmRoute,createDoorEyeFollower,doorRetreatFit,planHingedDoorApproach,manualDoorLeanForGrip} from './hinged-door-pose.mjs?v=eye-follow-clear-arms';
+  from './rig-contact.mjs?v=push-pull1';
+import {hingedDoorCoordinates,hingedDoorWrist,hingedDoorReach,hingedDoorArmRoute,hingedDoorPushesAway,hingedDoorPushWrist,createDoorEyeFollower,doorRetreatFit,planHingedDoorApproach,manualDoorLeanForGrip} from './hinged-door-pose.mjs?v=push-pull1';
 import {createPoliceDispatch,primePoliceDispatchRoute,createPoliceResponseVisual,warmPoliceSiren,policeTransition,POLICE_TIMING} from './police-response.mjs?v=ride2';
 import {createArrivalWarmup,createArrivalDrawPrimer} from './vehicle-arrival.mjs?v=idle-budget2';
 import {patrolSeatFrame,patrolLocalToWorld,patrolWorldToLocal,readPatrolSeatMotion} from './patrol-seating.mjs?v=1';
@@ -741,7 +741,7 @@ import {createCampFacialActing as createDeliveryFacialActing} from './camp-facia
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=delivery2';
 import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeActivityFrame,homeCupSipPose,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=meal-contact1';
-import {createHomeMealRig,homeMealContact,homeMealStage} from './home-meal-motion.mjs?v=1';
+import {createHomeMealRig,homeMealContact,homeMealStage} from './home-meal-motion.mjs?v=toast-fit2';
 import {homeBedMotion,createHomeBedRig} from './home-bed-motion.mjs?v=wake-upright';
 import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
@@ -3162,6 +3162,8 @@ function makePlayerAvatar(characters,id,color){
     if(key.includes('walk'))playerRig.actions.walk=playerRig.mixer.clipAction(clip);
     else if(key.includes('run'))playerRig.actions.run=playerRig.mixer.clipAction(clip);
     else if(key.includes('idle'))playerRig.actions.idle=playerRig.mixer.clipAction(clip);
+    else if(/sit[ _-]*desk/.test(key))playerRig.actions['sit-desk']=playerRig.mixer.clipAction(clip);
+    else if(/(^|[ _-])sit$/.test(key))playerRig.actions.sit=playerRig.mixer.clipAction(clip);
   }
   const campWalk=playerRig.localBody.campWalk();
   if(campWalk)playerRig.actions.walk=playerRig.localCampWalk=playerRig.mixer.clipAction(campWalk);
@@ -3401,7 +3403,15 @@ function manualDoorForActor(actor,now){
   for(const kind of MANUAL_DOORS){
     const move=manualDoorMoves[kind];
     const frame=move?.actor===actor?manualDoorFrame(kind,now,move):null;
-    if(frame&&frame.t<1)return {kind,move,frame};
+    if(frame&&frame.t<1){
+      // Older peers may omit the bit. The same installed hinge supplies a
+      // deterministic fallback without changing the move's shared phase.
+      if(kind!=='garage'&&typeof move.push!=='boolean'){
+        frame.push=hingedDoorPushesAway(manualDoorControl(kind)?.gripAt,move.side,move.open);
+        if(frame.push)frame.lean=0;
+      }
+      return {kind,move,frame};
+    }
   }
   return null;
 }
@@ -3435,7 +3445,7 @@ function beginManualDoor(kind,actor,position){
      Math.hypot(position.x-door.position.x,position.z-door.position.z)>1.94))return kind==='garage'?'switchReach':'reach';
   const clearStanding=(pos,opening=false)=>(opening||!door.blocksClosing(pos))&&manualDoorSweepClear(
     {x0:pos.x,z0:pos.z,x1:pos.x,z1:pos.z},door.leafAt,.30,opening);
-  const hinged=kind!=='garage';
+  const hinged=kind!=='garage',push=hinged&&hingedDoorPushesAway(door.gripAt,side,!closing);
   const others=[...(actor===manualDoorActor()?[]:[playerBody.position]),
     ...[...online.remotePlayers.values()].filter(p=>p.id!==actor).map(p=>p.target)];
   const obstructed=(x,z)=>isBlockedAt(x,z)||x<playBounds.minX||x>playBounds.maxX||z<playBounds.minZ||z>playBounds.maxZ||
@@ -3466,7 +3476,7 @@ function beginManualDoor(kind,actor,position){
   }
   const facing=approach?Math.atan2(from.x-handle.x,from.z-handle.z):yaw;
   const stance=makeManualDoorStance(from,facing,hinged?handle:null,retreat);
-  manualDoorMoves[kind]={id:++manualDoorSequence,actor,side,open:!closing,at:now,heard:false,retreat,stance,approach,lean,approachYaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))};
+  manualDoorMoves[kind]={id:++manualDoorSequence,actor,side,open:!closing,push,at:now,heard:false,retreat,stance,approach,lean:push?0:lean,approachYaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))};
   if(online.isHost&&online.ready){
     // A reliable narrow event starts the acting for every player, including
     // the guest who requested it. Large world packets only refine this clock.
@@ -3481,6 +3491,7 @@ function sharedManualDoorSnapshot(now=performance.now()){
     const move=manualDoorMoves[kind];
     if(!move)continue;
     moves[kind]={id:move.id,actor:move.actor,side:move.side,open:move.open,
+      ...(kind!=='garage'&&typeof move.push==='boolean'?{push:move.push}:{}),
       elapsed:Math.min(now-move.at,manualDoorDuration(kind,move)+100),
       ...(move.approach?{approach:move.approach,lean:move.lean,approachYaw:move.approachYaw}:{}),
       ...(move.retreat?{retreat:move.retreat}:{}),...(move.stance?{stance:move.stance}:{})};
@@ -3701,11 +3712,13 @@ function poseHingedDoorActor(actor,bones,grip,frame){
   const rest=hand.getWorldPosition(new THREE.Vector3()),length=shoulder.distanceTo(elbow)+elbow.distanceTo(rest);
   let goal=hingedDoorWrist(THREE,{...grip,approach:shoulder,depth:.089,palmDrop:.024});
   const spine=bones.spine||bones.spine1;
-  if(spine){
+  if(spine&&!frame.push){
+    // A pull leans into the latch. A push uses the same arm contact
+    // without pitching the spine or adding a camera dip.
     // Fit the bend to this character's real upper-arm and forearm length.
     // Rotate from the waist, keeping bone lengths and the planted feet stable.
     const stretch=Math.max(0,shoulder.distanceTo(goal.wrist)-length+.045);
-    const bend=Math.max(frame.lean*.93,Math.min(1,stretch/.24)*frame.hand);
+    const bend=Math.max(frame.lean*.93,Math.max(.22,Math.min(1,stretch/.24))*frame.hand);
     if(bend>.003){
       const forward=new THREE.Vector3(0,0,1).applyQuaternion(actor.getWorldQuaternion(new THREE.Quaternion()));
       forward.y=0;forward.normalize();
@@ -3717,7 +3730,9 @@ function poseHingedDoorActor(actor,bones,grip,frame){
       }
     }
   }
-  const amount=hingedDoorReach(frame.hand,shoulder.distanceTo(goal.wrist),length);
+  const pushGrip=frame.push?hingedDoorPushWrist(THREE,grip,shoulder,length):null;
+  if(pushGrip)goal=pushGrip.goal;
+  const amount=pushGrip?frame.hand*pushGrip.hold:hingedDoorReach(frame.hand,shoulder.distanceTo(goal.wrist),length);
   if(left&&leftFore&&leftHand){
     const l=left.getWorldPosition(new THREE.Vector3()),local=actor.worldToLocal(l.clone()),side=Math.sign(local.x)||1;
     const relaxed=actor.localToWorld(local.add(new THREE.Vector3(side*.070,-.43,.14)));
@@ -15267,49 +15282,121 @@ function updateRedCarSession(delta,now){
     playerBody.rotation.y=car.shown.yaw+Math.PI;
   }
 }
+function sampleRedCarRiderClips(rig,frame){
+  if(!rig.mixer)return;
+  const {idle,walk,sit}=rig.actions;
+  const seated=rig.actions['sit-desk']||sit;
+  const clips=new Map();
+  const weight=(action,amount,time)=>{
+    if(!action)return;
+    const old=clips.get(action);
+    if(old)old.amount+=amount;
+    else clips.set(action,{amount,time});
+  };
+  const stepping=walk?frame.walking*(1-frame.seated):0;
+  const sitting=seated?frame.seated:0;
+  weight(idle||walk,1-sitting-stepping,.17);weight(walk,stepping,frame.gait);weight(seated,sitting,.32);
+  if(!rig.carRiderSampling){
+    rig.carRiderSampling=true;
+    rig.mixer.stopAllAction();
+    for(const action of clips.keys())action.reset().play();
+  }
+  for(const [action,{amount,time}] of clips){
+    action.enabled=true;action.stopFading();action.setEffectiveWeight(amount);action.setEffectiveTimeScale(0);
+    action.time=time*action.getClip().duration;
+  }
+  rig.mixer.update(0);
+}
+function stopRedCarRiderClips(rig){
+  if(!rig.carRiderSampling)return false;
+  rig.carRiderSampling=false;rig.mixer?.stopAllAction();rig.currentAction=null;
+  return true;
+}
+function poseRedCarRider(avatar,frame,move){
+  const b=contactBones(avatar);
+  if(!b.hips)return false;
+  b.spine?.rotateX(frame.pitchBody);
+  b.spine1?.rotateX(frame.pitchBody*.34);
+  // Lift the two knees on adjacent beats without translating bone sockets or
+  // enlarging limbs. The cabin sit clip then supplies the settled posture.
+  const leading=frame.side>0?'left':'right',trailing=leading==='left'?'right':'left';
+  for(const [side,amount] of [[leading,frame.leadKnee],[trailing,frame.trailKnee]]){
+    b[side+'upleg']?.rotateX(-.62*amount);
+    b[side+'leg']?.rotateX(.95*amount);
+    b[side+'foot']?.rotateX(-.24*amount);
+  }
+  const target=move&&forecourt?.redCarBoardGrip(move.slot,frame.inside);
+  const side=frame.hand,arm=b[side+'arm'],fore=b[side+'forearm'],hand=b[side+'hand'];
+  if(target&&arm&&fore&&hand&&frame.grip>.006){
+    const shoulder=arm.getWorldPosition(new THREE.Vector3());
+    const from=hand.getWorldPosition(new THREE.Vector3());
+    const elbow=fore.getWorldPosition(new THREE.Vector3());
+    const armLength=shoulder.distanceTo(elbow)+elbow.distanceTo(from);
+    // A seated rider inclines from the waist to reach a wide-open door.
+    // Keep hips on their seat and limb lengths fixed in both viewpoints.
+    const toward=target.clone().sub(shoulder),gap=toward.length()-armLength-.070;
+    if(b.spine&&frame.seated>.45&&gap>.006){
+      swingJointToWorld(b.spine,arm,shoulder.clone().addScaledVector(toward.normalize(),Math.min(.30,gap+.05)),frame.grip*.86);
+      arm.getWorldPosition(shoulder);hand.getWorldPosition(from);
+    }
+    // Keep the wrist a palm-depth away: the hand, not the wrist joint,
+    // is what should meet the cabin or outside door handle.
+    const wrist=target.clone().addScaledVector(shoulder.clone().sub(target).normalize(),.078);
+    const route=hingedDoorArmRoute(THREE,avatar,shoulder,from,wrist,frame.grip);
+    const fitted=solveContactArm(avatar,arm,fore,hand,route.position,1,route.side,route.pole);
+    if(fitted){
+      const amount=frame.grip*Math.max(0,1-fitted.distanceTo(wrist)/.12);
+      // Only flex digits on rigs that actually have digit bones; keep the
+      // original hand and prepare the thumb/fingers after reaching the leaf.
+      for(const digit of ['index','middle','ring','pinky'])for(let joint=1;joint<=3;joint++)
+        b[side+'hand'+digit+joint]?.rotateZ((side==='left'?-1:1)*[0,.48,.60,.34][joint]*amount);
+    }
+  }
+  return true;
+}
 function applyRemoteRedCarBoardPose(remote,frame){
-  const b=remote.bones;if(!b||!remote.avatar)return;
-  if(frame.seated<=.41)applyRemotePlayerPose(remote);
-  else{
-    b.spine?.rotateX(.28*frame.duck);
+  if(!remote.avatar)return;
+  if(remote.mixerPose&&remote.redCarFingerRig!==remote.avatar){
+    remote.redCarFingerRig=remote.avatar;
+    const existing=new Set(remote.mixerPose.map(row=>row.bone));
+    for(const [key,bone] of Object.entries(contactBones(remote.avatar))){
+      if(!existing.has(bone)&&/^((left|right)hand)(thumb|index|middle|ring|pinky)[1-3]$/.test(key))
+        remote.mixerPose.push({bone,rotation:bone.quaternion.clone(),position:bone.position.clone()});
+    }
   }
-  const move=redCarBoardMoves.get(remote.id),grip=move?forecourt.redCarBoardGrip(move.slot,frame.inside):null;
-  if(grip&&frame.grip>.006){
-    const hand=frame.hand||(frame.side>0?'right':'left');
-    setRemoteContactArm(remote,hand,grip,frame.grip);
-  }
+  poseRedCarRider(remote.avatar,frame,redCarBoardMoves.get(remote.id));
   remote.lastRemotePose='red-car-boarding';
 }
+let localRedCarRigOverlay=null;
+function restoreLocalRedCarRigOverlay(){
+  if(!localRedCarRigOverlay)return;
+  for(const [bone,rotation] of localRedCarRigOverlay.joints)bone.quaternion.copy(rotation);
+  for(const [mesh,visible] of localRedCarRigOverlay.hidden)mesh.visible=visible;
+  localRedCarRigOverlay=null;
+}
 function applyLocalRedCarBoardHand(frame){
-  const move=redCarBoardMoves.get(redCarId()),target=move&&forecourt?.redCarBoardGrip(move.slot,frame.inside);
-  if(!target||frame.grip<.006||frame.duck>.5){firstPersonHands.root.visible=!frame.exit&&frame.t<.44;return;}
-  camera.updateWorldMatrix(true,false);
-  const left=frame.hand==='left',side=left?-1:1;
-  const grip=camera.worldToLocal(target),elbow=new THREE.Vector3(side*.46,-.62,-.34);
-  if(grip.z>-.025){if(frame.exit)firstPersonHands.root.visible=false;return;}
-  firstPersonHands.root.visible=true;
-  const hands=firstPersonHands,arm=left?hands.leftArm:hands.rightArm,anchor=left?hands.leftAnchor:hands.rightAnchor;
-  grip.sub(elbow).clampLength(0,.80).add(elbow);
-  anchor.position.lerp(grip,frame.grip);
-  const along=anchor.position.clone().sub(elbow);
-  arm.position.copy(elbow).lerp(anchor.position,.5);arm.scale.y=along.length()/arm.geometry.parameters.height;
-  if(along.lengthSq()>.00001)arm.quaternion.setFromUnitVectors(doorSleeveAxis,along.normalize());
-  if(left){if(hands.leftHoldHand)hands.leftHoldHand.visible=true;}
-  else{
-    if(hands.rightGripHand)hands.rightGripHand.visible=frame.grip>.29;
-    if(hands.rightOpenHand)hands.rightOpenHand.visible=frame.grip<=.29;
-  }
+  const avatar=playerRig.model;
+  firstPersonHands.root.visible=false;
+  if(!avatar||!playerRig.localBody)return;
+  sampleRedCarRiderClips(playerRig,frame);
+  playerRig.localBody.pose({visible:true,turningAllowed:false});
+  avatar.position.z=0;
+  const hidden=['hips','spine','chest','upperChest'].map(name=>avatar.getObjectByName(name))
+    .filter(mesh=>mesh?.isMesh).map(mesh=>[mesh,mesh.visible]);
+  localRedCarRigOverlay={hidden,joints:Object.values(contactBones(avatar)).map(bone=>[bone,bone.quaternion.clone()])};
+  for(const [mesh] of hidden)mesh.visible=false;
+  poseRedCarRider(avatar,frame,redCarBoardMoves.get(redCarId()));
 }
 function setRedCarBoardCamera(frame){
   const {eye}=frame,position=new THREE.Vector3(eye.x,eye.y,eye.z);
   let yaw=eye.yaw,pitch=eye.pitch;
-  if(frame.exit&&frame.grip>.004){
+  if(frame.grip>.004){
     const move=redCarBoardMoves.get(redCarId());
     const aim=move&&forecourt.redCarBoardGrip(move.slot,frame.inside);
     if(aim){
       aim.sub(position);
       const targetYaw=Math.atan2(-aim.x,-aim.z);
-      const look=Math.min(1,frame.grip*.92);
+      const look=Math.min(.80,frame.grip*(frame.inside?.64:.80));
       yaw+=Math.atan2(Math.sin(targetYaw-yaw),Math.cos(targetYaw-yaw))*look;
       pitch=THREE.MathUtils.lerp(pitch,THREE.MathUtils.clamp(Math.atan2(aim.y,Math.hypot(aim.x,aim.z)),-.75,.22),look);
     }
@@ -15754,7 +15841,12 @@ function smoothRemotePlayers(delta) {
     const desiredAnimation=activeRescue?'idle':boarding?((boarding.exit?boarding.walking:boarding.t>.02&&boarding.t<.25)?'walk':'idle'):homeFrame?(earlyBedStep?'walk':'idle'):carrying?(moving?'carry-walk':'carry-idle'):
       (doorStance?(doorPull?.frame.preparing&&doorPull.frame.approachT<.86?'walk':'idle'):remote.animation||'idle');
 
-    if(seatedVisual){
+    if(!boarding&&stopRedCarRiderClips(remote)){
+      remote.activeAnimationName=null;remote.currentActions=[];
+    }
+    if(boarding){
+      sampleRedCarRiderClips(remote,boarding);
+    }else if(seatedVisual){
       // Use the character asset's native Sit Desk animation (Sit is the
       // fallback). These clips bend the hips/knees and place the arms naturally;
       // a stopped mixer plus bind-pose offsets was the source of the T-pose.
@@ -15832,7 +15924,7 @@ function smoothRemotePlayers(delta) {
       if(!busSeat&&dogPet)poseGuardDogPetHand(dogPet,remote);
     }
     // Apply look pitch after the animation mixer so the selected rig keeps it.
-    if(remote.head&&!homeFrame&&!activeRescue){
+    if(remote.head&&!homeFrame&&!activeRescue&&!boarding){
       // Smoothly apply replicated horizontal and vertical head look on top of
       // the current GLTF animation pose.
       const pitch=-THREE.MathUtils.clamp(remote.currentHeadPitch,-MAX_HEAD_PITCH,MAX_HEAD_PITCH);
@@ -16963,6 +17055,7 @@ function setPlayerAnimation(name) {
 }
 function updatePlayerRig(delta,moving,sprinting) {
   restoreLocalDoorPose();
+  restoreLocalRedCarRigOverlay();
   if(!playerRig.model)return;
   if(localMealBodyBase?.actor===playerRig.model){
     const actor=playerRig.model;
@@ -16975,6 +17068,8 @@ function updatePlayerRig(delta,moving,sprinting) {
   homeBedRig.restore(playerRig.model);
   playerRig.localBody?.restore();
   if(!playerRig.loaded || !playerRig.mixer)return;
+  if(redCarBoardFrame(redCarId()))return;
+  stopRedCarRiderClips(playerRig);
   const bedStep=stationHome?.sleepBody?.step;
   setPlayerAnimation(bedStep?'walk':moving?(sprinting?'run':'walk'):'idle');
   if(bedStep&&playerRig.currentAction===playerRig.actions.walk){
