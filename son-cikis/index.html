@@ -658,7 +658,7 @@ import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware
   holdBusinessEgress,marketDoorManualAllowed,placardAim,stepBusinessEgress} from './business-entrance.mjs?v=1';
 
 import {stockCartonFloorY} from './stock-carton-ground.mjs?v=1';
-import {mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from './local-player-body.mjs?v=turn-steps1';
+import {mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView} from './local-player-body.mjs?v=bed-view2';
 import {createTurnSteps} from './player-turn-steps.mjs?v=1';
 import {bindCharacterPreviewRotation} from './character-preview-rotation.mjs';
 import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed,sampleRunActing,sampleWalkActing,viewSwayMode,viewSwayStrength} from './player-gait.mjs?v=sway1';
@@ -739,8 +739,8 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=delivery2';
-import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=wake2';
-import {homeBedMotion,createHomeBedRig} from './home-bed-motion.mjs?v=wake2';
+import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeCupSipPose,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=wake3';
+import {homeBedMotion,createHomeBedRig} from './home-bed-motion.mjs?v=wake3';
 import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle} from './assets/station-scenery/room-chat.mjs?v=room-face1';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
@@ -7214,6 +7214,15 @@ async function loadPolyMollyScene() {
       poseBusActor:poseBusServiceActor,groundAt:(x,z)=>desertSurface?.walkHeightAt(x,z)??0,
       limitBusTravel:(car,meters)=>crossingTrafficTravel(roadPlan?.crossing,forecourt?.crossingSignal,car,meters),
       notice:text=>citationNotice(text,performance.now(),3100),teleport:teleportHomeTrip,onSleep:({seq})=>sleepAtHome(playerBody.position,seq),
+      onWake:({position,yaw,pitch})=>{
+        const clear=pushOutOfColliders(position.x,position.z);
+        playerBody.position.set(clear.x,position.y,clear.z);
+        playerBody.rotation.y=yaw;lookYawPivot.rotation.set(0,0,0);
+        pitchPivot.rotation.set(pitch,0,0);
+        sleepWalkView=null;
+        // Publish the standing pose and completed action together after tick.
+        queueMicrotask(()=>sendOnlineState(performance.now(),true));
+      },
       sound:key=>playGameSound(key==='slideEnd'?'slideStop':key),
       getBusActor:()=>online.peer?.id||'solo',
       isBusAuthority:()=>!online.peer||online.isHost,
@@ -13986,7 +13995,20 @@ function updateRemotePlayer(state) {
   const homeNow=performance.now();
   const allowed=!remote.seated&&!state.carryingCrate&&!state.carryingProduct;
   const activity=allowed?stationHome?.readRemoteActivity(state.homeActivity,posePosition):null;
-  remote.homeActivity=receiveHomeActivity(remote.homeActivity,activity,homeNow);
+  const previousHome=remote.homeActivity;
+  remote.homeActivity=receiveHomeActivity(previousHome,activity,homeNow);
+  if(allowed&&!state.homeActivity&&previousHome?.key==='sleep'&&
+      homeNow-previousHome.started>=(HOME_SLEEP.duration-.35)*1000){
+    const bed=stationHome?.activityLocators('sleep');
+    if(bed&&Math.hypot(posePosition.x-(bed.edge+.48),posePosition.z-bed.hipZ)<.28){
+      // Release the bed pose onto the same replicated standing point, not a
+      // lerp starting back at the pre-sleep root.
+      remote.group.position.copy(posePosition);
+      remote.group.rotation.y=Number(state.yaw)||0;
+      remote.currentHeadYaw=Number(state.headYaw)||0;remote.currentHeadPitch=Number(state.pitch)||0;
+      remote.headLookOffset?.identity();remote.neckLookOffset?.identity();
+    }
+  }
   if(online.isHost&&remote.homeActivity?.key==='sleep'&&remote.homeActivity.seq>(remote.stationSleepObservedSeq||0)){
     remote.stationSleepObservedSeq=remote.homeActivity.seq;
     remote.stationSleepNightAtStart=businessNight();
@@ -16805,6 +16827,7 @@ function drawLocalFirstPersonBody(gait,{visible,moving,now,delta}){
   if(bed&&playerRig.model){
     playerRig.localBody.pose({visible:false});
     playerRig.model.visible=homeBedRig.apply(playerRig.model,bed,{local:true});
+    playerRig.localBody.setBedView(true);
     firstPersonHands.root.visible=false;
     return;
   }
