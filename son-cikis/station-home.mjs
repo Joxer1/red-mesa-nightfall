@@ -1,4 +1,4 @@
-import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=wake3';
+import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=wake-upright';
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=approach1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';
@@ -222,8 +222,15 @@ export function receiveHomeActivity(previous,incoming,now){
 }
 export function remoteHomeActivityFrame(activity,now){
   if(!activity||now-activity.seen>(activity.key==='sleep'?1800:540)||!Object.hasOwn(HOME_ACTIONS,activity.key))return null;
-  const elapsed=Math.max(0,(now-activity.started)/1000);
-  if(elapsed>=HOME_ACTIONS[activity.key].duration)return null;
+  const duration=HOME_ACTIONS[activity.key].duration;
+  let elapsed=Math.max(0,(now-activity.started)/1000);
+  if(elapsed>=duration){
+    if(activity.key!=='sleep')return null;
+    // The last bed packet may arrive before the standing packet. Hold the
+    // upright exit pose rather than showing the old, pre-sleep actor root.
+    // Keep the relay's elapsed value valid until the sender clears the action.
+    elapsed=duration-.001;
+  }
   const f=homeActivityFrame(activity.key,elapsed);
   const range=(a,b,c,d)=>ease(clamp((f.t-a)/(b-a),0,1))*(1-ease(clamp((f.t-c)/(d-c),0,1)));
   return {...f,key:activity.key,elapsed,

@@ -99,3 +99,15 @@ test('local steps sample the exact campground clip and the added recoil obeys re
   assert.ok(b.every(frame=>Math.abs(frame.pitch)===0));
   assert.deepEqual(a.map(f=>f.stridePhase),b.map(f=>f.stridePhase));
 });
+
+test('returning to free look clears half-turns left by a temporary pose',()=>{
+  const {body,world}=playerRig(),skin=mountFirstPersonBody(THREE,body);
+  world.rotation.y=-Math.PI/2;
+  body.quaternion.setFromAxisAngle(new THREE.Vector3(0,1,0),Math.PI);
+  assert.ok(Math.abs(body.rotation.x)>3&&Math.abs(body.rotation.z)>3,'quaternion conversion fixture');
+  skin.pose({visible:true});
+  const forward=new THREE.Vector3(0,0,1).applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion()));
+  assert.ok(forward.x>.999,'look direction and avatar forward agree when standing');
+  assert.equal(body.rotation.x,0);
+  assert.equal(body.rotation.z,0);
+});
