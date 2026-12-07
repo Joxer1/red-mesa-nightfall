@@ -1,4 +1,4 @@
-import {easeContact,manualDoorRetreatFrame,manualDoorSweepClear} from './rig-contact.mjs?v=door-approach1';
+import {easeContact,manualDoorRetreatFrame,manualDoorSweepClear} from './rig-contact.mjs?v=push-pull1';
 
 export function hingedDoorCoordinates(THREE,leaf,{base=0,angle,span,grab},side,progress){
   const parent=leaf.parent;
@@ -10,6 +10,17 @@ export function hingedDoorCoordinates(THREE,leaf,{base=0,angle,span,grab},side,p
   const center=local(grab[0],grab[1],grab[2]*side);
   const outward=local(grab[0],grab[1],(grab[2]+.1)*side).sub(center).normalize();
   return {hinge,tip,center,outward};
+}
+
+// Classify against the closed leaf (not the door's open/closed label).
+// The same swing is a push from one side and a pull from the opposite side.
+export function hingedDoorPushesAway(gripAt,side,opening){
+  if(typeof gripAt!=='function')return false;
+  const closed=gripAt(side,0),started=gripAt(side,.12);
+  if(!closed?.center||!closed.outward||!started?.center)return false;
+  const along=(started.center.x-closed.center.x)*closed.outward.x+
+    (started.center.z-closed.center.z)*closed.outward.z;
+  return (opening?along:-along)<0;
 }
 
 // Camera and network-avatar presentation use the same real door-space target.
@@ -31,6 +42,25 @@ export function hingedDoorWrist(THREE,{center,approach,outward,depth=.105,palmDr
   const rotation=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across,crest,back));
   return {wrist:center.clone().addScaledVector(back,depth).addScaledVector(crest,palmDrop),rotation};
 }
+// The planted actor starts at the handle. As the panel swings farther,
+// slide the pushing palm toward a reachable spot on the leaf rather than
+// stretching the arm; let the panel finish its swing if it moves out of reach.
+export function hingedDoorPushWrist(T,grip,shoulder,length){
+  const fit=center=>hingedDoorWrist(T,{...grip,center,approach:shoulder,depth:.089,palmDrop:.024});
+  const handle=fit(grip.center);
+  const distance=shoulder.distanceTo(handle.wrist);
+  if(distance<=length-.012||!grip.hinge||!grip.tip)return {goal:handle,hold:1};
+  const along=grip.tip.clone().sub(grip.hinge).setY(0),span=along.length();
+  if(span<.001)return {goal:handle,hold:hingedDoorReach(1,distance,length)};
+  along.divideScalar(span);
+  const lever=grip.center.clone().sub(grip.hinge).dot(along);
+  const contact=Math.max(span*.21,Math.min(span*.90,shoulder.clone().sub(grip.hinge).dot(along)));
+  const transfer=easeContact((distance-length+.012)/.125);
+  const goal=fit(grip.center.clone().addScaledVector(along,(contact-lever)*transfer));
+  const gap=shoulder.distanceTo(goal.wrist)-length;
+  return {goal,hold:1-easeContact((gap-.01)/.11)};
+}
+
 export function doorRetreatFit(path,handleAt,opening){
   let cost=0;
   for(let i=0;i<=10;i++){

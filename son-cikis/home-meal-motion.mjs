@@ -21,16 +21,23 @@ export function homeMealContact(T,fixture,mouth,facing,frame){
   const bite=state.hold?clamp(frame.mouth):0;
   const tilt=.26*bite;
   const orientation=facing.clone().multiply(new T.Quaternion().setFromAxisAngle(right,tilt));
-  const rest=fixture.clone(),hover=mouth.clone().addScaledVector(forward,.26).addScaledVector(up,-.31);
-  const tip=new T.Vector3(0,0,.095*state.portion).applyQuaternion(orientation);
+  const rest=fixture.clone(),hover=mouth.clone().addScaledVector(forward,.18).addScaledVector(up,-.26);
+  const tip=new T.Vector3(.081,.004,.079*state.portion).applyQuaternion(orientation);
   const biting=mouth.clone().addScaledVector(forward,.006).sub(tip);
   const center=rest.lerp(hover,state.carry).lerp(biting,bite);
   const hands=[-1,1].map(side=>{
-    // The pads lie beside the bread instead of entering its interior.
-    // Wrists are farther out and back, and a low elbow guides the arm.
-    const pad=new T.Vector3(side*.121,-.015,-.004).applyQuaternion(orientation).add(center);
-    const along=new T.Vector3(0,.10,-.995).normalize().applyQuaternion(orientation);
-    const palm=new T.Vector3(-side,0,0).applyQuaternion(orientation);
+    // The shipped toast is a triangle: its long outer side is at +X,
+    // while the opposite edge follows x≈1.05z. A mirrored rectangle
+    // leaves the left fingers in open air, even with perfect wrist IK.
+    // These two contact points were raycast against the fitted GLB.
+    const x=side<0?-.051:.094,z=side<0?-.049:-.027;
+    const pad=new T.Vector3(x,.006,z*state.portion).applyQuaternion(orientation).add(center);
+    // Keep the fingers tangential to the corresponding bread edge.
+    // Portion scales its depth, so the diagonal changes during bites.
+    const along=(side<0?new T.Vector3(-1.05,.06,-state.portion):new T.Vector3(0,.06,-1))
+      .normalize().applyQuaternion(orientation);
+    const palm=(side<0?new T.Vector3(state.portion,0,-1.05):new T.Vector3(-1,0,0))
+      .normalize().applyQuaternion(orientation);
     return {pad,along,palm,side};
   });
   return {...state,center,orientation,hands};
@@ -38,7 +45,23 @@ export function homeMealContact(T,fixture,mouth,facing,frame){
 export function createHomeMealRig(T,bonesOf,solveArm,makeGrip){
   const active=new WeakMap(),slots=new WeakMap(),scratch=new T.Matrix4();
   const vp=b=>b.getWorldPosition(new T.Vector3());
-  const gripScale=.64,wristToPalm=.081;
+  const gripScale=.64;
+  // Fit the skin surface, not a nominal joint/palm distance. Both ready
+  // hands have slightly different mesh/weighting; each uses its own pad.
+  function samplePad(visual){
+    const position=visual.geometry?.attributes.position;
+    const v=new T.Vector3(),pad=new T.Vector3(0,-.032,-.067);
+    if(!position||!visual.getVertexPosition)return pad;
+    let best=Infinity;
+    visual.updateMatrixWorld(true);
+    for(let i=0;i<position.count;i++){
+      visual.getVertexPosition(i,v);
+      if(v.y>=-.006||v.z<-.14||v.z>-.032||Math.abs(v.x)>.070)continue;
+      const score=3*v.x*v.x+2*(v.z+.067)**2+(v.y+.055)**2;
+      if(score<best){best=score;pad.copy(v);}
+    }
+    return pad;
+  }
   function basis(direction,palm){
     const z=direction.clone().negate().normalize();
     const y=palm.clone().negate().addScaledVector(z,palm.dot(z)).normalize();
@@ -56,9 +79,11 @@ export function createHomeMealRig(T,bonesOf,solveArm,makeGrip){
       visual.layers.mask=native.layers.mask;
       visual.scale.setScalar(gripScale);
       visual.visible=false;
+      const pad=samplePad(visual);
       hand.add(visual);
+      return pair[key]={native,visual,pad};
     }
-    return pair[key]=visual?{native,visual}:null;
+    return pair[key]=null;
   }
   function restore(actor){
     const state=active.get(actor);
@@ -77,12 +102,15 @@ export function createHomeMealRig(T,bonesOf,solveArm,makeGrip){
       const upper=b[key+'arm'],fore=b[key+'forearm'],hand=b[key+'hand'];
       if(!upper||!fore||!hand)continue;
       const grip=pose.hands[i],pair=getGrip(actor,key,hand);
-      const wrist=grip.pad.clone().addScaledVector(grip.along,-wristToPalm);
+      const world=basis(grip.along,grip.palm);
+      const padOffset=(pair?.pad??new T.Vector3(0,-.032,-.067)).clone()
+        .multiplyScalar(gripScale*hand.getWorldScale(new T.Vector3()).x).applyQuaternion(world);
+      const wrist=grip.pad.clone().sub(padOffset);
+      grip.wrist=wrist;
       const shoulderSide=Math.sign(actor.worldToLocal(vp(upper)).x)||-grip.side;
       for(const bone of [upper,fore,hand])saved.push([bone,bone.quaternion.clone()]);
-      solveArm(actor,upper,fore,hand,wrist,pose.reach,shoulderSide,new T.Vector3(shoulderSide,-.66,.10));
+      solveArm(actor,upper,fore,hand,wrist,pose.reach,shoulderSide,new T.Vector3(shoulderSide*1.45,-.42,.25));
       if(pair&&pose.reach>.60){
-        const world=basis(grip.along,grip.palm);
         const desired=hand.getWorldQuaternion(new T.Quaternion()).invert().multiply(world);
         pair.visual.quaternion.copy(desired);
         pair.visual.visible=true;

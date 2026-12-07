@@ -3,6 +3,8 @@ export const RED_CAR_BOARD_MS=1850,RED_CAR_EXIT_MS=2350;
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
 const ease=n=>{n=clamp(n);return n*n*(3-2*n);};
 const mix=(a,b,t)=>a+(b-a)*t;
+const beat=(t,start,end)=>ease((t-start)/(end-start));
+const impulse=(t,start,peak,end)=>beat(t,start,peak)*(1-beat(t,peak,end));
 const gap=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 const land=(car,x,z,y)=>({...redCarOffset(car,x,z),y});
 const finite=(n,b=2000)=>Number.isFinite(n)&&Math.abs(n)<=b;
@@ -39,54 +41,60 @@ export function makeRedCarExit(car,landing,slot,actor,serial,now){
   return {id:serial,actor,slot,at:now,x:landing.x,z:landing.z,y:0,yaw:car.yaw+Math.PI,pitch:0,exit:true};
 }
 function exitFrame(move,car,t,side,anchor){
-  // Contact inside, push, clear the sill, turn back and close from beside
-  // the hinged leaf, then take the last clearing step.
-  const opens=ease((t-.09)/.20),cross=ease((t-.29)/.29),step=ease((t-.86)/.14),
-    close=ease((t-.71)/.15),settle=ease((t-.85)/.15);
-  const seated=1-ease((t-.29)/.24),duck=ease((t-.24)/.11)*(1-ease((t-.49)/.13));
+  // Inside handle first; lean and move the first knee before the aperture
+  // clears. The seat, sill and doorstep are independent spatial targets.
+  const opens=beat(t,.09,.27),cross=beat(t,.27,.59),step=beat(t,.86,1),
+    close=beat(t,.71,.86),settle=beat(t,.85,1);
+  const seated=1-beat(t,.16,.54),duck=beat(t,.035,.36)*(1-beat(t,.47,.65));
   const seat=land(car,anchor.x,anchor.z,0),sill=land(car,side*1.43,anchor.z,0);
   const forward=car.yaw+Math.PI,out=car.yaw-side*Math.PI/2,inward=car.yaw+side*Math.PI/2;
-  let yaw=forward+gap(forward,out)*ease((t-.16)/.28);
-  yaw+=gap(yaw,inward)*ease((t-.53)/.18);
+  let yaw=forward+gap(forward,out)*beat(t,.14,.44);
+  yaw+=gap(yaw,inward)*beat(t,.53,.70);
   yaw+=gap(yaw,forward)*settle;
   const pose={x:mix(mix(seat.x,sill.x,cross),move.x,step),y:0,
     z:mix(mix(seat.z,sill.z,cross),move.z,step),yaw};
   const seatEye=land(car,anchor.x,anchor.z+.084,anchor.eyeY);
-  const insideGrip=ease(t/.09)*(1-ease((t-.29)/.10));
-  const outerGrip=ease((t-.60)/.11)*(1-ease((t-.85)/.065));
-  const innerLook=ease(t/.14)*(1-ease((t-.33)/.18));
-  const lookDoor=Math.max(innerLook,outerGrip);
-  const eye={x:mix(pose.x,seatEye.x,seated),y:mix(1.66-.45*duck,seatEye.y,seated),
+  const insideGrip=beat(t,.015,.09)*(1-beat(t,.23,.34));
+  const outerGrip=beat(t,.60,.71)*(1-beat(t,.86,.92));
+  const lookDoor=Math.max(beat(t,0,.14)*(1-beat(t,.33,.50)),outerGrip);
+  const eye={x:mix(pose.x,seatEye.x,seated),y:mix(1.66,seatEye.y,seated)-.40*duck,
     z:mix(pose.z,seatEye.z,seated),yaw:yaw+gap(yaw,t<.49?out:inward)*lookDoor,
-    pitch:-.22*lookDoor};
+    pitch:-.20*lookDoor-.12*duck};
   return {t,side,pose,eye,duck,seated,settled:seated,shown:true,done:t>=1,exit:true,
     door:opens*(1-close),grip:Math.max(insideGrip,outerGrip),inside:t<.50,
-    hand:side>0?'left':'right',step,walking:(t>.42&&t<.58)||t>.87};
+    hand:side>0?'left':'right',step,walking:beat(t,.83,.90)*(1-beat(t,.95,1)),
+    gait:.12+.45*step,leadKnee:impulse(t,.23,.38,.55),trailKnee:impulse(t,.39,.49,.65),
+    pitchBody:.19*duck+.105*insideGrip+.10*outerGrip};
 }
+
 export function redCarBoardingFrame(move,car,now){
   const anchor=RED_CAR_CABIN_SEATS[move?.slot];
   if(!anchor||!car||!finite(now,1e16)||!finite(move.at,1e16))return null;
   const t=clamp((now-move.at)/(move.exit?RED_CAR_EXIT_MS:RED_CAR_BOARD_MS)),side=redCarBoardSide(move.slot);
   if(move.exit)return exitFrame(move,car,t,side,anchor);
-  const approach=ease(t/.25), duck=ease((t-.33)/.19)*(1-ease((t-.74)/.18)),cross=ease((t-.43)/.37);
-  const seated=ease((t-.58)/.24),settled=ease((t-.73)/.13);
-  const standing=land(car,side*1.28,doorZ(move.slot),0);
+  const approach=beat(t,0,.23),duck=beat(t,.085,.48)*(1-beat(t,.65,.87));
+  const cross=beat(t,.31,.73),seated=beat(t,.46,.74),settled=beat(t,.56,.84);
+  const standing=land(car,side*1.32,doorZ(move.slot),0);
+  const sill=land(car,side*.91,(anchor.z+doorZ(move.slot))*.5,0);
   const pose={x:mix(move.x,standing.x,approach),z:mix(move.z,standing.z,approach),y:mix(move.y,0,approach)};
-  const target=land(car,anchor.x,anchor.z,0);
-  pose.x=mix(pose.x,target.x,cross);pose.z=mix(pose.z,target.z,cross);
+  const target=land(car,anchor.x,anchor.z,0),intoSeat=beat(t,.49,.75);
+  pose.x=mix(mix(pose.x,sill.x,cross),target.x,intoSeat);
+  pose.z=mix(mix(pose.z,sill.z,cross),target.z,intoSeat);
   const face=Math.atan2(standing.x-target.x,standing.z-target.z),forward=car.yaw+Math.PI;
-  pose.yaw=move.yaw+gap(move.yaw,face)*ease(t/.24);
-  pose.yaw+=gap(pose.yaw,forward)*ease((t-.53)/.25);
-  // The walk camera follows the person before ducking under the actual roof,
-  // then lands on the existing fitted eye. Both paths meet in the same slot.
-  const walkEye={x:pose.x,y:pose.y+1.65-.52*duck,z:pose.z};
+  pose.yaw=move.yaw+gap(move.yaw,face)*beat(t,0,.23);
+  pose.yaw+=gap(pose.yaw,forward)*beat(t,.35,.72);
   const seatEye=land(car,anchor.x,anchor.z+.084,anchor.eyeY);
-  const eye={x:mix(walkEye.x,seatEye.x,settled),y:mix(walkEye.y,seatEye.y,settled),z:mix(walkEye.z,seatEye.z,settled),
-    yaw:pose.yaw+gap(pose.yaw,forward)*settled,pitch:mix(mix(move.pitch??0,-.205,ease(t/.34)),-.055,settled)};
-  return {t,side,pose,eye,duck,seated,settled,shown:t<.83,done:t>=1,
-    door:ease((t-.15)/.26)*(1-ease((t-.76)/.24)),
-    grip:ease((t-.07)/.13)*(1-ease((t-.35)/.12)),
-    step:t<.25?approach:cross};
+  const eye={x:mix(pose.x,seatEye.x,settled),y:mix(pose.y+1.65,seatEye.y,settled)-.41*duck,
+    z:mix(pose.z,seatEye.z,settled),yaw:pose.yaw+gap(pose.yaw,forward)*settled,
+    pitch:mix(mix(move.pitch??0,-.205,beat(t,0,.30))-.12*duck,-.055,settled)};
+  const outsideGrip=beat(t,.055,.15)*(1-beat(t,.31,.44)),
+    insideGrip=beat(t,.59,.73)*(1-beat(t,.92,1));
+  return {t,side,pose,eye,duck,seated,settled,shown:t<.97,done:t>=1,
+    door:beat(t,.15,.34)*(1-beat(t,.74,.95)),inside:t>=.53,
+    grip:Math.max(outsideGrip,insideGrip),hand:(side>0)===(t>=.53)?'left':'right',
+    step:t<.23?approach:cross,walking:beat(t,.01,.06)*(1-beat(t,.18,.28)),
+    gait:.10+.49*approach,leadKnee:impulse(t,.24,.40,.54),trailKnee:impulse(t,.43,.56,.70),
+    pitchBody:.20*duck+.10*outsideGrip};
 }
 export function readRedCarBoardings(packet,previous,now,seats){
   const moves=new Map();

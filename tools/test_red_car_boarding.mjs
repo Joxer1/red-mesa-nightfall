@@ -12,7 +12,16 @@ test('each correctly approached door opens before the matching traveler crosses 
   assert.equal(at(0).door,0);assert.equal(at(0).eye.pitch,-.23);
   assert.ok(at(.22).grip>.6);
   assert.ok(at(.44).door>.96);assert.ok(at(.52).duck>.85);
-  assert.ok(at(.79).settled>.4);assert.equal(at(.84).shown,false);
+  assert.ok(at(.144).duck>.03&&at(.144).grip>.95&&at(.144).door===0);
+  assert.ok(at(.38).leadKnee>.8&&at(.38).trailKnee===0);
+  assert.ok(at(.57).trailKnee>.9&&at(.57).leadKnee===0);
+  assert.ok(at(.79).settled>.4);assert.equal(at(.84).shown,true);
+  assert.ok(at(.88).inside&&at(.88).grip>.9&&at(.88).door<.4);
+  assert.equal(at(.98).shown,false);
+  for(let n=1;n<=100;n++){
+    const f=at(n/100),prev=at((n-1)/100);
+    assert.ok(Math.hypot(f.eye.x-prev.eye.x,f.eye.y-prev.eye.y,f.eye.z-prev.eye.z)<.10);
+  }
   assert.ok(at(.94).door<.25);assert.equal(at(1).door,0);
   const eye=redCarCockpitEye(car,slot),final=at(1).eye;
   assert.ok(Math.hypot(final.x-eye.x,final.y-eye.y,final.z-eye.z)<1e-10);
