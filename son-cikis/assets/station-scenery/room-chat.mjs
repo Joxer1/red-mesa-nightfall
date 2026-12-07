@@ -1,3 +1,4 @@
+export const ROOM_MAX_PLAYERS=8;
 export const ROOM_CHAT_LIMIT=240;
 export const ROOM_CHAT_HISTORY=48;
 export function roomChatText(raw){
@@ -47,7 +48,7 @@ export function createRoomVoice({
     if(members.has(call.peer)){answer(call);return;}
     // Room roster can arrive just after a new member's WebRTC offer.
     // Never answer before the host confirms that sender.
-    if(pending.size>=4||pending.has(call.peer)){close(call);return;}
+    if(pending.size>=ROOM_MAX_PLAYERS-1||pending.has(call.peer)){close(call);return;}
     const id=call.peer;
     const timer=schedule(()=>{pending.delete(id);close(call);},1400);
     pending.set(id,{call,timer});
@@ -113,7 +114,7 @@ export function createRoomVoice({
     bound.on('call',receiveHandler);
   }
   function roster(ids){
-    members=new Set(ids.filter(id=>validId(id)&&id!==peer?.id).slice(0,3));
+    members=new Set([...new Set(ids.filter(id=>validId(id)&&id!==peer?.id))].slice(0,ROOM_MAX_PLAYERS-1));
     for(const [id,call] of incoming)if(!members.has(id)){removeIncoming(id,call);close(call);}
     for(const [id,call] of outgoing)if(!members.has(id)){outgoing.delete(id);clearOfferTimer(id);close(call);}
     for(const [id,{call,timer}] of pending)if(members.has(id)){pending.delete(id);cancel(timer);answer(call);}

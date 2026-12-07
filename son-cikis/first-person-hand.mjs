@@ -1,3 +1,4 @@
+import {busSmokeFingerRings} from './bus-smoke-gesture.mjs?v=1';
 import {scannerFingerRings} from './checkout-scanner.js?v=reader3';
 const cross=([ax,ay,az],[bx,by,bz])=>[ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx];
 const sub=(a,b)=>a.map((x,i)=>x-b[i]);
@@ -66,7 +67,7 @@ export function flashlightThumbRings(side='left',press=0){
 // A low-poly, anatomically tapered hand, with wrist bevel, metacarpal ridge,
 // unequal finger lengths, bent phalanges, and an opposed/mirrored thumb.
 export function firstPersonHandData(side='right',pose='open',press=0){
-  const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight',tap=pose==='tap',scanner=pose==='scanner',meal=pose==='meal';
+  const source=side==='left'?1:-1,closed=pose==='fist',clasp=pose==='grip',torch=pose==='flashlight',tap=pose==='tap',scanner=pose==='scanner',meal=pose==='meal',smoke=pose==='cigarette';
   const position=[], color=[], index=[], paths=[];
   function point(v,light){
     const id=position.length/3;position.push(...v);color.push(light,light*.993,light*.982);return id;
@@ -126,6 +127,8 @@ export function firstPersonHandData(side='right',pose='open',press=0){
     if(scanner){
       const mirror=side==='right'?1:-1;
       shell(scannerFingerRings(i,press).map(([x,...r])=>[x*mirror,...r]),8);
+    }else if(smoke){
+      shell(busSmokeFingerRings(i,source),7,right);
     }else if(torch){
       shell(flashlightFingerRings(i,side),8,right);
     }else if(closed){
@@ -193,7 +196,11 @@ export function firstPersonHandData(side='right',pose='open',press=0){
       .map(([x,...r])=>[x*mirror,...r]),8);
     return {position,color,index,paths};
   }
-  const thumb=meal?[
+  const thumb=smoke?[
+    [.050,-.005,.020,.024,.020,.95],[.071,-.023,-.003,.023,.018,1],
+    [.075,-.035,-.028,.019,.016,.98],[.058,-.050,-.048,.015,.012,.96],
+    [.041,-.047,-.059,.007,.006,.94]
+  ]:meal?[
     [.050,-.005,.020,.024,.020,.95],
     [.069,-.014,.006,.023,.018,1],
     [.078,-.023,-.015,.019,.017,.98],
