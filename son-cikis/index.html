@@ -696,7 +696,7 @@ import {createCourierFatiguePose,fitCourierPalms} from './courier-fatigue-pose.m
 import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE_CONTACT,
   remoteStockPose,stockInventoryPhase,MANUAL_DOORS,manualDoorDuration,manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,manualDoorSweepClear,readManualDoorMoves,makeManualDoorStance,manualDoorStanceFrame,manualDoorFootFrame,manualDoorGripStrength}
   from './rig-contact.mjs?v=door-approach1';
-import {hingedDoorCoordinates,hingedDoorWrist,hingedDoorReach,hingedDoorArmRoute,doorRetreatFit,planHingedDoorApproach,manualDoorLeanForGrip} from './hinged-door-pose.mjs?v=clear-arms';
+import {hingedDoorCoordinates,hingedDoorWrist,hingedDoorReach,hingedDoorArmRoute,createDoorEyeFollower,doorRetreatFit,planHingedDoorApproach,manualDoorLeanForGrip} from './hinged-door-pose.mjs?v=eye-follow-clear-arms';
 import {createPoliceDispatch,primePoliceDispatchRoute,createPoliceResponseVisual,warmPoliceSiren,policeTransition,POLICE_TIMING} from './police-response.mjs?v=ride2';
 import {createArrivalWarmup,createArrivalDrawPrimer} from './vehicle-arrival.mjs?v=idle-budget2';
 import {patrolSeatFrame,patrolLocalToWorld,patrolWorldToLocal,readPatrolSeatMotion} from './patrol-seating.mjs?v=1';
@@ -3507,6 +3507,7 @@ function moveLocalManualDoorPull(kind,move,frame){
   }
 }
 const doorSleeveAxis=new THREE.Vector3(0,1,0);
+const localDoorEye=createDoorEyeFollower(THREE);
 let localDoorPoseRestore=null;
 function restoreLocalDoorPose(){
   if(!localDoorPoseRestore)return;
@@ -3535,11 +3536,17 @@ function applyLocalManualDoorPose(now){
   for(const digit of ['thumb','index','middle','ring','pinky'])for(let i=1;i<=3;i++)keys.push('righthand'+digit+i);
   localDoorPoseRestore={actor,position:actor.position.clone(),joints:keys.map(key=>bones[key]).filter(Boolean)
     .map(bone=>[bone,bone.quaternion.clone()])};
+  // Sample after locomotion/stance, before this frame's manual rig overlay.
+  // This excludes the player's step from the eye offset: it is already in
+  // the camera's parent transform.
+  localDoorEye.capture(bones.head);
   // While grabbing a world object, use the same stance as the observer.
   // The free-walk mesh sits 18 cm behind the camera and would miss the latch.
   actor.position.z *= 1-frame.hand;
   actor.updateWorldMatrix(true,true);
-  if(poseHingedDoorActor(actor,bones,grip,frame)){
+  const hasGripPose=poseHingedDoorActor(actor,bones,grip,frame);
+  localDoorEye.apply(camera,grip);
+  if(hasGripPose){
     // The fitted scene arm owns the grip. A camera-space sleeve would cut
     // through the visible torso and duplicate the free hand on close-up.
     firstPersonHands.root.visible=false;
@@ -17259,12 +17266,6 @@ function animate(timestamp=performance.now()) {
     setLockedSeatCameraPose(posZoomView.position,posZoomView.quaternion);
   }else{
     updateFirstPersonCamera(gait);
-    const reach=manualDoorForActor(manualDoorActor(),now)?.frame.lean||0;
-    if(reach>.002){
-      camera.position.y-=.09*reach;
-      camera.position.z-=.07*reach;
-      camera.rotation.x-=.09*reach;
-    }
     if(emergency){
       pitchPivot.position.y=THREE.MathUtils.lerp(1.66,.25,emergency.blend);
       camera.rotation.z=-1.14*emergency.blend;

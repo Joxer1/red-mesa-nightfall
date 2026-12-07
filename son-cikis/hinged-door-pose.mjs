@@ -105,3 +105,60 @@ export function hingedDoorArmRoute(THREE,actor,shoulder,rest,goal,blend){
   return {side,position:actor.localToWorld(routed),touching,
     pole:new THREE.Vector3(side,-.74,.46)};
 }
+
+// Inherit the native head's pose delta without replacing free-look. Taking
+// both samples in world space also works when the stance has turned or moved.
+export function createDoorEyeFollower(T){
+  const neutral=new T.Vector3(),eye=new T.Vector3(),originalEye=new T.Vector3(),shift=new T.Vector3();
+  const neutralInv=new T.Quaternion(),tilt=new T.Quaternion(),
+    limitedTilt=new T.Quaternion(),view=new T.Quaternion(),parent=new T.Quaternion();
+  let head=null;
+  function capture(bone){
+    head=bone||null;
+    if(head){
+      head.getWorldPosition(neutral);
+      head.getWorldQuaternion(neutralInv).invert();
+    }
+  }
+  function keepEyeOutOfDoor(leaf){
+    // Only the *visual* lean is clamped against the current hinged leaf.
+    // Keep height/sideways travel and never touch collision or world roots.
+    if(!leaf?.hinge||!leaf.tip)return;
+    const a=leaf.hinge,dx=leaf.tip.x-a.x,dz=leaf.tip.z-a.z,d=Math.hypot(dx,dz);
+    if(d<.001)return;
+    const ux=dx/d,uz=dz/d,nx=uz,nz=-ux;
+    const from=(originalEye.x-a.x)*nx+(originalEye.z-a.z)*nz;
+    const to=(eye.x-a.x)*nx+(eye.z-a.z)*nz;
+    const side=Math.sign(from)||1,clearance=side*Math.min(.095,Math.abs(from));
+    if(side*(to-clearance)>=0||Math.abs(to-from)<1e-6)return;
+    const hit=(clearance-from)/(to-from),
+      along=(originalEye.x+shift.x*hit-a.x)*ux+(originalEye.z+shift.z*hit-a.z)*uz;
+    if(along<-.045||along>d+.045)return;
+    eye.x+=(clearance-to)*nx;
+    eye.z+=(clearance-to)*nz;
+  }
+  function apply(camera,leaf){
+    if(!head||!camera)return false;
+    head.getWorldPosition(shift).sub(neutral);
+    head.getWorldQuaternion(tilt).multiply(neutralInv).normalize();
+    // Preserve the player's chosen aim and avoid swinging the view sharply
+    // with a deeply bent pose. Translation still follows the head exactly.
+    const angle=limitedTilt.identity().angleTo(tilt);
+    limitedTilt.slerp(tilt,angle>0?Math.min(1,.28/angle):1);
+    camera.getWorldPosition(originalEye);
+    eye.copy(originalEye).add(shift);
+    keepEyeOutOfDoor(leaf);
+    camera.getWorldQuaternion(view).premultiply(limitedTilt);
+    if(camera.parent){
+      camera.position.copy(camera.parent.worldToLocal(eye));
+      camera.quaternion.copy(view.premultiply(camera.parent.getWorldQuaternion(parent).invert()));
+    }else{
+      camera.position.copy(eye);
+      camera.quaternion.copy(view);
+    }
+    camera.updateWorldMatrix(true,false);
+    head=null;
+    return true;
+  }
+  return {capture,apply};
+}

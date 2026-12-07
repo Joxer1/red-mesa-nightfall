@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {hingedDoorCoordinates,hingedDoorReach,hingedDoorWrist,hingedDoorArmRoute,doorRetreatFit} from '../son-cikis/hinged-door-pose.mjs';
+import {hingedDoorCoordinates,hingedDoorReach,hingedDoorWrist,hingedDoorArmRoute,doorRetreatFit,createDoorEyeFollower} from '../son-cikis/hinged-door-pose.mjs';
 import {manualDoorFrame,manualDoorRetreat,manualDoorSweepClear,manualDoorStanceFrame,makeManualDoorStance,readManualDoorMoves} from '../son-cikis/rig-contact.mjs';
 
 function sampleDoor(angle,dimensions={span:.90,grab:[.83,.10,.048]},yaw=0){
@@ -129,5 +129,40 @@ test('dedicated door start and later host refinements share actor and phase with
     assert.equal(patch.staff.at,now); // delayed world snapshots cannot rewind
     const frame=manualDoorFrame('staff',now+440,patch.staff);
     assert(frame.hand>.98&&frame.progress>0);
+  }
+});
+
+test('first-person eye inherits the real rig motion once, independent of the collision stance',()=>{
+  const T=THREE,avatar=new T.Group(),head=new T.Bone(),pivot=new T.Group(),camera=new T.PerspectiveCamera();
+  avatar.position.set(10,0,-7);avatar.rotation.y=1.25;avatar.add(head);
+  head.position.set(0,1.55,0);
+  pivot.position.set(10,1.66,-7);pivot.rotation.set(.18,1.25,.02);pivot.add(camera);camera.rotation.x=-.34;
+  const point=n=>n.getWorldPosition(new T.Vector3()),rotation=n=>n.getWorldQuaternion(new T.Quaternion());
+  const eye=createDoorEyeFollower(T);
+  const beforeHead=point(head),beforeEye=point(camera),beforeView=rotation(camera);
+  eye.capture(head);
+  head.position.set(.04,1.36,.37);head.rotation.x=.52;
+  assert.equal(eye.apply(camera),true);
+  const delta=point(head).sub(beforeHead);
+  assert.ok(point(camera).sub(beforeEye).distanceTo(delta)<1e-8);
+  assert.ok(Math.abs(rotation(camera).angleTo(beforeView)-.28)<1e-7,'large spine bend must not whip the view');
+  assert.equal(eye.apply(camera),false);
+  assert.ok(point(camera).sub(beforeEye).distanceTo(delta)<1e-8,'do not accumulate the pose on duplicate draw');
+  camera.position.set(0,0,0);camera.rotation.set(-.34,0,0);
+  eye.capture(head);eye.apply(camera);
+  assert.ok(point(camera).distanceTo(beforeEye)<1e-8,'a neutral animation frame leaves ordinary camera aim in charge');
+});
+
+test('eye stays on its side of the actual door panel and can follow around the tip',()=>{
+  const T=THREE,eye=createDoorEyeFollower(T),head=new T.Bone(),camera=new T.PerspectiveCamera();
+  const leaf={hinge:new T.Vector3(0,0,0),tip:new T.Vector3(1,0,0)};
+  for(const side of [-1,1])for(const x of [.5,1.5]){
+    camera.position.set(x,1.66,side*.23);head.position.set(x,1.55,side*.23);
+    eye.capture(head);
+    head.position.y-=.13;head.position.z-=side*.47;
+    eye.apply(camera,leaf);
+    assert.ok(Math.abs(camera.position.y-1.53)<1e-8,'preventing wall clips should still follow lowered head');
+    if(x<1)assert.ok(Math.abs(camera.position.z-side*.095)<1e-8);
+    else assert.ok(Math.abs(camera.position.z+side*.24)<1e-8,'outside the moving leaf, follow the full lean');
   }
 });
