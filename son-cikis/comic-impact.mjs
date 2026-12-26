@@ -1,12 +1,85 @@
 // All scene time is in seconds. The host decides contact, never the visual effect.
 const unit=x=>Math.min(1,Math.max(0,x));
 const ease=x=>{x=unit(x);return x*x*(3-2*x);};
+const RISE_SECONDS=1.52;
+export function shockDuration(second){return (second?3.04:4.46)+RISE_SECONDS;}
 export function shockBeat(age,second=false){
-  const fall=second?1:ease((age-1.22)/.57),rise=ease((age-(second?3.04:4.46))/.83);
-  return {fall:fall*(1-rise),shake:second?0:(1-ease((age-1.1)/.51)),
+  const u=unit((age-(second?3.04:4.46))/RISE_SECONDS);
+  const down=second?1:ease((age-1.22)/.57);
+  const sit=ease(u/.39),plant=ease((u-.24)/.38),stand=ease((u-.55)/.45);
+  return {fall:down*(1-stand),sit,plant,stand,
+    shake:second?0:(1-ease((age-1.1)/.51)),
     slam:second&&age<.47?Math.sin(Math.PI*unit(age/.47)):0,
-    flash:(second?.56:1.27)>age,done:age>=(second?3.87:5.29)};
+    flash:(second?.53:1.23)>age,charred:age<(second?1.12:2.48),
+    done:age>=shockDuration(second)};
 }
+
+// The pelvis moves relative to the idle body. The world root, collision
+// center and network position never move during the fall or recovery.
+function poseShock(T,rig,b,beat,t,second,from,solve){
+  const {shake:j,slam}=beat;
+  const interrupt=second&&from?1-ease(t/.41):0;
+  const sit=beat.sit+(from?.sit||0)*interrupt,plant=beat.plant+(from?.plant||0)*interrupt;
+  const down=beat.fall*(1-(1-(from?.fall??1))*interrupt);
+  const flat=down*(1-sit),brace=down*sit*(1-plant);
+  const lean=down*plant,osc=Math.sin(t*58);
+  const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),q=()=>new T.Quaternion();
+  const hip=b.hips;
+  if(!hip?.parent)return;
+  const basis=rig.getWorldQuaternion(q()),floor=rig.getWorldPosition(v());
+  const local=(x,y,z)=>v(x,y,z).applyQuaternion(basis).add(floor);
+  const around=(joint,axis,angle)=>{
+    if(!joint||!angle)return;
+    const spin=q().setFromAxisAngle(axis.applyQuaternion(basis),angle);
+    const parent=joint.parent.getWorldQuaternion(q());
+    joint.quaternion.premultiply(parent.clone().invert().multiply(spin).multiply(parent));
+  };
+  const start=hip.getWorldPosition(v()),height=start.y-floor.y;
+  const feet=down>.001?['left','right'].map(side=>{
+    const foot=b[side+'foot'];
+    return foot&&{p:foot.getWorldPosition(v()),q:foot.getWorldQuaternion(q())};
+  }):null;
+  const stride=Math.max(.68,Math.min(.93,height-.105));
+  const dip=down*(.17+.055*sit+.24*plant);
+  const back=stride*(flat+.89*brace+.36*lean);
+  const next=start.clone().lerp(floor,down).add(v(0,0,-back).applyQuaternion(basis));
+  next.y+=dip+.047*j*Math.abs(osc)+.42*slam;
+  hip.position.copy(hip.parent.worldToLocal(next));
+  const pitch=-1.54*flat-.16*brace+.58*lean;
+  around(hip,v(1),pitch+.052*j*osc);
+  around(hip,v(0,0,1),.067*j*Math.sin(t*46)+.15*brace);
+  around(b.spine1,v(1),.28*brace+.11*lean);
+  around(b.neck,v(1),.14*flat+.13*brace-.31*lean);
+  if(down>.001){
+    const weight=ease(down*2);
+    for(const side of ['left','right']){
+      const sign=side==='left'?1:-1;
+      const leg=b[side+'upleg'],knee=b[side+'leg'],foot=b[side+'foot'];
+      if(leg&&knee&&foot){
+        const ankle=feet[side==='left'?0:1];
+        const target=local(sign*.142,.105+.022*flat+.42*slam,.03*flat-.11*brace+.06*lean*sign);
+        target.lerp(ankle.p,1-weight);
+        solve(rig,leg,knee,foot,target,1,sign,v(sign*.16,flat+.12,1.01-flat));
+        const orientation=q().setFromAxisAngle(v(1).applyQuaternion(basis),-1.33*flat).multiply(ankle.q);
+        foot.quaternion.copy(foot.parent.getWorldQuaternion(q()).invert().multiply(orientation));
+      }
+      const arm=b[side+'arm'],elbow=b[side+'forearm'],hand=b[side+'hand'];
+      if(arm&&elbow&&hand){
+        const palm=local(sign*(.32+.14*flat),.128+.04*flat+.42*slam+lean*(sign>0?.4:.53),
+          -back+.07*flat-.19*brace+.45*lean);
+        solve(rig,arm,elbow,hand,palm,weight,sign,v(sign,.04,-.32));
+      }
+    }
+  }
+  if(j>0)for(const [name,joint] of Object.entries(b)){
+    if(!joint.isBone)continue;
+    const sign=name.startsWith('left')?1:-1;
+    joint.rotateZ(j*Math.sin(t*49+name.length)*.08);
+    if(name.endsWith('arm'))joint.rotateZ(sign*.72*j);
+    if(name.endsWith('leg'))joint.rotateX(sign*j*.27);
+  }
+}
+
 export function shockVoice(model){
   if(!model||/school|student|child|kid/i.test(model))return null;
   return /-f$|^(barista|grandma|office-worker|receptionist|diner-waitress)$/.test(model)?'f':'m';
@@ -59,31 +132,31 @@ for(const side of ['left','right']){
   for(const [a,b] of [['spine2','arm'],['arm','forearm'],['forearm','hand'],['hips','upleg'],['upleg','leg'],['leg','foot'],['foot','toebase']])
     pairs.push((a==='spine2'||a==='hips'?a:side+a)+' '+side+b);
 }
-export function createComicEffects(T,{scene,bonesOf,context,voiceEnabled,listener}){
-  const active=new Map(),overlays=[],voices=new Map(),speakers=new Set();
+export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,listener}){
+  const active=new Map(),owners=new WeakMap(),overlays=[],voices=new Map(),speakers=new Set();
   const vector=()=>new T.Vector3(),up=vector().set(0,1,0);
   const coal=new T.MeshBasicMaterial({color:0x271d2b}),ivory=new T.MeshBasicMaterial({color:0xfff6bf,depthTest:false,depthWrite:false,toneMapped:false});
   const shaft=new T.CylinderGeometry(.022,.029,1,6),sphere=new T.SphereGeometry(1,10,7);
   const pool=[];
-  function load(sex){
+  function load(clip){
     const audio=context();if(!audio)return;
-    if(!voices.has(sex))voices.set(sex,fetch(new URL('./assets/station-scenery/traffic-crash/zap-'+sex+'.mp3',import.meta.url))
+    if(!voices.has(clip))voices.set(clip,fetch(new URL('./assets/station-scenery/traffic-crash/'+clip+'.mp3',import.meta.url))
       .then(r=>r.arrayBuffer()).then(raw=>audio.decodeAudioData(raw)).catch(()=>null));
-    return voices.get(sex);
+    return voices.get(clip);
   }
-  function speak(sex,volume){
+  function speak(e,volume){
     const audio=context();if(!voiceEnabled()||!audio||volume<.03)return;
     const when=audio.currentTime;
-    load(sex)?.then(buffer=>{
-      if(!buffer||audio.currentTime-when>.85||!voiceEnabled())return;
+    load((e.short?'brr-':'zap-')+shockVoice(e.model))?.then(buffer=>{
+      if(owners.get(e.rig)!==e||!buffer||audio.currentTime-when>.85||!voiceEnabled())return;
       const clip=audio.createBufferSource(),gain=audio.createGain();gain.gain.value=volume*.87;
       clip.buffer=buffer;clip.connect(gain);gain.connect(audio.destination);
-      speakers.add(clip);clip.onended=()=>{speakers.delete(clip);clip.disconnect();gain.disconnect();};clip.start();
+      e.clip=clip;speakers.add(clip);clip.onended=()=>{speakers.delete(clip);clip.disconnect();gain.disconnect();};clip.start();
     });
   }
   function mesh(g,m,root){const o=new T.Mesh(g,m);o.renderOrder=38;root.add(o);return o;}
   function makeFX(){
-    const root=new T.Group();scene.add(root);
+    const root=new T.Group();root.name="Electroshock FX";
     const skull=mesh(sphere,ivory,root);skull.scale.set(.111,.132,.114);
     const dark=new T.MeshBasicMaterial({color:0x241526,depthTest:false,depthWrite:false});
     const eyes=[-1,1].map(()=>{const o=mesh(sphere,dark,root);o.scale.setScalar(.029);o.renderOrder=39;return o;});
@@ -102,20 +175,35 @@ export function createComicEffects(T,{scene,bonesOf,context,voiceEnabled,listene
   }
   function hold(rig,bones){
     const order=rig.rotation.order,p=rig.position.clone(),q=rig.quaternion.clone(),s=rig.scale.clone(),joints=[];
-    for(const b of Object.values(bones))if(b?.isBone)joints.push([b,b.quaternion.clone()]);
-    overlays.push(()=>{rig.position.copy(p);rig.rotation.order=order;rig.quaternion.copy(q);rig.scale.copy(s);for(const [b,q] of joints)b.quaternion.copy(q);});
+    for(const b of Object.values(bones))if(b?.isBone)joints.push([b,b.quaternion.clone(),b.position.clone()]);
+    overlays.push(()=>{
+      rig.position.copy(p);rig.rotation.order=order;rig.quaternion.copy(q);rig.scale.copy(s);
+      for(const [b,q,p] of joints){b.position.copy(p);b.quaternion.copy(q);}
+      rig.updateMatrixWorld(true);
+    });
   }
-  function stop(key){const e=active.get(key);if(!e)return;e.rig.userData.shockUntil=0;e.fx.root.visible=false;pool.push(e.fx);active.delete(key);}
-  function begin(entry,second,origin,now){
-    const prior=active.get(entry.key),from=prior?shockBeat((now-prior.at)/1000,prior.second).fall:0;
-    stop(entry.key);const fx=pool.pop()||makeFX();fx.root.visible=true;
-    const rig=entry.rig,bones=bonesOf(rig),p=rig.position;
-    rig.userData.shockUntil=now+(second?3870:5290);
-    const gain=1/(1+(listener().distanceTo(p)/9)**2);
-    const e={...entry,from,fx,bones,at:now,second,origin,thud:false,meshes:[],gain};
-    rig.traverse(o=>{if(o.isMesh&&!o.isSprite)e.meshes.push(o);});active.set(entry.key,e);
+  function stop(key){
+    const e=active.get(key);if(!e)return;
+    if(e.clip&&speakers.has(e.clip))e.clip.stop();
+    owners.delete(e.rig);e.rig.userData.shockUntil=0;
+    e.fx.root.removeFromParent();e.fx.root.visible=false;pool.push(e.fx);active.delete(key);
+  }
+  function begin(entry,second,origin,now,short=false){
+    const rig=entry.rig,prior=owners.get(rig);
+    if(prior&&(!second||prior.second))return false;
+    const from=prior?shockBeat((now-prior.at)/1000):null;
+    if(prior)stop(prior.key);
+    stop(entry.key);
+    const fx=pool.pop()||makeFX();
+    fx.root.visible=false;
+    const bones=bonesOf(rig),gain=1/(1+(listener().distanceTo(rig.position)/9)**2);
+    rig.userData.shockUntil=now+1000*shockDuration(second);
+    const e={...entry,from,fx,bones,at:now,second,short,origin,thud:false,meshes:[],gain};
+    rig.traverse(o=>{if(o.isMesh&&!o.isSprite)e.meshes.push(o);});
+    active.set(entry.key,e);owners.set(rig,e);
     foley(context(),'zap',gain);
-    if(!second)speak(shockVoice(entry.model),gain);
+    if(!second)speak(e,gain);
+    return true;
   }
   function draw(now,camera){
     if(!voiceEnabled())for(const clip of speakers)clip.stop();
@@ -123,24 +211,17 @@ export function createComicEffects(T,{scene,bonesOf,context,voiceEnabled,listene
       const {rig,bones:b,fx,second}=e,t=(now-e.at)/1000,beat=shockBeat(t,second);
       if(beat.done||!rig.parent||!rig.visible){stop(key);continue;}
       hold(rig,b);
-      const j=beat.shake,down=beat.fall*(second?e.from+(1-e.from)*ease(t/.41):1),osc=Math.sin(t*58);
-      rig.rotation.reorder('YXZ');
-      rig.rotation.x+=-1.53*down+.06*j*osc;
-      rig.rotation.z+=.064*j*Math.sin(t*46);
-      rig.position.y+=.18*down+.055*Math.abs(osc)*j+.48*beat.slam;
-      if(second)rig.scale.z*=.72+.28*ease((t-.64)/.42);
+      poseShock(T,rig,b,beat,t,second,e.from,solve);
       if(!e.thud&&t>=(second?.45:1.76)){foley(context(),'hit',e.gain);e.thud=true;}
-      for(const [name,joint] of Object.entries(b)){
-        if(!joint.isBone)continue;
-        const sign=name.startsWith('left')?1:-1;
-        joint.rotateZ(j*Math.sin(t*49+name.length)*.08);
-        if(name.endsWith('arm'))joint.rotateZ(sign*(.72*j+.21*down));
-        if(name.endsWith('leg'))joint.rotateX(sign*(j*.27+down*.09));
-      }
       rig.updateWorldMatrix(true,true);
-      for(const o of e.meshes){
+      if(beat.charred)for(const o of e.meshes){
         const m=o.material;o.material=coal;overlays.push(()=>o.material=m);
       }
+      // Never leave a second silhouette of the body in the world.
+      if(t>=(second?.91:2.32)){fx.root.removeFromParent();continue;}
+      if(!fx.root.parent)scene.add(fx.root);
+      fx.root.visible=true;
+      overlays.push(()=>{fx.root.visible=false;});
       const head=(b.head||rig).getWorldPosition(vector());
       const center=(b.spine1||rig).getWorldPosition(vector());
       fx.skull.visible=beat.flash;fx.skull.position.copy(head);
@@ -170,13 +251,13 @@ export function createComicEffects(T,{scene,bonesOf,context,voiceEnabled,listene
       }
       fx.sparks.forEach((spark,i)=>{
         const a=i*2.39,p=(t*1.65+i/12)%1;
-        spark.visible=t<2.8;spark.scale.set(.022,.067,.022).multiplyScalar(1-p);
+        spark.visible=true;spark.scale.set(.022,.067,.022).multiplyScalar(1-p);
         spark.position.copy(center).add(vector().set(Math.sin(a)*(.16+.5*p),p*.86+.18*Math.cos(i),Math.cos(a)*(.18+.5*p)));
         spark.rotation.z=Math.sin(a)*.72;
       });
     }
   }
-  return {draw,begin,restore,hold,active,prime:()=>{load('m');load('f');},
+  return {draw,begin,restore,hold,active,forRig:rig=>owners.get(rig),prime:()=>{for(const key of ['zap-m','zap-f','brr-m','brr-f'])load(key);},
     clear(){restore();for(const key of active.keys())stop(key);for(const s of speakers)s.stop();}};
 }
 

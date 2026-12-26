@@ -23,3 +23,10 @@ Son Çıkış / Elektroşok ve beyzbol sopası
 bat-m.mp3, bat-f.mp3, zap-m.mp3, zap-f.mp3 — Turkish adult character
 performances generated with ElevenLabs. Custom procedural bat mesh,
 skeleton, sparks, impact, swing, electrical and flight effects.
+
+brr-m.mp3 — edited from "brr.mp3" by sparkle.and.feyed (Freesound).
+https://freesound.org/people/sparkle.and.feyed/sounds/558684/
+CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+Trimmed, filtered and re-timed into two short shivers.
+brr-f.mp3 — two edited nonverbal shivers from the existing adult female
+ElevenLabs performance zap-f.mp3. No new speech generation.

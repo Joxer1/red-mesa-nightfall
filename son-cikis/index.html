@@ -680,7 +680,7 @@
 <script type="module" id="red-mesa-main">
 import {advanceThiefEscape,easeThiefEscapeGuest,planThiefEscape} from './thief-escape.mjs?v=1';
 import * as THREE from 'three';
-import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight} from './comic-impact.mjs';
+import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight} from './comic-impact.mjs?v=rise2';
 import {improveStoreTrashBin,storeTrashCollider,STORE_TRASH_MOUTH_Y} from './store-trash-bin.mjs?v=1';
 import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware,makeBusinessEgress,
   holdBusinessEgress,marketDoorManualAllowed,placardAim,stepBusinessEgress} from './business-entrance.mjs?v=1';
@@ -4807,6 +4807,8 @@ function drawStoreCashier(now){
     storeCashierVisual={instance,badge,scanner,pulseAt:0};
   }
   const npc=storeCashierVisual,working=npcOwnsCheckout();
+  npc.badge.visible=!(npc.instance.userData.shockUntil>now);
+  if(!npc.badge.visible){showCheckoutScannerGrip(npc.scanner,false);return;}
   const count=working?shiftState.order.scanned||0:0;
   if(count>cashierScanCount){
     npc.pulseAt=now;
@@ -8940,7 +8942,8 @@ function playFlashlightWarning(){
     void flashlightWarningAudio.play().catch(()=>{});
   }
 }
-const comic=createComicEffects(THREE,{scene,bonesOf:contactBones,context:()=>punchAudioContext,voiceEnabled:npcVoiceEnabled,listener:()=>playerBody.position});
+const comic=createComicEffects(THREE,{scene,bonesOf:contactBones,solve:solveContactArm,context:()=>punchAudioContext,voiceEnabled:npcVoiceEnabled,listener:()=>playerBody.position});
+let shortReaction=Math.random()<.5;
 let flight=null;
 const flyingPeers=new Map();
 function shockEntries(){
@@ -8961,15 +8964,19 @@ function fireTorch(actor,now,local){
     if(local){foley(punchAudioContext,'zap',.45);interactionToastText='ŞOK • Hedefe yaklaş ve nişan al';interactionToastUntil=now+960;}
     return;
   }
-  const old=comic.active.get(e.key);
+  const old=comic.forRig(e.rig);
   if(old&&(old.second||now-old.at<600))return;
   const second=!!old;
   const origin=local&&firstPersonHands.flashlightRoot?.visible?
     firstPersonHands.flashlightRoot.localToWorld(new THREE.Vector3(0,0,-.215)):
     new THREE.Vector3(actor.x,actor.y+1.28,actor.z);
-  comic.begin(e,second,origin,now);
+  // One decision on the host, shared by all listeners. Alternate shivers
+  // and full lines so the same phrase cannot repeat on every encounter.
+  const short=second||shortReaction;
+  if(!comic.begin(e,second,origin,now,short))return;
+  if(!second)shortReaction=!shortReaction;
   if(local){interactionToastText=second?'SİGORTA ATTI!':'BZZZT!  •  Bir daha bas';interactionToastUntil=now+1550;}
-  if(online.isHost)sendToAllGuests({type:'torch-zap',key:e.key,second,origin:origin.toArray()});
+  if(online.isHost)sendToAllGuests({type:'torch-zap',key:e.key,second,short,origin:origin.toArray()});
 }
 function moveFlight(now){
   if(!flight)return;
@@ -14862,7 +14869,7 @@ function handleGuestMessage(message) {
   } else if(message.type==='torch-zap'){
     const e=shockEntries().find(e=>e.key===message.key),v=message.origin;
     if(e&&Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))
-      comic.begin(e,!!message.second,new THREE.Vector3(...v),performance.now());
+      comic.begin(e,!!message.second,new THREE.Vector3(...v),performance.now(),message.short===true);
   } else if(message.type==='guard-dog-result'){
     showGuardDogResult(message.status,message.monitor===true);
   } else if(message.type==='supplier-order-result'){
@@ -17772,7 +17779,6 @@ function animate(timestamp=performance.now()) {
   }
   const now=performance.now();
   updateCrowdView();
-  comic.restore();
   rescueRiseRig.restore();
   rescuePatientPose.restore();
   const sharedRescue=flashlightEmergencyView.scene(now);
@@ -18015,13 +18021,18 @@ function animate(timestamp=performance.now()) {
   renderPatrolOccupants(now);
   updateOpenSceneCuffs(now);
   tickGameShiftSave(now);
-  for(const [other,launch] of flyingPeers){
-    if(!other.avatar||!other.group.parent||now-launch.at>=4050)flyingPeers.delete(other);
-    else poseFlight(THREE,comic,other.group,contactBones(other.avatar),launch,now);
-  }
-  comic.draw(now,camera);
   shelfFeedback.tick(now);
-  if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!renderDealerShow(delta,timestamp))renderGameScene(camera,timestamp);}
+  try{
+    for(const [other,launch] of flyingPeers){
+      if(!other.avatar||!other.group.parent||now-launch.at>=4050)flyingPeers.delete(other);
+      else poseFlight(THREE,comic,other.group,contactBones(other.avatar),launch,now);
+    }
+    comic.draw(now,camera);
+    if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!renderDealerShow(delta,timestamp))renderGameScene(camera,timestamp);}
+  }finally{
+    // Input, replicated snapshots and other cameras must see the base rig.
+    comic.restore();
+  }
 }
 animate();
 
