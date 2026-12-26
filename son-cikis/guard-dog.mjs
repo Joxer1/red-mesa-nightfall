@@ -5,7 +5,7 @@ export const GUARD_DOG_PET_REACH=1.42;
 export const GUARD_DOG_PET_SECONDS=1.75;
 const RECOGNIZE_RANGE=3.25, RETURN_RANGE=5.4, BARK_COOLDOWN=12, BARK_LENGTH=.85;
 const POUNCE_SECONDS=.54, TARGET_RANGE=5.2, EXIT_RANGE=3.05;
-const MOVE_ANGLES=[0,.47,-.47,.92,-.92,1.42,-1.42,2.15,-2.15];
+
 export function createGuardDogState(home){
   return {owned:false,command:'guard',leader:null,mode:'idle',x:home.x,z:home.z,yaw:home.yaw||0,y:0,timer:0,
     petter:null,petSerial:0,barkSerial:0,barkTime:BARK_LENGTH,cooldown:0,recognized:new Set(),
@@ -25,6 +25,7 @@ export function commandGuardDog(dog,verb,playerId,position){
   if(!dog.owned)return 'absent';
   if(!position||distance(dog,position)>(verb==='pet'?GUARD_DOG_PET_REACH:GUARD_DOG_REACH))return 'far';
   if(['chase','pounce'].includes(dog.mode))return 'busy';
+  navigation.delete(dog);
   if(verb==='pet'){
     if(dog.mode==='pet'&&dog.petter)return 'busy';
     settleMode(dog,'pet');dog.timer=0;dog.petter=playerId;
@@ -44,21 +45,73 @@ export function releaseGuardDogFollower(dog,id){
   dog.command='guard';dog.leader=null;
 }
 function aim(dog,x,z){dog.yaw=Math.atan2(x-dog.x,z-dog.z);}
+// A direct step is cheap in open space. At a wall, keep the same route across
+// ticks. Search incrementally, including moves away from the destination.
+const navigation=new WeakMap(), CELL=.36;
+function segmentFree(a,b,blocked){
+  if(blocked.clear)return blocked.clear(a,b);
+  const n=Math.ceil(distance(a,b)/.02);
+  for(let i=1;i<=n;i++)if(blocked(a.x+(b.x-a.x)*i/n,a.z+(b.z-a.z)*i/n))return false;
+  return true;
+}
+function plan(dog,target){
+  const start={x:dog.x,z:dog.z,i:0,j:0,g:0,f:0};
+  return {start,goal:{x:target.x,z:target.z},open:[start],best:new Map([[0,0]]),retry:0};
+}
+function search(job,blocked,stop){
+  const {open,start,best,goal}=job;
+  for(let budget=0;budget<22&&open.length&&best.size<3200;budget++){
+    let k=0;
+    for(let i=1;i<open.length;i++)if(open[i].f<open[k].f)k=i;
+    let at=open[k];open[k]=open[open.length-1];open.pop();
+    if(at.g>best.get(at.i*4096+at.j))continue;
+    const gap=distance(at,goal);
+    if(gap<=stop+.001 || (gap<CELL*1.6 && segmentFree(at,goal,blocked))){
+      const path=[];
+      for(;at.prev;at=at.prev)path.push(at);
+      job.path=path.reverse();return;
+    }
+    for(let x=-1;x<=1;x++)for(let z=-1;z<=1;z++){
+      if(!(x||z))continue;
+      const i=at.i+x,j=at.j+z,key=i*4096+j,g=at.g+(x&&z?Math.SQRT2:1);
+      if((best.get(key)??Infinity)<=g)continue;
+      const next={x:start.x+i*CELL,z:start.z+j*CELL,i,j,g,prev:at};
+      if(blocked(next.x,next.z)||!segmentFree(at,next,blocked))continue;
+      best.set(key,g);next.f=g+1.15*distance(next,goal)/CELL;open.push(next);
+    }
+  }
+  if(!open.length||best.size>=3200)job.retry=.65;
+}
 function moveDog(dog,target,speed,dt,standoff,blocked){
   const gap=distance(dog,target);
-  if(gap<=standoff)return false;
-  const vx=(target.x-dog.x)/gap,vz=(target.z-dog.z)/gap;
-  const step=Math.max(0,Math.min(speed*dt,gap-standoff));
-  for(const angle of MOVE_ANGLES){
-    const a=angle*dog.avoidSign,c=Math.cos(a),s=Math.sin(a);
-    const nx=dog.x+(vx*c-vz*s)*step,nz=dog.z+(vx*s+vz*c)*step;
-    if(blocked(nx,nz))continue;
-    aim(dog,nx,nz);dog.x=nx;dog.z=nz;
-    if(angle)dog.avoidSign=angle>0?dog.avoidSign:-dog.avoidSign;
-    else dog.avoidSign=1;
-    return true;
+  if(!target||gap<=standoff+.002){navigation.delete(dog);return false;}
+  let job=navigation.get(dog),way=target;
+  const step=Math.min(speed*dt,gap-standoff);
+  if(job&&distance(job.goal,target)>.88){job=null;navigation.delete(dog);}
+  if(!job){
+    const d=Math.min(gap-standoff,Math.max(.53,step))/gap;
+    if(!segmentFree(dog,{x:dog.x+(target.x-dog.x)*d,z:dog.z+(target.z-dog.z)*d},blocked)){
+      job=plan(dog,target);navigation.set(dog,job);
+    }
   }
-  return false;
+  if(job){
+    if(job.retry>0){job.retry-=dt;if(job.retry<=0)navigation.delete(dog);return false;}
+    if(!job.path)search(job,blocked,standoff);
+    if(!job.path)return false;
+    const path=job.path;
+    while(path.length&&distance(dog,path[0])<.035)path.shift();
+    if(!path.length)navigation.delete(dog);
+    else{
+      for(let n=Math.min(path.length-1,4);n>=1;n--)if(segmentFree(dog,path[n],blocked)){path.splice(0,n);break;}
+      way=path[0];
+    }
+  }
+  const d=distance(dog,way);
+  if(d<.0001)return false;
+  const t=Math.min(1,step/d),next={x:dog.x+(way.x-dog.x)*t,z:dog.z+(way.z-dog.z)*t};
+  if(!segmentFree(dog,next,blocked)){navigation.delete(dog);return false;}
+  aim(dog,next.x,next.z);dog.x=next.x;dog.z=next.z;
+  return true;
 }
 function recognizePlayers(dog,players,dt,clearLine,canBark){
   dog.cooldown=Math.max(0,dog.cooldown-dt);
@@ -93,7 +146,7 @@ export function stepGuardDog(dog,{dt,home,leader,target,exit,visiblePlayers=[],b
     const scale=length>.9?.9/length:0;
     const endX=target.x+(dog.targetStartX-target.x)*scale,endZ=target.z+(dog.targetStartZ-target.z)*scale;
     const x=dog.targetStartX+(endX-dog.targetStartX)*t,z=dog.targetStartZ+(endZ-dog.targetStartZ)*t;
-    if(!blocked(x,z)){dog.x=x;dog.z=z;}
+    if(segmentFree(dog,{x,z},blocked)){dog.x=x;dog.z=z;}
     dog.y=Math.sin(Math.PI*t)*.56;
     if(t<1)return null;
     const hit=distance(dog,target)<=1.45&&clearLine(dog,target);
@@ -144,7 +197,7 @@ export function createGuardDogVisual(THREE,{root,cloneSkinned,onBark}){
   const barkPosition=new THREE.Vector3(),overlayAngle=new THREE.Quaternion();
   const pitchAxis=new THREE.Vector3(1,0,0),yawAxis=new THREE.Vector3(0,1,0);
   let wrapper=null,gltf=null,mixer=null,active=null,actionKey='',clock=0,head=null,jaw=null,tail=null;
-  let seenBark=0,seenBarkReference=false;
+  let stationary=0,seenBark=0,seenBarkReference=false;
   function showAsset(asset){
     if(gltf===asset&&wrapper)return;
     mixer?.stopAllAction();if(wrapper)group.remove(wrapper);
@@ -196,14 +249,16 @@ export function createGuardDogVisual(THREE,{root,cloneSkinned,onBark}){
       if(!group.visible){group.position.set(state.x,state.y,state.z);group.rotation.y=state.yaw;}
       group.visible=true;
       showAsset(asset);
+      const px=group.position.x,pz=group.position.z;
       const factor=mirror?1-Math.exp(-dt*18):1;
       group.position.x+=(state.x-group.position.x)*factor;
       group.position.y+=(state.y-group.position.y)*factor;
       group.position.z+=(state.z-group.position.z)*factor;
       const a=Math.atan2(Math.sin(state.yaw-group.rotation.y),Math.cos(state.yaw-group.rotation.y));
-      group.rotation.y+=a*factor;
+      group.rotation.y+=a*(1-Math.exp(-dt*16));
       clock+=dt;
-      if(mixer)animateAsset(state,dt);
+      stationary=Math.hypot(group.position.x-px,group.position.z-pz)<.0006?stationary+dt:0;
+      if(mixer)animateAsset(stationary>.17&&['walk','chase'].includes(state.mode)?{...state,mode:'idle'}:state,dt);
       const serial=state.barkSerial||0;
       if(!seenBarkReference||serial<seenBark){
         seenBarkReference=true;seenBark=state.barkTime>.32?serial:Math.max(0,serial-1);

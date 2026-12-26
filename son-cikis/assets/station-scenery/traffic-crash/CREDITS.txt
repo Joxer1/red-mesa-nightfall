@@ -13,8 +13,13 @@ https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html
 No separate Adobe animation download or redistribution was added.
 All crash, climb-out, punch overlay, vehicle motion and fire/smoke/dust are
 timelines/rendering of the existing assets or synthesized game VFX.
-Turkish fictional driver voices generated offline with Enpe AI TTS v1 Turbo6:
+Original OGG fictional driver voices generated offline with Enpe AI TTS v1 Turbo6:
 https://huggingface.co/Enpeai/enpe-ai-tts
 Apache-2.0 model; Antalia Voice Corpus, Alania TR 250h CC BY 4.0 subset,
 Charactr Vocos MIT and normalizer-tr Apache-2.0. No player recordings.
 Skid and impact cues are synthetic game effects, not field recordings.
+
+Son Çıkış / Elektroşok ve beyzbol sopası
+bat-m.mp3, bat-f.mp3, zap-m.mp3, zap-f.mp3 — Turkish adult character
+performances generated with ElevenLabs. Custom procedural bat mesh,
+skeleton, sparks, impact, swing, electrical and flight effects.

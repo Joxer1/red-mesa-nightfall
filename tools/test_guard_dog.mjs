@@ -106,3 +106,20 @@ test('redistributable shepherd GLB has a lightweight skin, all authored moves an
   const bark=readFileSync(new URL('../son-cikis/assets/dog/recognition-bark.mp3',import.meta.url));
   assert.ok(bark.length>1000&&bark.length<20000);
 });
+
+test('guard return can first walk away from home to clear a U, then settles',()=>{
+  const dog=createGuardDogState(home);buyGuardDog(dog,4000,home);
+  dog.x=3;
+  const blocked=(x,z)=>x>1.6&&x<4&&(x<2&&Math.abs(z)<1.8||Math.abs(z)>1.45&&Math.abs(z)<1.8);
+  commandGuardDog(dog,'guard','host',dog);
+  let peak=0;
+  for(let i=0;i<380;i++){
+    const {x,z}=dog;
+    stepGuardDog(dog,{dt:1/30,home,blocked});
+    assert(!blocked(dog.x,dog.z));
+    assert(Math.hypot(dog.x-x,dog.z-z)<.115);
+    peak=Math.max(dog.x,peak);
+  }
+  assert(peak>=4);assert(Math.hypot(dog.x,dog.z)<=.163);
+  assert.equal(dog.mode,'idle');assert.equal(dog.yaw,home.yaw);
+});

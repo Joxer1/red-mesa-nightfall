@@ -65,3 +65,12 @@ test('software renderer detection is optional and does not classify hardware as 
   assert.equal(isSoftwareWebGL(gl('ANGLE (NVIDIA, GeForce GTX 1650 Direct3D11)')),false);
   assert.equal(isSoftwareWebGL({getExtension:()=>null}),false);
 });
+
+test('stale timeout markers cannot stop every subsequent draw',()=>{
+  let now=0;
+  const gl=gpu(),gate=createRenderPressure(gl,{clock:()=>now});
+  gate.submitted();gate.submitted();
+  assert.equal(gate.ready(),false);now=470;assert.equal(gate.ready(),true);
+  assert.deepEqual(gl.deleted,[1,2]);
+  gate.submitted();gate.submitted();assert.equal(gate.ready(),false);
+});

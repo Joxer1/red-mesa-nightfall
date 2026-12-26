@@ -143,7 +143,7 @@ export function createHomeBedRig(T,bonesOf){
       const b=bonesOf(actor),armMeshes=[],trunk=[],bootMeshes=[[],[]];
       actor.traverse(n=>{
         if(!n.isMesh)return;
-        if(/^(arm|hand|wrist|finger)/i.test(n.name))armMeshes.push(n);
+        if(/^((upper|lower|fore)?arm|hand|wrist|finger)/i.test(n.name))armMeshes.push(n);
         if(/^(hips|chest|upperChest)$/i.test(n.name))trunk.push(n);
         const nativeFoot=/^foot_([lr])$/i.exec(n.name);
         if(nativeFoot)bootMeshes[nativeFoot[1].toLowerCase()==='l'?0:1].push(n);
@@ -253,12 +253,21 @@ export function createHomeBedRig(T,bonesOf){
       }
       const hand=b[side+'Hand'],shoulder=b[side+'Arm'],elbow=b[side+'ForeArm'];
       if(hand&&shoulder&&elbow){
-        const sign=i?1:-1;
-        // The right hand supports the descent and gets off the mattress
-        // last on rising. Both arms settle near the actual hips.
-        const brace=v(f.bed.edge-.22,f.bed.mattress+.052,f.bed.hipZ+(i?.26:-.24));
-        const tucked=v(f.bed.x+sign*.201,f.bed.mattress+.19,f.bed.hipZ+(i?.25:.19));
-        limb(shoulder,elbow,hand,brace.lerp(tucked,between(f.t,.64,.96)),v(sign*.65,.2,-.28),f.sit);
+        // Derive the actual side from the shoulder, even on mirrored rigs.
+        // The +X side of the bed is not necessarily the right arm.
+        const shoulderAt=w(shoulder),hipAt=w(b.hips);
+        const other=b[(i?'left':'right')+'Arm'];
+        const outward=other?shoulderAt.clone().sub(w(other)):v(i?-1:1,0,0);
+        outward.y=0;
+        if(outward.lengthSq()<.001)outward.set(i?-1:1,0,0);
+        outward.normalize();
+        const width=clamp(Math.abs(shoulderAt.clone().sub(hipAt).dot(outward))+.105,.285,.385);
+        const brace=v(f.bed.edge-.19,f.bed.mattress+.095,f.bed.hipZ).addScaledVector(outward,width);
+        const resting=v(hipAt.x,f.bed.mattress+.135,hipAt.z+.095).addScaledVector(outward,width);
+        const goal=brace.lerp(resting,between(f.t,.53,.88));
+        const guide=outward.clone().multiplyScalar(.95).add(v(0,.32,-.14));
+        limb(shoulder,elbow,hand,goal,guide,f.sit);
+
       }
     }
     // Use the same head/neck convention as the normal observer view, but

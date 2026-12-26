@@ -1,12 +1,12 @@
 // Bound GPU submissions without waiting on a fence on the main thread.
 // Simulation and input never participate in this gate.
-export function createRenderPressure(gl,{maxPending=2}={}){
+export function createRenderPressure(gl,{maxPending=2,clock=()=>performance.now()}={}){
   const supported=Boolean(gl&&typeof gl.fenceSync==='function'&&typeof gl.clientWaitSync==='function');
   const fences=[];
-  let enabled=supported;
+  let enabled=supported,blockedAt=null;
   function reset(){
     for(const f of fences)gl.deleteSync(f);
-    fences.length=0;
+    fences.length=0;blockedAt=null;
   }
   function ready(){
     if(!enabled)return true;
@@ -19,7 +19,13 @@ export function createRenderPressure(gl,{maxPending=2}={}){
       gl.deleteSync(fences.shift());
       if(result===gl.WAIT_FAILED){reset();enabled=false;break;}
     }
-    return fences.length<maxPending;
+    if(fences.length<maxPending){blockedAt=null;return true;}
+    const now=clock();
+    blockedAt??=now;
+    // Some drivers report TIMEOUT forever after tab suspension. Drop stale
+    // markers and allow one fresh submission without a synchronous GPU wait.
+    if(now-blockedAt>450){reset();return true;}
+    return false;
   }
   function submitted(){
     if(!enabled||gl.isContextLost?.())return;

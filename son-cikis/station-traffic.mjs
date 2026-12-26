@@ -7,7 +7,7 @@ import {recordedNpcSpeechFrame} from './npc-speech-face.mjs?v=1';
 import {planStationCrossing,newCrossingSignal,stepCrossingSignal,crossingFrame,crossingRoadOccupied,
   crossingVehicleOccupies,crossingVehicleNose,crossingStopGap,createStationCrossingView} from './station-crossing.mjs?v=zebra1';
 // Lane geometry follows the authored road tiles and two sample lane offsets.
-import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=1";
+import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=sok1";
 const STATION_ROAD_TILES=18,OPEN_ROAD_TILES=43,ROAD_END_RUNOUT=30;
 const OUTER_VIEW=130,OUTER_APPROACH=24,OUTER_TURNOUT=35;
 export function stationRoadPlan(layout) {
@@ -512,7 +512,7 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
       if(prior<TRAFFIC_PUNCH.hit&&car.age>=TRAFFIC_PUNCH.hit){
         const target=actors.find(a=>a.id===r.target);
         if(target&&Math.hypot(target.x-r.toX,target.z-r.toZ)<2.25)
-          state.rageHit={id:++state.sequence,target:r.target,until:state.clock+TRAFFIC_PUNCH.daze};
+          state.rageHit={id:++state.sequence,target:r.target,yaw:trafficPunchFrame(r,TRAFFIC_PUNCH.hit).yaw,until:state.clock+TRAFFIC_PUNCH.daze};
       }
       if(car.age>=TRAFFIC_PUNCH.done){
         car.bypass={x:car.x,z:car.z,dir:car.direction,sign:r.sign};
@@ -620,7 +620,7 @@ export function claimHighwayDriver(state,plan){
 }
 function currentTrafficRageHit(state){
   const e=state.rageHit;
-  return e?.until>state.clock?{id:e.id,target:e.target,remaining:Math.round((e.until-state.clock)*1000)}:null;
+  return e?.until>state.clock?{id:e.id,target:e.target,yaw:e.yaw,remaining:Math.round((e.until-state.clock)*1000)}:null;
 }
 export function highwaySnapshot(state){
   return {cars:[...state.cars,...(state.outerCars||[])].map(({id,phase,age,x,z,yaw,style,outer,appearance,advance,reaction,skid,brakeAge,crash,punch})=>({id,phase,age,x,z,yaw,style,...(outer?{outer:true}:{}),appearance,advance,skid,brakeAge,crash:crash?{...crash}:null,punch:punch?{...punch}:null,

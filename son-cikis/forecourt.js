@@ -4,7 +4,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=durability1';
 import {createTowTruckView} from './tow-truck-view.mjs?v=fuel-tow1';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=comic-anger1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=sok1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
@@ -15,7 +15,7 @@ import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=te
 import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=horn-palm1';
 import {createRedCarHornCue,createRedCarDoorCues,createRedCarDoorAudio,RED_CAR_HORN_RELEASE} from './assets/station-scenery/red-car-controls-cues.mjs?v=1';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
-import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=npc-speech1';
+import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=sok1';
 
 import {selectNpcClip} from './assets/station-scenery/npc-dialogue.mjs?v=camp-spatial-comedy1';
 import {compileFuelSpeech} from './station-speech.mjs?v=comic-anger1';
@@ -810,6 +810,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
           if(!gltf)continue;
           const rig=cloneSkinned(gltf.scene);
           rig.name='Pompacı '+slot.label;
+          rig.userData.characterId=models.get(workerRoster[index])===gltf?workerRoster[index]:'gas-attendant-f';
           rig.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=true;}});
           const mixer=new THREE.AnimationMixer(rig);
           const clip=name=>gltf.animations?.find(c=>c.name.toLowerCase()===name)||gltf.animations?.find(c=>c.name.toLowerCase().includes(name));
@@ -830,6 +831,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
           workerVisuals.set(slot.id,unit);
         }
         unit.rig.visible=true;
+        if(unit.rig.userData.shockUntil>performance.now())continue;
         workerGoal.copy(unit.home);
         workerLook.copy(stop.dock);
         if(operating&&sale.phase!=='arriving'){

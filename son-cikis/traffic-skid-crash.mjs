@@ -1,3 +1,4 @@
+import {foley} from './comic-impact.mjs';
 /* Host-only traffic controls and deterministic mirrored game scenes. */
 export const TRAFFIC_BRAKE=Object.freeze({normal:9.2,emergency:27,recover:24,coin:1/30,fast:10.8,clear:.75});
 export const TRAFFIC_CRASH=Object.freeze({roll:1.48,fire:.92,exit:1.92,run:2.58,shout:2.29,driverGone:6.45,gone:8.65});
@@ -62,7 +63,7 @@ export function trafficCrashFrame(raw,age){
     fade:1-ease((age-8.15)/.50)};
 }
 
-export const TRAFFIC_PUNCH=Object.freeze({chance:1/8,exit:.42,hit:1.82,daze:5,back:6.82,done:8.67});
+export const TRAFFIC_PUNCH=Object.freeze({chance:1/8,exit:1.67,hit:3.42,daze:5,back:5.54,done:7.72});
 const R=TRAFFIC_PUNCH;
 export function trafficPunchTrajectory(car,person,road){
   return {x:car.x,z:car.z,dir:car.direction===-1?-1:1,sign:car.z>=road.z?1:-1,
@@ -79,11 +80,10 @@ export function trafficPunchFrame(p,age){
   const step=phase==='approach'?ease((age-R.exit)/(R.hit-R.exit)):
     phase==='punch'?1:1-ease((age-R.back)/(R.done-R.back-.30));
   const toward=phase!=='return'?1:-1;
-  const cycle=(Math.max(0,age-R.hit)*1.68)%1;
-  const pulse=phase==='punch'?Math.sin(Math.PI*cycle)**3:0;
+  const pulse=ease((age-R.hit+.23)/.21)*(1-ease((age-R.hit-.10)/.36));
   return {x:interpolate(atX,endX,step),z:interpolate(atZ,endZ,step),pulse,
     yaw:Math.atan2(dx*toward,dz*toward),pose:phase==='punch'?'punch':'walk',
-    door:ease((age-.09)/.28)*(1-ease((age-.62)/.5))+ease((age-(R.done-.70))/.26)*(1-ease((age-(R.done-.25))/.20)),
+    door:ease((age-(R.exit-.33))/.28)*(1-ease((age-(R.exit+.22))/.5))+ease((age-(R.done-.70))/.26)*(1-ease((age-(R.done-.25))/.20)),
     visible:age>=R.exit&&age<R.done-.19};
 }
 
@@ -98,16 +98,17 @@ export function trafficBypassFrame(p,age){
 
 const CRASH_CAPTIONS=Object.freeze({
   escape:'Eyvah, araba yanıyor! Yardım edin, uzak durun!',
-  rage:'Yolun ortasında ne işin var? Çekil önümden!'
+  'bat-m':'Senin ananı avradını sikeyim! Çekil lan!',
+  'bat-f':'Çekilsene be! Yolun ortasında ne dikiliyorsun!'
 });
 const assetPath=new URL('./assets/station-scenery/traffic-crash/',import.meta.url);
 const audioAssets=new Map(),audioBuffers=new WeakMap();
 function loadAudio(key){
   if(!audioAssets.has(key)&&typeof fetch==='function')
-    audioAssets.set(key,fetch(new URL(key+'.ogg',assetPath)).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null));
+    audioAssets.set(key,fetch(new URL(key+(key.startsWith('bat-')?'.mp3':'.ogg'),assetPath)).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null));
   return audioAssets.get(key);
 }
-const CRASH_KEYS=['skid','impact','escape-m','escape-f','rage-m','rage-f'];
+const CRASH_KEYS=['skid','impact','escape-m','escape-f','bat-m','bat-f'];
 function preloadAudio(){for(const key of CRASH_KEYS)loadAudio(key);}
 function playCue(audio,listener,x,z,key,active,muted){
   if(audio?.state!=='running'||muted())return;
@@ -177,11 +178,24 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     if(!event||!Number.isSafeInteger(event.id)||event.id<=lastSkid||![event.x,event.z].every(Number.isFinite))return;
     lastSkid=event.id;playCue(getAudioContext(),getListener(),event.x,event.z,'skid',effectsAudio,()=>false);
   }
+  let timber,grip,paint;
+  function makeBat(){
+    const bat=new THREE.Group();bat.name='Mahalle Ligi';
+    const lathe=(profile,color)=>{
+      const geometry=new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),12);
+      return new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color,roughness:.62,flatShading:true}));
+    };
+    timber??=lathe([[0,-.12],[.04,-.12],[.04,-.1],[.022,-.09],[.024,.18],[.069,.43],[.078,.64],[.062,.675],[0,.684]],0xffb55d);
+    grip??=lathe([[.024,-.087],[.026,.145]],0x312133);
+    paint??=lathe([[.074,.51],[.076,.545],[.077,.58],[.079,.602]],0xc42730);
+    bat.add(timber.clone(),grip.clone(),paint.clone());root.add(bat);return bat;
+  }
   function resetVisual(entry){
     const v=entry.incident;
     if(!v)return;
     undoOverlay(v);
     if(v.actor){v.actor.visible=false;v.actorPose=null;}
+    if(v.bat)v.bat.visible=false;
     v.group.visible=false;v.dustGroup.visible=false;
     if(v.caption)v.caption.visible=false;
     for(const [door,y] of v.doors||[])door.rotation.y=y;
@@ -230,6 +244,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     const crash=isCrash?trafficCrashFrame(target.crash,age):null;
     const punch=isPunch?trafficPunchFrame(target.punch,age):null;
     v.pendingPose=null;
+    if(v.bat)v.bat.visible=false;
     v.group.visible=Boolean(crash?.fire>.02);
     v.dustGroup.visible=Boolean(skid>.08||isCrash&&age<T.roll);
     const floor=Number(plan.y)||0, appearance=target.appearance||target.id;
@@ -257,14 +272,14 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
           setCrashDriverAnimation(v.actor,driver.pose==='punch'?'idle':driver.pose==='crawl'?'walk':driver.pose);
           v.actorPose=driver.pose;
         }
-        if(punch?.pose==='punch')v.pendingPose={age,pulse:punch.pulse};
+        if(punch)v.pendingPose={age,pulse:punch.pulse};
       }
     }
     if(v.caption)v.caption.visible=false;
-    const speech=crash?'escape':punch?'rage':null;
-    const shoutAt=crash?T.shout:.65;
-    if(speech&&age>=shoutAt&&age<shoutAt+2.15&&driver?.visible){
-      const material=captionMaterial(CRASH_CAPTIONS[speech]);
+    const speech=crash?'escape':punch?'bat':null;
+    const shoutAt=crash?T.shout:.06;
+    if(speech&&age>=shoutAt&&age<shoutAt+(punch?3.05:2.15)&&driver?.visible){
+      const material=captionMaterial(CRASH_CAPTIONS[punch?'bat-'+castFor(appearance).voice:speech]);
       if(material){
         if(!v.caption){v.caption=new THREE.Sprite(material);v.caption.position.set(0,2.05,0);v.caption.scale.set(3.8,.64,1);v.actor?.add(v.caption);}
         if(v.actor&&v.caption.parent!==v.actor)v.actor.add(v.caption);
@@ -277,6 +292,10 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
       playCue(audio,listener,crash.x,crash.z,'impact',effectsAudio,()=>false);
     if(speech&&driver&&v.lastAge<shoutAt&&age>=shoutAt&&age-shoutAt<.65)
       playCue(audio,listener,driver.x,driver.z,speech+'-'+castFor(appearance).voice,activeSpeech,()=>!npcVoiceEnabled());
+    if(punch&&listener){
+      const gain=1/(1+(Math.hypot(listener.x-driver.x,listener.z-driver.z)/9)**2);
+      if(v.lastAge<R.hit-.23&&age>=R.hit-.23&&age<R.hit)foley(audio,'swing',gain);
+    }
     v.lastAge=Math.max(age,v.lastAge);
     return crash;
   }
@@ -286,17 +305,31 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     latePose(){
       for(const e of entries){
         if(!e.pendingPose||!e.actor?.visible)continue;
-        const {age,pulse}=e.pendingPose, sign=Math.floor((age-R.hit)*1.68)%2===0;
+        const {age,pulse}=e.pendingPose,t=age-R.hit;
+        const wind=ease((t+.61)/.38)*(1-ease((t+.23)/.24));
+        const follow=ease(t/.13)*(1-ease((t-.15)/.52));
         const apply=(key,axis,a)=>{
           const b=e.bones[key];if(!b||!a)return;
           (e.overlay??=[]).push([b,b.quaternion.clone()]);b['rotate'+axis](a);
         };
-        apply('spine','Y',(sign?1:-1)*(.14+.33*pulse));
-        for(const [side,active] of [['left',sign],['right',!sign]]){
-          apply(side+'arm','Z',(side==='left'?1:-1)*(.20+.70*(active?pulse:.18)));
-          apply(side+'arm','X',(active?-.56*pulse:-.14));
-          apply(side+'forearm','Y',(side==='left'?-1:1)*(.85-.58*(active?pulse:0)));
-        }
+        apply('spine','Y',-.58*wind+.34*pulse+.62*follow);
+        apply('spine1','X',-.11*wind+.18*pulse);
+        apply('rightarm','Z',-.12-.89*wind-.72*pulse);
+        apply('rightarm','X',-.74*pulse-.42*follow);
+        apply('rightforearm','Y',.39+.55*wind-.31*pulse);
+        apply('leftarm','Z',.21+.35*pulse);
+        apply('leftforearm','Y',-.48);
+        const hand=e.bones.righthand;
+        if(!hand)continue;
+        const bat=e.bat??=makeBat();
+        bat.visible=true;
+        root.worldToLocal(hand.getWorldPosition(bat.position));
+        const yaw=e.actor.rotation.y;
+        const axis=new THREE.Vector3(-.44-.56*wind+.44*pulse+.96*follow,
+          .87+.18*wind-.69*pulse-.32*follow,.29-1.04*wind+.91*pulse+.18*follow);
+        axis.applyAxisAngle(new THREE.Vector3(0,1,0),yaw);
+        bat.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis.normalize());
+        bat.scale.setScalar(.82+1.95*ease((t+.28)/.23)*(1-ease((t-.07)/.32)));
       }
     }
   };

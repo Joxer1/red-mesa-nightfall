@@ -112,6 +112,11 @@ test('actual Poly Molly hips, head and boots stay near the mattress instead of f
       const center=bones.hips.getWorldPosition(new T.Vector3());
       assert(p('left','Foot').x-center.x>.060&&p('right','Foot').x-center.x<-.060,character+' ankles are never crossed');
       for(const [side,mesh] of [['left','L'],['right','R']]){
+        const sideSign=side==='left'?1:-1;
+        for(const limb of ['Hand','ForeArm']){
+          const offset=(p(side,limb).x-center.x)*sideSign;
+          assert(offset>.19,character+' '+side+limb+' stays outside the torso');
+        }
         const a=p(side,'UpLeg'),k=p(side,'Leg'),boot=p(side,'Foot');
         const kneeAngle=k.clone().sub(a).angleTo(boot.clone().sub(k))*180/Math.PI;
         assert(kneeAngle<13,character+' knee bends only slightly while resting');

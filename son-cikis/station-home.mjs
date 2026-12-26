@@ -1,6 +1,6 @@
 import {homeMealStage,homeMealContact} from './home-meal-motion.mjs?v=bites2';
 import {createHomeCupWater,homeDrinkFill} from './home-cup-water.mjs?v=1';
-import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=mattress-fit1';
+import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=sok1';
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=right-pull1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';

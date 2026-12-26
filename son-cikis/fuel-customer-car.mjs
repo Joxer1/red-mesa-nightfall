@@ -132,17 +132,27 @@ function sedanPaint(T,map,index){
   canvas.width=image.width;canvas.height=image.height;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   if(!ctx||!canvas.width||!canvas.height)return map;
-  ctx.drawImage(image,0,0);
-  const data=ctx.getImageData(0,0,canvas.width,canvas.height), rgba=data.data, paint=sedanPaintColors[index];
-  for(let i=0;i<rgba.length;i+=4){
-    const r=rgba[i],g=rgba[i+1],b=rgba[i+2];
-    if(r<165||g<r*.312||g>r*.54||b<r*.24||b>r*.41)continue;
-    const light=r/235;
+  if(!palette.original){
+    ctx.drawImage(image,0,0);
+    palette.original=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+    palette.panels=[];
+    for(let i=0;i<palette.original.length;i+=4){
+      const r=palette.original[i],g=palette.original[i+1],b=palette.original[i+2];
+      if(r>=165&&g>=r*.312&&g<=r*.54&&b>=r*.24&&b<=r*.41)palette.panels.push(i);
+    }
+    palette.panels=Uint32Array.from(palette.panels);
+  }
+  const data=ctx.createImageData(canvas.width,canvas.height),rgba=data.data,paint=sedanPaintColors[index];
+  rgba.set(palette.original);
+  for(const i of palette.panels){
+    const light=rgba[i]/235;
     for(let c=0;c<3;c++)rgba[i+c]=paint[c]*light;
   }
   ctx.putImageData(data,0,0);
   const variant=map.clone();variant.source=new T.Source(canvas);variant.needsUpdate=true;
-  palette.set(index,variant);return variant;
+  palette.set(index,variant);
+  if(palette.size===sedanPaintColors.length)palette.original=palette.panels=null;
+  return variant;
 }
 export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSedan}={}){
   const fallback=buildFallbackCar(T);

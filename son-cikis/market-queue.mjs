@@ -7,7 +7,7 @@ const validPos=p=>p&&[p.x,p.z].every(v=>Number.isFinite(v)&&Math.abs(v)<3000);
 const mod=(x,n)=>(x%n+n)%n;
 export const MARKET_QUEUE_MAX=2;
 export const MARKET_QUEUE_CAST=Object.freeze([
-  ['office-worker','m'],['gas-attendant-f','f'],['yard-worker','m'],['student','m'],['barista','f'],['receptionist','f'],['mechanic-f','f'],['camper-f','f'],['camper','m'],['trucker','m'],
+  ['office-worker','f'],['gas-attendant-f','f'],['yard-worker','m'],['student','m'],['barista','f'],['receptionist','f'],['mechanic-f','f'],['camper-f','f'],['camper','m'],['trucker','m'],
 ]);
 const genders=new Map(MARKET_QUEUE_CAST);
 const states=new Set(['enter','to-shelf','taking','to-line','queue','browse-retry','stockout','complain','leave']);
