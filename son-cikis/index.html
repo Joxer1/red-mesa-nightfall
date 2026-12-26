@@ -681,6 +681,7 @@
 import {advanceThiefEscape,easeThiefEscapeGuest,planThiefEscape} from './thief-escape.mjs?v=1';
 import * as THREE from 'three';
 import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight} from './comic-impact.mjs?v=rise2';
+import {createWitnessPlanner,createShockWitnessView} from './shock-witnesses.mjs?v=1';
 import {improveStoreTrashBin,storeTrashCollider,STORE_TRASH_MOUTH_Y} from './store-trash-bin.mjs?v=1';
 import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware,makeBusinessEgress,
   holdBusinessEgress,marketDoorManualAllowed,placardAim,stepBusinessEgress} from './business-entrance.mjs?v=1';
@@ -8943,6 +8944,20 @@ function playFlashlightWarning(){
   }
 }
 const comic=createComicEffects(THREE,{scene,bonesOf:contactBones,solve:solveContactArm,context:()=>punchAudioContext,voiceEnabled:npcVoiceEnabled,listener:()=>playerBody.position});
+const witnessPlanner=createWitnessPlanner();
+const shockWitnesses=createShockWitnessView(THREE,{scene,phoneModel:()=>npcCallerPhone,bonesOf:contactBones,
+  solve:solveContactArm,hold:comic.hold,listener:()=>playerBody.position,context:()=>punchAudioContext,
+  voiceEnabled:npcVoiceEnabled});
+function selectTorchWitnesses(victim,entries,now){
+  const point=e=>e.rig.getWorldPosition(new THREE.Vector3());
+  return witnessPlanner.select(victim,entries,now,{point,
+    busy:e=>!!comic.forRig(e.rig)||flashlightSocialView.actors.some(a=>a.key===e.key&&a.remaining>now-flashlightSocialAt)||
+      (e.rig===shiftState.customer?.instance&&(customerPanicking(shiftState.customer)||customerStunned(shiftState.customer)||!!shiftState.customer.phoneCall)),
+    blocked:(p,target,e,v)=>{
+      const barriers=collisionBoxes.filter(b=>b!==v.collider&&b.part!=='checkout-counter'&&(b.y1??2.2)>1.22);
+      return punchLineBlocked(p.x,p.z,target.x,target.z,barriers,e.collider);
+    }});
+}
 let shortReaction=Math.random()<.5;
 let flight=null;
 const flyingPeers=new Map();
@@ -8959,7 +8974,8 @@ function shockEntries(){
   return list;
 }
 function fireTorch(actor,now,local){
-  const e=findShockTarget(actor,shockEntries(),(x,z,u,v,c)=>punchLineBlocked(x,z,u,v,collisionBoxes,c));
+  const entries=shockEntries();
+  const e=findShockTarget(actor,entries,(x,z,u,v,c)=>punchLineBlocked(x,z,u,v,collisionBoxes,c));
   if(!e){
     if(local){foley(punchAudioContext,'zap',.45);interactionToastText='ŞOK • Hedefe yaklaş ve nişan al';interactionToastUntil=now+960;}
     return;
@@ -8975,8 +8991,10 @@ function fireTorch(actor,now,local){
   const short=second||shortReaction;
   if(!comic.begin(e,second,origin,now,short))return;
   if(!second)shortReaction=!shortReaction;
+  const witnesses=!second?selectTorchWitnesses(e,entries,now):null;
+  if(witnesses)shockWitnesses.begin(witnesses,now);
   if(local){interactionToastText=second?'SİGORTA ATTI!':'BZZZT!  •  Bir daha bas';interactionToastUntil=now+1550;}
-  if(online.isHost)sendToAllGuests({type:'torch-zap',key:e.key,second,short,origin:origin.toArray()});
+  if(online.isHost)sendToAllGuests({type:'torch-zap',key:e.key,second,short,origin:origin.toArray(),witnesses});
 }
 function moveFlight(now){
   if(!flight)return;
@@ -9029,7 +9047,7 @@ function applyRoadRageHit(hit,now=performance.now()){
 function flashlightStunned(now=performance.now()){return now<Math.max(flashlightStunUntil,roadRageStunUntil)||Boolean(localEmergencyDown(now));}
 function flashlightActorId(){return online.peer?.id||'local';}
 function resetFlashlightNpcRoom(){
-  comic.clear();flight=null;flyingPeers.clear();
+  comic.clear();shockWitnesses.reset();witnessPlanner.reset();flight=null;flyingPeers.clear();
   pendingDealerRecovery=null;lastDealerRecoveryId=0;localDealerIncidentUntil=0;
   flashlightEmergency.reset();flashlightEmergencyView.reset();resetFlashlightSocial();lastEmergencyId=lastSharedRescueSent=retiredEmergencyDriver=0;forecourt?.holdEmergencyDriver(null);emergencyCaption.hidden=true;
   flashlightReactions.reset();flashlightNpcView=null;
@@ -14868,8 +14886,11 @@ function handleGuestMessage(message) {
     storeCashierNotice(message.result);
   } else if(message.type==='torch-zap'){
     const e=shockEntries().find(e=>e.key===message.key),v=message.origin;
-    if(e&&Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))
-      comic.begin(e,!!message.second,new THREE.Vector3(...v),performance.now(),message.short===true);
+    if(e&&Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)){
+      const now=performance.now();
+      if(comic.begin(e,!!message.second,new THREE.Vector3(...v),now,message.short===true)&&!message.second)
+        shockWitnesses.begin(message.witnesses,now);
+    }
   } else if(message.type==='guard-dog-result'){
     showGuardDogResult(message.status,message.monitor===true);
   } else if(message.type==='supplier-order-result'){
@@ -17515,7 +17536,7 @@ function preparePunchAudio(){
     }
     if(punchAudioContext.state!=='running')void punchAudioContext.resume().catch(()=>{});
     if(!punchAudioWarmup){
-      punchAudioWarmup=true;comic.prime();
+      punchAudioWarmup=true;comic.prime();shockWitnesses.prime();
       const warmup=()=>{try{preparePunchSoundBuffers(punchAudioContext);}catch{}};
       if(window.requestIdleCallback)window.requestIdleCallback(warmup,{timeout:1800});
       else setTimeout(warmup,250);
@@ -17735,7 +17756,7 @@ function tickDesertRoutine(delta,enabled,render=enabled){
   // Give a nearby short bus complaint one continuous slice of the shared
   // caption/audio channel. A routine market or camp loop used to mute it.
   syncNpcTimeline(render?(busStopWaitTimeline(position)??(stationProgress.deliveryService?marketDelivery?.timeline(position):null)??checkoutFarewellTimeline(position)??staffCourierTimeline(position)??marketWaitTimeline(position)??forecourt?.dialogueTimeline?.(position)??desertRoutine?.timeline(position,THREE.MathUtils.lerp(1.66,1.08,crouchBlend))):null);
-  recordedNpcFaces.pose(render?currentNpcSpeechFace():null,performance.now());
+  recordedNpcFaces.pose(render?(currentNpcSpeechFace()??shockWitnesses.face(performance.now())):null,performance.now());
 }
 const desktopIdleFrameState={next:NaN};
 function animate(timestamp=performance.now()) {
@@ -18028,10 +18049,11 @@ function animate(timestamp=performance.now()) {
       else poseFlight(THREE,comic,other.group,contactBones(other.avatar),launch,now);
     }
     comic.draw(now,camera);
+    if(gameActive&&shockWitnesses.active.size)shockWitnesses.draw(now,shockEntries());
     if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!renderDealerShow(delta,timestamp))renderGameScene(camera,timestamp);}
   }finally{
     // Input, replicated snapshots and other cameras must see the base rig.
-    comic.restore();
+    shockWitnesses.hide();comic.restore();
   }
 }
 animate();

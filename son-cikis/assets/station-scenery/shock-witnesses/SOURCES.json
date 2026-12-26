@@ -1,0 +1,34 @@
+{
+  "source": "ElevenLabs voice generation (eleven_v4), user-authorized existing credits",
+  "usage": "Generated Turkish acting for Son Çıkış. Use follows ElevenLabs account terms; these tracks are not CC0.",
+  "clips": [
+    {
+      "filename": "witness-shock-m.mp3",
+      "prompt": "[gasps] Oha! Adam çizgi filme döndü!",
+      "provider": "ElevenLabs",
+      "postprocess": "mono 44.1 kHz MP3 80kbps, loudness normalization to -18 LUFS, true peak target -2.0 dBTP",
+      "voice": "Orhan"
+    },
+    {
+      "filename": "witness-phone-m.mp3",
+      "prompt": "[surprised] Dur, dur! Bunu çekmem lazım!",
+      "provider": "ElevenLabs",
+      "postprocess": "mono 44.1 kHz MP3 80kbps, loudness normalization to -18 LUFS, true peak target -2.0 dBTP",
+      "voice": "Barkın"
+    },
+    {
+      "filename": "witness-shock-f.mp3",
+      "prompt": "[gasps] Aman Allahım! Bu neydi?!",
+      "provider": "ElevenLabs",
+      "postprocess": "mono 44.1 kHz MP3 80kbps, loudness normalization to -18 LUFS, true peak target -2.0 dBTP",
+      "voice": "Aylin"
+    },
+    {
+      "filename": "witness-phone-f.mp3",
+      "prompt": "[surprised] Ay! Siz de gördünüz mü? [excited] Telefonumu çıkarayım!",
+      "provider": "ElevenLabs",
+      "postprocess": "mono 44.1 kHz MP3 80kbps, loudness normalization to -18 LUFS, true peak target -2.0 dBTP",
+      "voice": "Bade"
+    }
+  ]
+}
