@@ -1,4 +1,4 @@
-import {parkingPlan,createParkingShoppers} from './parking-shoppers.mjs';
+import {parkingPlan,createParkingShoppers} from './parking-shoppers.mjs?v=2';
 export function createParkingView({THREE:T,root,store,road,homes,models,market,walkRoute,groundAt,
   createActor,poseActor,disposeActor,collisionBoxes,obstacles=()=>[],guest=()=>false}){
   const plan=parkingPlan(store,road,homes),visuals=new Map();
@@ -52,6 +52,8 @@ export function createParkingView({THREE:T,root,store,road,homes,models,market,w
     v.car.traverse(n=>{if(n.isMesh)n.geometry.dispose();});}
   function render(row,dt){
     let v=visuals.get(row.id);if(!v){v=makeCar(row);visuals.set(row.id,v);}
+    v.onFoot=['walking','returning','ready','home'].includes(row.phase);
+    v.model=row.model;
     const old=v.car.position.clone();v.car.position.set(row.car.x,groundAt(row.car.x,row.car.z)+.03,row.car.z);v.car.rotation.y=row.car.yaw;
     const turn=Math.abs(Math.sin(row.car.yaw)),straight=Math.abs(Math.cos(row.car.yaw));
     Object.assign(v.collider,{x:row.car.x,z:row.car.z,halfX:straight*1.03+turn*2.2,halfZ:straight*2.2+turn*1.03});
@@ -67,6 +69,10 @@ export function createParkingView({THREE:T,root,store,road,homes,models,market,w
     if(!v.actor){v.actor=createActor([row.model]);v.owned=true;}
     if(!v.actor)return;
     v.actor.visible=true;
+    if(v.actor.userData?.shockUntil>performance.now()){
+      if(v.bag)v.bag.visible=false;
+      return;
+    }
     const driving=['arriving','homebound'].includes(row.phase);
     let p={...row.person},sit=0;
     if(driving||alight||board&&row.age>2){
@@ -99,9 +105,14 @@ export function createParkingView({THREE:T,root,store,road,homes,models,market,w
   }
   return {
     plan,sim,
-    tick(dt,enabled,admit){site.visible=enabled;const rows=sim.tick(dt,{enabled,admit,guest:guest()});const present=new Set(rows.map(r=>r.id));
+    tick(dt,enabled,admit){site.visible=enabled;const rows=sim.tick(dt,{enabled,admit,guest:guest(),paused:id=>visuals.get(id)?.actor?.userData?.shockUntil>performance.now()});const present=new Set(rows.map(r=>r.id));
       for(const [id,v] of visuals)if(!present.has(id)){v.bag?.removeFromParent();remove(v);visuals.delete(id);}
       for(const row of rows)render(row,dt);
+    },
+    pedestrians(){
+      const entries=[];
+      for(const [id,v] of visuals)if(v.onFoot&&v.actor)entries.push({key:'parking:'+id,rig:v.actor,model:v.model});
+      return entries;
     },
     peek:()=>sim.peek(),
     actor:id=>visuals.get(id)?.actor,

@@ -1,4 +1,4 @@
-import {STATION_SPEECH_HZ,STATION_SPEECH_CURVES} from './station-speech-curves.mjs?v=1';
+import {STATION_SPEECH_HZ,STATION_SPEECH_CURVES} from './station-speech-curves.mjs?v=road3';
 
 import {COMIC_DRIVER_CLIPS} from './comic-driver-clips.mjs?v=1';
 

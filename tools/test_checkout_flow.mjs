@@ -63,11 +63,15 @@ test('each checkout starts with zero entered change, scans do not fill it, and N
   const items=[{price:20,mesh:{parent:{},visible:true}},{price:30,mesh:{parent:{},visible:true}}];
   const customer={state:'waiting',order:{id:'cart-new',change:10,scanItems:items}};
   const context={online:{peer:null,monitorLocks:{}},NPC_CASHIER:'@npc',storeCashierStatus:'none',
-    shiftState:{customer,changeGiven:20},customerPanicking:()=>false,shopperAtCounter:()=>true,
+    shiftState:{customer,changeGiven:20},customerPanicking:()=>false,customerStunned:()=>false,shopperAtCounter:()=>true,
     checkoutOrderGroup:{userData:{shoppingOrderId:'cart-new'}},checkoutBagGroup:null,checkoutTerminal3D:null,
     playGameSound(){},updateShiftHud(){},updateCheckoutTerminal(){},speakCheckoutSmallTalk(){},
     canUseCheckoutScanner:()=>true,putScannedProductIntoBag:()=>true};
   const pair=runInNewContext([actualStart,actualScan,'({startCustomerCheckout,scanCheckoutProduct})'].join('\n'),context);
+  context.customerStunned=()=>true;
+  assert.equal(pair.startCustomerCheckout(customer),undefined);
+  assert.equal(customer.state,'waiting');
+  context.customerStunned=()=>false;
   assert.equal(pair.startCustomerCheckout(customer),true);
   assert.equal(context.shiftState.changeGiven,0);
   assert.equal(pair.scanCheckoutProduct(items[0],null,true),true);

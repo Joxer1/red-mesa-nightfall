@@ -43,11 +43,11 @@ function poseShock(T,rig,b,beat,t,second,from,solve){
   const dip=down*(.17+.055*sit+.24*plant);
   const back=stride*(flat+.89*brace+.36*lean);
   const next=start.clone().lerp(floor,down).add(v(0,0,-back).applyQuaternion(basis));
-  next.y+=dip+.047*j*Math.abs(osc)+.42*slam;
+  next.y+=dip+.42*slam;
   hip.position.copy(hip.parent.worldToLocal(next));
   const pitch=-1.54*flat-.16*brace+.58*lean;
-  around(hip,v(1),pitch+.052*j*osc);
-  around(hip,v(0,0,1),.067*j*Math.sin(t*46)+.15*brace);
+  around(hip,v(1),pitch);
+  around(hip,v(0,0,1),.15*brace);
   around(b.spine1,v(1),.28*brace+.11*lean);
   around(b.neck,v(1),.14*flat+.13*brace-.31*lean);
   if(down>.001){
@@ -74,12 +74,21 @@ function poseShock(T,rig,b,beat,t,second,from,solve){
   if(j>0)for(const [name,joint] of Object.entries(b)){
     if(!joint.isBone)continue;
     const sign=name.startsWith('left')?1:-1;
-    joint.rotateZ(j*Math.sin(t*49+name.length)*.08);
+    if(/(forearm|hand)$/.test(name))joint.rotateZ(j*osc*.09*(1-ease(t/.56)));
     if(name.endsWith('arm'))joint.rotateZ(sign*.72*j);
     if(name.endsWith('leg'))joint.rotateX(sign*j*.27);
   }
 }
 
+// Keep mixer and network state live underneath one stable render pose.
+export function capturePose(rig,bones){
+  const pos=rig.position.clone(),rotation=rig.quaternion.clone();
+  const joints=Object.values(bones).filter(b=>b?.isBone).map(b=>[b,b.position.clone(),b.quaternion.clone()]);
+  return (weight=1)=>{
+    rig.position.lerp(pos,weight);rig.quaternion.slerp(rotation,weight);
+    for(const [b,p,q] of joints){b.position.lerp(p,weight);b.quaternion.slerp(q,weight);}
+  };
+}
 export function shockVoice(model){
   if(!model||/school|student|child|kid/i.test(model))return null;
   return /-f$|^(barista|grandma|office-worker|receptionist|diner-waitress)$/.test(model)?'f':'m';
@@ -88,13 +97,19 @@ export function findShockTarget(actor,entries,blocked){
   let pick=null,score=Infinity;
   const yaw=actor.yaw+(actor.headYaw||0);
   for(const e of entries){
-    if(!e.rig||!shockVoice(e.model)||!e.rig.visible||!e.rig.parent)continue;
-    const p=e.rig.position,x=p.x-actor.x,z=p.z-actor.z,d=Math.hypot(x,z);
-    if(d<.04||d>3.15||Math.abs(p.y-(actor.y||0))>1.8)continue;
-    const facing=-(Math.sin(yaw)*x+Math.cos(yaw)*z)/d;
-    const value=d+4*(1-facing);
-    if(facing<.76||value>=score||blocked(actor.x,actor.z,p.x,p.z,e.collider))continue;
-    score=value;pick=e;
+    if(e.unavailable||!e.rig||!shockVoice(e.model)||!e.rig.visible||!e.rig.parent)continue;
+    const root=e.rig.position;
+    if(Math.abs(root.y-(actor.y||0))>1.8)continue;
+    for(const p of e.ground?[root,e.ground]:[root]){
+      const x=p.x-actor.x,z=p.z-actor.z,d=Math.hypot(x,z);
+      if(d>4.6)continue;
+      const facing=d<.08?1:-(Math.sin(yaw)*x+Math.cos(yaw)*z)/d;
+      // Forgive a close pass, prefer a directly aimed torso at range.
+      if(facing<(d<1.25?.18:d<2.7?.50:.68))continue;
+      const value=.56*d+5*(1-facing);
+      if(value>=score||blocked(actor.x,actor.z,root.x,root.z,e.collider))continue;
+      score=value;pick=e;
+    }
   }
   return pick;
 }
@@ -173,11 +188,13 @@ export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,l
     for(let i=overlays.length-1;i>=0;i--)overlays[i]();
     overlays.length=0;
   }
+  // Preserve the exact Euler representation. Re-deriving XYZ from a
+  // quaternion flips x/z by π when the AI writes just yaw past ±90°.
   function hold(rig,bones){
-    const order=rig.rotation.order,p=rig.position.clone(),q=rig.quaternion.clone(),s=rig.scale.clone(),joints=[];
+    const rotation=rig.rotation.clone(),p=rig.position.clone(),s=rig.scale.clone(),joints=[];
     for(const b of Object.values(bones))if(b?.isBone)joints.push([b,b.quaternion.clone(),b.position.clone()]);
     overlays.push(()=>{
-      rig.position.copy(p);rig.rotation.order=order;rig.quaternion.copy(q);rig.scale.copy(s);
+      rig.position.copy(p);rig.rotation.copy(rotation);rig.scale.copy(s);
       for(const [b,q,p] of joints){b.position.copy(p);b.quaternion.copy(q);}
       rig.updateMatrixWorld(true);
     });
@@ -198,7 +215,7 @@ export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,l
     fx.root.visible=false;
     const bones=bonesOf(rig),gain=1/(1+(listener().distanceTo(rig.position)/9)**2);
     rig.userData.shockUntil=now+1000*shockDuration(second);
-    const e={...entry,from,fx,bones,at:now,second,short,origin,thud:false,meshes:[],gain};
+    const e={...entry,pose:prior?.pose??capturePose(rig,bones),from,fx,bones,at:now,second,short,origin,thud:false,meshes:[],gain};
     rig.traverse(o=>{if(o.isMesh&&!o.isSprite)e.meshes.push(o);});
     active.set(entry.key,e);owners.set(rig,e);
     foley(context(),'zap',gain);
@@ -211,7 +228,9 @@ export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,l
       const {rig,bones:b,fx,second}=e,t=(now-e.at)/1000,beat=shockBeat(t,second);
       if(beat.done||!rig.parent||!rig.visible){stop(key);continue;}
       hold(rig,b);
+      e.pose(1-beat.stand);
       poseShock(T,rig,b,beat,t,second,e.from,solve);
+      e.ground=beat.fall>.6?b.spine1?.getWorldPosition(e.ground||vector()):null;
       if(!e.thud&&t>=(second?.45:1.76)){foley(context(),'hit',e.gain);e.thud=true;}
       rig.updateWorldMatrix(true,true);
       if(beat.charred)for(const o of e.meshes){
@@ -224,11 +243,12 @@ export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,l
       overlays.push(()=>{fx.root.visible=false;});
       const head=(b.head||rig).getWorldPosition(vector());
       const center=(b.spine1||rig).getWorldPosition(vector());
-      fx.skull.visible=beat.flash;fx.skull.position.copy(head);
-      fx.eyes.forEach((eye,i)=>{eye.visible=beat.flash;eye.position.set(i?.041:-.041,.027,.105).applyQuaternion(camera.getWorldQuaternion(new T.Quaternion())).add(head);});
+      const xray=!second&&beat.flash;
+      fx.skull.visible=xray;fx.skull.position.copy(head);
+      fx.eyes.forEach((eye,i)=>{eye.visible=xray;eye.position.set(i?.041:-.041,.027,.105).applyQuaternion(camera.getWorldQuaternion(new T.Quaternion())).add(head);});
       const pa=vector(),pb=vector();
       fx.sticks.forEach((o,i)=>{
-        const [a,c]=pairs[i].split(' ');o.visible=!!(beat.flash&&b[a]&&b[c]);if(!o.visible)return;
+        const [a,c]=pairs[i].split(' ');o.visible=!!(xray&&b[a]&&b[c]);if(!o.visible)return;
         b[a].getWorldPosition(pa);b[c].getWorldPosition(pb);
         o.position.lerpVectors(pa,pb,.5);o.scale.y=pa.distanceTo(pb);
         o.quaternion.setFromUnitVectors(up,pb.sub(pa).normalize());

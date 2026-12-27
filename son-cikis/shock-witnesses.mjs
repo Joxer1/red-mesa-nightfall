@@ -1,6 +1,6 @@
 // Cartoon witness reactions: the host selects existing adult NPCs; clients
 // animate the same bounded event without changing movement, inventory or saves.
-import {shockVoice} from './comic-impact.mjs?v=rise2';
+import {shockVoice,capturePose} from './comic-impact.mjs?v=steady3';
 import {recordedNpcSpeechFrame} from './npc-speech-face.mjs?v=1';
 export const WITNESS_LIFETIME=6200;
 const MAX=3,RANGE=9.0,COOLDOWN=8500;
@@ -101,6 +101,7 @@ export function createShockWitnessView(T,{scene,phoneModel,bonesOf,solve,hold,li
     src.onended=()=>{src.disconnect();gain.disconnect();};src.start();
   }
   function remove(e){
+    if(e.rig?.userData)e.rig.userData.witnessUntil=0;
     e.phone?.removeFromParent();e.mark?.removeFromParent();e.spark?.removeFromParent();
     for(const o of [e.mark,e.spark]){o?.material?.map?.dispose();o?.material?.dispose();}
     active.delete(e.key);
@@ -123,31 +124,23 @@ export function createShockWitnessView(T,{scene,phoneModel,bonesOf,solve,hold,li
       hide(e);
       if(now-e.at>=WITNESS_LIFETIME){remove(e);continue;}
       const frame=witnessFrame(now-e.at,e.mode),entry=byKey.get(e.key),rig=entry?.rig;
-      e.rig=rig;
-      if(!frame||!rig?.visible||!rig.parent||rig.userData.shockUntil>now)continue;
+      if(!frame)continue;
+      if(!rig?.visible||!rig.parent||rig.userData.shockUntil>now||rig.userData.fightUntil>now||(e.rig&&rig!==e.rig)){remove(e);continue;}
+      e.rig=rig;rig.userData.witnessUntil=e.at+WITNESS_LIFETIME;
       const root=rig.getWorldPosition(v()),distance=root.distanceTo(listener());
       if(distance>23)continue;
       const b=bonesOf(rig);if(!b.head||!b[e.arm+'arm']||!b[e.arm+'forearm']||!b[e.arm+'hand'])continue;
-      const direction=e.target.clone().sub(root);direction.y=0;if(direction.lengthSq()<.1)continue;direction.normalize();
       hold(rig,b);
-      // Turn the complete existing rig in render only, with a small elastic
-      // recoil. Collision and replicated walking state remain untouched.
-      const localDir=direction.clone().applyQuaternion(rig.parent.getWorldQuaternion(q()).invert());
-      const yaw=Math.atan2(localDir.x,localDir.z),old=rig.rotation.y;
-      // Capture one turn direction, not a fresh shortest-path choice from the
-      // changing walk yaw on every frame (which can flip around the ±pi seam).
-      if(!e.heading){const delta=Math.atan2(Math.sin(yaw-old),Math.cos(yaw-old));e.heading={start:old,goal:old+delta};}
-      const entrance=smooth(frame.t/.30),exit=1-smooth((6.2-frame.t)/.65);
-      const stable=e.heading.start+(e.heading.goal-e.heading.start)*entrance;
-      const release=Math.atan2(Math.sin(old-stable),Math.cos(old-stable));
-      rig.rotation.y=stable+release*exit;
-      // Keep settled upper-body bones on one pose across walking mixer samples.
-      if(entrance>=1&&!e.upperPose){
-        e.upperPose=new Map();for(const name of ['head','neck','spine','spine1','spine2','leftarm','leftforearm','lefthand','rightarm','rightforearm','righthand']){
-          const joint=b[name];if(joint)e.upperPose.set(name,[joint.position.clone(),joint.quaternion.clone()]);
-        }
+      const exit=1-frame.fade;
+      if(!e.pose){
+        e.pose=capturePose(rig,b);
+        e.direction=e.target.clone().sub(root);e.direction.y=0;e.direction.normalize();
+        const localDir=e.direction.clone().applyQuaternion(rig.parent.getWorldQuaternion(q()).invert());
+        e.goal=q().setFromAxisAngle(v(0,1,0),Math.atan2(localDir.x,localDir.z));
       }
-      if(e.upperPose)for(const [name,[pos,rotation]] of e.upperPose){const joint=b[name];if(joint){joint.position.lerp(pos,1-exit);joint.quaternion.slerp(rotation,1-exit);}}
+      const direction=e.direction;
+      e.pose(1-exit);
+      rig.quaternion.slerp(e.goal,frame.turn);
       if(b.hips)b.hips.position.y+=.055*frame.jump;
       if(b.spine1)b.spine1.rotateX(-.33*frame.jump+(e.mode==='phone'?.045:e.mode==='panic'?-.23:-.14)*frame.raise);
       b.head.rotateX(-.12*frame.jump+.07*frame.raise);b.head.rotateZ((e.mode==='phone'?.025:.075)*frame.raise);

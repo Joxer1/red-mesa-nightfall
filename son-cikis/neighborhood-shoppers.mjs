@@ -197,7 +197,7 @@ export function createNeighborhoodShoppers({homes=[],routes,models=[],canCross=(
       row.phase='done';
     }
   }
-  function tick(dt,{enabled=false,guest=false}={}){
+  function tick(dt,{enabled=false,guest=false,paused=null}={}){
     if(guest)return mirror;
     dt=clamp(Number(dt)||0,0,.12);clock+=dt;
     if(!routes)return [];
@@ -221,6 +221,7 @@ export function createNeighborhoodShoppers({homes=[],routes,models=[],canCross=(
       }
     }
     for(const row of rows){
+      if(paused?.(row.id))continue;
       if(row.phase==='bus-ride'){refreshRide(row);continue;}
       if(row.phase==='wait-return'){
         if(!board(row,'station')&&clock-row.wait>225)row.phase='done';

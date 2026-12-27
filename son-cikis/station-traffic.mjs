@@ -1,8 +1,9 @@
+import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
 import {COMIC_DRIVER_CLIPS} from './comic-driver-clips.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {normalizeTrafficCheckpoint,trafficDayProfile} from './traffic-day.mjs?v=1';
-import {recordedDriverFace,trafficSpeechDuration} from './station-speech.mjs?v=comic-anger1';
-import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=camp-spatial-comedy1';
+import {recordedDriverFace,trafficSpeechDuration} from './station-speech.mjs?v=road3';
+import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=queue3';
 import {recordedNpcSpeechFrame} from './npc-speech-face.mjs?v=1';
 import {planStationCrossing,newCrossingSignal,stepCrossingSignal,crossingFrame,crossingRoadOccupied,
   crossingVehicleOccupies,crossingVehicleNose,crossingStopGap,createStationCrossingView} from './station-crossing.mjs?v=zebra1';
@@ -83,15 +84,24 @@ const DRIVER_LINES=Object.freeze({
   queue:['Bu sıra niye ilerlemiyor?','Daha çok bekler miyiz?','Hadi ama, sıra bizde!'],
   departure:["Lanet olsun. Ben gidiyorum!","Bu ne biçim sıra? Ben gidiyorum!"]
 });
+const angryRoadLines=Object.freeze({
+  'road-m':'Çekilsene lan, orospu çocuğu! Çekil lan, sikik!',
+  'road-f':'Ne dikiliyorsun lan yolun ortasında? Siktir git önümden!'
+});
 export function trafficDriverLine(key){
   if(typeof key!=='string')return null;
+  if(Object.hasOwn(angryRoadLines,key))return angryRoadLines[key];
   if(Object.hasOwn(COMIC_DRIVER_CLIPS,key))return COMIC_DRIVER_CLIPS[key].text;
   const match=/^(blocked|glare|queue|departure)-([1-3])$/.exec(key);
   return match?.[0]===key?(DRIVER_LINES[match[1]][Number(match[2])-1]??null):null;
 }
 function driverShout(state,car,reaction,context){
   const cycle=state.voiceTurns[context]++;
-  const key=context+'-'+(1+cycle%(DRIVER_LINES[context].length+4));
+  // Visitors have fixed seats. Through traffic uses the same seeded cast as makeRoadDriver.
+  const appearance=car.appearance||car.id,role=(appearance-1)%4;
+  const angry=context==='blocked'&&(appearance%5===0||cycle%7===4);
+  const model=car.style==='visitor'?fuelDriverRoster[role]:fuelDriverForSale(appearance);
+  const key=angry?(['gas-attendant-f','office-worker'].includes(model)?'road-f':'road-m'):context+'-'+(1+cycle%(DRIVER_LINES[context].length+4));
   reaction.lineKey=key;
   state.shout={id:++state.sequence,x:car.x,z:car.z,key};
   reaction.voiceId=state.shout.id;
@@ -156,7 +166,7 @@ function roadBlockTick(state,car,dt,target){
     if(previous<contact&&r.elapsed>=contact)horn(state,car,r.repeat,angry?'road-rage':'road-warning');
     if(angry&&previous<shout&&r.elapsed>=shout)
       driverShout(state,car,r,r.glare?'glare':car.phase==='waiting'?'queue':'blocked');
-    if(r.elapsed>=(angry?duration:.86))car.reaction=null;
+    if(r.elapsed>=(Object.hasOwn(angryRoadLines,r.lineKey)?4.4:angry?duration:.86))car.reaction=null;
     if(angry&&!r.glare&&r.elapsed<departure)return true;
   }
   if(!target){car.blockTime=0;car.roadBlocked=false;}
@@ -198,12 +208,13 @@ export function queueDriverFrame(reaction){
     const angry=kind==='road-rage',contact=angry?ROAD_RAGE.horn:.18;
     const strike=(at)=>ramp(at-.09,at)*(1-ramp(at+.08,at+.21));
     const pulse=Math.max(strike(contact),angry?strike(contact+.39):0);
-    const uproar=angry?ramp(.10,.32)*(1-ramp(2.06,2.51)):0;
-    return {...empty,target,elapsed:t,road:true,rage:uproar,look:ramp(0,.18)*(1-ramp(angry?2.14:.51,angry?2.48:.84)),
+    const extra=Object.hasOwn(angryRoadLines,reaction.lineKey)?1.85:0;
+    const uproar=angry?ramp(.10,.32)*(1-ramp(2.06+extra,2.51+extra)):0;
+    return {...empty,target,elapsed:t,road:true,rage:uproar,look:ramp(0,.18)*(1-ramp(angry?2.14+extra:.51,angry?2.48+extra:.84)),
       hornArm:ramp(0,contact-.02)*(1-ramp(angry?.80:.43,angry?1.13:.70)),
       hornPress:pulse,appeal,doubleTake,recoil,shrug:appeal*.82,flip:angry?ramp(.73,.98)*(1-ramp(1.37,1.65)):0,
       bonk:angry?.41*pulse-.18*Math.sin(t*19)*uproar:0,
-      yell:angry?ramp(.64,.86)*(1-ramp(2.13,2.43)):0};
+      yell:angry?ramp(.64,.86)*(1-ramp(2.13+extra,2.43+extra)):0};
   }
   if(kind==='queue-exit'){
     const {contact,yell,duration}=QUEUE_DEPARTURE;
@@ -707,7 +718,7 @@ function warmRant(key){
 function warmTrafficAudio(){
   for(const [context,lines] of Object.entries(DRIVER_LINES))
     for(let i=1;i<=lines.length;i++)warmRant(context+'-'+i);
-  warmRant('blocked-4');
+  warmRant('blocked-4');warmRant('road-m');warmRant('road-f');
 }
 function playRant(audio,listener,event,activeVoices,offset=0){
   if(!audio||audio.state!=='running'||!npcVoiceEnabled()||!trafficDriverLine(event.key))return;
@@ -767,7 +778,13 @@ function createRageCaption(T,text){
   ctx.fillStyle='rgba(20,13,10,.92)';ctx.fillRect(10,10,520,68);
   ctx.strokeStyle='#e9b675';ctx.lineWidth=3;ctx.strokeRect(10,10,520,68);
   ctx.fillStyle='#ffdeb0';ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.font='bold 32px sans-serif';ctx.fillText(text,270,45,490);
+  ctx.font='bold 32px sans-serif';
+  if(ctx.measureText(text).width>490){
+    const words=text.split(' '),mid=Math.ceil(words.length/2);
+    ctx.font='bold 26px sans-serif';
+    ctx.fillText(words.slice(0,mid).join(' '),270,30,484);
+    ctx.fillText(words.slice(mid).join(' '),270,59,484);
+  }else ctx.fillText(text,270,45,490);
   ctx.beginPath();ctx.moveTo(251,77);ctx.lineTo(285,77);ctx.lineTo(271,90);ctx.closePath();ctx.fill();
   const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
   return new T.SpriteMaterial({map,transparent:true,depthWrite:false,toneMapped:false});

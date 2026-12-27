@@ -46,11 +46,12 @@ export function createParkingShoppers({plan,models,market,walkRoute=(a,b)=>[b],b
     row.person={...position};row.paid=paid;route(row,path,'returning');return true;
   }
   return {
-    tick(delta,{enabled=false,admit=false,guest=false}={}){
+    tick(delta,{enabled=false,admit=false,guest=false,paused=null}={}){
       if(guest)return rows;
       const dt=Math.min(.1,Math.max(0,delta));clock+=dt;
       if(enabled&&admit&&rows.length<2&&clock>=nextAt){launch();nextAt=clock+38;}
       for(const row of rows){
+        if(paused?.(row.id))continue;
         row.age+=dt;const bay=plan.bays[row.slot];
         if(row.phase==='arriving'&&move(row,dt,6,true)){
           row.car.yaw=bay.yaw;row.person={x:bay.x+1.3,z:bay.z+.5,yaw:Math.PI/2};row.phase='alighting';row.age=0;

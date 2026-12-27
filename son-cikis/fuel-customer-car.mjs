@@ -107,12 +107,8 @@ export function createTrafficDriverRig(THREE,gltf,id){
     return faces.apply(rig,frame);
   }};
 }
-export const fuelDriverRoster=Object.freeze(['gas-attendant-f','cashier','yard-worker','office-worker']);
-export function fuelDriverForSale(id){
-  let seed=Number(id)>>>0;
-  seed=Math.imul(seed^(seed>>>16),0x45d9f3b);seed=Math.imul(seed^(seed>>>16),0x45d9f3b);
-  return fuelDriverRoster[(seed^(seed>>>16))>>>0 & 3];
-}
+import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
+export {fuelDriverRoster,fuelDriverForSale};
 export const fuelWindowInteraction=Object.freeze([-.88,1.25,.22]);
 const sedanAsset=new URL('./assets/fuel-visitors/kenney-sedan-window.glb?v=1',import.meta.url).href;
 let sedanPromise;
