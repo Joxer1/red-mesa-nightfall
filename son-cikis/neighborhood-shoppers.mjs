@@ -257,6 +257,7 @@ export function createNeighborhoodShoppers({homes=[],routes,models=[],canCross=(
   return {
     tick,
     peek(){return rows.find(r=>r.phase==='waiting-market')??null;},
+    retireStink(id){const row=rows.find(r=>r.id===id&&!['shop','bus-ride','done'].includes(r.phase)&&!r.impact);if(!row)return false;rows=rows.filter(r=>r!==row);return true;},
     take(id){const row=rows.find(r=>r.id===id&&r.phase==='waiting-market');if(!row)return false;row.phase='shop';return true;},
     sendHome(id,pose){
       const row=rows.find(r=>r.id===id&&r.phase==='shop');if(!row||!bound(pose))return false;

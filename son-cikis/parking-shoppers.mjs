@@ -79,6 +79,7 @@ export function createParkingShoppers({plan,models,market,walkRoute=(a,b)=>[b],b
       rows=rows.filter(r=>!r.done);return rows;
     },
     peek:()=>rows.find(r=>r.phase==='ready'),
+    retireStink(id){const r=rows.find(r=>r.id===id&&['walking','returning','ready','home'].includes(r.phase));if(!r)return false;rows=rows.filter(row=>row!==r);return true;},
     take(id){const r=rows.find(r=>r.id===id&&r.phase==='ready');if(!r)return false;r.phase='shopping';r.age=0;return true;},
     returnToCar,
     snapshot:()=>rows.map(({route,index,...r})=>({...r,car:{...r.car},person:{...r.person}})),

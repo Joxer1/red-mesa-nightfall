@@ -29,8 +29,9 @@ test('network event validation and rate limits prevent duplicate or abusive effe
 test('poop vanishes automatically, repeated effects bounded, pooled objects cleared',()=>{
   const scene=new THREE.Scene(),v=createGasVisuals(THREE,scene);
   v.emit('poop',{x:1,y:0,z:2},0,0);v.tick(7000);assert.equal(scene.children.length,1);
-  v.tick(8001);assert.equal(scene.children.length,0);
-  assert.equal(gasEffectAlive('poop',8),false);
+  v.tick(8001);assert.equal(scene.children.length,1);
+  v.tick(26001);assert.equal(scene.children.length,0);
+  assert.equal(gasEffectAlive('poop',26),false);
   for(let i=0;i<100;i++)v.emit('gas',{x:1,y:0,z:2},0,i);
   assert.equal(v.count,32);assert.equal(scene.children.length,32);
   v.tick(2000);assert.equal(v.count,0);assert.equal(scene.children.length,0);

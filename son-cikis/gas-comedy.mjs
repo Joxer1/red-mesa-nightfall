@@ -1,6 +1,6 @@
 // Cartoon-only mechanic. Flight is a local vertical visual offset: the real
 // walk position remains grounded, which also keeps save/room recovery safe.
-export const GAS={liftAfter:.9,puffEvery:.44,riseSpeed:9,maxHeight:2048,hover:.65,gravity:28,poopLife:8};
+export const GAS={liftAfter:.9,puffEvery:.44,riseSpeed:9,maxHeight:2048,hover:.65,gravity:28,poopLife:26};
 export function createGasFlight(){
   let held=false,phase='idle',elapsed=0,height=0,velocity=0,puff=0,charge=0;
   function press(){if(held||!(phase==='idle'||phase==='hover'))return false;held=true;elapsed=0;puff=0;if(phase==='hover')phase='rise';else charge=Math.min(GAS.liftAfter,charge+.32);return true;}
@@ -131,7 +131,7 @@ export function createGasVisuals(T,scene,{audio=()=>null,listener=()=>null}={}){
       s.material.opacity=.92*(1-t*.78);
     }
   }
-  function emit(kind,position,yaw,now){
+  function emit(kind,position,yaw,now,silent=false){
     const visualKind=kind==='lift'?'gas':kind;
     if(!mats[visualKind]||![position.x,position.y,position.z,yaw,now].every(Number.isFinite))return;
     if(entries.length>=32)recycle(entries.shift());
@@ -139,6 +139,8 @@ export function createGasVisuals(T,scene,{audio=()=>null,listener=()=>null}={}){
     group.name=smoke?'Green fart cloud':'Gas comedy effect';
     if(!group.children.length)for(let i=0;i<6;i++)group.add(smoke?cloudSprite([0x9adc4f,0x70b32e,0x4a952d][i%3]):new T.Mesh(sphere,mats.gas));
     const poo=kind==='poop',amount=poo?3:kind==='boom'||smoke?6:4;
+    if(poo&&group.children.length===6)for(let j=0;j<3;j++)group.add(cloudSprite(0x80b939));
+    for(let j=6;j<group.children.length;j++)group.children[j].visible=poo;
     group.position.set(position.x+Math.sin(yaw)*(poo?.31:.18),position.y+(poo?.07:smoke?.76:.35),position.z+Math.cos(yaw)*(poo?.31:.18));
     group.rotation.set(0,yaw,0);group.scale.setScalar(1);group.visible=true;
     for(let i=0;i<6;i++){const m=group.children[i];m.visible=i<amount;if(!smoke)m.material=mats[visualKind];else m.material.opacity=.82;
@@ -146,16 +148,16 @@ export function createGasVisuals(T,scene,{audio=()=>null,listener=()=>null}={}){
       else{m.position.set(0,0,0);m.scale.setScalar(.13);}}
     scene.add(group);entries.push({kind:visualKind,group,at:now});
     const p=listener(),distance=p?Math.hypot(p.x-position.x,p.y-position.y,p.z-position.z):0;
-    playGasAudio(audio(),kind,1/(1+(distance/8)**2));
+    if(!silent)playGasAudio(audio(),kind,1/(1+(distance/8)**2));
   }
   function tick(now){
     for(const [id,item] of trails)if(now-item.at>240)retireTrail(id);
     for(let i=entries.length-1;i>=0;i--){
       const e=entries[i],age=(now-e.at)/1000;
       if(!gasEffectAlive(e.kind,age)){recycle(e);entries.splice(i,1);continue;}
-      if(e.kind==='poop'){e.group.scale.setScalar(Math.min(1,(GAS.poopLife-age)*3));continue;}
+      if(e.kind==='poop'){e.group.scale.setScalar(Math.min(1,(GAS.poopLife-age)*3));for(let j=6;j<e.group.children.length;j++){const m=e.group.children[j],u=(age*.45+j*.33)%1;m.position.set(Math.sin(j*2.4+age)*u*.4,.22+u*1.0,Math.cos(j*2.4+age)*u*.25);m.scale.setScalar(.27+u*.49);m.material.opacity=.27*Math.sin(Math.PI*u);}continue;}
       const boom=e.kind==='boom',land=e.kind==='land',smoke=e.kind==='gas',u=age/(boom?1.1:land?.55:smoke?1.35:.75);
-      for(let j=0;j<e.group.children.length;j++){
+      for(let j=0;j<6;j++){
         const m=e.group.children[j],a=j*2.399;
         const spread=(boom?2.1:land?.75:smoke?1.15:.65)*u;
         m.position.set(Math.cos(a)*spread,boom?Math.sin(a)*spread:land?.04:smoke?.25*u+Math.sin(a)*spread*.34:-u*.65,Math.sin(a)*spread+(smoke?u*.7:0));

@@ -1,5 +1,68 @@
 <!doctype html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>RED MESA: NIGHT SHIFT</title>
+<meta name="son-cikis-build" content="__SON_CIKIS_BUILD__">
+<script id="son-cikis-release-check">
+(()=>{
+  const stamp=document.querySelector('meta[name="son-cikis-build"]')?.content;
+  const valid=s=>typeof s==='string'&&/^[a-f0-9]{40}$/.test(s);
+  // Local development source is intentionally not stamped.
+  if(!valid(stamp))return;
+  let pending=null,locked=false,guard=()=>true,inflight=null,lastCheck=-Infinity,reloading=false;
+  const marker=new URL('../build.txt',location.href);
+  const prefix='son-cikis-update:';
+  const show=()=>{
+    const notice=document.getElementById('menu-release-notice');
+    if(notice){notice.hidden=!pending;notice.textContent=pending?'Yeni sürüm hazır. Vardiyadan çıkıp tekrar açınca güncellenecek.':'';}
+  };
+  function reloadLatest(force=false){
+    if(!pending||reloading||(!force&&(locked||!guard())))return false;
+    const url=new URL(location.href),alreadyTarget=url.searchParams.get('v')===pending;
+    url.searchParams.set('v',pending);
+    const key=prefix+stamp+':'+pending;
+    let attempts=0;
+    try{const rec=JSON.parse(sessionStorage.getItem(key)||'null');if(rec&&Date.now()-rec.at<120000)attempts=rec.count;}
+    catch{}
+    // A CDN may briefly serve the old HTML after the marker changes. One
+    // retry with a nonce is enough; never enter a refresh loop.
+    if(attempts>=2||(alreadyTarget&&url.searchParams.has('_refresh')&&attempts===0)){show();return false;}
+    try{sessionStorage.setItem(key,JSON.stringify({at:Date.now(),count:attempts+1}));}catch{}
+    if(attempts||url.href===location.href)url.searchParams.set('_refresh',String(Date.now()));
+    else url.searchParams.delete('_refresh');
+    reloading=true;location.replace(url.href);return true;
+  }
+  async function check(){
+    if(document.hidden||reloading)return false;
+    if(inflight)return inflight;
+    if(Date.now()-lastCheck<1800)return false;
+    lastCheck=Date.now();
+    const request=new URL(marker);request.searchParams.set('_check',String(lastCheck));
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),4500);
+    inflight=(async()=>{
+      try{
+        const response=await fetch(request.href,{cache:'no-store',signal:abort.signal});
+        if(!response.ok)return false;
+        const remote=(await response.text()).trim();
+        if(!valid(remote))return false;
+        if(remote===stamp){pending=null;show();return false;}
+        pending=remote;show();return reloadLatest();
+      }catch{return false;}
+      finally{clearTimeout(timer);inflight=null;}
+    })();
+    return inflight;
+  }
+  window.SonCikisUpdate={check,lockSession(){locked=true;},setReloadGuard(fn){guard=fn;},reloadSaved(){return reloadLatest(true);},get pending(){return pending;},get stamp(){return stamp;}};
+  // A room or shift started before the network check completes must never
+  // be interrupted, even when the player later pauses at the main menu.
+  document.addEventListener('click',event=>{
+    if(event.target?.closest?.('#play,#create-room,#create-public-room,#join-room,#shift-save-resume,#shift-save-host,#public-rooms-list button'))locked=true;
+  },true);
+  document.addEventListener('DOMContentLoaded',show,{once:true});
+  window.addEventListener('pageshow',check);
+  window.addEventListener('focus',check);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)check();});
+  void check();
+})();
+</script>
 <script id="mobile-game-profile">
 (() => {
   function usePhoneProfile({agent='',platform='',touch=0,mobileHint=false,coarse=false,handheldWidth=Infinity}){
@@ -467,6 +530,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
         <p class="menu-help menu-new-copy">Tek başına oyna veya diğer oyuncularla aynı istasyonu işlet.</p>
         <p class="menu-help menu-pause-copy">Kaldığın yerden devam edebilirsin.</p>
         <button id="play" disabled>Tek oyunculu oyna</button>
+        <p id="menu-release-notice" class="menu-help" role="status" aria-live="polite" hidden></p>
         <button id="menu-world-map" class="menu-button" type="button" aria-haspopup="dialog" disabled>Dünya haritası</button>
         <div id="online-controls">
           <p id="online-title">Çevrim içi oyna <span aria-hidden="true">·</span> <span>8 oyuncuya kadar</span></p>
@@ -730,7 +794,8 @@ import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVeh
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=compass1';
 import {createGameInputHolds,repeatableInteraction} from './game-input-holds.mjs?v=1';
-import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio,gasShakeFrame} from './gas-comedy.mjs?v=4';
+import {createStinkState,createStinkView,readStinkPacket,STINK} from './stink-comedy.mjs?v=1';
+import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio,gasShakeFrame} from './gas-comedy.mjs?v=5';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
 import {createForecourt} from './forecourt.js?v=rage1';
 import {RED_CAR_BOARD_MS,RED_CAR_EXIT_MS,makeRedCarExit,selectRedCarBoarding,redCarDoorPathClear,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=door-access5';
@@ -738,8 +803,8 @@ import {poseRedCarExitStance} from './assets/station-scenery/red-car-exit-stance
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
 import {CAMP_READY_NAMES,createCampWalkClip,stepSharedCampWalk} from './camp-ready-motion.mjs?v=shared-walk1';
-import {createParkingView} from './parking-view.mjs?v=2';
-import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=zebra1';
+import {createParkingView} from './parking-view.mjs?v=stink1';
+import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=stink1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
 import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarPlayerCollision,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=easy-steering3';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
@@ -994,10 +1059,9 @@ renderer.setSize(innerWidth,innerHeight,false);
 // Keep the WebGL canvas tied to the live viewport, not its initial portrait
 // CSS dimensions. This prevents a small canvas after rotating a phone.
 renderer.domElement.style.position='fixed';
-renderer.domElement.style.left='0';
-renderer.domElement.style.top='0';
-renderer.domElement.style.width='100vw';
-renderer.domElement.style.height='100dvh';
+renderer.domElement.style.inset='0';
+renderer.domElement.style.width='100%';
+renderer.domElement.style.height='100%';
 renderer.domElement.style.display='block';
 renderer.domElement.style.zIndex='0';
 renderer.domElement.classList.add('game-render-surface');
@@ -2576,7 +2640,7 @@ function addWalkingAgent(instance,waypoints,speed=1.05) {
 function updateWalkingAgents(delta) {
   for(const agent of walkingAgents) {
     const now=performance.now();
-    if(agent.instance.userData.shockUntil>now)continue;
+    if(agent.stinkRetired||agent.instance.userData.shockUntil>now)continue;
     if(shockWitnesses.isActing(agent.instance,now)){
       if(!agent.witnessStopped){agent.witnessStopped=true;setCharacterAnimation(agent.instance,'idle');}
       continue;
@@ -9036,6 +9100,58 @@ const comicGas=createGasFlight();
 let gasSeq=0,gasPacket=null,gasPacketAt=-Infinity,gasPointer=null,lastPoopAt=-Infinity,poopPoseUntil=0;
 const gasPosition=()=>({x:playerBody.position.x,y:playerBody.position.y+comicGas.height,z:playerBody.position.z});
 const gasVisuals=createGasVisuals(THREE,scene,{audio:()=>punchAudioContext,listener:gasPosition});
+const stinkHost=createStinkState(),seenStinkProps=new Map();
+let stinkTickAt=-Infinity,stinkMirror={zones:[],reactions:[]};
+const stinkView=createStinkView(THREE,{scene,listener:()=>playerBody.position,context:()=>punchAudioContext,voiceEnabled:npcVoiceEnabled,
+  bonesOf:contactBones,solve:solveContactArm,hold:comic.hold,setAnimation:setCharacterAnimation,
+  retireVisual:(key,rig)=>{if(key.startsWith('walker:'))retireStinkNpc(key);}});
+function noteStinkProp(owner,event,p,yaw,now){
+  if(event?.kind!=='poop')return;
+  const key=String(owner)+':'+event.seq;
+  seenStinkProps.set(key,now+STINK.life);
+  if(!online.peer||online.isHost)stinkHost.add(key,p,yaw,now);
+}
+function stinkNpcEntries(now){
+  const all=shockEntries();
+  return all.filter(e=>/^(walker:|street:|parking:|queue:|shop:)/.test(e.key)&&e.rig?.visible&&e.rig.parent&&
+    !/school|student|child|kid/i.test(e.model||'')&&e.model).map(e=>{
+    const p=e.rig.getWorldPosition(new THREE.Vector3()),critical=/^(queue:|shop:)/.test(e.key);
+    const shopping=e.rig===shiftState.customer?.instance&&(['checkout','paid-chat','complaining'].includes(shiftState.customer?.state)||['taking','placing'].includes(shiftState.customer?.shopping?.mode)||shiftState.customer?.phoneCall);
+    const street=e.key.startsWith('street:')&&neighborhoodActors.get(Number(e.key.slice(7)));
+    return {...e,x:p.x,y:p.y,z:p.z,gender:talkBystanderVoices.has(e.model)||/-f$/.test(e.model)?'f':'m',
+      lethal:!critical, busy:shopping||!!comic.forRig(e.rig)||e.rig.userData.shockUntil>now||e.rig.userData.fightUntil>now||
+        shockWitnesses.isActing(e.rig,now)||!!e.rig.userData.busPassenger||!!e.rig.userData.zebraBusy||Boolean(street?.userData?.zebraBusy)};
+  });
+}
+function retireStinkNpc(key){
+  if(key.startsWith('street:')){const id=Number(key.slice(7));const ended=neighborhoodShoppers?.retireStink(id);const rig=neighborhoodActors.get(id);if(ended&&rig)rig.visible=false;return ended;}
+  if(key.startsWith('parking:')){const id=Number(key.slice(8));const ended=parkingView?.retireStink(id);const rig=parkingView?.actor(id);if(ended&&rig)rig.visible=false;return ended;}
+  if(key.startsWith('walker:')){const a=walkingAgents[Number(key.slice(7))];if(a?.instance&&!a.stinkRetired){a.instance.visible=false;a.stinkRetired=true;const i=collisionBoxes.indexOf(a.collider);if(i>=0)collisionBoxes.splice(i,1);disposeLivingActor(a.instance);return true;}}
+  return false;
+}
+function applyStinkSnapshot(raw,now=performance.now()){
+  stinkMirror=readStinkPacket(raw);
+  for(const z of stinkMirror.zones){
+    if(!seenStinkProps.has(z.key)){
+      seenStinkProps.set(z.key,now+STINK.life-z.age);
+      gasVisuals.emit('poop',z,z.yaw,now-z.age,true);
+    }
+  }
+  if(stinkView.count||stinkMirror.reactions.length)stinkView.sync(stinkMirror,now,shockEntries());
+}
+function tickStink(now){
+  if(now-stinkTickAt<200)return;
+  stinkTickAt=now;
+  for(const [key,end] of seenStinkProps)if(end<=now)seenStinkProps.delete(key);
+  if(online.peer&&!online.isHost)return;
+  if(!stinkHost.active&&!stinkView.count)return;
+  const changed=stinkHost.step(now,stinkNpcEntries(now),{
+    blocked:(z,e)=>punchLineBlocked(z.x,z.z,e.x,e.z,collisionBoxes,e.collider,true),
+    onRetire:retireStinkNpc
+  });
+  const packet=stinkHost.snapshot(now);applyStinkSnapshot(packet,now);
+  if(changed&&online.isHost&&online.ready)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+}
 function gasEligible(){
   return !flight&&!localEmergencyDown()&&canUsePunch()&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()&&
     !worldMinimap.isExpanded()&&!vehicleDealership?.isOpen()&&!redCarBoardFrame(redCarId())&&!manualDoorForActor(manualDoorActor(),performance.now());
@@ -9044,6 +9160,7 @@ function gasEmit(kind,now=performance.now()){
   if(kind==='gas'&&gasPacket?.kind==='gas'&&now-gasPacketAt<120)return;
   gasVisuals.emit(kind,gasPosition(),playerBody.rotation.y,now);
   gasPacket={seq:++gasSeq,kind};gasPacketAt=now;
+  noteStinkProp(flashlightActorId(),gasPacket,gasPosition(),playerBody.rotation.y,now);
   sendOnlineState(now,true);
 }
 function startGas(){
@@ -9070,6 +9187,7 @@ function tickGas(delta,now){
   }
   gasVisuals.trail('local',gasPosition(),playerBody.rotation.y,now,comicGas.phase==='rise');
   gasVisuals.tick(now);
+  if(gameActive)tickStink(now);
 }
 function renderGasShake(view,now){
   if(!gameActive||reduceViewMotion?.matches)return renderGameScene(view,now);
@@ -9141,7 +9259,7 @@ function torchPointer(event){
 function torchTarget(actor,entries,now){
   for(const e of entries){
     const old=comic.forRig(e.rig);
-    if(old?.second||old&&now-old.at<400)e.unavailable=true;
+    if(e.rig.userData.stinkUntil>now||old?.second||old&&now-old.at<400)e.unavailable=true;
     e.ground=old?.ground;
   }
   return findShockTarget(actor,entries,(x,z,u,v,c)=>punchLineBlocked(x,z,u,v,collisionBoxes,c,true));
@@ -9235,7 +9353,7 @@ function applyRoadRageHit(hit,now=performance.now()){
 function flashlightStunned(now=performance.now()){return now<Math.max(flashlightStunUntil,roadRageStunUntil)||Boolean(localEmergencyDown(now));}
 function flashlightActorId(){return online.peer?.id||'local';}
 function resetFlashlightNpcRoom(){
-  marketFight.clear();mirrorDispute=null;comic.clear();shockWitnesses.reset();witnessPlanner.reset();flight=null;flyingPeers.clear();comicGas.reset();stopGas();gasVisuals.clear();gasPacket=null;lastPoopAt=-Infinity;poopPoseUntil=0;
+  marketFight.clear();mirrorDispute=null;comic.clear();shockWitnesses.reset();stinkView.clear();stinkHost.clear();seenStinkProps.clear();stinkMirror={zones:[],reactions:[]};stinkTickAt=-Infinity;witnessPlanner.reset();flight=null;flyingPeers.clear();comicGas.reset();stopGas();gasVisuals.clear();gasPacket=null;lastPoopAt=-Infinity;poopPoseUntil=0;
   pendingDealerRecovery=null;lastDealerRecoveryId=0;localDealerIncidentUntil=0;
   flashlightEmergency.reset();flashlightEmergencyView.reset();resetFlashlightSocial();lastEmergencyId=lastSharedRescueSent=retiredEmergencyDriver=0;forecourt?.holdEmergencyDriver(null);emergencyCaption.hidden=true;
   flashlightReactions.reset();flashlightNpcView=null;
@@ -12177,6 +12295,7 @@ function showMobileControls(show) {
 function startGame(saveMode='solo',resume=false) {
   if(!mapReady)return;
   if(!resume)markShiftSaveSession(saveMode);
+  window.SonCikisUpdate?.lockSession();
   primePoliceCone();
   primeOpenPoliceAssets();
   scheduleTheftActorWarmup();
@@ -12185,6 +12304,7 @@ function startGame(saveMode='solo',resume=false) {
   if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
   gameActive = true;
   startScreen.style.display = 'none';
+  if(MOBILE_GPU_MODE)repairGameViewport();
   if(MOBILE_GPU_MODE&&forecourt?.driving)forecourt.resumeRadio();
   else forecourt?.begin();
   if(isTouchDevice())void requestMobileLandscape();
@@ -13290,7 +13410,7 @@ function snapshotSharedWorldState(){
   const courierPosition=courier.courier?.position;
   const parcelPosition=courier.parcel?.position;
   return {
-    vehicleGarage,flashlightNpcs:flashlightNpcView,flashlightSocial:flashlightSocial.snapshot(performance.now()),flashlightEmergency:flashlightEmergency.snapshot(performance.now()),fuel:forecourt?.snapshot(),redCar:redCarSharedSnapshot(),homeBus:stationHome?.snapshotBus(),desertRoutine:desertRoutine?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
+    vehicleGarage,stink:stinkHost.snapshot(performance.now()),flashlightNpcs:flashlightNpcView,flashlightSocial:flashlightSocial.snapshot(performance.now()),flashlightEmergency:flashlightEmergency.snapshot(performance.now()),fuel:forecourt?.snapshot(),redCar:redCarSharedSnapshot(),homeBus:stationHome?.snapshotBus(),desertRoutine:desertRoutine?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
     stage:shiftState.stage,boxCount:shiftState.boxCount,
     stockCartonKinds:[...(shiftState.stockCartonKinds||[])],
     stockCrates:stockSupplyCrates.map(crate=>{
@@ -13422,6 +13542,7 @@ function applySharedWorldState(world){
     }
     Object.assign(old,next);
   }
+  applyStinkSnapshot(world.stink);
   applyFlashlightNpcPacket(world.flashlightNpcs);
   applyFlashlightSocial(world.flashlightSocial);
   syncGameEmergency(world.flashlightEmergency,performance.now());
@@ -14859,7 +14980,7 @@ function updateRemotePlayer(state) {
   const gasEvent=acceptGasEvent(remote.lastGasEvent,state.gasEvent,performance.now());
   if(gasEvent&&!rescue&&!remote.seated){
     remote.lastGasEvent=gasEvent;
-    if(gameActive&&Math.abs(posePosition.y)<2500){gasVisuals.emit(gasEvent.kind,posePosition,Number(state.yaw)||0,gasEvent.at);if(gasEvent.kind==='gas'||gasEvent.kind==='lift')remote.lastGasBurst=gasEvent.at;}
+    if(gameActive&&Math.abs(posePosition.y)<2500){const knownPoop=gasEvent.kind==='poop'&&seenStinkProps.has(String(remote.id)+':'+gasEvent.seq);noteStinkProp(remote.id,gasEvent,posePosition,Number(state.yaw)||0,gasEvent.at);if(!knownPoop)gasVisuals.emit(gasEvent.kind,posePosition,Number(state.yaw)||0,gasEvent.at);if(gasEvent.kind==='gas'||gasEvent.kind==='lift')remote.lastGasBurst=gasEvent.at;}
   }
   const homeNow=performance.now();
   const allowed=!remote.seated&&!state.carryingCrate&&!state.carryingProduct;
@@ -15426,6 +15547,7 @@ function openSavedRoom(){
   createOnlineRoom({fromSave:true});
 }
 function createOnlineRoom({fromSave=false,listed=false}={}) {
+  window.SonCikisUpdate?.lockSession();
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
   if(online.peer)leaveOnline(false);else {releaseThiefCarrier(thiefLocalId(),playerBody.position);clearRedCarRoom();}
   stationHome?.resetBus();
@@ -15480,6 +15602,7 @@ function createOnlineRoom({fromSave=false,listed=false}={}) {
   });
 }
 function joinOnlineRoom({publicListing=false}={}) {
+  window.SonCikisUpdate?.lockSession();
   if(typeof window.Peer!=='function'){setOnlineStatus('Çok oyunculu kütüphane yüklenemedi. Sayfayı yenile.');return;}
   const code=document.getElementById('join-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(!/^[A-Z0-9]{6}$/.test(code)){setOnlineStatus('Lütfen 6 karakterli oda kodu gir.');return;}
@@ -17309,6 +17432,7 @@ function saveGameShift(manual=false,forceNew=false,newName=''){
   return true;
 }
 function resumeGameShift(choice='saved'){
+  window.SonCikisUpdate?.lockSession();
   if(!mapReady||savedRoomConnecting)return;
   if(shiftSaveRole){
     if(choice==='host'&&shiftLoadedFromSave&&shiftSaveRole!=='guest'&&!online.ready)openSavedRoom();
@@ -17440,7 +17564,7 @@ shiftSaveRestart.addEventListener('click',()=>{
       shiftSaveMessage='Vardiya kaydedilemedi. Çıkmadan önce yeni bir kayıt oluştur.';updateShiftSaveMenu();return;
     }
   }
-  window.location.reload();
+  if(!window.SonCikisUpdate?.reloadSaved())window.location.reload();
 });
 shiftSaveDelete.addEventListener('click',()=>{
   const target=shiftSaveCatalog.slots.find(slot=>slot.key===selectedShiftSaveKey);
@@ -18029,7 +18153,7 @@ function preparePunchAudio(){
   if(!ensureGameAudio()||punchAudioWarmup)return;
   punchAudioWarmup=true;
   warmGasAudio(punchAudioContext);
-  try{comic.prime();shockWitnesses.prime();}catch{}
+  try{comic.prime();shockWitnesses.prime();stinkView.prime();}catch{}
   const warmup=()=>{try{preparePunchSoundBuffers(punchAudioContext);}catch{}};
   if(window.requestIdleCallback)window.requestIdleCallback(warmup,{timeout:1800});
   else setTimeout(warmup,250);
@@ -18624,23 +18748,51 @@ function advanceGameFrame(timestamp){
     marketFight.draw(now);
     comic.draw(now,camera);
     if(gameActive&&shockWitnesses.active.size)shockWitnesses.draw(now,shockEntries());
+    if(gameActive&&stinkView.count)stinkView.draw(now);
     if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!showGasCamera(timestamp,delta)&&!renderDealerShow(delta,timestamp))renderGasShake(camera,timestamp);}
   }catch(error){
     if(!sceneDrawPending)throw error;
     reportViewError('overlay',error);
   }finally{
     // Input, replicated snapshots and other cameras must see the base rig.
-    shockWitnesses.hide();comic.restore();
+    stinkView.hidePose();shockWitnesses.hide();comic.restore();
   }
 }
 animate();
 
+window.SonCikisUpdate?.setReloadGuard(()=>!gameActive&&!online.peer&&!shiftSaveRole&&!savedRoomConnecting);
 let lastMobileViewportWidth=0,lastMobileViewportHeight=0;
+let standaloneNoticeShown=false,viewportRepairTimers=[];
+function gameCanvasViewport(rect,innerW,innerH){
+  // CSS fixed canvas is the authority, not a stale pre-rotation innerHeight.
+  const select=(n,fallback)=>Math.max(1,Math.round(Number.isFinite(n)&&n>0?n:fallback||1));
+  return {width:select(rect?.width,innerW),height:select(rect?.height,innerH)};
+}
+function standaloneLandscapeGap({standalone,width,height,screenW,screenH,scale=1}){
+  if(!standalone||width<=height||scale<.97||scale>1.03||![screenW,screenH].every(n=>Number.isFinite(n)&&n>0))return 0;
+  const expected=Math.min(screenW,screenH);
+  return width>=Math.max(screenW,screenH)*.9&&expected-height>=24?Math.round(expected-height):0;
+}
+function repairGameViewport(){
+  for(const id of viewportRepairTimers)clearTimeout(id);
+  viewportRepairTimers=[];
+  for(const time of [0,80,250,650])viewportRepairTimers.push(setTimeout(resizeGameViewport,time));
+}
+function reportStandaloneGap(width,height){
+  const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches;
+  const gap=standaloneLandscapeGap({standalone,width,height,screenW:screen.width,screenH:screen.height,scale:window.visualViewport?.scale||1});
+  if(!gap){standaloneNoticeShown=false;return;}
+  if(gameActive&&!standaloneNoticeShown){
+    standaloneNoticeShown=true;
+    interactionToastText='Tam ekran için telefonu dikey çevirip yeniden yataya al.';
+    interactionToastUntil=performance.now()+4500;
+  }
+}
 function resizeGameViewport(){
   // innerWidth/innerHeight describe the live layout viewport on mobile.
   // visualViewport can briefly report the old portrait area after rotation.
-  const width=Math.max(1,Math.round(window.innerWidth||document.documentElement.clientWidth));
-  const height=Math.max(1,Math.round(window.innerHeight||document.documentElement.clientHeight));
+  const {width,height}=gameCanvasViewport(renderer.domElement.getBoundingClientRect(),window.innerWidth||document.documentElement.clientWidth,window.innerHeight||document.documentElement.clientHeight);
+  reportStandaloneGap(width,height);
   camera.aspect=width/height;
   if(posZoomView&&checkoutTerminal3D?.screen){
     const {center,outward,fov,position,quaternion}=posZoomView;
@@ -18660,20 +18812,19 @@ function resizeGameViewport(){
     mobileQualityElapsed=0;mobileFrameSamples.length=0;mobileFrameState.next=NaN;
   }
   renderer.setSize(width,height,false);
-  renderer.domElement.style.width=width+'px';
-  renderer.domElement.style.height=height+'px';
+  // setSize(...,false) resizes only the drawing buffer. CSS stays edge-to-edge.
   updateMobileOrientationGuard();
 }
 window.addEventListener('resize',resizeGameViewport,{passive:true});
 window.addEventListener('orientationchange',()=>{
   resetMobileInput();
   requestAnimationFrame(resizeGameViewport);
-  setTimeout(resizeGameViewport,100);
-  setTimeout(resizeGameViewport,300);
-  setTimeout(resizeGameViewport,650);
+  repairGameViewport();
 },{passive:true});
-window.addEventListener('fullscreenchange',()=>setTimeout(resizeGameViewport,80),{passive:true});
-window.addEventListener('pageshow',()=>setTimeout(resizeGameViewport,80),{passive:true});
+window.addEventListener('fullscreenchange',repairGameViewport,{passive:true});
+window.addEventListener('pageshow',repairGameViewport,{passive:true});
+window.addEventListener('focus',repairGameViewport,{passive:true});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)repairGameViewport();});
 window.visualViewport?.addEventListener('resize',resizeGameViewport,{passive:true});
 resizeGameViewport();
 </script></body></html>

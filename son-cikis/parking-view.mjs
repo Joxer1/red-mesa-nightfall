@@ -1,4 +1,4 @@
-import {parkingPlan,createParkingShoppers} from './parking-shoppers.mjs?v=2';
+import {parkingPlan,createParkingShoppers} from './parking-shoppers.mjs?v=stink1';
 export function createParkingView({THREE:T,root,store,road,homes,models,market,walkRoute,groundAt,
   createActor,poseActor,disposeActor,collisionBoxes,obstacles=()=>[],guest=()=>false}){
   const plan=parkingPlan(store,road,homes),visuals=new Map();
@@ -114,6 +114,7 @@ export function createParkingView({THREE:T,root,store,road,homes,models,market,w
       for(const [id,v] of visuals)if(v.onFoot&&v.actor)entries.push({key:'parking:'+id,rig:v.actor,model:v.model});
       return entries;
     },
+    retireStink:id=>sim.retireStink(id),
     peek:()=>sim.peek(),
     actor:id=>visuals.get(id)?.actor,
     take(id){const v=visuals.get(id);if(!v?.actor||!sim.take(id))return false;v.actor=null;v.owned=false;return true;},
