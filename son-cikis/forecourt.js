@@ -1,23 +1,23 @@
-import {registerMotor} from './toon-motors.mjs?v=1';
+import {registerMotor} from './toon-motors.mjs?v=glass1';
 import {gameAudioDestination,registerGameAudioContext,setGameMediaVolume} from './game-master-audio.mjs?v=1';
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=durability1';
-import {createTowTruckView} from './tow-truck-view.mjs?v=motors1';
+import {createTowTruckView} from './tow-truck-view.mjs?v=glass1';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=motors1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=glass1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,redCarStationBay,DEFAULT_PLAYER_VEHICLE} from './player-car.mjs?v=easy-steering4';
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
-import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=1';
+import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=glass1';
 import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=masteraudio1';
-import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=motors1';
+import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=glass1';
 import {createRedCarHornCue,createRedCarDoorCues,createRedCarDoorAudio,RED_CAR_HORN_RELEASE} from './assets/station-scenery/red-car-controls-cues.mjs?v=masteraudio1';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
-import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=seatlane1';
+import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=glass1';
 
 import {selectNpcClip} from './assets/station-scenery/npc-dialogue.mjs?v=masteraudio1';
 import {compileFuelSpeech} from './station-speech.mjs?v=road3';

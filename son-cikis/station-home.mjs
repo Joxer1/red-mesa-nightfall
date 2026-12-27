@@ -1,4 +1,4 @@
-import {registerMotor} from './toon-motors.mjs?v=1';
+import {registerMotor} from './toon-motors.mjs?v=glass1';
 import {homeMealStage,homeMealContact} from './home-meal-motion.mjs?v=bites2';
 import {createHomeCupWater,homeDrinkFill} from './home-cup-water.mjs?v=1';
 import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=sok1';

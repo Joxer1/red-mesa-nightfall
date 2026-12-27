@@ -1,4 +1,4 @@
-import {openPlayerBody,separateGlass} from './assets/station-scenery/player-car-cabin.mjs?v=motors1';
+import {openPlayerBody,separateGlass} from './assets/station-scenery/player-car-cabin.mjs?v=glass1';
 
 // One low-cost interior for the unoccupied display and passing road models.
 // Never attach the extra seats to a car that already has an animated cabin.

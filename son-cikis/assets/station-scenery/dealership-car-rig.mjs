@@ -1,3 +1,4 @@
+import {windscreenMaterial,fitWindshield} from '../../auto-glass.mjs?v=1';
 // Retarget the original Grab3D exterior (see dealership/GRAB3D-CC0.txt).
 // Registration points are measured on each source model, not generic overlays.
 const fits={
@@ -80,7 +81,7 @@ function* retarget(T,gltf,id){
   if(!fit||!src?.isObject3D)throw new Error('Unknown dealership car: '+id);
   src.updateWorldMatrix(true,true);
   const root=new T.Group();root.name=id+' · Grab3D rig';
-  const sidePanes=[];
+  const sidePanes=[];let hasFront=false;
   const matrixRoot=new T.Matrix4().copy(src.matrixWorld).invert();
   const pos=(x,y,z)=>new T.Vector3(x*fit.xScale,remap(y,fit.srcY,fit.dstY),remap(z,fit.srcZ,fit.dstZ));
   const bodyDoors=doors.map((name,i)=>{
@@ -225,12 +226,18 @@ function* retarget(T,gltf,id){
       const g=new T.BufferGeometry();
       for(const [key,attr] of attrs)g.setAttribute(key,new T.Float32BufferAttribute(data[key],attr.itemSize));
       g.computeBoundingSphere();
-      const m=new T.Mesh(g,mat);m.name=i===0?o.name:'Authored '+(glass?'rolling side glass':'hinged skin');
+      const fixed=glass&&i===0;
+      if(fixed){
+        const p=g.attributes.position;
+        for(let k=0;k<p.count;k++)if(Math.abs(p.getX(k))<.45&&p.getZ(k)>.02){hasFront=true;break;}
+      }
+      const m=new T.Mesh(g,fixed?windscreenMaterial(T):mat);m.name=i===0?o.name:'Authored '+(glass?'rolling side glass':'hinged skin');
       m.castShadow=!glass;m.receiveShadow=!glass;
       (i===0?root:bodyDoors[i-1]).add(m);
       if(glass&&i>0)sidePanes.push({mesh:m,y:0,travel:.52,hinged:true});
     }
   }
+  if(!hasFront)fitWindshield(T,root,id);
   return {root,sidePanes};
 }
 export function adaptDealershipCar(T,gltf,id){

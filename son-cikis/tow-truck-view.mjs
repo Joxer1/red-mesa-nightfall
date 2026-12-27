@@ -1,4 +1,5 @@
-import {registerMotor} from './toon-motors.mjs?v=1';
+import {windscreenMaterial} from './auto-glass.mjs?v=1';
+import {registerMotor} from './toon-motors.mjs?v=glass1';
 import {validatedTowVisual} from './red-car-recovery.mjs?v=fuel-tow1';
 
 // Artist-authored tow truck, small fixed scene cost. All moving parts are
@@ -33,6 +34,9 @@ export function createTowTruckView(THREE,root,{warmVisual=()=>{}}={}){
     const matrix=new THREE.Matrix3();
     function paint(material){
       if(palette.has(material))return palette.get(material);
+      if(material.name==='glass'){
+        const pane=windscreenMaterial(THREE);palette.set(material,pane);return pane;
+      }
       const glow=material.name==='beacon';
       const color=material.color.clone();
       if(!glow&&material.emissive?.getHex())color.lerp(material.emissive,.38);

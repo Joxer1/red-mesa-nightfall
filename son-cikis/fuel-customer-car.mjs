@@ -1,3 +1,4 @@
+import {windscreenMaterial} from './auto-glass.mjs?v=1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=npc-speech1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -35,7 +36,7 @@ function buildFallbackCar(T){
     box(root,x,.72,2.135,.35,.14,.035,headlight);
     box(root,x,.69,-2.137,.32,.11,.04,red);
   }
-  box(root,0,1.19,.82,1.52,.60,.032,glass,.24);
+  box(root,0,1.19,.82,1.52,.60,.032,windscreenMaterial(T,true),.24);
   box(root,0,1.17,-.93,1.50,.58,.030,glass,-.18);
   box(root,.80,1.17,-.05,.036,.56,1.60,glass);
   box(root,-.80,1.17,-.59,.04,.55,.62,glass);
@@ -467,7 +468,10 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     model.name='Kenney CC0 customer sedan';model.scale.set(1.38,1.24,1.66);
     model.traverse(o=>{
       if(!o.isMesh)return;
-      if(o.material?.transparent){o.material=o.material.clone();o.material.depthWrite=false;}
+      if(o.material?.transparent){
+        o.material=o===driverPane?o.material.clone():windscreenMaterial(T);
+        o.material.depthWrite=false;
+      }
       else if(o.name.toLowerCase().startsWith('body')&&o.material?.name==='colormap'&&o.material.map){
         paintSource=o.material.map;paintMaterial=o.material.clone();o.material=paintMaterial;
       }

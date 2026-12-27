@@ -1,3 +1,4 @@
+import {windscreenMaterial,fitWindshield} from '../../auto-glass.mjs?v=1';
 import {buildRedCarBoardingDoors} from './red-car-boarding.mjs?v=hinge-exit1';
 import {RED_CAR_CABIN_SEATS,redCarShiftFrame,normalizeRedCarHeadLook} from '../../player-car.mjs?v=handling1';
 
@@ -54,9 +55,13 @@ export function separateGlass(T,mesh,category,sides){
   const g=mesh.geometry,uv=g?.attributes.uv,p=g?.attributes.position;
   if(!g?.index||!uv||!p)return false;
   const fixed=[],clear=[],roll=[];
+  const pickup=category==='pickup';
+  let hasFront=false;
   for(let i=0;i<g.index.count;i+=3){
     const f=[g.index.getX(i),g.index.getX(i+1),g.index.getX(i+2)];
-    const glazed=f.every(v=>[10,11].includes(Math.floor(uv.getX(v)*32)));
+    // Pickups use palette 12 for the upper windscreen. On the sedan
+    // that same swatch paints the roof and must stay opaque.
+    const glazed=f.every(v=>{const slot=Math.floor(uv.getX(v)*32);return pickup?(slot===11||slot===12):(slot===10||slot===11);});
     if(!glazed){
       // The authored exterior-only sedan caps the entire cabin at belt height
       // with four triangles. Remove just that cap to open the real footwells.
@@ -69,22 +74,25 @@ export function separateGlass(T,mesh,category,sides){
     if(category==='door'){roll.push(...f);continue;}
     const x=f.reduce((s,v)=>s+p.getX(v),0)/3,z=f.reduce((s,v)=>s+p.getZ(v),0)/3;
     // Mirrors stay fixed on the A pillar; only real side glass lowers.
-    if(Math.abs(x)>.72&&z<.55)roll.push(...f);
+    const front=z>0&&f.some(v=>Math.abs(p.getX(v))<.68||p.getX(v)*p.getX(f[0])<0);
+    if(front){hasFront=true;clear.push(...f);}
+    else if(Math.abs(x)>.72&&z<.55)roll.push(...f);
     else if(Math.abs(x)<.72)clear.push(...f);
     else fixed.push(...f);
   }
-  if(!clear.length&&!roll.length)return false;
+  const added=category!=='door'&&!hasFront&&mesh.parent&&fitWindshield(T,mesh.parent,pickup?'pickup':'sedan');
+  if(!clear.length&&!roll.length)return Boolean(added);
   const slice=indices=>{const h=g.clone();h.setIndex(indices);h.clearGroups();return h;};
   mesh.geometry=slice(fixed);
   function pane(indices,name,opacity){
     if(!indices.length)return null;
-    const m=new T.Mesh(slice(indices),new T.MeshBasicMaterial({
+    const m=new T.Mesh(slice(indices),opacity==null?windscreenMaterial(T):new T.MeshBasicMaterial({
       color:0x97c5c5,transparent:true,opacity,side:T.DoubleSide,depthWrite:false
     }));
     m.name=name;m.position.copy(mesh.position);m.quaternion.copy(mesh.quaternion);m.scale.copy(mesh.scale);
     mesh.parent.add(m);return m;
   }
-  pane(clear,'Clear windshield and rear glass',.065);
+  pane(clear,'Clear windshield and rear glass');
   const side=pane(roll,'Roll-down red car window',.25);
   if(side)sides.push({mesh:side,y:side.position.y});
   return true;
@@ -284,8 +292,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
     box(cockpit,'Trunk shell',[0,.76,-1.81],[1.83,.42,.78],frame);
     box(cockpit,'Roof',[0,1.44,-.22],[1.56,.065,1.68],frame);
     const clear=new T.MeshBasicMaterial({color:0x97c5c5,transparent:true,opacity:.09,side:T.DoubleSide,depthWrite:false});
-    const pane=box(cockpit,'Clear windshield',[0,1.197,.64],[1.52,.52,.018],clear);
-    pane.rotation.x=-.60;
+    fitWindshield(T,cockpit,'fallback');
     box(cockpit,'Rear windshield',[0,1.186,-1.18],[1.49,.55,.018],clear).rotation.x=.33;
     for(const x of [-.755,.755]){
       box(cockpit,'Metal outer sill',[x,.75,-.23],[.20,.40,2.01],frame);
@@ -449,10 +456,18 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
   function pulse(t,hold=.40,end=.72){
     return smooth(t/.17)*(1-smooth((t-hold)/(end-hold)));
   }
+  const fixedGlass=new Set();
+  owner.traverse(node=>{if(node.material?.name==='Fixed automotive glass')fixedGlass.add(node.material);});
+  if(usedAuthoredGlass&&!fixedGlass.size&&!externalShell){
+    fixedGlass.add(fitWindshield(T,cockpit,'sedan').material);
+  }
   let glassOpen=0,windowAge=Infinity,prevWindow=0;
   let viewer=-1,seatIds=[];
   return {
-    setViewer(slot){viewer=slot;},
+    setViewer(slot){
+      viewer=slot;
+      for(const glass of fixedGlass)glass.opacity=slot>=0?.065:.29;
+    },
     boarding,
     update(dt,pose,seats,visualFor,boardingFrames=[],horn=null){
       boarding.apply(boardingFrames);

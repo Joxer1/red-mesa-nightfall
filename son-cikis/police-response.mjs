@@ -1,4 +1,5 @@
-import {registerMotor} from './toon-motors.mjs?v=1';
+import {windscreenMaterial} from './auto-glass.mjs?v=1';
+import {registerMotor} from './toon-motors.mjs?v=glass1';
 import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 import {PATROL_BODY_SIZE, PATROL_SEAT_MARKS, PATROL_ENTER_MS, PATROL_EXIT_MS, patrolSeatFrame, splitPatrolGlass} from './patrol-seating.mjs?v=1';
 import {createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
@@ -220,7 +221,8 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
     }
     authorDecal(front,-.013,-.184,-.308,-Math.PI/2);
     const body=model.getObjectByName('body');
-    [front,rear,body].forEach(mesh=>splitPatrolGlass(THREE,mesh,glass));
+    [front,rear].forEach(mesh=>splitPatrolGlass(THREE,mesh,glass));
+    splitPatrolGlass(THREE,body,windscreenMaterial(THREE));
     if(body){
       authorDecal(body,.562,.436,.206,Math.PI/2);
       // The outside-only source mesh reveals its cabin when a door is opened.

@@ -1,4 +1,5 @@
-import {registerMotor} from './toon-motors.mjs?v=1';
+import {windscreenMaterial} from './auto-glass.mjs?v=1';
+import {registerMotor} from './toon-motors.mjs?v=glass1';
 import {parkingPlan,createParkingShoppers} from './parking-shoppers.mjs?v=stink1';
 export function createParkingView({THREE:T,root,store,road,homes,models,market,walkRoute,groundAt,
   createActor,poseActor,disposeActor,collisionBoxes,obstacles=()=>[],guest=()=>false}){
@@ -32,7 +33,7 @@ export function createParkingView({THREE:T,root,store,road,homes,models,market,w
     const body=bodyPaints[row.slot];
     box(car,0,.58,0,1.85,.45,4.25,body);box(car,0,.86,1.45,1.78,.18,1.3,body);
     box(car,0,1.5,-.1,1.65,.1,1.9,body);
-    box(car,0,1.19,.84,1.55,.55,.04,glass);box(car,0,1.19,-1.03,1.55,.55,.04,glass);
+    box(car,0,1.19,.84,1.55,.55,.04,windscreenMaterial(T,true));box(car,0,1.19,-1.03,1.55,.55,.04,glass);
     box(car,.86,.925,-.1,.08,.28,1.8,body);
     box(car,.86,1.265,-.1,.035,.4,1.8,glass);
     box(car,-.86,1.265,-.75,.035,.4,.47,glass);

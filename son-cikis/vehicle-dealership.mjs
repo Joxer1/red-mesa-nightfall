@@ -1,9 +1,9 @@
-import {registerMotor,addInterior} from './toon-motors.mjs?v=1';
+import {registerMotor,addInterior} from './toon-motors.mjs?v=glass1';
 import {setGameMediaVolume} from './game-master-audio.mjs?v=1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {DEALER_VOICE_CLIPS,dealerVoiceLevel} from './dealer-voice.mjs?v=showcase2';
-import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=1';
+import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=glass1';
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
 import {measureDealerCar,measureDealershipPlanters,dealerWalkRoute,dealerRouteLength,sampleDealerWalk,dealerViewerRoute,advanceDealerViewer,dealerActingFrame,dealerCameraFrame,DEALER_ACT_SPAN} from './dealership-performance.mjs?v=standing-brace1';
 export const DEALER_BARGAIN_STYLES=Object.freeze(['modest','firm','absurd']);

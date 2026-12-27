@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {registerMotor,createToonMotors,motorBeat} from '../son-cikis/toon-motors.mjs?v=1';
-import {buildPlayerCarCabin} from '../son-cikis/assets/station-scenery/player-car-cabin.mjs?v=motors1';
+import {registerMotor,createToonMotors,motorBeat} from '../son-cikis/toon-motors.mjs?v=glass1';
+import {buildPlayerCarCabin,separateGlass} from '../son-cikis/assets/station-scenery/player-car-cabin.mjs?v=glass1';
 
 function rig(mobile=false){
   const scene=new T.Scene(),car=new T.Group(),view=new T.PerspectiveCamera(54,1.6,.02,110);
@@ -58,4 +58,34 @@ test('nearby moving cars leave finite smoke puffs behind, with bounded draw cost
     motors.restore();
   }
   assert.ok(puffs>=9);car.visible=false;motors.draw(view,13,null);assert.equal(motors.batch.count,0);
+});
+
+function panel(vertices,swatch){
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(Array.from({length:3},()=>[(swatch+.5)/32,.5]).flat(),2));
+  g.setIndex([0,1,2]);g.computeVertexNormals();
+  const root=new T.Group(),mesh=new T.Mesh(g,new T.MeshBasicMaterial());
+  mesh.name='cabin';root.add(mesh);return {root,mesh};
+}
+test('side-only sedan gets one fixed front pane that stays up when the windows lower',()=>{
+  const {root}=panel([.86,.96,-.8,.86,.96,-.4,.74,1.39,-.6],10);
+  const cab=buildPlayerCarCabin(T,root,true,null),screen=root.getObjectByName('Clear windshield');
+  assert.ok(screen?.visible&&screen.material.transparent&&!screen.material.depthWrite);
+  const outside=screen.material.opacity;
+  cab.setViewer(0);assert.ok(screen.material.opacity<.1);
+  for(let i=0;i<45;i++)cab.update(1/30,{windowsOpen:true,windowSerial:1,steering:0,gear:'N'},[],()=>null);
+  assert.ok(screen.visible);assert.equal(screen.position.y,0);
+  cab.setViewer(-1);assert.equal(screen.material.opacity,outside);
+  assert.equal(root.getObjectsByProperty('name','Clear windshield').length,1);
+});
+test('pickup upper pane uses slot 12, sedan roof stays solid, front is never assigned to a door',()=>{
+  const v=[0,1.84,.92,-.89,1.84,.92,-.95,1.412,1.332];
+  const {root,mesh}=panel(v,12),sides=[];
+  separateGlass(T,mesh,'pickup',sides);
+  assert.equal(sides.length,0);
+  assert.equal(root.getObjectByName('Clear windshield and rear glass').geometry.index.count,3);
+  assert.equal(root.getObjectByName('Clear windshield'),undefined);
+  const sedan=panel(v,12);separateGlass(T,sedan.mesh,'cabin',[]);
+  assert.equal(sedan.mesh.geometry.index.count,3);
 });
