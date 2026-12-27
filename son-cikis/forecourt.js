@@ -8,7 +8,7 @@ import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
-import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,redCarStationBay,DEFAULT_PLAYER_VEHICLE} from './player-car.mjs?v=horn-cue1';
+import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,redCarStationBay,DEFAULT_PLAYER_VEHICLE} from './player-car.mjs?v=road-access2';
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
 import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=1';
 import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=terrain-tires1';
@@ -565,7 +565,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     }});
   let trafficFrameAt=null;
 
-  const ownerBlock={x:bay.x,z:bay.z,...redCarExtent(owner.rotation.y)};
+  const ownerBlock={x:bay.x,z:bay.z,...redCarExtent(owner.rotation.y),vehicleYaw:owner.rotation.y};
   const towView=createTowTruckView(THREE,root,{warmVisual});
   let towBounds=null,towReady=false;
   const recovery=createRedCarRecovery({redCar,bounds:()=>towBounds,blocks:()=>collisionBoxes,ignored:ownerBlock,
@@ -638,7 +638,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       if(position)playerDoorAudio.play(kind,position);
     });
     drawnCar.wheels(pose.steering,pose.recoveryBusy?0:pose.speed*Math.min(dt,.10));
-    Object.assign(ownerBlock,{x:pose.x,z:pose.z,...redCarExtent(pose.yaw)});
+    Object.assign(ownerBlock,{x:pose.x,z:pose.z,...redCarExtent(pose.yaw),vehicleYaw:pose.yaw});
     // Use the exact host position so a just-received guest fill cannot hook
     // the hose to the car's last interpolated driving position.
     updatePlayerHose(redCar.pose);
@@ -960,23 +960,23 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       if(!atRack&&!atScreen&&!atTank&&!atWindow)return null;
       if(isPumpWorker(sale.operator)&&sale.phase!=='filling')return {label:'POMPACI MÜŞTERİYLE İLGİLENİYOR'};
       if(sale.phase==='waiting'&&!sale.orderKnown){
-        if(atWindow)return {action:'talk',label:'AÇIK CAMDAN SÜRÜCÜYLE KONUŞ'};
+        if(atWindow)return {action:'talk',target:windowPoint,label:'AÇIK CAMDAN SÜRÜCÜYLE KONUŞ'};
         return {label:'ÖNCE AÇIK CAMDAN SÜRÜCÜYE KAÇ LİTRE İSTEDİĞİNİ SOR'};
       }
       if(sale.phase==='filling')return {label:'DOLUM · '+sale.litres.toFixed(1)+' / '+sale.amount+' L'};
       if(sale.operator&&sale.operator!==actor)return {label:'POMPA BAŞKA BİR OYUNCUDA'};
-      if(sale.nozzle==='rack'&&atRack)return {action:'take',label:'TABANCAYI AL · '+sale.request+' L İSTENİYOR'};
+      if(sale.nozzle==='rack'&&atRack)return {action:'take',target:rack,label:'TABANCAYI AL · '+sale.request+' L İSTENİYOR'};
       if(sale.nozzle==='hand'){
         if(atTank&&sale.phase==='waiting'&&(!atRack||gap(position,cap)<gap(position,rack)))
-          return {action:'attach',label:'TABANCAYI DEPOYA TAK'};
-        if(atRack)return {action:'return',label:'TABANCAYI POMPAYA AS'};
+          return {action:'attach',target:cap,label:'TABANCAYI DEPOYA TAK'};
+        if(atRack)return {action:'return',target:rack,label:'TABANCAYI POMPAYA AS'};
       }
       if(sale.nozzle==='tank'){
-        if(sale.phase==='filled'&&atTank)return {action:'detach',label:'DOLUM TAMAM · TABANCAYI ÇIKAR'};
-        if(sale.phase==='waiting'&&atScreen)return {action:'screen',label:'POMPA EKRANINI KULLAN'};
+        if(sale.phase==='filled'&&atTank)return {action:'detach',target:cap,label:'DOLUM TAMAM · TABANCAYI ÇIKAR'};
+        if(sale.phase==='waiting'&&atScreen)return {action:'screen',target:monitor,label:'POMPA EKRANINI KULLAN'};
         if(sale.phase==='waiting'&&atTank)return {label:'TABANCA TAKILI · POMPA EKRANINA GİT'};
       }
-      if(atWindow&&sale.phase==='waiting')return {action:'talk',label:'SÜRÜCÜYE SİPARİŞİ TEKRAR SOR'};
+      if(atWindow&&sale.phase==='waiting')return {action:'talk',target:windowPoint,label:'SÜRÜCÜYE SİPARİŞİ TEKRAR SOR'};
       return null;
     }
     function act(id,actor,action,position,litres){

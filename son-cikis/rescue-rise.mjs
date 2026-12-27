@@ -55,3 +55,21 @@ export function createRescueRiseRig(T,bonesOf,solveArm){
   }
   return {pose,restore};
 }
+
+
+// Identical foot pivot and world orientation for self and remote patients.
+// Remote GLTF avatars have an authored PI yaw under their network group.
+export function rescuePatientTransform(frame,remote=false){
+  if(!frame?.position||![frame.position.x,frame.position.y,frame.position.z,frame.yaw].every(Number.isFinite))return null;
+  const posture=rescueRisePose(frame);
+  return {position:{...frame.position},yaw:frame.yaw-(remote?Math.PI:0),
+    pitch:(remote?1:-1)*posture.pitch,roll:(remote?1:-1)*posture.roll,visible:!frame.hidden,posture};
+}
+
+// The host-authored route outranks the guest's generic idle/seat packets
+// during transport, even if a packet was sent just before the incident.
+export function rescuePlayerNetworkPose(frame){
+  if(!frame?.stretcher||!frame.position||![frame.position.x,frame.position.y,frame.position.z,frame.yaw].every(Number.isFinite))return null;
+  return {activity:'rescue',seated:false,position:{...frame.position},yaw:frame.yaw-Math.PI,
+    headYaw:0,pitch:0,seatPosition:null,seatYaw:null};
+}

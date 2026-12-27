@@ -188,6 +188,29 @@ export function redCarNear(pose,pos){
   return Math.hypot(Math.max(0,Math.abs(c*dx-s*dz)-HALF_WIDTH),
     Math.max(0,Math.abs(s*dx+c*dz)-HALF_LENGTH))<=1.35;
 }
+// The rendering/traffic broad phase uses an axis-aligned bounding box. A
+// walking player must collide against the *actual* rotated car, or diagonal
+// parking creates a phantom wall across both passenger doors.
+export function redCarPlayerCollision(pose,pos,radius=.29){
+  const c=Math.cos(pose.yaw),s=Math.sin(pose.yaw),dx=pos.x-pose.x,dz=pos.z-pose.z;
+  let x=c*dx-s*dz,z=s*dx+c*dz;
+  const cx=clamp(x,-HALF_WIDTH,HALF_WIDTH),cz=clamp(z,-HALF_LENGTH,HALF_LENGTH);
+  const vx=x-cx,vz=z-cz,d=Math.hypot(vx,vz),margin=.015;
+  if(d>=radius)return null;
+  if(d<1e-5){
+    const exits=[
+      {gap:x+HALF_WIDTH,x:-HALF_WIDTH-radius-margin,z},
+      {gap:HALF_WIDTH-x,x:HALF_WIDTH+radius+margin,z},
+      {gap:z+HALF_LENGTH,x,z:-HALF_LENGTH-radius-margin},
+      {gap:HALF_LENGTH-z,x,z:HALF_LENGTH+radius+margin}
+    ].sort((a,b)=>a.gap-b.gap);
+    ({x,z}=exits[0]);
+  }else{
+    const push=(radius-d+margin)/d;
+    x+=vx*push;z+=vz*push;
+  }
+  return redCarOffset(pose,x,z);
+}
 export function redCarExtent(yaw){
   const c=Math.abs(Math.cos(yaw)),s=Math.abs(Math.sin(yaw));
   return {halfX:c*HALF_WIDTH+s*HALF_LENGTH,halfZ:s*HALF_WIDTH+c*HALF_LENGTH};
@@ -207,10 +230,15 @@ export function redCarCollides(pose,bounds,blocks,ignore){
   }
   return false;
 }
-export function redCarExitPosition(pose,seat,isClear){
+export function redCarExitPosition(pose,seat,isClear,{sameSide=false}={}){
   const sign=seat%2===0?1:-1;
   const row=seat<2?.65:-.72;
-  const candidates=[[sign*1.9,row],[sign*2.4,-row],[-sign*1.9,row],[-sign*2.4,-row],[0,-3.2],[0,3.2]];
+  // The first option retains the authored exit. Other short positions
+  // on the same side handle roadside bollards and irregular curbs.
+  const candidates=[[sign*1.9,row],[sign*1.76,row],[sign*2.1,row],
+    [sign*1.9,row+.36],[sign*1.9,row-.36],[sign*1.76,row+.36],[sign*1.76,row-.36],
+    [sign*2.4,-row]];
+  if(!sameSide)candidates.push([-sign*1.9,row],[-sign*2.4,-row],[0,-3.2],[0,3.2]);
   for(const [x,z] of candidates){
     const pos=redCarOffset(pose,x,z);
     if(isClear(pos))return pos;

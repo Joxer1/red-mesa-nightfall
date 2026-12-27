@@ -104,7 +104,7 @@ export function createWorldMinimap({sample,canOpen=()=>true,onOpen,onClose,setti
   const showLabel=el('label');showLabel.append(show,' Mini haritayı göster');const sizeLabel=el('label');sizeLabel.append('Harita boyutu ',size);
   setting.append(showLabel,sizeLabel,el('label'));setting.lastChild.append(voiceCheck,' Sesli yol tarifi');settingsMount?.append(setting);
   function pref(){
-    root.dataset.size=prefs.size;mini.hidden=!prefs.visible||compact;minimize.hidden=!prefs.visible;
+    root.dataset.size=prefs.size;mini.hidden=!prefs.visible||compact;root.dataset.miniVisible=String(!mini.hidden);minimize.hidden=!prefs.visible;
     minimize.textContent=compact?'+':'−';const caption=compact?'Mini haritayı geri aç':'Mini haritayı küçült';
     minimize.setAttribute('aria-label',caption);collapseInPanel.textContent=caption;collapseInPanel.hidden=!prefs.visible;
     nextDraw=0;

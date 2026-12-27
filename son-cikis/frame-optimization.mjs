@@ -104,3 +104,14 @@ export function terrainGridBatches(nx,nz,spanX,spanZ){
   }
   return batches;
 }
+
+// Only use for immutable landscape/architecture under fixed world parents.
+// Bake the current transforms before skipping renderer world-matrix traversal.
+export function freezeStaticWorldBranch(root){
+  if(!root)return;
+  root.updateWorldMatrix(true,true);
+  root.traverse(node=>{
+    node.matrixAutoUpdate=false;
+    node.matrixWorldAutoUpdate=false;
+  });
+}

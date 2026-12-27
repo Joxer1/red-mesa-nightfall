@@ -1,4 +1,4 @@
-import {spatialBatches,terrainGridBatches} from './frame-optimization.mjs?v=1';
+import {spatialBatches,terrainGridBatches,freezeStaticWorldBranch} from './frame-optimization.mjs?v=mobile-static1';
 import {planVehicleDealership,dealershipContains} from './vehicle-dealership.mjs?v=1';
 const dealershipPlans=new WeakMap();
 function showroomPlot(road){
@@ -189,6 +189,7 @@ export async function addStationScenery({THREE,root,loader,layout,mobile=false,r
     const {scene}=await loader.loadAsync(url);
     if(scene)meshForModel({THREE,parent:group,source:scene,poses,kind});
   }));
+  if(mobile)freezeStaticWorldBranch(group);
   return group;
 }
 
@@ -417,5 +418,6 @@ export function addDesertSurface({THREE,root,center,bounds,road,home,mobile=fals
     const tile=new THREE.Mesh(g,surfaceMat);tile.receiveShadow=true;tile.matrixAutoUpdate=false;sand.add(tile);
   }
   surface.dispose();root.add(sand);
+  if(mobile){freezeStaticWorldBranch(horizon);freezeStaticWorldBranch(sand);}
   return fieldMesh;
 }

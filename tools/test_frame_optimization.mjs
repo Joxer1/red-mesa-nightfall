@@ -71,3 +71,38 @@ test('actual Three road chunk bounds cull independently with all authored tiles 
   assert.equal(group.children.reduce((n,m)=>n+m.count,0),30);
   assert.ok(group.children.every(m=>m.boundingSphere.radius<23));
 });
+
+test('immutable world branches retain exact transforms and bounds while moving children elsewhere update',async()=>{
+  const T=await import('three'),{freezeStaticWorldBranch}=await import('../son-cikis/frame-optimization.mjs');
+  const scene=new T.Scene(),world=new T.Group(),scenery=new T.Group(),moving=new T.Group();
+  const mesh=new T.Mesh(new T.BoxGeometry(1,2,3),new T.MeshStandardMaterial());
+  scene.add(world);world.add(scenery,moving);scenery.add(mesh);
+  scenery.position.set(5,2,-4);scenery.rotation.y=.37;mesh.position.set(-1,.5,4);mesh.scale.set(.9,1.8,.45);
+  scene.updateMatrixWorld(true);
+  const original=mesh.matrixWorld.elements.slice(),bounds=new T.Box3().setFromObject(scenery);
+  scene.matrixAutoUpdate=false;world.matrixAutoUpdate=false;
+  freezeStaticWorldBranch(scenery);
+  assert.equal(scenery.matrixWorldAutoUpdate,false);assert.equal(mesh.matrixAutoUpdate,false);
+  for(let i=0;i<20;i++){moving.position.x=i*2;scene.updateMatrixWorld();}
+  assert.deepEqual(mesh.matrixWorld.elements,original);assert.equal(moving.matrixWorld.elements[12],38);
+  const after=new T.Box3().setFromObject(scenery);assert.ok(bounds.equals(after));
+});
+
+test('static world optimization leaves newly mounted and detached live actors updating',async()=>{
+  const T=await import('three'),{freezeStaticWorldBranch}=await import('../son-cikis/frame-optimization.mjs');
+  const scene=new T.Scene(),world=new T.Group(),environment=new T.Group();
+  scene.add(world);world.add(environment);
+  scene.updateMatrixWorld(true);scene.matrixAutoUpdate=false;world.matrixAutoUpdate=false;
+  freezeStaticWorldBranch(environment);
+  const actor=new T.Group(),hand=new T.Object3D();actor.add(hand);
+  actor.position.set(3,0,2);hand.position.y=1.6;
+  world.add(actor);scene.updateMatrixWorld();
+  assert.equal(hand.matrixWorld.elements[13],1.6);assert.equal(hand.matrixWorld.elements[12],3);
+  scene.add(actor);actor.position.x=7;scene.updateMatrixWorld();
+  assert.equal(hand.matrixWorld.elements[12],7);
+  world.add(actor);actor.position.x=9;scene.updateMatrixWorld();
+  assert.equal(hand.matrixWorld.elements[12],9);
+  world.remove(environment);world.add(environment);scene.updateMatrixWorld();
+  assert.equal(environment.matrixWorld.elements[15],1);
+  assert.equal(actor.matrixWorldAutoUpdate,true);
+});

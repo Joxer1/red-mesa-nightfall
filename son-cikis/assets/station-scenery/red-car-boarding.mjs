@@ -17,16 +17,23 @@ export function makeRedCarBoarding(car,start,slot,actor,serial,now){
   const x=c*dx-s*dz,z=s*dx+c*dz,sign=redCarBoardSide(slot);
   // No ghost path through the opposite fender/door. Repositioning a little
   // along the correct side (including along the rear/front quarter) is fine.
-  if(x*sign<.94||Math.abs(z-doorZ(slot))>1.72||Math.abs(x)>2.39)return null;
+  if(x*sign<1.26||Math.abs(z-doorZ(slot))>2.12||Math.abs(x)>2.39)return null;
   return {id:serial,actor,slot,at:now,x:start.x,z:start.z,y:start.y??0,yaw:start.yaw,pitch:clamp(finite(start.pitch)?start.pitch:0,-1.1,1.1)};
 }
-export function selectRedCarBoarding(car,start,seats,actor,serial,now){
+export function redCarDoorPathClear(car,slot,point,isClear,exit=false){
+  const sign=redCarBoardSide(slot),anchor=RED_CAR_CABIN_SEATS[slot];
+  const sill=land(car,sign*(exit?1.34:1.32),exit?anchor.z:doorZ(slot),0);
+  const steps=Math.max(1,Math.ceil(Math.hypot(point.x-sill.x,point.z-sill.z)/.10));
+  for(let i=0;i<=steps;i++)if(!isClear({x:mix(sill.x,point.x,i/steps),z:mix(sill.z,point.z,i/steps)}))return false;
+  return true;
+}
+export function selectRedCarBoarding(car,start,seats,actor,serial,now,isClear=()=>true){
   if(!Array.isArray(seats)||seats.length!==4)return null;
   const free=[];
   for(let slot=0;slot<seats.length;slot++){
     if(seats[slot])continue;
     const plan=makeRedCarBoarding(car,start,slot,actor,serial,now);
-    if(plan)free.push(plan);
+    if(plan&&redCarDoorPathClear(car,slot,start,isClear))free.push(plan);
   }
   if(!free.length)return null;
   const forward=(start.x-car.x)*Math.sin(car.yaw)+(start.z-car.z)*Math.cos(car.yaw);

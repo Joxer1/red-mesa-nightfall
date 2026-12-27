@@ -760,19 +760,19 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     if(from){
       const {state,ready}=units[from];
       if(state.from===from&&['ready','boarding'].includes(state.phase)){
-        if(state.seats.includes(null))return {label:'OTOBÜSE BİN',action:'board',from};
+        if(state.seats.includes(null))return {label:'OTOBÜSE BİN',action:'board',from,target:from==='station'?plan.stationStop:plan.homeStop};
         return {label:'OTOBÜS DOLU',action:null};
       }
       if(state.phase!=='idle')return {label:'',action:null};
       if(!ready)return {label:busFailed?'OTOBÜS HİZMET DIŞI':'',action:null};
-      return {label:'OTOBÜSÜ ÇAĞIR',action:'call',from};
+      return {label:'OTOBÜSÜ ÇAĞIR',action:'call',from,target:from==='station'?plan.stationStop:plan.homeStop};
     }
     if(houseModel){
       const door=houseDoorControl();
       // An open leaf swings beyond the frame's interaction circle. Use the
       // actual moving handle too so a player can close it from that side.
       const inReach=dist(position,doorPosition)<1.56||(!doorClosed&&dist(position,doorPosition)<1.94&&dist(position,door.handle(door.sideAt(position)))<1.88);
-      if(inReach)return {label:doorClosed?'KAPIYI AÇ':'KAPIYI KAPAT',action:'door'};
+      if(inReach)return {label:doorClosed?'KAPIYI AÇ':'KAPIYI KAPAT',action:'door',target:door.handle(door.sideAt(position))};
     }
     if(!isHomePosition(position))return null;
     const nearest=stations.filter(s=>dist(position,s.point)<s.reach).sort((a,b)=>dist(position,a.point)-dist(position,b.point))[0];
@@ -783,7 +783,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       key==='drink'?furnishings.has('kitchen')&&furnishings.has('cup'):
       key==='toilet'?furnishings.has('toilet')&&wasteReady:furnishings.has(key);
     if(!ready)return {label:'EV EŞYALARI YÜKLENİYOR',action:null};
-    return {label:HOME_ACTIONS[key].label,action:key};
+    return {label:HOME_ACTIONS[key].label,action:key,target:nearest.point};
   }
   function prompt(position,opts={}){
     const action=waypoint(position,opts);
@@ -1370,7 +1370,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     return {x:save.x,y:save.y??0,z:save.z};
   }
   return {
-    tick,tickBus,lateBusPose,prompt,use,checkpoint,isHomePosition,updateActivityVisual,updateRemoteActivityEffects,syncRemoteCounterProps,
+    tick,tickBus,lateBusPose,prompt,interaction:waypoint,use,checkpoint,isHomePosition,updateActivityVisual,updateRemoteActivityEffects,syncRemoteCounterProps,
     activityLocators,createRemoteActivityProp,setHouseDoor,houseDoorControl,
     readRemoteActivity:(packet,position)=>sanitizeHomeActivity(packet,position,stationPoints),
     snapshotActivity:()=>busy?{key:busy.key,seq:busy.seq,elapsed:busy.time}:null,
