@@ -16,6 +16,10 @@
   }));
 })();
 </script>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#08090b">
 <link rel="stylesheet" href="./assets/station-scenery/room-chat.css?v=1">
 <link rel="stylesheet" href="./assets/station-scenery/pos-captions.css?v=1">
 <style>
@@ -541,7 +545,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
           <summary>Nasıl kullanılır?</summary>
           <div class="menu-keyboard">
             <h3>Yaya ve iş</h3>
-            <dl class="menu-controls"><div><dt>Hareket / bakış</dt><dd>W A S D / Fare</dd></div><div><dt>Etkileşim / monitör ve barkod</dt><dd>E / Sol tık</dd></div><div><dt>Koş / eğil / koliyi bırak</dt><dd>Shift / Ctrl / Q</dd></div><div><dt>Fener / yumruk / NPC ile konuş</dt><dd>F / V / B</dd></div><div><dt>Menü / kayıt / görevler / oda / sohbet</dt><dd>Esc / K / H / J / T</dd></div></dl>
+            <dl class="menu-controls"><div><dt>Hareket / bakış</dt><dd>W A S D / Fare</dd></div><div><dt>Etkileşim / monitör ve barkod</dt><dd>E / Sol tık</dd></div><div><dt>Koş / eğil / koliyi bırak</dt><dd>Shift / C veya Ctrl / Q</dd></div><div><dt>Fener / yumruk / NPC ile konuş</dt><dd>F / V / B</dd></div><div><dt>Menü / kayıt / görevler / oda / sohbet</dt><dd>Esc / K / H / J / T</dd></div></dl>
             <h3>Araç kontrolleri</h3>
             <dl class="menu-controls"><div><dt>Gaz ve yön / fren</dt><dd>W A S D veya yön tuşları / Boşluk</dd></div><div><dt>Bakış / kamera / cam</dt><dd>Fare / C / X</dd></div><div><dt>Far / korna / bin ve in</dt><dd>F / G / E</dd></div><div><dt>Açılışta radyo / sahneyi geç</dt><dd>R / Boşluk</dd></div></dl>
           </div>
@@ -722,7 +726,7 @@ import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVeh
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=compass1';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
-import {createForecourt} from './forecourt.js?v=zebra1';
+import {createForecourt} from './forecourt.js?v=sound1';
 import {RED_CAR_BOARD_MS,RED_CAR_EXIT_MS,makeRedCarExit,selectRedCarBoarding,redCarDoorPathClear,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=door-access5';
 import {poseRedCarExitStance} from './assets/station-scenery/red-car-exit-stance.mjs?v=1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
@@ -768,10 +772,12 @@ import {createMarketCleanup,syncMarketCleanup,cleanupActionFrame} from './market
 import {paintDepotMonitor,depotMonitorButtonAt} from './depot-monitor-ui.mjs?v=phone2';
 import {createPhoneDisplay,paintPhonePos} from './mobile-monitor.mjs?v=phone2';
 import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,MARKET_DELIVERY_UNLOCK_PRICE,STATION_PARKING_PRICE,normalizeStationProgression,restoreStationProgression,stationProgressionAction} from './station-progression.mjs?v=parking1';
-import {createSurfaceMap,createSurfaceFootsteps} from './surface-audio.mjs?v=1';
+import {createGameScreen} from './game-screen.mjs?v=1';
+import {createGameAudioGate,playEffect,queueEffect,warmEffects} from './effect-audio.mjs?v=1';
+import {createSurfaceMap,createSurfaceFootsteps} from './surface-audio.mjs?v=sound1';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=mobile-static1';
 import {worldDistanceProfile} from './world-distance.mjs?v=1';
-import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=zebra1';
+import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=sound1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=expedition1';
 import {createDesertRoutineView} from './desert-routines-view.mjs?v=camp-spatial1';
@@ -976,7 +982,7 @@ function tickDesktopSceneScale(now){
 document.getElementById('note').textContent='Karakterler ve benzinlik yükleniyor…';
 // Driver diagnostic queries can block a live frame while new shaders link.
 // Keep verbose diagnostics opt-in for visual QA and development.
-renderer.debug.checkShaderErrors=new URLSearchParams(location.search).has('shader-debug');
+renderer.debug.checkShaderErrors=false;
 renderer.setPixelRatio(MOBILE_GPU_MODE?mobileCurrentPixelRatio:desktopRenderRatio());
 renderer.setSize(innerWidth,innerHeight,false);
 // Keep the WebGL canvas tied to the live viewport, not its initial portrait
@@ -997,6 +1003,7 @@ document.body.appendChild(renderer.domElement);
 
 // Pointer Lock FPS input: raw mouse deltas are read once per event.
 // Horizontal rotation belongs to the player; vertical rotation belongs to the camera pivot.
+let polyManifest=null;
 const controls = new EventTarget();
 controls.isLocked = false;
 const MOUSE_SENSITIVITY = 0.002; // Three.js PointerLockControls default scale
@@ -1618,7 +1625,7 @@ function openCloseBusiness(position){
   if(!businessClosed&&shiftState.customer){citationNotice('Market müşterisi çıkınca dükkânı kapat.');return false;}
   businessClosed=!businessClosed;
   const now=performance.now();
-  if(!businessClosed){marketEgress.holdUntil=0;setStoreDoorTravel(true,true);}
+  if(!businessClosed){marketEgress.holdUntil=0;setStoreDoorTravel(true);}
   else tickMarketEntranceEgress(now);
   updateBusinessSign();
   if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState(now)});
@@ -1721,7 +1728,7 @@ function updateMarketDelivery(dt){
     }
     if(state.phase!==previous){
       if(state.phase==='ready'&&['call','hangup'].includes(previous))citationNotice('Sipariş hazır · Telefonun sağındaki poşeti al.',performance.now(),3200);
-      if(state.phase==='collecting')setStoreDoorTravel(true,true);
+      if(state.phase==='collecting')setStoreDoorTravel(true);
       if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
     }
   }
@@ -1946,7 +1953,7 @@ function resolvePlayerCollision(previousX,previousZ) {
   p=pushOutOfColliders(p.x,desiredZ);
   playerBody.position.set(p.x,playerBody.position.y,p.z);
 }
-const storeDoor={open:false,progress:0,target:0,panels:[],position:new THREE.Vector3(),yaw:0,root:null,blocker:null,soundMoving:false};
+const storeDoor={open:false,progress:0,target:0,panels:[],position:new THREE.Vector3(),yaw:0,root:null,blocker:null,soundMoving:false,soundTarget:0};
 const marketEgress=makeBusinessEgress();
 let interactionToastText='';
 let interactionToastUntil=0;
@@ -2536,7 +2543,7 @@ function addCharacterInstance(gltf,item,clipName,characterId) {
     if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}
   });
   startCharacterAnimation(instance,gltf,clipName);
-  const entry=window.__polyManifest?.characters?.[characterId];
+  const entry=polyManifest?.characters?.[characterId];
   if(entry) {
     const before=collisionBoxes.length;
     addModelColliders(item,entry,transform);
@@ -2604,10 +2611,8 @@ function installStoreDoor(storeObject,transform) {
   collisionBoxes.push(storeDoor.blocker);
 }
 function storeDoorFrame(){return {x:storeDoor.position.x,z:storeDoor.position.z,yaw:storeDoor.yaw};}
-function setStoreDoorTravel(open,audible=false){
-  const target=open?1:0,changed=storeDoor.target!==target;
-  storeDoor.open=open;storeDoor.target=target;
-  if(audible&&changed){storeDoor.soundMoving=true;playGameSound('slideStart');}
+function setStoreDoorTravel(open){
+  storeDoor.open=open;storeDoor.target=open?1:0;
 }
 function tickMarketEntranceEgress(now){
   if(!storeDoor.root||isOnlineGuest()||!businessClosed)return;
@@ -2626,12 +2631,18 @@ function tickMarketEntranceEgress(now){
   if(marketOfficer&&!marketOfficer.seatMotion)escorts.push(marketOfficer.instance.position);
   const open=!stationProgress.shopOpened?null:stepBusinessEgress(marketEgress,{door:storeDoorFrame(),closed:true,now,
     progress:storeDoor.progress,positions,escorts});
-  if(open!==null)setStoreDoorTravel(open,true);
+  if(open!==null)setStoreDoorTravel(open);
 }
 function updateSlidingDoor(delta) {
   const rescueOpen=flashlightEmergencyView.scene(performance.now())?.frame?.doorOpen;
   const dogPassing=guardDog.owned&&guardDogCrossing&&Math.hypot(storeDoor.position.x-guardDog.x,storeDoor.position.z-guardDog.z)<2.25;
   const effectiveTarget=rescueOpen||dogPassing?1:storeDoor.target;
+  // Observe the actual panel motion once, including remote guests and NPCs.
+  if(storeDoor.soundTarget!==effectiveTarget){
+    storeDoor.soundTarget=effectiveTarget;
+    storeDoor.soundMoving=gameActive&&Math.abs(storeDoor.progress-effectiveTarget)>.015&&distanceTo(storeDoor.position)<12;
+    if(storeDoor.soundMoving)playGameSound('slideStart');
+  }
   const blend=1-Math.exp(-delta*7.5);
   storeDoor.progress+=(effectiveTarget-storeDoor.progress)*blend;
   if(Math.abs(storeDoor.progress-effectiveTarget)<0.002)storeDoor.progress=effectiveTarget;
@@ -2639,7 +2650,7 @@ function updateSlidingDoor(delta) {
   businessSign?.tick(delta,storeDoor.progress);
   const moving=Math.abs(storeDoor.progress-effectiveTarget)>0.015;
   if(storeDoor.soundMoving && !moving){
-    storeDoor.soundMoving=false;playGameSound('slideStop');
+    storeDoor.soundMoving=false;if(gameActive&&distanceTo(storeDoor.position)<12)playGameSound('slideStop');
   }
 }
 function toggleShopDoor(position=playerBody.position,local=true) {
@@ -2653,8 +2664,8 @@ function toggleShopDoor(position=playerBody.position,local=true) {
   }
   if(businessClosed&&stationProgress.shopOpened){
     holdBusinessEgress(marketEgress,performance.now(),950);
-    setStoreDoorTravel(true,true);
-  }else setStoreDoorTravel(!storeDoor.open,true);
+    setStoreDoorTravel(true);
+  }else setStoreDoorTravel(!storeDoor.open);
   return true;
 }
 function distanceTo(point) {
@@ -4311,7 +4322,7 @@ function createStaffRoom(models){
     position:rotateLocalPoint(staffRoomPosition,staffRoomRotation,new THREE.Vector3(0,0,garageFrameZ)),
     width:garageWidth,height:garageHeight,open:false,progress:0,target:0,collider:null
   };
-  window.__RED_MESA_GARAGE__={
+  if(!MOBILE_GPU_MODE)window.__RED_MESA_GARAGE__={
     panelCount:garageDoorParts.length,progress:0,
     model:'single direct animated curtain',
     duplicateStaticDoorRemoved:true
@@ -4343,7 +4354,7 @@ function createStaffRoom(models){
   staffRoomDepth=depth;
   staffRoomHeight=height;
   createStaffStockMonitor();
-  window.__RED_MESA_DEPOT__={
+  if(!MOBILE_GPU_MODE)window.__RED_MESA_DEPOT__={
     created:true,width,depth,height,doorCount:1,
     position:staffRoomPosition.toArray()
   };
@@ -5608,7 +5619,7 @@ function loadTruckCargo(truck,kinds,shipmentId){
     cargo.push(parcel);
   });
   truck.updateMatrixWorld(true);
-  window.__RED_MESA_DELIVERY__={
+  if(!MOBILE_GPU_MODE)window.__RED_MESA_DELIVERY__={
     orderedCount:kinds.length,truckBedCount:cargo.length,
     bedFloorY:.845,bedLayout:'3x3 contact-stacked',tailgate:'closed',
     courierCarry:'two-palm rig'
@@ -5712,7 +5723,7 @@ function updateStaffDeliveryTruckCollider(){
   if(!truck || !staffDeliveryState.truckCollider)return;
   const center=truck.getWorldPosition(new THREE.Vector3());
   const yaw=staffRoomRotation+truck.rotation.y;
-  const size=window.__polyManifest?.parts?.['pickup-truck']?.size_m||{x:2.24,z:5.804};
+  const size=polyManifest?.parts?.['pickup-truck']?.size_m||{x:2.24,z:5.804};
   const c=Math.cos(yaw),s=Math.sin(yaw);
   staffDeliveryState.truckCollider.x=center.x;
   staffDeliveryState.truckCollider.z=center.z;
@@ -6002,7 +6013,7 @@ function startStaffStockDelivery(models,remoteShipmentId=null){
   staffDeliveryState.tailgateProgress=0;
   staffDeliveryState.tailgateTarget=0;
   const center=truck.getWorldPosition(new THREE.Vector3());
-  const initialSize=window.__polyManifest?.parts?.['pickup-truck']?.size_m||{x:2.24,z:5.804};
+  const initialSize=polyManifest?.parts?.['pickup-truck']?.size_m||{x:2.24,z:5.804};
   const yaw=staffRoomRotation;
   const c=Math.cos(yaw),s=Math.sin(yaw);
   const collider={
@@ -7048,7 +7059,10 @@ function playGroundFootstep(sprint=false){
   // The player's home interior is a separate raised layout; its wooden floor
   // supersedes the outdoor sand below it without changing car classification.
   const homeInside=stationHome?.isHomePosition?.(p)===true;
-  groundFootstep(homeInside?'wood':groundSoundAt(p.x,p.z,true),{sprint,crouch:crouchBlend});
+  const kind=homeInside?'wood':groundSoundAt(p.x,p.z,true);
+  const sampled=MOBILE_GPU_MODE&&punchAudioContext?.state==='running'&&
+    playStepAccent(kind,sprint,crouchBlend);
+  groundFootstep(kind,{sprint,crouch:crouchBlend,boost:MOBILE_GPU_MODE?(sampled?1.25:1.75):1});
 }
 let desertSurface=null;
 function createNightDesertHorizon(center,bounds,road,home){
@@ -7106,7 +7120,7 @@ async function loadPolyMollyScene() {
     if(!manifestResponse.ok || !layoutResponse.ok)throw new Error('Harita dosyaları bulunamadı.');
     const manifest=await manifestResponse.json();
     const layout=await layoutResponse.json();
-    window.__polyManifest=manifest;
+    polyManifest=manifest;
     const {core,background}=partitionStartupCharacters(Object.entries(manifest.characters||{}));
     const partEntries=Object.entries(manifest.parts||{}).sort(([a],[b])=>
       Number(b==='convenience-store')-Number(a==='convenience-store'));
@@ -7115,8 +7129,7 @@ async function loadPolyMollyScene() {
     let loadedParts=0,loadedCharacters=0;
     const updateProgress=()=>{
       if(mapReady)return;
-      note.textContent='Başlangıç yükleniyor · karakter '+loadedCharacters+'/'+core.length+
-        ' · çevre '+loadedParts+'/'+partEntries.length;
+      note.textContent='İstasyon hazırlanıyor · %'+Math.round(100*(loadedCharacters+loadedParts)/Math.max(1,core.length+partEntries.length));
     };
     async function loadStartupModel(file){
       const path=new URL(file,new URL('./assets/polymolly/',location.href));
@@ -7359,7 +7372,7 @@ async function loadPolyMollyScene() {
         genObject.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
         addModelColliders({part:generatorAssetId},generatorEntry,genTransform);
         generatorPosition=genTransform.position.clone();
-        note.textContent='Jeneratör modeli de yüklendi';
+        if(!mapReady)note.textContent='İstasyon hazırlanıyor…';
       }
     } else {
       SPAWN_POSITION.set(0,0,5);SPAWN_YAW=0;
@@ -7410,6 +7423,7 @@ async function loadPolyMollyScene() {
       },
       notice:text=>{interactionToastText=text;interactionToastUntil=performance.now()+3700;},
       onPark:position=>{
+        if(gameActive)restoreGameOutput();
         if(!online.peer||online.isHost)forecourt.redCar.activate();
         const clear=pushOutOfColliders(position.x,position.z);
         playerBody.position.set(clear.x,0,clear.z);
@@ -7616,7 +7630,7 @@ async function loadPolyMollyScene() {
       reserve:(x,z,pose)=>campSceneryClear(campMap,x,z)&&!parkingView?.plan.contains(x,z,1.5)&&!nearbyHomes?.reserve(x,z,Math.min(3.2,(pose?.s||1)*.72))&&!dealershipContains(dealerPlan,x,z,1.75)&&(!plaza||Math.abs(x-plaza.x)>3.3||Math.abs(z-plaza.z)>10)});
     warm.position.set(mapCentre.x,5,mapCentre.z);
     storeLight.position.set(storeDoor.position.x,3.2,storeDoor.position.z-2.5);
-    note.textContent='Market ve kasa hazır · '+placed+' yerleşim · yol ve pompalar hazır · '+(window.__RED_MESA_DEPOT__?.created?'depo hazır':'depo kurulamadı');
+    note.textContent='Vardiyaya hazır';
     mapReady=true;
     for(const id of ['play','create-room','join-room','menu-world-map'])document.getElementById(id).disabled=false;
     for(const id of ['create-public-room','open-public-rooms'])document.getElementById(id).disabled=false;
@@ -8885,6 +8899,10 @@ const flashlightEmergencyView=createFlashlightEmergencyView({
   THREE,root:worldMapRoot,loader:polyLoader,listener:()=>playerBody.position,
   groundAt:(x,z)=>desertSurface?.walkHeightAt(x,z)??0,speechEnabled:npcVoiceEnabled,
   warmVisual:warmVehicleVisual,scheduleWarmup:scheduleArrivalWarmup,
+  playAudio(name,url,volume){
+    queueEffect(punchAudioContext,url.split('/').pop(),volume,{maxWait:900,active:emergencySources,
+      allowed:()=>gameActive&&(!['yell','medic'].includes(name)||npcVoiceEnabled())});
+  },
   createMedic(index){
     const ids=index===0?['paramedic-f']:['paramedic'];
     const gltf=ids.map(id=>activeCharacters?.get(id)).find(Boolean);
@@ -8966,39 +8984,14 @@ function settleDealerRecovery(now){
   resetMobileInput();
   if(online.ready)sendOnlineState(now,true);
 }
-const FLASHLIGHT_WARNING_URL='./assets/police-open/yapma-feneri-indir.ogg';
-const flashlightWarningAudio=new Audio(FLASHLIGHT_WARNING_URL);
-flashlightWarningAudio.preload='none';
 let flashlightWarningSoundKey='',flashlightWarningLastAt=-Infinity;
-let flashlightWarningBuffer=null,flashlightWarningLoading=false,flashlightWarningPlaying=null;
+const warningSources=new Set(),emergencySources=new Set();
 function warmFlashlightWarning(){
-  const context=punchAudioContext;
-  if(!context||flashlightWarningBuffer||flashlightWarningLoading)return;
-  flashlightWarningLoading=true;
-  fetch(FLASHLIGHT_WARNING_URL)
-    .then(response=>{if(!response.ok)throw new Error('Warning audio missing');return response.arrayBuffer();})
-    .then(data=>context.decodeAudioData(data))
-    .then(buffer=>{flashlightWarningBuffer=buffer;})
-    .catch(()=>{})
-    .finally(()=>{flashlightWarningLoading=false;});
+  scheduleArrivalWarmup(()=>{void warmEffects(punchAudioContext,'incidents');});
 }
 function playFlashlightWarning(){
-  const context=punchAudioContext;
-  if(context?.state==='running'&&flashlightWarningBuffer){
-    if(flashlightWarningPlaying)return;
-    const source=context.createBufferSource(),gain=context.createGain();
-    source.buffer=flashlightWarningBuffer;gain.gain.value=.54;
-    source.connect(gain);gain.connect(context.destination);
-    flashlightWarningPlaying=source;
-    source.onended=()=>{flashlightWarningPlaying=null;source.disconnect();gain.disconnect();};
-    source.start();return;
-  }
-  warmFlashlightWarning();
-  if(flashlightWarningAudio.paused){
-    flashlightWarningAudio.volume=.45;
-    flashlightWarningAudio.currentTime=0;
-    void flashlightWarningAudio.play().catch(()=>{});
-  }
+  if(npcVoiceEnabled()&&!warningSources.size)queueEffect(punchAudioContext,'yapma-feneri-indir.ogg',.54,
+    {active:warningSources,allowed:()=>gameActive&&npcVoiceEnabled()&&!warningSources.size});
 }
 const comic=createComicEffects(THREE,{scene,bonesOf:contactBones,solve:solveContactArm,context:()=>punchAudioContext,voiceEnabled:npcVoiceEnabled,listener:()=>playerBody.position});
 const witnessPlanner=createWitnessPlanner();
@@ -9150,8 +9143,10 @@ function resetFlashlightNpcRoom(){
   flashlightReactions.reset();flashlightNpcView=null;
   flashlightNpcTick=-Infinity;flashlightLastStun=0;flashlightStunUntil=0;roadRageLastStun=0;roadRageStunUntil=0;
   flashlightWarningSoundKey='';flashlightWarningLastAt=-Infinity;
-  if(flashlightWarningPlaying){try{flashlightWarningPlaying.stop();}catch{}}
-  flashlightWarningAudio.pause();
+  for(const group of [warningSources,emergencySources]){
+    for(const source of group)try{source.stop();}catch{}
+    group.clear();
+  }
   flashlightWarning.hidden=true;flashlightDaze.hidden=true;
 }
 function collectFlashlightNpcEntries(){
@@ -10294,10 +10289,10 @@ function thiefProcess(delta,now){
     // Let the actual glass panels clear the doorway before going through.
     const threshold=storeDoor.position;
     if(npc.step>=2&&npc.step<=3&&!thiefPastDoor(pos)&&thiefDistance(pos,threshold)<1.0&&storeDoor.progress<.72){
-      setStoreDoorTravel(true,true);
+      setStoreDoorTravel(true);
       return;
     }
-    if(npc.step<=3&&thiefDistance(pos,threshold)<2.8&&!businessClosed)setStoreDoorTravel(true,true);
+    if(npc.step<=3&&thiefDistance(pos,threshold)<2.8&&!businessClosed)setStoreDoorTravel(true);
     const next=advanceThiefEscape(pos,npc.route,npc.step,delta,npc.step<=2?3.45:undefined);
     npc.step=next.step;
     if(next.bearing!==null){
@@ -11814,7 +11809,7 @@ function addCustomerCharacter(sharedCustomer=null,queued=null,neighbor=null){
       :cart?{picks:cart.picks,mode:'entry',taken:0,placed:0}:null,
     pathIndex:Number(sharedCustomer?.pathIndex)||0,speed:1.25,order,
     collider:person.userData.collider||null,queueYaw:Math.PI/2,
-    stunId:0,stunUntil:0,stunBegan:0,stunVisualHeight:window.__polyManifest?.characters?.[characterId]?.size_m?.y
+    stunId:0,stunUntil:0,stunBegan:0,stunVisualHeight:polyManifest?.characters?.[characterId]?.size_m?.y
   };
   if(queued)routeCustomerOrRetry(shiftState.customer,'counter',performance.now());
   if(sharedCustomer?.position){
@@ -12076,7 +12071,6 @@ function startGame(saveMode='solo',resume=false) {
   primePoliceCone();
   primeOpenPoliceAssets();
   scheduleTheftActorWarmup();
-  ensureGameAudio();
   preparePunchAudio();
   warmFlashlightWarning();
   if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
@@ -12089,7 +12083,11 @@ function startGame(saveMode='solo',resume=false) {
   if (isTouchDevice()) {
     showMobileControls(true);
     updateMobileOrientationGuard();
-  }else controls.lock();
+  }else{
+    controls.lock();
+    gameScreen.enter();
+  }
+  syncGameSession();
 }
 function finishGenerator() {
   if (generatorFound) return;
@@ -12596,7 +12594,10 @@ const roomAvatarVoice=createRoomAvatarVoice({THREE,getAudio:()=>punchAudioContex
   getDistance:avatar=>{const p=avatar.matrixWorld.elements;return Math.hypot(p[12]-playerBody.position.x,p[14]-playerBody.position.z);}});
 const roomChat=mountRoomChat({
   onPeerVoiceStream:(id,stream)=>roomAvatarVoice.voiceStream(id,stream),
-  onLocalVoiceStream:(id,stream)=>roomAvatarVoice.voiceStream(id,stream,{local:true}),
+  onLocalVoiceStream:(id,stream)=>{
+    audioGate.setMic(Boolean(stream));
+    roomAvatarVoice.voiceStream(id,stream,{local:true});
+  },
   onVoiceOutputMuted:value=>roomAvatarVoice.setMuted(value),
   canOpen:()=>gameActive&&!forecourt?.driving&&!shiftState.panelMode&&!posZoomActive&&!staffMonitorZoomActive,
   send(text){
@@ -15277,7 +15278,7 @@ function createOnlineRoom({fromSave=false,listed=false}={}) {
   }
   setOnlineStatus(fromSave?'Kayıt açıldı. Yeni oda hazırlanıyor…':'Oda oluşturuluyor...');
   startGame('host');
-  const peer=new window.Peer('rm-'+online.roomCode.toLowerCase(),{debug:1});
+  const peer=new window.Peer('rm-'+online.roomCode.toLowerCase(),{debug:0});
   online.peer=peer;
   const showRestoreFailure=()=>{
     if(!fromSave||online.peer!==peer||!savedRoomConnecting)return;
@@ -15333,7 +15334,7 @@ function joinOnlineRoom({publicListing=false}={}) {
     clearTimeout(publicJoinTimer);
     publicJoinTimer=setTimeout(()=>failPublicRoomJoin('Oda yanıt vermedi. Listeyi yenileyip tekrar dene.'),16000);
   }else startGame('guest');
-  const peer=new window.Peer(undefined,{debug:1});
+  const peer=new window.Peer(undefined,{debug:0});
   online.peer=peer;
   peer.on('open',()=>connectAsGuest(peer,code));
   peer.on('error',error=>{
@@ -15624,7 +15625,9 @@ document.getElementById('copy-room-code').addEventListener('click',async()=>{
   catch{netHudLine.textContent='Oda kodun: '+online.roomCode;}
 });
 document.getElementById('leave-online').addEventListener('click',()=>leaveOnline(true));
-window.addEventListener('beforeunload',()=>{
+// A cancelled close must leave the multiplayer connection intact.
+window.addEventListener('pagehide',event=>{
+  if(event.persisted)return;
   stopPublicRoom();
   if(online.hostConnection)sendConnection(online.hostConnection,{type:'leave'});
   sendToAllGuests({type:'player-left',id:online.peer?online.peer.id:''});
@@ -17611,6 +17614,7 @@ document.getElementById('menu-world-map').addEventListener('click',()=>{
 document.getElementById('drive-radio').onclick=()=>forecourt?.tune();
 document.getElementById('drive-skip').onclick=()=>forecourt?.finish();
 document.addEventListener('keydown', event => {
+  if(gameActive&&event.ctrlKey&&event.code==='KeyW'&&!event.target?.closest?.('input,textarea,[contenteditable]'))event.preventDefault();
   if(worldMinimap.key(event))return;
   if(gameActive && forecourt?.driving){
     if(!event.repeat && event.code==='KeyR')forecourt.tune();
@@ -17679,6 +17683,9 @@ document.addEventListener('keydown', event => {
   keys[event.code]=true;
   if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight'].includes(event.code))event.preventDefault();
   if(event.code==='KeyF' && !event.repeat)toggleFlashlight();
+  if((event.code==='ControlLeft'||event.code==='ControlRight')&&!gameScreen.locked&&!event.repeat){
+    interactionToastText='Eğilerek yürümek için C + W kullan.';interactionToastUntil=performance.now()+2400;
+  }
   if(event.code==='KeyC' || event.code==='ControlLeft' || event.code==='ControlRight'){
     event.preventDefault();
     keys[event.code]=true;
@@ -17730,7 +17737,7 @@ function updateMobilePerformanceStatus(){
   const status=document.getElementById('mobile-performance-status');
   if(status){
     const scale=Math.round(renderer.getPixelRatio()*100);
-    status.textContent=(MOBILE_GPU_MODE?mobileBudget.fps+' FPS hedefi · ':'')+'3D ölçeği %'+scale;
+    status.textContent=MOBILE_GPU_MODE?'Kaliteyi telefonunun performansına göre seç.':'3D ölçeği %'+scale;
   }
 }
 function applyMobileRenderBudget(){
@@ -17793,7 +17800,7 @@ cameraSwayControl.addEventListener('change',()=>{
   try{localStorage.setItem(CAMERA_SWAY_KEY,cameraSwayMode);}catch{}
 });
 
-let gameSoundPools={};
+const gameSoundPools={};
 const lastGameSoundIndex={};
 const GAME_SOUND_FILES={
   walk:['cc0/walk_concrete_01.ogg','cc0/walk_concrete_02.ogg','cc0/walk_concrete_03.ogg','cc0/walk_concrete_04.ogg','cc0/walk_concrete_05.ogg'],
@@ -17833,38 +17840,53 @@ function gameSound(event,index){
   audio.src=new URL('./assets/sfx/'+relative,window.location.href).href;
   return pool[index]=audio;
 }
-let gameAudioPrimed=false;
-function ensureGameAudio(){
-  if(gameAudioPrimed||!window.Audio)return;
-  gameAudioPrimed=true;
-  // The old Play button opened dozens of audio elements and started every
-  // download/decode at once. Prime only the most common first interactions.
-  ['button','doorOpen','scan'].forEach((event,i)=>{
-    setTimeout(()=>scheduleArrivalWarmup(()=>{
-      const audio=gameSound(event,0);
-      if(audio?.paused)audio.preload='metadata';
-    }),650+i*420);
-  });
-}
 let punchAudioContext=null,punchSoundBuffers=null,punchAudioWarmup=false;
+const audioGate=createGameAudioGate({mobile:MOBILE_GPU_MODE,session:navigator.audioSession,
+  getContext:()=>punchAudioContext,
+  createContext(){
+    const Context=window.AudioContext||window.webkitAudioContext;
+    if(!Context)return null;
+    punchAudioWarmup=false;punchSoundBuffers=null;
+    return punchAudioContext=new Context();
+  }});
+const gameScreen=createGameScreen({doc:document,win:window,keyboard:navigator.keyboard,
+  mobile:MOBILE_GPU_MODE,playing:()=>gameActive});
+let sessionActive=false;
+function ensureGameAudio(){
+  const ctx=audioGate.wake(true);
+  if(ctx)void warmEffects(ctx);
+  return ctx;
+}
 function preparePunchAudio(){
-  // Unlock playback inside the existing Play and punch input gestures.
-  // An unsupported or muted browser must never interrupt the animation.
-  try{
-    if(!punchAudioContext){
-      const Context=window.AudioContext||window.webkitAudioContext;
-      if(!Context)return;
-      punchAudioContext=new Context();
-    }
-    if(punchAudioContext.state!=='running')void punchAudioContext.resume().catch(()=>{});
-    if(!punchAudioWarmup){
-      punchAudioWarmup=true;comic.prime();shockWitnesses.prime();
-      const warmup=()=>{try{preparePunchSoundBuffers(punchAudioContext);}catch{}};
-      if(window.requestIdleCallback)window.requestIdleCallback(warmup,{timeout:1800});
-      else setTimeout(warmup,250);
-      scheduleArrivalWarmup(()=>{try{warmPoliceSiren(punchAudioContext);}catch{}});
-    }
-  }catch{}
+  if(!ensureGameAudio()||punchAudioWarmup)return;
+  punchAudioWarmup=true;
+  try{comic.prime();shockWitnesses.prime();}catch{}
+  const warmup=()=>{try{preparePunchSoundBuffers(punchAudioContext);}catch{}};
+  if(window.requestIdleCallback)window.requestIdleCallback(warmup,{timeout:1800});
+  else setTimeout(warmup,250);
+  scheduleArrivalWarmup(()=>{try{warmPoliceSiren(punchAudioContext);}catch{}});
+}
+// A room join can finish long after its original activation. Also listen to
+// touchend, which mobile engines can treat differently from pointerdown.
+function resumeGameOutput(event){
+  if(!gameActive&&!event.target?.closest?.('#play,#create-room,#create-public-room,#join-room,#shift-save-resume,#shift-save-host'))return;
+  if(!punchAudioContext||punchAudioContext.state!=='running')ensureGameAudio();
+}
+for(const name of ['pointerdown','pointerup','touchend','keydown','click'])
+  window.addEventListener(name,resumeGameOutput,{capture:true,passive:true});
+function restoreGameOutput(){
+  if(gameActive&&!document.hidden){
+    audioGate.wake();void warmEffects(punchAudioContext);
+  }
+}
+document.addEventListener('visibilitychange',restoreGameOutput);
+window.addEventListener('pageshow',restoreGameOutput);
+window.addEventListener('focus',restoreGameOutput);
+window.addEventListener('pagehide',()=>audioGate.release());
+function syncGameSession(){
+  if(sessionActive===gameActive)return;
+  sessionActive=gameActive;
+  if(!sessionActive){gameScreen.leave();audioGate.release();}
 }
 function createPunchSoundSamples(sampleRate){
   // Original synthesis, not a recording: a short slap/thud and an unsettling
@@ -17958,20 +17980,36 @@ function playCustomerStunSound(actor,age){
     play(punchSoundBuffers.cry,.055,.81);
   }catch{/* Sound is optional; the authoritative reaction still plays. */}
 }
-function playGameSound(name){
-  const count=GAME_SOUND_FILES[name]?.length||0;
-  if(!count)return;
-  let index=count===1?0:Math.floor(Math.random()*count);
+function nextGameClip(name){
+  const clips=GAME_SOUND_FILES[name],count=clips?.length||0;
+  if(!count)return null;
+  let index=Math.floor(Math.random()*count);
   if(count>1&&index===lastGameSoundIndex[name])index=(index+1)%count;
   lastGameSoundIndex[name]=index;
-  const audio=gameSound(name,index);
-  if(!audio)return;
-  try{
-    audio.pause();audio.currentTime=0;audio.volume=GAME_SOUND_VOLUME[name]||0.35;
-    const playback=audio.play();if(playback?.catch)playback.catch(()=>{});
-  }catch(error){/* Audio is optional; missing files never stop gameplay. */}
+  return {index,file:clips[index].split('/').pop()};
 }
-
+function playStepAccent(kind,sprint,crouch){
+  // Keep the procedural surface underneath a short, midrange shoe strike.
+  const gravel=sprint&&['gravel','sand','grass'].includes(kind);
+  const clip=nextGameClip(gravel?'run':'walk');
+  const amount=gravel?.27:kind==='sand'||kind==='grass'?.18:.26;
+  return playEffect(punchAudioContext,clip.file,amount*(1-.62*crouch),{rate:sprint?1.08:1});
+}
+function playGameSound(name){
+  if(document.hidden)return;
+  const clip=nextGameClip(name);if(!clip)return;
+  const level=GAME_SOUND_VOLUME[name]||.35;
+  const ctx=punchAudioContext;
+  if(ctx&&ctx.state!=='running')audioGate.wake();
+  queueEffect(ctx,clip.file,level*(MOBILE_GPU_MODE?1.35:1),{fallback:()=>{
+    const audio=gameSound(name,clip.index);
+    if(!audio)return;
+    try{
+      audio.pause();audio.currentTime=0;audio.volume=level;
+      void audio.play()?.catch(()=>{});
+    }catch{}
+  }});
+}
 
 function updatePlayerRig(delta,moving,sprinting) {
   restoreLocalDoorPose();
@@ -18082,6 +18120,7 @@ function tickDesertRoutine(delta,enabled,render=enabled){
 }
 const desktopIdleFrameState={next:NaN};
 function animate(timestamp=performance.now()) {
+  syncGameSession();
   requestAnimationFrame(animate);
   gameMusic.tick(timestamp,{
     playing:gameActive&&!forecourt?.driving&&redCarSeat()<0&&(!MOBILE_GPU_MODE||innerWidth>=innerHeight),

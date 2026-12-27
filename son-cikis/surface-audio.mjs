@@ -121,7 +121,7 @@ export function surfaceBuffer(context,kind,mode,variation=0){
 }
 export function createSurfaceFootsteps(getContext){
   let variant=0;
-  return (kind,{sprint=false,crouch=0}={})=>{
+  return (kind,{sprint=false,crouch=0,boost=1}={})=>{
     const context=getContext();
     if(context?.state!=='running'||globalThis.document?.hidden)return false;
     variant=(variant+1)%4;
@@ -129,7 +129,7 @@ export function createSurfaceFootsteps(getContext){
     if(!buffer)return false;
     const source=context.createBufferSource(),volume=context.createGain();
     source.buffer=buffer;source.playbackRate.value=.92+variant*.036+(sprint?.10:0);
-    volume.gain.value=(sprint?.24:.18)*(1-.58*clamp(crouch));
+    volume.gain.value=(sprint?.24:.18)*(1-.58*clamp(crouch))*clamp(boost,0,2);
     source.connect(volume);volume.connect(context.destination);
     source.onended=()=>{source.disconnect();volume.disconnect();};
     source.start();

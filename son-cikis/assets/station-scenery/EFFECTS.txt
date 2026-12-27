@@ -1,0 +1,8 @@
+Son Çıkış game effects
+actions-sfx.mp3 is a mono conversion of the existing game recordings in
+assets/sfx/cc0 and assets/sfx/kenney-rpg-audio. Original CC0 credits and
+source links are in the LICENSE.txt files of those two published folders.
+The checkout tone is the existing assets/sfx/cc0/checkout_scanner.wav.
+incidents-sfx.mp3 is a mono conversion of the original game clips in
+assets/police-open and assets/station-scenery/traffic-crash. Their respective
+credits files apply. Source names and clip boundaries are in effect-audio.mjs.

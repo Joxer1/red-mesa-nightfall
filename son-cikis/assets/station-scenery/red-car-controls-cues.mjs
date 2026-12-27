@@ -1,3 +1,4 @@
+import {warmEffects,playEffect} from '../../effect-audio.mjs?v=1';
 const clamp=x=>Math.max(0,Math.min(1,x));
 const beat=(t,a,b)=>{const n=clamp((t-a)/(b-a));return n*n*(3-2*n);};
 export const RED_CAR_HORN_CONTACT=118,RED_CAR_HORN_RELEASE=465,RED_CAR_HORN_END=630;
@@ -48,35 +49,20 @@ export function redCarDoorSoundFrame(source,listener,yaw=0){
   return {gain:.47*(1-(d/28)**2)/(1+(d/5.5)**1.6),
     pan:Math.max(-1,Math.min(1,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/Math.max(2,d)))};
 }
-const samples=new WeakMap();
 export function createRedCarDoorAudio(getContext,getListener,getYaw){
-  function warm(){
-    const ac=getContext();
-    if(!ac||samples.has(ac))return;
-    const buffers={};samples.set(ac,buffers);
-    for(const [kind,url] of [['open',new URL('../sfx/kenney-rpg-audio/doorOpen_2.ogg',import.meta.url)],
-      ['close',new URL('../sfx/kenney-rpg-audio/doorClose_2.ogg',import.meta.url)]]){
-      fetch(url).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer();})
-        .then(raw=>ac.decodeAudioData(raw)).then(buf=>{buffers[kind]=buf;}).catch(()=>{});
-    }
-  }
+  function warm(){void warmEffects(getContext());}
   function play(kind,point){
     const ac=getContext();
     if(!ac||ac.state!=='running')return;
     const {gain,pan}=redCarDoorSoundFrame(point,getListener(),getYaw());
     if(gain<=.001)return;
+    const file=kind==='close'?'doorClose_2.ogg':'doorOpen_2.ogg';
+    if(playEffect(ac,file,gain,{rate:kind==='close'?.85:.91,pan}))return;
     warm();
     const now=ac.currentTime,volume=ac.createGain(),stereo=ac.createStereoPanner?.();
-    const clip=samples.get(ac)?.[kind];
     volume.connect(stereo||ac.destination);
     if(stereo){stereo.pan.value=pan;stereo.connect(ac.destination);}
     const disconnect=source=>{source.disconnect();volume.disconnect();stereo?.disconnect();};
-    if(clip){
-      const source=ac.createBufferSource();
-      source.buffer=clip;source.playbackRate.value=kind==='close'?.85:.91;
-      volume.gain.value=gain;source.connect(volume);
-      source.onended=()=>disconnect(source);source.start();return;
-    }
     // A short mechanical click keeps the first interaction audible even
     // before decoding (or on a build missing optional downloaded assets).
     const close=kind==='close',osc=ac.createOscillator();

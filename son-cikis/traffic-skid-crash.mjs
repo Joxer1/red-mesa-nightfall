@@ -1,3 +1,4 @@
+import {queueEffect} from './effect-audio.mjs?v=1';
 import {foley} from './comic-impact.mjs';
 /* Host-only traffic controls and deterministic mirrored game scenes. */
 export const TRAFFIC_BRAKE=Object.freeze({normal:9.2,emergency:27,recover:24,coin:1/30,fast:10.8,clear:.75});
@@ -108,12 +109,16 @@ function loadAudio(key){
     audioAssets.set(key,fetch(new URL(key+(key.startsWith('bat-')?'.mp3':'.ogg'),assetPath)).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null));
   return audioAssets.get(key);
 }
-const CRASH_KEYS=['skid','impact','escape-m','escape-f','bat-m','bat-f'];
+const CRASH_KEYS=['bat-m','bat-f'];
 function preloadAudio(){for(const key of CRASH_KEYS)loadAudio(key);}
 function playCue(audio,listener,x,z,key,active,muted){
   if(audio?.state!=='running'||muted())return;
   const d=listener?Math.hypot(x-listener.x,z-listener.z):0;
   if(d>34)return;
+  if(!key.startsWith('bat-')){
+    queueEffect(audio,key+'.ogg',(key==='skid'?.38:.6)/(1+(d/12)**2),{active,maxWait:950,allowed:()=>!muted()});
+    return;
+  }
   const bytes=loadAudio(key);if(!bytes)return;
   const queued=audio.currentTime;
   let cache=audioBuffers.get(audio);
