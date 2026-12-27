@@ -21,9 +21,13 @@ const C={
   inactive:'#33443f',disabled:'#9aaea4',danger:'#7e4639',alert:'#e7c47d'
 };
 const iconPathCache=new Map();
+// The phone uses the same hit boxes with a wider pixel grid. Undo that
+// aspect change for glyphs and artwork so text never gets stretched.
+const phoneScale=new WeakMap();
 function drawIcon(ctx,key,x,y,size,color=C.accent){
   const entries=ART[key]||ART.package;
-  ctx.save();ctx.translate(x,y);ctx.scale(size/24,size/24);ctx.strokeStyle=color;
+  const scale=phoneScale.get(ctx)||1;
+  ctx.save();ctx.translate(x+size*(1-scale)/2,y);ctx.scale(scale*size/24,size/24);ctx.strokeStyle=color;
   ctx.lineWidth=1.55;ctx.lineJoin='round';ctx.lineCap='round';
   for(const [type,d] of entries){
     if(type==='path'){
@@ -50,6 +54,15 @@ function rect(ctx,x,y,w,h,fill,stroke=null,r=10){
   if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.5;ctx.stroke();}
 }
 function txt(ctx,label,x,y,{size=20,bold=false,color=C.main,align='left',width}={}){
+  const scale=phoneScale.get(ctx);
+  if(scale){
+    const px=size<=14?20:size<=17?23:Math.max(26,Math.min(size*1.38,size+7));
+    ctx.save();ctx.translate(x,y);ctx.scale(scale,1);
+    ctx.fillStyle=color;ctx.font=(bold?'700 ':'500 ')+px+'px system-ui,sans-serif';ctx.textAlign=align;
+    if(width)ctx.fillText(String(label??''),0,0,width/scale);
+    else ctx.fillText(String(label??''),0,0);
+    ctx.restore();return;
+  }
   ctx.fillStyle=color;ctx.font=(bold?'700 ':'500 ')+size+'px system-ui, sans-serif';ctx.textAlign=align;
   if(width)ctx.fillText(String(label??''),x,y,width);
   else ctx.fillText(String(label??''),x,y);
@@ -59,6 +72,7 @@ function btn(ctx,buttons,box,label,{active=true,tone='standard',icon}={}){
   const fill=!active?C.inactive:tone==='primary'?C.accent:tone==='danger'?C.danger:C.focus;
   const ink=!active?C.disabled:tone==='primary'?C.dark:C.main;
   rect(ctx,x,y,w,h,fill,active&&tone==='standard'?C.stroke:null,9);
+  if(phoneScale.has(ctx)&&box.action==='tab')icon=null;
   if(icon)drawIcon(ctx,icon,x+10,y+(h-22)/2,22,ink);
   txt(ctx,label,icon?x+40:x+w/2,y+h/2+7,{size:w<70?27:19,bold:true,color:ink,align:icon?'left':'center',width:w-(icon?48:16)});
   if(active)buttons.push(box);
@@ -96,23 +110,24 @@ function renderProducts(ctx,buttons,s,money){
   heading(ctx,premium?'Özel seri':'Tedarik kataloğu',premium?'Premium koliler':drink?'İçecek kolileri':'Yiyecek kolileri');
   const cards=(premium?s.premium:drink?s.drinks:s.products)||[];
   const total=s.totals||{};
-  const w=cards.length>=4?230:312;
+  const mobile=phoneScale.has(ctx);
+  const w=mobile?Math.floor(996/Math.min(4,Math.max(1,cards.length)))-20:cards.length>=4?230:312;
   for(const [i,p] of cards.slice(0,4).entries()){
     const x=24+i*(w+20),y=247,h=321;
     const qty=s.cart?.[p.id]||0;
     rect(ctx,x,y,w,h,C.card,C.stroke);
-    rect(ctx,x+12,y+11,w-24,126,C.tile);
+    rect(ctx,x+12,y+11,w-24,mobile?112:126,C.tile);
     if(s.drawSupplyIcon){
-      ctx.save();ctx.translate(x+w/2,y+80);ctx.scale(1.03,1.03);
+      ctx.save();ctx.translate(x+w/2,y+(mobile?72:80));ctx.scale(1.03*(phoneScale.get(ctx)||1),1.03);
       s.drawSupplyIcon(ctx,s.baseKind?.(p.kind)??p.kind,0,0,p.color??'#7f977c');ctx.restore();
     }else drawIcon(ctx,'package',x+w/2-39,y+38,78);
-    txt(ctx,p.name,x+16,y+160,{bold:true,size:20,width:w-32});
-    txt(ctx,money(p.price),x+16,y+197,{bold:true,size:28,color:C.price,width:155});
-    txt(ctx,'6 ADET',x+w-15,y+195,{size:14,color:C.muted,align:'right',width:75});
+    txt(ctx,p.name,x+16,y+(mobile?153:160),{bold:true,size:20,width:w-32});
+    txt(ctx,money(p.price),x+16,y+(mobile?192:197),{bold:true,size:28,color:C.price,width:155});
+    txt(ctx,'6 ADET',x+w-15,y+(mobile?191:195),{size:14,color:C.muted,align:'right',width:75});
     const allowed=s.canOrderProduct?.(p.kind)!==false;
     txt(ctx,allowed?(p.detail||(p.retail?'Adet satış fiyatı '+money(p.retail):'6 ürün')):'Önce uygun rafı satın al',x+16,y+222,{size:16,color:C.muted,width:w-32});
-    const minus={x:x+14,y:y+254,w:63,h:50,action:'qty',id:p.id,delta:-1};
-    const plus={x:x+w-77,y:y+254,w:63,h:50,action:'qty',id:p.id,delta:1};
+    const minus={x:x+14,y:y+(mobile?241:254),w:mobile?71:63,h:mobile?68:50,action:'qty',id:p.id,delta:-1};
+    const plus={x:x+w-(mobile?85:77),y:y+(mobile?241:254),w:mobile?71:63,h:mobile?68:50,action:'qty',id:p.id,delta:1};
     btn(ctx,buttons,minus,'−',{active:qty>0});
     btn(ctx,buttons,plus,'+',{active:allowed&&(total.cartons||0)<s.maxCartons&&qty<s.maxCartons,tone:'primary'});
     txt(ctx,qty,x+w/2,y+287,{bold:true,size:26,align:'center'});
@@ -166,7 +181,7 @@ function renderSecondary(ctx,buttons,s,money){
       btn(ctx,buttons,{x:x+21,y:y+232,w:w-42,h:48,action:'shelf-buy',id:card.id},label,{tone:'primary',active:!capped&&balance>=card.reserve});
       btn(ctx,buttons,{x:x+21,y:y+288,w:w-42,h:42,action:'shelf-sell',id:card.id},card.available?'DEPODAN SAT · '+money(card.sell):'DEPODA SATILACAK RAF YOK',{active:card.available>0});
     });
-    txt(ctx,'H / RAF: kurulum   ·   R: döndür   ·   T: raf türü',24,617,{size:17,color:C.muted,width:976});
+    txt(ctx,phoneScale.has(ctx)?'Kurulum için depodan rafı al.':'H / RAF: kurulum   ·   R: döndür   ·   T: raf türü',24,617,{size:17,color:C.muted,width:976});
     return;
   }else if(s.tab==='security'){
     heading(ctx,'İstasyon güvenliği','Giriş nöbeti');
@@ -227,22 +242,23 @@ function renderSecondary(ctx,buttons,s,money){
   }
 }
 
-export function paintDepotMonitor(ctx,state){
+export function paintDepotMonitor(ctx,state,phone=false){
+  if(phone){const {a,d}=ctx.getTransform();phoneScale.set(ctx,d/a);}
   const s={...state,tab:TABS.some(([id])=>id===state.tab)?state.tab:'products'};
   const money=typeof s.money==='function'?s.money:n=>String(n||0)+' ₺';
   const buttons=[];
   ctx.save();
   ctx.fillStyle=C.page;ctx.fillRect(0,0,1024,768);
   ctx.fillStyle=C.top;ctx.fillRect(0,0,1024,175);
-  txt(ctx,'RED MESA  /  DEPO',24,45,{size:30,bold:true});
-  txt(ctx,'Stok, ekipman ve vardiya yönetimi',25,78,{size:17,color:C.muted});
+  txt(ctx,'RED MESA  /  DEPO',24,45,{size:30,bold:true,width:phone?280:undefined});
+  txt(ctx,'Stok, ekipman ve vardiya yönetimi',25,78,{size:17,color:C.muted,width:phone?288:undefined});
   rect(ctx,682,19,203,62,C.focus,C.stroke);
   txt(ctx,'BAKİYE',694,38,{size:13,bold:true,color:C.accent});
   txt(ctx,money(s.cash),870,66,{size:24,bold:true,align:'right',width:170});
   btn(ctx,buttons,{x:898,y:19,w:103,h:62,action:'close'},'KAPAT');
   for(const [i,[id,label,icon]] of TABS.entries()){
     const cell=976/TABS.length;
-    const b={x:24+i*cell,y:110,w:cell-6,h:55,action:'tab',id};
+    const b={x:24+i*cell,y:phone?98:110,w:cell-6,h:phone?68:55,action:'tab',id};
     btn(ctx,buttons,b,label,{tone:s.tab===id?'primary':'standard',icon});
   }
   if(s.tab==='products'||s.tab==='drinks'||s.tab==='premium')renderProducts(ctx,buttons,s,money);
@@ -253,6 +269,7 @@ export function paintDepotMonitor(ctx,state){
     txt(ctx,s.notice,37,y+23,{bold:true,size:16,color:C.dark,width:952});
   }
   ctx.restore();
+  phoneScale.delete(ctx);
   return buttons;
 }
 

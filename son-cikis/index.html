@@ -361,6 +361,16 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 <link rel="stylesheet" href="./assets/station-scenery/mesa-cursor.css?v=1">
 <link rel="stylesheet" href="./assets/station-scenery/market-stockout.css?v=1">
 <link rel="stylesheet" href="./assets/station-scenery/mobile-compass.css?v=controls3">
+<style>
+#phone-display{position:fixed;inset:0;z-index:13;background:#0c1513;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  padding:max(3px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-right)) max(3px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left))}
+#phone-display canvas{width:100%;height:100%;display:block;touch-action:none;border-radius:7px;outline:1px solid #577166}
+#phone-display[hidden],body:has(#mobile-controls:not(.active)) #phone-display{display:none}
+:root.mobile-monitor-open #npc-dialogue-caption:not([hidden]){
+  z-index:14!important;inset:max(4px,env(safe-area-inset-top)) auto auto 47%!important;transform:translateX(-50%)!important;
+  max-width:31vw!important;width:max-content;line-height:1.13!important;font-size:clamp(10px,2.85dvh,15px)!important;
+  padding:2px 5px!important;pointer-events:none!important;box-shadow:none!important}
+</style>
 </head><body><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross" aria-hidden="true"></div><div id="prompt" role="status" hidden></div><output id="red-car-instruments" aria-label="Araç göstergeleri" aria-live="off" hidden></output><aside id="game-hud-dock" aria-label="Oyun bilgileri">
   <div id="net-hud" class="net-hud-collapsed">
     <button id="net-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="net-hud-content" aria-expanded="false" aria-label="Odayı göster" aria-keyshortcuts="J"><span class="hud-dock-icon" aria-hidden="true">▸</span> ODA</button>
@@ -754,7 +764,8 @@ import {makeStationLedger,tickStationLedger,chargeStationPoliceFine,payStationBi
   STATION_BILL_DAYS,STATION_ELECTRICITY} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {createMarketCleanup,syncMarketCleanup,cleanupActionFrame} from './market-cleanup.mjs?v=bin2';
-import {paintDepotMonitor,depotMonitorButtonAt} from './depot-monitor-ui.mjs?v=parking1';
+import {paintDepotMonitor,depotMonitorButtonAt} from './depot-monitor-ui.mjs?v=phone2';
+import {createPhoneDisplay,paintPhonePos} from './mobile-monitor.mjs?v=phone2';
 import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,MARKET_DELIVERY_UNLOCK_PRICE,STATION_PARKING_PRICE,normalizeStationProgression,restoreStationProgression,stationProgressionAction} from './station-progression.mjs?v=parking1';
 import {createSurfaceMap,createSurfaceFootsteps} from './surface-audio.mjs?v=1';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=mobile-static1';
@@ -1121,6 +1132,9 @@ function prepareWarmLights(){
 const warmVehicleVisual=createArrivalWarmup({renderer,scene:warmScene,camera,schedule:scheduleMeshWarmup,
   prepare:prepareWarmLights,primeDraw:createArrivalDrawPrimer(THREE,renderer)});
 function renderGameScene(view,now){
+  // The 2D display completely covers the WebGL view. Keep simulation and
+  // online events running without spending the phone's GPU on hidden scenery.
+  if(MOBILE_GPU_MODE&&phoneDisplay?.visible())return;
   if(!renderPressure.ready()){gpuDrawSkipped=true;return;}
   if(!viewFarDefaults.has(view))viewFarDefaults.set(view,view.far);
   const viewFar=viewFarDefaults.get(view);
@@ -5156,7 +5170,7 @@ function drawStaffStockMonitor(force=false){
   ].join('|');
   if(!force&&signature===m.lastSignature)return;
   m.lastSignature=signature;
-  m.buttonRects=paintDepotMonitor(m.ctx,{
+  const screenState={
     tab:m.tab,cash:shiftState.cash,money:formatCash,stockUnlocked:supplierMayOrderStock(shopShelfLayout),
     products:STAFF_SUPPLY_PRODUCTS.slice(1,3),drinks:[STAFF_SUPPLY_PRODUCTS[0],...DRINK_PRODUCTS],premium:PREMIUM_PRODUCTS,
     canOrderProduct:kind=>ownsShelfType(shopShelfLayout,productShelfType(kind)),
@@ -5173,7 +5187,9 @@ function drawStaffStockMonitor(force=false){
     growthPage:staffRoomMonitor.growthPage||0,parkingPrice:STATION_PARKING_PRICE,neighborhoodPrice:STATION_NEIGHBORHOOD_PRICE,marketDeliveryUnlockPrice:MARKET_DELIVERY_UNLOCK_PRICE,guest,ledger:stationLedger,
     electricity:STATION_ELECTRICITY,billDays:STATION_BILL_DAYS,
     baseKind:baseProductKind,drawSupplyIcon,notice:m.notice
-  });
+  };
+  m.buttonRects=paintDepotMonitor(m.ctx,screenState);
+  if(staffMonitorZoomActive)phoneDisplay?.draw('depot',ctx=>paintDepotMonitor(ctx,screenState,true));
   m.texture.needsUpdate=true;
 }
 function updateStaffStockMonitor(force=false){if(staffRoomMonitor)drawStaffStockMonitor(force);}
@@ -8366,6 +8382,10 @@ function drawPhysicalCheckoutScreen(){
   ].join('~');
   if(signature===terminal.lastSignature)return;
   terminal.lastSignature=signature;
+  if(posZoomActive)phoneDisplay?.draw('cashier',context=>paintPhonePos(context,{
+    order,waiting,customer:shiftState.customer?.name,change:shiftState.changeGiven||0,
+    error:terminal.errorText,money:formatCash,busy:npcOwnsCheckout()
+  }));
   terminal.buttonRects=[];
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.fillStyle='#08100e';ctx.fillRect(0,0,960,700);
@@ -8489,7 +8509,7 @@ function touchPhysicalCheckoutScreen(hit){
   const x=hit.uv.x*terminal.canvas.width;
   const y=(1-hit.uv.y)*terminal.canvas.height;
   const button=findPhysicalMonitorButton(terminal.buttonRects,x,y,MOBILE_GPU_MODE?18:0);
-  if(!npcOwnsCheckout())queueMonitorTouch('cashier',hit.uv,button?.action==='zoomOut');
+  if(!npcOwnsCheckout()||button?.action==='zoomOut')queueMonitorTouch('cashier',hit.uv,button?.action==='zoomOut');
   if(!button||button.action==='zoomOut'||npcOwnsCheckout())return true;
   if(button.action==='cash'){playGameSound('button');addChange(button.value);}
   else if(button.action==='reset'){
@@ -12161,9 +12181,34 @@ function updateLeftHandPose(delta,crateT,cartonWrist=null){
   hands.flashlightRoot.visible=holdingTorch;
 }
 
+const phoneDisplay=MOBILE_GPU_MODE?createPhoneDisplay({onTap(kind,button){
+  if(!mobileWorldInputReady()||localMonitorTouch?.closeAfter)return;
+  if(kind==='depot'&&staffMonitorZoomActive){
+    // Map wide mobile product cards back to the physical button for remote hands.
+    const rect=staffRoomMonitor.buttonRects.find(b=>b.action===button.action&&b.id===button.id&&b.delta===button.delta);
+    if(rect)touchStaffStockMonitor({uv:{x:(rect.x+rect.w/2)/1024,y:1-(rect.y+rect.h/2)/768}});
+    return;
+  }
+  if(kind!=='cashier'||!posZoomActive)return;
+  if(button.action==='scan'){
+    const order=hasActiveCheckoutOrder()?shiftState.order:null;
+    const lines=(order||shiftState.customer?.order)?.scanItems;
+    if(npcOwnsCheckout()||lines?.[button.index]!==button.item||button.item.scanned)return;
+    if(order)scanCheckoutProduct(button.item);
+    else requestManualCheckout(button.index);
+    return;
+  }
+  // Use the same transaction handlers and the matching physical screen point
+  // for other players' hand animations, even though the mobile layout is wider.
+  const physical=checkoutTerminal3D.buttonRects.find(b=>b.action===button.action&&b.value===button.value);
+  if(!physical)return;
+  const {width,height}=checkoutTerminal3D.canvas;
+  touchPhysicalCheckoutScreen({uv:{x:(physical.x+physical.w/2)/width,y:1-(physical.y+physical.h/2)/height}});
+}}):null;
 function updateMobileMonitorUI(){
   const open=staffMonitorZoomActive||posZoomActive;
   document.documentElement.classList.toggle('mobile-monitor-open',open);
+  phoneDisplay?.open(staffMonitorZoomActive?'depot':posZoomActive?'cashier':null);
   const menu=document.getElementById('mobile-menu');menu.textContent=open?'GERİ':'MENÜ';menu.setAttribute('aria-label',open?'Geri':'Menü');
   resetMobileInput();
 }
@@ -18055,7 +18100,7 @@ function animate(timestamp=performance.now()) {
       if(!gameActive)renderCharacterPreview(Math.min(frameTime,.075));
       return; // Menu and rotate overlay do not redraw the hidden game world.
     }
-    if(mobilePlaying)updateMobileRenderQuality(frameTime);
+    if(mobilePlaying&&!phoneDisplay?.visible())updateMobileRenderQuality(frameTime);
   }
   const delta=Math.min(frameTime,MOBILE_GPU_MODE ? .075 : .05);
   if(gameActive && forecourt?.driving){
