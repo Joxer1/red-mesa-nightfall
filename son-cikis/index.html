@@ -83,6 +83,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#08090b">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./app-icon-192.png">
+<script defer src="./offline-client.js?v=1"></script>
 <link rel="stylesheet" href="./assets/station-scenery/room-chat.css?v=dock3">
 <link rel="stylesheet" href="./assets/station-scenery/pos-captions.css?v=1">
 <style>
@@ -541,6 +544,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
         <p class="menu-help menu-pause-copy">Kaldığın yerden devam edebilirsin.</p>
         <button id="play" disabled>Tek oyunculu oyna</button>
         <p id="menu-release-notice" class="menu-help" role="status" aria-live="polite" hidden></p>
+        <div id="offline-install" class="menu-graphics-performance" hidden><label class="menu-field">Veri tasarrufu · Cihaza kur</label><p id="offline-status" class="menu-help" role="status" aria-live="polite">Önbellek hazırlanıyor…</p><button id="offline-download" type="button" class="menu-button">Oyunu cihaza indir</button><p class="menu-help">Dosyalar bir kez indirilir. Çok oyunculu görüşmeler ve güncelleme kontrolü internet gerektirir.</p></div>
         <button id="menu-world-map" class="menu-button" type="button" aria-haspopup="dialog" disabled>Dünya haritası</button>
         <div id="online-controls">
           <p id="online-title">Çevrim içi oyna <span aria-hidden="true">·</span> <span>8 oyuncuya kadar</span></p>
