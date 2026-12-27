@@ -1,4 +1,5 @@
-import {createCampFacialActing} from './camp-facial-acting.mjs?v=room-face1';
+import {createCampFacialActing} from './camp-facial-acting.mjs?v=room-face2';
+import {readCameraExpression} from './camera-face-control.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 
 const MAX_PEERS=3;
@@ -105,23 +106,41 @@ export function createRoomAvatarVoice({THREE,getAudio,getDistance,faceController
   const meters=createRoomVoiceMeters(getAudio);
   const renderer=faceController??createCampFacialActing(THREE,{profiles:ROOM_AVATAR_FACE_PROFILES});
   const visuals=new WeakMap();
-  function pose(id,avatar,now){
+  // cameraPacket is the optional seven bounded integers from the peer state.
+  // All raw face/camera data stays in the participant's browser.
+  function pose(id,avatar,now,cameraPacket=null){
     if(!avatar?.visible||!validId(id)||!Number.isFinite(now))return false;
     const distance=getDistance?.(avatar);
     const shouldRead=!Number.isFinite(distance)||distance<=26;
     const level=shouldRead?meters.read(id,now):0;
+    const cameraFace=shouldRead?readCameraExpression(cameraPacket):null;
     let detail=visuals.get(avatar);
     if(!detail){
-      // Unvoiced participants keep the original models: the cloned skinned
-      // face is allocated only on the first real speech movement.
-      if(level<=0)return false;
-      detail={now:-Infinity,on:false,role:speakerRole(id)};visuals.set(avatar,detail);
+      // Unvoiced/uncaptured participants keep original meshes. A tracked
+      // face allocates geometry on demand using the same voice renderer.
+      if(level<=0&&!cameraFace)return false;
+      detail={now:-Infinity,on:false,role:speakerRole(id),face:null,weight:0};visuals.set(avatar,detail);
     }
-    if(level<=0&&!detail.on)return false;
-    if(now-detail.now<STEP_MS&&level>0)return false;
+    if(!shouldRead){ // Do not continuously pose distant players.
+      if(!detail.on&&detail.weight===0)return false;
+      detail.on=false;detail.face=null;detail.weight=0;
+      renderer.dispose(avatar);visuals.delete(avatar);return false;
+    }
+    if(level<=0&&!cameraFace&&!detail.on&&detail.weight===0)return false;
+    if(now-detail.now<STEP_MS&&(level>0||cameraFace||detail.weight>0))return false;
+    const dt=Number.isFinite(detail.now)?clamp((now-detail.now)/1000,.002,.3):STEP_MS/1000;
     detail.now=now;detail.on=level>0;
+    if(cameraFace){
+      detail.face=cameraFace;
+      detail.weight=1-(1-detail.weight)*Math.exp(-dt*17);
+    }else{
+      detail.weight*=Math.exp(-dt*10);
+      if(detail.weight<.025){detail.weight=0;detail.face=null;}
+    }
     const time=now/1000+detail.role*1.731;
-    return renderer.apply(avatar,{time,role:detail.role%2,liveSpeech:true,speaking:detail.on,speechLevel:level});
+    const applied=renderer.apply(avatar,{time,role:detail.role%2,liveSpeech:true,speaking:detail.on,speechLevel:level,
+      ...(detail.face&&detail.weight>0?{cameraFace:{...detail.face,weight:detail.weight}}:{})});
+    return applied;
   }
   function dispose(avatar){
     if(!avatar)return;

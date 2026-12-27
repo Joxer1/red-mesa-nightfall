@@ -37,7 +37,7 @@ function speechUnits(text){
   spokenText.set(text,units);return units;
 }
 export function sampleCampFace({time=0,role=0,action='',speaking=false,lineElapsed=0,
-    lineDuration=0,lineText='',speechLevel,lookX=0,lookY=0,expression,actionElapsed,anger=0,strictSpeech=false,liveSpeech=false,expressiveSpeech=false}={}){
+    lineDuration=0,lineText='',speechLevel,lookX=0,lookY=0,expression,actionElapsed,anger=0,strictSpeech=false,liveSpeech=false,expressiveSpeech=false,cameraFace=null}={}){
   const t=Math.max(0,finite(time)),r=role===1?1:0;
   const blinkCell=Math.floor((t+r*.96)/3.12);
   let blink=0;
@@ -85,7 +85,7 @@ export function sampleCampFace({time=0,role=0,action='',speaking=false,lineElaps
   if(expressionVoice)mouth=Math.max(mouth,.37*expressionVoice*(1-press*.7)*envelope);
   const breath=(.5+.5*Math.sin(t*(strain?4.8:2.06)+r*2.1));
   const smile=clamp((warm?.33+r*.06:action==='hunt-end'?.16:.04)-anger*.27,-1,1);
-  return {
+  const sampled={
     shut:clamp(blink*Math.max(.82,1-.13*emph)+(.10*(strain?1:0)+.05*(scan?1:0))*(1-blink)-emph*.10+anger*.25*(1-blink)+(spokenLevel+expressionVoice)*.09*(1-blink),0,.994),
     gazeX:clamp(finite(lookX)*1.12+drift*(scan?.22:.12),-.95,.95),
     gazeY:clamp(finite(lookY)*.96+(noise(dwell,r+3)-.5)*.08,-.8,.8),
@@ -97,6 +97,23 @@ export function sampleCampFace({time=0,role=0,action='',speaking=false,lineElaps
     // Stable, slight unevenness reads as expression rather than symmetry noise.
     balance:(r===0?.35:-.25)+drift*.15
   };
+  // Optional camera-driven game expression; individual values were already
+  // reduced locally and validated by room-avatar-voice. Guard again here to
+  // keep callers from moving geometry outside the authored bounds.
+  if(cameraFace&&Number.isFinite(cameraFace.weight)&&cameraFace.weight>0){
+    const w=clamp(cameraFace.weight);
+    const mix=(k,n)=>{sampled[k]+=(n-sampled[k])*w;};
+    mix('shut',clamp(finite(cameraFace.blink),0,.994));
+    mix('gazeX',clamp(finite(cameraFace.eyeYaw)/.096,-.95,.95));
+    mix('gazeY',clamp(finite(cameraFace.eyePitch)/(.079),-.8,.8));
+    mix('open',clamp(finite(cameraFace.jawOpen)));
+    mix('round',clamp(finite(cameraFace.mouthRound)));
+    mix('smile',clamp(finite(cameraFace.smile),-1,1));
+    mix('brow',clamp(finite(cameraFace.browRaise)));
+    mix('anger',0);
+    mix('balance',0);
+  }
+  return sampled;
 }
 const band=(i,range)=>i>=range[0]&&i<range[1];
 const meshProfile=(mesh,profiles)=>{

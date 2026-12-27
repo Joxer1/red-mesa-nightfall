@@ -871,7 +871,10 @@ import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeActivi
 import {WAIT_BENCH_THIGH_HEIGHT,waitingBenchLegTargets} from './assets/station-home/waiting-bench-seat.mjs?v=1';
 import {createHomeMealRig,homeMealContact,homeMealStage} from './home-meal-motion.mjs?v=bites2';
 import {homeBedMotion,createHomeBedRig} from './home-bed-motion.mjs?v=sok1';
-import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
+import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=camera2';
+import {mountCameraGameControl} from './camera-game-control.mjs?v=1';
+import {readCameraExpression} from './camera-face-control.mjs?v=1';
+var cameraInput=null;
 import {mountRoomChat,roomChatText,createRoomChatThrottle,ROOM_MAX_PLAYERS} from './assets/station-scenery/room-chat.mjs?v=room-eight1';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
 import {createNpcSpeechFace} from './npc-speech-face.mjs?v=1';
@@ -7488,7 +7491,7 @@ async function loadPolyMollyScene() {
         const model=activeCharacters?.get(characterId)||activeCharacters?.get('gas-attendant-f')||activeCharacters?.values().next().value;
         const look=isLocal?redCarFrameLook:remote?.activity==='red-car'
           ?{yaw:remote.targetHeadYaw,pitch:remote.targetPitch}:null;
-        return {model,outfitColor,look,poseVoiceFace:actor=>roomAvatarVoice.pose(id,actor,performance.now())};
+        return {model,outfitColor,look,poseVoiceFace:actor=>roomAvatarVoice.pose(id,actor,performance.now(),isLocal?cameraInput?.expression():remote?.cameraExpressionAt&&performance.now()-remote.cameraExpressionAt<400?remote.cameraExpression:null)};
       },
       clonePlayerCarOccupant:(gltf,color)=>{
         const object=SkeletonUtils.clone(gltf.scene);
@@ -12568,6 +12571,15 @@ function mobileContextAction(now=performance.now()){
   if(chooseNpcTalkTarget())return action('Konuş',()=>npcTalkPanel.open());
   return null;
 }
+function cameraFocus(){
+  const target=mobileContextAction(performance.now());if(!target)return null;
+  const door=findStaffDoorInteraction();
+  return {...target,key:door?.aimed?'door:'+door.kind:target.label,kind:door?.aimed&&door.kind==='garage'?'press':door?.aimed&&door.kind==='staff'?'pull':undefined};
+}
+function sampleCameraGameInput(now,{active=false,canMove=false,canPunch=false}={}){
+  return cameraInput?.tick(now,{active,canMove,canLook:active,canInteract:cameraFocus,canPunch,
+    interact:focus=>{const target=cameraFocus();if(target&&target.key===focus?.key)target.run();},punch:()=>startPunch()})||{moveX:0,moveY:0,sprint:false};
+}
 function updateMobileContextButton(now){
   if(!isTouchDevice())return;
   if(!mobileWorldInputReady()||flight||localEmergencyDown(now)||staffMonitorZoomActive||posZoomActive||worldMinimap.isExpanded()){
@@ -13842,8 +13854,9 @@ function getLocalOnlineActivity(){
   };
 }
 function localPlayerState() {
-  const activity=getLocalOnlineActivity();
+  const activity=getLocalOnlineActivity(),cameraExpression=cameraInput?.expression();
   return {
+    ...(cameraExpression?{cameraExpression}:{}),
     id: online.peer ? online.peer.id : 'local',
     name: online.playerName || 'Gezgin',
     friendCode:friendIdentity?.code||'',
@@ -13872,6 +13885,7 @@ function snapshotAllPlayers() {
     players.push({
       id:remote.id, name:remote.name, friendCode:remote.friendCode, x:remote.target.x, y:remote.target.y, z:remote.target.z,
       yaw:remote.targetYaw,headYaw:remote.targetHeadYaw,
+      ...(remote.cameraExpressionAt&&performance.now()-remote.cameraExpressionAt<400?{cameraExpression:remote.cameraExpression}:{}),
       pitch:remote.targetPitch,flashlight:remote.flashlightOn,
       characterId:remote.characterId,outfitColor:remote.outfitColor,sprinting:remote.sprinting,
       carryingCrate:remote.carryingCrate,carryingProduct:remote.carryingProduct,
@@ -15039,6 +15053,9 @@ function updateRemotePlayer(state) {
   remote.targetHeadYaw=remote.seated?0:
     THREE.MathUtils.clamp(Number(state.headYaw)||0,-MAX_HEAD_YAW,MAX_HEAD_YAW);
   remote.targetPitch=THREE.MathUtils.clamp(Number(state.pitch)||0,-MAX_PITCH,MAX_PITCH);
+  // Never relay or store raw webcam samples. Validate just the animated face values.
+  remote.cameraExpression=!rescue&&readCameraExpression(state.cameraExpression)?state.cameraExpression.slice(0,7):null;
+  remote.cameraExpressionAt=remote.cameraExpression?performance.now():0;
   remote.flashlightOn=Boolean(state.flashlight);remote.torchReady=state.torchReady===true;
   remote.sprinting=Boolean(state.sprinting);
   remote.carryingCrate=Boolean(state.carryingCrate);
@@ -15362,7 +15379,8 @@ function hostHandleMessage(connection,message) {
     const patient=rescuePlayerNetworkPose(flashlightEmergencyView.state(connection.peer,performance.now()));
     const pose=patient?{...patient,x:patient.position.x,y:patient.position.y,z:patient.position.z,
       animation:'idle',sprinting:false,crouching:false,flashlight:false,homeActivity:null}:{};
-    sendToAllGuests({type:'state',player:{...message.player,homeActivity:remote?remoteHomePacket(remote):null,...pose}},connection.peer);
+    const {cameraExpression:_discardedCameraExpression,...relayedPose}=message.player;
+    sendToAllGuests({type:'state',player:{...relayedPose,...(remote?.cameraExpression?{cameraExpression:remote.cameraExpression}:{}),homeActivity:remote?remoteHomePacket(remote):null,...pose}},connection.peer);
   } else if(message.type==='red-car-use'){
     const remote=online.remotePlayers.get(connection.peer);
     if(remote)handleRedCarUse(connection.peer,remote.target,
@@ -17196,7 +17214,7 @@ function smoothRemotePlayers(delta) {
           ...contact,frame,skinMaterial:firstPersonHands.skinMaterial,solveArm:solveContactArm});
       }
     }
-    if(remote.avatar)roomAvatarVoice.pose(remote.id,remote.avatar,now);
+    if(remote.avatar)roomAvatarVoice.pose(remote.id,remote.avatar,now,remote.cameraExpressionAt&&now-remote.cameraExpressionAt<400?remote.cameraExpression:null);
     if(remote.flashlightVisual){
       remote.remoteLamp.position.copy(remote.flashlightVisual.position).add(new THREE.Vector3(0,0.05,-0.12));
       const {groupDirection}=getRemoteFlashlightAimDirections(remote);
@@ -18467,6 +18485,7 @@ function reportViewError(stage,error){
 }
 function advanceGameFrame(timestamp){
   syncGameSession();
+  if(!gameActive||forecourt?.driving||(MOBILE_GPU_MODE&&innerWidth<innerHeight))cameraInput?.tick(performance.now(),{active:false,exited:!shiftSaveRole&&!online.peer});
   gameMusic.tick(timestamp,{
     playing:gameActive&&!forecourt?.driving&&redCarSeat()<0&&(!MOBILE_GPU_MODE||innerWidth>=innerHeight),
     dialogue:npcDialogueSpeaking(),
@@ -18553,16 +18572,22 @@ function advanceGameFrame(timestamp){
     const pooping=now<poopPoseUntil;
     const interfaceLocked=!!flight||comicGas.active||pooping||worldMinimap.isExpanded()||vehicleDealership?.isOpen()||Boolean(emergency)||npcTalkPanel.isOpen()||roomChat.isOpen()||posZoomActive||staffMonitorZoomActive||riding||homeSleeping||
       Boolean(manualDoorForActor(manualDoorActor(),now))||Boolean(cleanup&&cleanup.phase!=='carry')||Boolean(localPet);
+    const cameraAllowed=gameActive&&mobileLandscape&&!forecourt?.driving&&!flight&&!comicGas.active&&!pooping&&!Boolean(emergency)&&!localBoarding&&
+      !homeSleeping&&!manualDoorForActor(manualDoorActor(),now)&&!localPet&&!(cleanup&&cleanup.phase!=='carry')&&!shiftState.panelMode&&!npcTalkPanel.isOpen()&&!roomChat.isOpen()&&!posZoomActive&&!staffMonitorZoomActive&&
+      !worldMinimap.isExpanded()&&!vehicleDealership?.isOpen()&&!document.hidden;
+    const cameraMove=sampleCameraGameInput(now,{active:cameraAllowed,canMove:cameraAllowed&&!interfaceLocked,canPunch:cameraAllowed&&!riding&&!localPunch&&canUsePunch()});
     allowWalkSway=gameActive&&viewMode==='walk'&&!interfaceLocked&&!shiftState.panelMode&&mobileLandscape;
     const wantsCrouch=!interfaceLocked && Boolean(keys.KeyC||keys.ControlLeft||keys.ControlRight||mobileCrouch);
     const crouchTarget=pooping?.92:localPet?localPet.press*.86:wantsCrouch?1:0;
     crouchBlend+=(crouchTarget-crouchBlend)*(1-Math.exp(-delta*10));
     if(!interfaceLocked||localPet||pooping)
       pitchPivot.position.y=THREE.MathUtils.lerp(1.66,1.08,crouchBlend);
-    const sprinting=!wantsCrouch && !posZoomActive && Boolean(keys.ShiftLeft||keys.ShiftRight||mobileSprint);
+    const manualX=(keys.KeyD?1:0)-(keys.KeyA?1:0)+mobileMove.x,manualY=(keys.KeyW?1:0)-(keys.KeyS?1:0)-mobileMove.y;
+    const cameraWalking=!interfaceLocked&&Math.hypot(manualX,manualY)<.04&&Math.hypot(cameraMove.moveX,cameraMove.moveY)>.035;
+    const sprinting=!wantsCrouch && !posZoomActive && Boolean(keys.ShiftLeft||keys.ShiftRight||mobileSprint||(cameraWalking&&cameraMove.sprint));
     const speed=(wantsCrouch?2.1:(sprinting?8:4.2))*(flashlightStunned(now)?.13:1);
-    const strafe=interfaceLocked?0:(keys.KeyD?1:0)-(keys.KeyA?1:0)+mobileMove.x;
-    const forward=interfaceLocked?0:(keys.KeyW?1:0)-(keys.KeyS?1:0)-mobileMove.y;
+    const strafe=interfaceLocked?0:cameraWalking?cameraMove.moveX:manualX;
+    const forward=interfaceLocked?0:cameraWalking?cameraMove.moveY:manualY;
     const previousX=playerBody.position.x,previousZ=playerBody.position.z;
     const dealerFollow=!emergency&&vehicleDealership?.isOpen()?vehicleDealership.followFrame(playerBody.position,delta):null;
     if(dealerFollow&&!dealerFollow.moving&&Number.isFinite(dealerFollow.yaw)){
@@ -18795,6 +18820,9 @@ function advanceGameFrame(timestamp){
     stinkView.hidePose();shockWitnesses.hide();comic.restore();
   }
 }
+cameraInput=mountCameraGameControl({THREE,mobile:MOBILE_GPU_MODE,settings:document.getElementById('menu-view-settings'),
+  gameplay:()=>gameActive,
+  onLook:(yaw,pitch)=>applyTouchLook(-yaw/TOUCH_LOOK_SENSITIVITY,-pitch/TOUCH_LOOK_SENSITIVITY)});
 animate();
 
 window.SonCikisUpdate?.setReloadGuard(()=>!gameActive&&!online.peer&&!shiftSaveRole&&!savedRoomConnecting);
