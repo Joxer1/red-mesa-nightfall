@@ -691,7 +691,8 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 <script type="module" id="red-mesa-main">
 import {advanceThiefEscape,easeThiefEscapeGuest,planThiefEscape} from './thief-escape.mjs?v=1';
 import * as THREE from 'three';
-import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight} from './comic-impact.mjs?v=steady3';
+import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight} from './comic-impact.mjs?v=zebra1';
+import {createZebraView} from './zebra-incident.mjs?v=1';
 import {createMarketFight,createQueueDisputes} from './market-fight.mjs?v=1';
 import {createWitnessPlanner,createShockWitnessView} from './shock-witnesses.mjs?v=steady3';
 import {improveStoreTrashBin,storeTrashCollider,STORE_TRASH_MOUTH_Y} from './store-trash-bin.mjs?v=1';
@@ -721,14 +722,14 @@ import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVeh
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=compass1';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
-import {createForecourt} from './forecourt.js?v=steady3';
+import {createForecourt} from './forecourt.js?v=zebra1';
 import {RED_CAR_BOARD_MS,RED_CAR_EXIT_MS,makeRedCarExit,selectRedCarBoarding,redCarDoorPathClear,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=door-access5';
 import {poseRedCarExitStance} from './assets/station-scenery/red-car-exit-stance.mjs?v=1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
 import {CAMP_READY_NAMES,createCampWalkClip,stepSharedCampWalk} from './camp-ready-motion.mjs?v=shared-walk1';
 import {createParkingView} from './parking-view.mjs?v=2';
-import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=2';
+import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=zebra1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
 import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarPlayerCollision,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=easy-steering3';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
@@ -770,7 +771,7 @@ import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,MARKET_DELIVERY_UNLOCK_
 import {createSurfaceMap,createSurfaceFootsteps} from './surface-audio.mjs?v=1';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=mobile-static1';
 import {worldDistanceProfile} from './world-distance.mjs?v=1';
-import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=road3';
+import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=zebra1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=expedition1';
 import {createDesertRoutineView} from './desert-routines-view.mjs?v=camp-spatial1';
@@ -796,7 +797,7 @@ import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=1';
 import {mountRoomChat,roomChatText,createRoomChatThrottle,ROOM_MAX_PLAYERS} from './assets/station-scenery/room-chat.mjs?v=room-eight1';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
 import {createNpcSpeechFace} from './npc-speech-face.mjs?v=1';
-import {currentNpcSpeechFace,playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=queue3';
+import {currentNpcSpeechFace,playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=zebra1';
 import {newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,MARKET_QUEUE_CAST,marketQueueVoice,marketQueueStaging,marketCountsForLane,marketWaitAngry,marketNextQuiet,marketCanQueue,marketQueueAdvanceRow,marketQueueSafeTravel,marketQueueWalkPace,MARKET_QUEUE_SPEED,MARKET_QUEUE_READY_DELAY,STOCKOUT_DWELL,marketStockoutKind,marketRetryShelf,marketStockoutPose} from './market-queue.mjs?v=sok1';
 import {createGameMusic} from './cozy-music.mjs?v=1';
 const gameMusic=createGameMusic({getAudio:()=>punchAudioContext,
@@ -7584,6 +7585,7 @@ async function loadPolyMollyScene() {
       neighborhoodRoutes=createShopperFootRoutes({road:roadPlan,crossing:plaza,market:marketStart,clear});
       neighborhoodShoppers=createNeighborhoodShoppers({homes:nearbyHomes?.homes,routes:neighborhoodRoutes,groundAt:(x,z)=>neighborhoodView?.floorAt(x,z)??groundAt(x,z),mobile:MOBILE_GPU_MODE,
         models:['office-worker','gas-attendant-f','yard-worker','receptionist'].filter(id=>characters.has(id)),
+        traffic:{signal:()=>forecourt?.crossingSignal,cars:()=>forecourt?.crossingCars??[],clear},
         canCross:()=>forecourt?.crossingSignal?.phase==='walk'&&forecourt.crossingSignal.age<=4.5,
         busStop:dir=>stationHome?.marketBusStop(dir),busPassenger:(dir,i)=>stationHome?.marketBusPassenger(dir,i),
         reserveSeat:(dir,i)=>stationHome?.reserveMarketBusPassenger(dir,i)});
@@ -9003,6 +9005,8 @@ const witnessPlanner=createWitnessPlanner();
 const shockWitnesses=createShockWitnessView(THREE,{scene,phoneModel:()=>npcCallerPhone,bonesOf:contactBones,
   solve:solveContactArm,hold:comic.hold,listener:()=>playerBody.position,context:()=>punchAudioContext,
   voiceEnabled:npcVoiceEnabled});
+const zebraView=createZebraView(THREE,{scene,hold:comic.hold,bonesOf:contactBones,solve:solveContactArm,
+  context:()=>punchAudioContext,listener:()=>playerBody.position});
 const disputes=createQueueDisputes();
 const marketFight=createMarketFight(THREE,{scene,hold:comic.hold,bonesOf:contactBones,solve:solveContactArm,
   context:()=>punchAudioContext,listener:()=>playerBody.position,anchor:instance=>storeCashierVoiceAnchor(instance)});
@@ -9024,7 +9028,7 @@ function shockEntries(){
   collectFlashlightNpcEntries();
   const list=[...flashlightNpcEntries.values()].filter(e=>!e.vehicle);
   if(parkingView)list.push(...parkingView.pedestrians());
-  for(const [id,rig] of neighborhoodActors)if(!rig.userData.busPassenger)
+  for(const [id,rig] of neighborhoodActors)if(!rig.userData.busPassenger&&!rig.userData.zebraBusy)
     list.push({key:'street:'+id,rig,model:rig.userData.characterId});
   for(const row of marketWaitState.rows){
     const rig=marketWaitActors.get(row.id)?.instance;
@@ -11270,7 +11274,10 @@ function applyCustomerShoppingVisual(customer,now){
 const neighborhoodActors=new Map();
 function tickNeighborhoodShopperVisuals(dt,guest){
   if(!neighborhoodShoppers)return;
-  const rows=neighborhoodShoppers.tick(dt,{paused:id=>neighborhoodActors.get(id)?.userData.shockUntil>performance.now(),enabled:stationProgress.neighborhood&&customerShopOpened&&!businessClosed&&shiftState.stock>0&&forecourt?.parked&&
+  const rows=neighborhoodShoppers.tick(dt,{paused:id=>{
+    const rig=neighborhoodActors.get(id),now=performance.now();
+    return rig&&(rig.userData.shockUntil>now||shockWitnesses.isActing(rig,now));
+  },enabled:stationProgress.neighborhood&&customerShopOpened&&!businessClosed&&shiftState.stock>0&&forecourt?.parked&&
     (!neighborhoodView||neighborhoodView.ready),guest});
   const present=new Set(rows.map(row=>row.id));
   for(const [id,actor] of neighborhoodActors)if(!present.has(id)){
@@ -11286,6 +11293,7 @@ function tickNeighborhoodShopperVisuals(dt,guest){
       neighborhoodActors.set(row.id,actor);
     }
     actor.userData.busPassenger=row.mode==='bus';
+    actor.userData.zebraBusy=!!(row.impact||row.dash||row.dashing);
     if(actor.userData.shockUntil>performance.now())continue;
     const p=row.mode==='bus'?stationHome?.marketBusPassenger(row.direction,row.slot):null;
     const cutoff=MOBILE_GPU_MODE?135:205;
@@ -11293,13 +11301,15 @@ function tickNeighborhoodShopperVisuals(dt,guest){
     if(p&&p.id===row.trip&&['waiting','gather','board','onboard','alight'].includes(p.stage)){
       poseBusServiceActor(actor,p,dt);continue;
     }
-    const alpha=guest?1-Math.exp(-18*dt):1;
+    const alpha=guest&&!row.impact?1-Math.exp(-18*dt):1;
     const yaw=actor.rotation.y;
     poseBusServiceActor(actor,{x:THREE.MathUtils.lerp(actor.position.x,row.x,alpha),
       y:THREE.MathUtils.lerp(actor.position.y-(actor.userData.characterGroundOffsetY||0),row.y,alpha),
       z:THREE.MathUtils.lerp(actor.position.z,row.z,alpha),yaw:yaw+Math.atan2(Math.sin(row.yaw-yaw),Math.cos(row.yaw-yaw))*alpha,
-      walk:row.mode==='walk',sit:0,duck:0},dt);
+      walk:row.mode==='walk',sit:0,duck:0},row.dash||row.dashing?dt*2:dt);
   }
+  const hit=rows.find(row=>row.impact);
+  zebraView.sync(hit,hit&&neighborhoodActors.get(hit.id));
   neighborhoodView?.tick(dt,[...rows,playerBody.position,...[...online.remotePlayers.values()].map(p=>p.target)]);
 }
 function parkingCustomerReady(){
@@ -11385,7 +11395,7 @@ function marketWaitReset(){
   for(const visual of marketWaitActors.values())marketDisposeWaitingVisual(visual);
   marketWaitActors.clear();marketWaitLayout=null;Object.assign(marketWaitState,newMarketQueue());
   for(const actor of neighborhoodActors.values())disposeLivingActor(actor);
-  neighborhoodActors.clear();neighborhoodShoppers?.reset();parkingView?.reset();
+  zebraView.clear();neighborhoodActors.clear();neighborhoodShoppers?.reset();parkingView?.reset();
 }
 function marketWaitGeometry(){
   if(!storePosition||!shiftState.customerStand)return null;
@@ -18067,7 +18077,7 @@ function tickDesertRoutine(delta,enabled,render=enabled){
     warmNpcTimeline(courierVoicePreview());
   // Give a nearby short bus complaint one continuous slice of the shared
   // caption/audio channel. A routine market or camp loop used to mute it.
-  syncNpcTimeline(render?(marketFight.timeline(position,performance.now())??busStopWaitTimeline(position)??(stationProgress.deliveryService?marketDelivery?.timeline(position):null)??checkoutFarewellTimeline(position)??staffCourierTimeline(position)??marketWaitTimeline(position)??forecourt?.dialogueTimeline?.(position)??desertRoutine?.timeline(position,THREE.MathUtils.lerp(1.66,1.08,crouchBlend))):null);
+  syncNpcTimeline(render?(zebraView.timeline(position)??marketFight.timeline(position,performance.now())??busStopWaitTimeline(position)??(stationProgress.deliveryService?marketDelivery?.timeline(position):null)??checkoutFarewellTimeline(position)??staffCourierTimeline(position)??marketWaitTimeline(position)??forecourt?.dialogueTimeline?.(position)??desertRoutine?.timeline(position,THREE.MathUtils.lerp(1.66,1.08,crouchBlend))):null);
   recordedNpcFaces.pose(render?(currentNpcSpeechFace()??shockWitnesses.face(performance.now())):null,performance.now());
 }
 const desktopIdleFrameState={next:NaN};
@@ -18362,6 +18372,7 @@ function animate(timestamp=performance.now()) {
       else poseFlight(THREE,comic,other.group,contactBones(other.avatar),launch,now);
     }
     updateTorchHint(now);
+    zebraView.draw(camera);
     marketFight.draw(now);
     comic.draw(now,camera);
     if(gameActive&&shockWitnesses.active.size)shockWitnesses.draw(now,shockEntries());

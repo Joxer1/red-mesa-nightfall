@@ -3,7 +3,7 @@ import {COMIC_DRIVER_CLIPS} from './comic-driver-clips.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {normalizeTrafficCheckpoint,trafficDayProfile} from './traffic-day.mjs?v=1';
 import {recordedDriverFace,trafficSpeechDuration} from './station-speech.mjs?v=road3';
-import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=queue3';
+import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=zebra1';
 import {recordedNpcSpeechFrame} from './npc-speech-face.mjs?v=1';
 import {planStationCrossing,newCrossingSignal,stepCrossingSignal,crossingFrame,crossingRoadOccupied,
   crossingVehicleOccupies,crossingVehicleNose,crossingStopGap,createStationCrossingView} from './station-crossing.mjs?v=zebra1';
@@ -1042,6 +1042,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     interpolate(dt){if(remote)visual(dt);},
     latePose(){incident.latePose();},
     snapshot(){return data;},
+    get crossingCars(){return state.cars;},
     get crossingSignal(){return data.crossing;},
     rageHit(){return remote?data.rageHit??null:currentTrafficRageHit(state);},
     waiting(){return waitingHighwayDriver(state,plan);},

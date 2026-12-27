@@ -1,3 +1,4 @@
+import {createZebraGag,readImpact} from './zebra-incident.mjs?v=1';
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z);
 const norm=p=>({x:p.x,z:p.z});
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -105,6 +106,9 @@ export function readNeighborhoodShoppers(raw,models){
     if(current.mode===BUS&&directionValid(value.direction)&&[0,1].includes(value.slot)&&Number.isSafeInteger(value.trip)&&value.trip>=1){
       current.direction=value.direction;current.slot=value.slot;current.trip=value.trip;
     }else if(current.mode===BUS)current.mode=IDLE;
+    const impact=readImpact(value.impact);
+    if(current.mode===IDLE&&impact&&gap(impact,current)<12)current.impact=impact;
+    if(current.mode===WALK&&value.dashing===true)current.dashing=true;
     rows.push(current);
   }
   return rows;
@@ -114,8 +118,9 @@ export function readNeighborhoodShoppers(raw,models){
 // remains in the existing checkout simulation; the same ID returns to a door
 // or boards the opposite bus, with no parallel or duplicate shopper object.
 export function createNeighborhoodShoppers({homes=[],routes,models=[],canCross=()=>false,groundAt=()=>0,
-  busStop=()=>null,busPassenger=()=>null,reserveSeat=()=>false,mobile=false}={}){
+  traffic=null,busStop=()=>null,busPassenger=()=>null,reserveSeat=()=>false,mobile=false}={}){
   let rows=[],mirror=[],clock=0,serial=0,residence=0,nextHome=1.2,nextInbound=0,seenBus=new Set(),lastLaunch={near:-Infinity,far:-Infinity};
+  const zebra=traffic&&createZebraGag({...traffic,groundAt});
   const homeFor=id=>homes.find(x=>x.id===id);
   const issue=(source,p,home=null)=>{
     const occupied=new Set(rows.map(r=>r.model));
@@ -135,12 +140,18 @@ export function createNeighborhoodShoppers({homes=[],routes,models=[],canCross=(
     row.phase=next;row.route=out;row.index=0;row.crossing=false;row.wait=clock;row.mode=out.length?WALK:IDLE;
   }
   function move(row,dt){
+    if(row.impact){zebra.advance(row,dt);return false;}
+    if(row.dash){zebra.step(row,row.route[row.index],clock,dt);return false;}
     let travel=1.58*dt;
     row.mode=IDLE;
     for(let guard=0;guard<4&&travel>0;guard++){
       const p=row.route[row.index];if(!p)return true;
       if(p.walkSignal&&!row.crossing){
-        if(!canCross()||clock-(lastLaunch[p.signalLane]??-Infinity)<.83)return false;
+        if(clock-(lastLaunch[p.signalLane]??-Infinity)<.83)return false;
+        if(!canCross()){
+          if(zebra&&!rows.some(r=>r.crossing)&&zebra.step(row,p,clock,dt))lastLaunch[p.signalLane]=clock;
+          return false;
+        }
         row.crossing=true;lastLaunch[p.signalLane]=clock;
       }
       const dx=p.x-row.x,dz=p.z-row.z,d=Math.hypot(dx,dz),n=Math.min(travel,d);
@@ -198,7 +209,10 @@ export function createNeighborhoodShoppers({homes=[],routes,models=[],canCross=(
     }
   }
   function tick(dt,{enabled=false,guest=false,paused=null}={}){
-    if(guest)return mirror;
+    if(guest){
+      for(const r of mirror)if(r.impact)zebra?.advance(r,clamp(dt,0,.12),true);
+      return mirror;
+    }
     dt=clamp(Number(dt)||0,0,.12);clock+=dt;
     if(!routes)return [];
     const max=mobile?3:4;
@@ -251,8 +265,9 @@ export function createNeighborhoodShoppers({homes=[],routes,models=[],canCross=(
     },
     crossingOccupied(){return rows.some(r=>r.crossing);},
     serialize(){return rows.filter(r=>r.phase!=='shop'&&r.phase!=='done').map(r=>({id:r.id,model:r.model,mode:r.mode,...poseCopy(r),
+      ...(r.impact?{impact:{...r.impact}}:r.dash?{dashing:true}:{}),
       ...(r.mode===BUS?{direction:r.direction,slot:r.slot,trip:r.trip}:{})}));},
     sync(raw){mirror=readNeighborhoodShoppers(raw,models);return mirror;},
-    reset(){rows=[];mirror=[];clock=0;nextHome=1.2;nextInbound=0;seenBus=new Set();lastLaunch={near:-Infinity,far:-Infinity};}
+    reset(){zebra?.reset();rows=[];mirror=[];clock=0;nextHome=1.2;nextInbound=0;seenBus=new Set();lastLaunch={near:-Infinity,far:-Infinity};}
   };
 }

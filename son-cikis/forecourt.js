@@ -4,7 +4,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=durability1';
 import {createTowTruckView} from './tow-truck-view.mjs?v=fuel-tow1';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=road3';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=zebra1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
@@ -1176,6 +1176,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   return {
     get driving() { return intro==='driving'; },
     get parked() { return intro==='parked'; },
+    get crossingCars(){return traffic.crossingCars;},
     get crossingSignal(){return traffic.crossingSignal;},
     get camera() { return shot; },
     redCar,updateRedCar,redCarBoardGrip:(slot,inside)=>drawnCar.cockpit.boarding.grip(slot,inside),clearRedCarTow:recovery.clear,

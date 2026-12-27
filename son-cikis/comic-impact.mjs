@@ -16,7 +16,7 @@ export function shockBeat(age,second=false){
 
 // The pelvis moves relative to the idle body. The world root, collision
 // center and network position never move during the fall or recovery.
-function poseShock(T,rig,b,beat,t,second,from,solve){
+export function poseShock(T,rig,b,beat,t,second,from,solve){
   const {shake:j,slam}=beat;
   const interrupt=second&&from?1-ease(t/.41):0;
   const sit=beat.sit+(from?.sit||0)*interrupt,plant=beat.plant+(from?.plant||0)*interrupt;
