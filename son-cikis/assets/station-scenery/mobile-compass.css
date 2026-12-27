@@ -17,22 +17,22 @@
   #start #join-row{grid-column:1/-1;grid-row:6}
   #start #room-status{grid-column:1/-1;grid-row:7}
 }
+.mobile-game{--move-left:calc(12px + env(safe-area-inset-left,0px));--move-size:clamp(92px,26dvh,112px);--move-bottom:calc(14px + env(safe-area-inset-bottom,0px));--move-gap:12px}
 .mobile-game #touch-look-area{inset:0;width:100vw;height:100dvh}
 .mobile-game #mobile-actions{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));display:flex;align-items:flex-end;gap:6px;width:auto;pointer-events:none}
 .mobile-game #mobile-actions>button{flex:none;width:44px;height:44px;min-width:44px;min-height:44px;margin:0;padding:2px;pointer-events:auto;touch-action:none;display:grid;place-items:center;align-content:center;gap:2px;border-radius:50%;border:1px solid #eac69680;background:linear-gradient(150deg,#35291ec0,#0e1012bd);color:#ffe9cd;line-height:1.05;font:600 8px system-ui;letter-spacing:0;box-shadow:0 2px 9px #0003;white-space:nowrap}
 .mobile-game #mobile-actions>button::before{content:"";width:18px;height:18px;background:currentColor;mask:var(--glyph) center/contain no-repeat;-webkit-mask:var(--glyph) center/contain no-repeat;pointer-events:none}
 .mobile-game #mobile-actions>[hidden]{display:none!important;pointer-events:none!important}
-.mobile-game #mobile-actions #mobile-sprint,.mobile-game #mobile-actions #mobile-crouch{position:fixed;left:max(110px,calc(110px + env(safe-area-inset-left)));bottom:max(15px,env(safe-area-inset-bottom))}
-.mobile-game #mobile-actions #mobile-crouch{bottom:calc(max(15px,env(safe-area-inset-bottom)) + 48px)}
-.mobile-game #mobile-actions #mobile-more{font-size:0;min-width:44px;min-height:44px}
+.mobile-game #mobile-actions #mobile-sprint,.mobile-game #mobile-actions #mobile-crouch{position:fixed;left:calc(var(--move-left) + var(--move-size) + var(--move-gap));bottom:var(--move-bottom)}
+.mobile-game #mobile-actions #mobile-crouch{bottom:calc(var(--move-bottom) + 51px)}
 .mobile-game #mobile-actions #mobile-menu{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));bottom:auto;width:44px;height:44px;font-size:0}
 .mobile-game.mobile-monitor-open #mobile-actions #mobile-menu{font-size:10px;top:auto;bottom:max(12px,env(safe-area-inset-bottom))}
 .mobile-game #mobile-actions #mobile-interact{position:fixed;right:max(82px,calc(72px + env(safe-area-inset-right)));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 56px);display:flex;align-items:center;gap:6px;justify-content:center;width:auto;max-width:min(220px,45vw);min-height:44px;height:44px;padding:7px 12px;border:1px solid #e8a865;border-radius:22px;background:#211b16e6;color:#ffe5b8;font:650 12px system-ui;letter-spacing:0;white-space:normal}
 .mobile-game #mobile-actions #mobile-interact::before{width:17px;height:17px;flex:none}
 .mobile-game #mobile-actions button.pressed,.mobile-game #mobile-actions button:active{background:#85552cd9;border-color:#ffc98f}
 .mobile-game #mobile-actions #mobile-punch.charged{color:#caffff;background:#174755e6;border-color:#6feaff}
-.mobile-game #mobile-joystick{left:max(16px,env(safe-area-inset-left));bottom:max(15px,env(safe-area-inset-bottom));width:84px;height:84px;border:1px solid #eacd9a75;background:#1118;box-shadow:none}
-.mobile-game #joystick-thumb{width:34px;height:34px;background:#dcb47770;border:1px solid #f7d7a9b0;box-shadow:none}
+.mobile-game #mobile-joystick{left:var(--move-left);bottom:var(--move-bottom);width:var(--move-size);height:var(--move-size);border:1px solid #f2d5ab4d;background:#15171922;box-shadow:none}
+.mobile-game #joystick-thumb{width:38%;height:38%;background:#e9c99136;border:1px solid #f7d7a96b;box-shadow:none}
 .mobile-game #game-hud-dock{right:max(61px,calc(61px + env(safe-area-inset-right)));top:max(8px,env(safe-area-inset-top))}
 .mobile-game .world-map:not([data-open=true]){position:fixed;left:max(12px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));right:auto;bottom:auto;grid-template-columns:auto auto;justify-items:start;justify-content:start;gap:3px;pointer-events:none;z-index:9}
 .mobile-game .world-map:not([data-open=true]) .world-map-mini{width:76px;height:76px;max-width:24vmin;border-radius:50%;border:2px solid #d4ab75a0;opacity:.9;grid-column:1/-1;grid-row:1;pointer-events:none}
@@ -43,10 +43,9 @@
 .mobile-game .world-map:not([data-open=true]) .world-map-minimize{font-size:11px;min-height:28px;min-width:28px;padding:2px 5px}
 .mobile-game .world-map:not([data-open=true])[data-mini-visible=true] .world-map-minimize{position:absolute;top:0;left:calc(100% + 3px);width:28px}
 .mobile-game .world-map:not([data-open=true]) .world-map-distance,.mobile-game .world-map:not([data-open=true]) .world-map-nav-hint{grid-column:1/-1;font-size:10px;pointer-events:none}
-.mobile-game.red-car-riding #mobile-actions #mobile-more,.mobile-game:not(.red-car-riding) #mobile-actions #mobile-car-camera,.mobile-game:not(.red-car-riding) #mobile-actions #mobile-car-windows,.mobile-game.red-car-riding #mobile-crouch,.mobile-game.red-car-passenger :is(#mobile-joystick,#mobile-sprint,#mobile-flashlight,#mobile-punch,#mobile-car-windows),.mobile-game.mobile-monitor-open #mobile-actions button:not(#mobile-menu){display:none!important}
+.mobile-game:not(.red-car-riding) #mobile-actions #mobile-car-camera,.mobile-game:not(.red-car-riding) #mobile-actions #mobile-car-windows,.mobile-game.red-car-riding #mobile-crouch,.mobile-game.red-car-passenger :is(#mobile-joystick,#mobile-sprint,#mobile-flashlight,#mobile-punch,#mobile-car-windows),.mobile-game.mobile-monitor-open #mobile-actions button:not(#mobile-menu){display:none!important}
 @media(orientation:landscape) and (max-height:360px){
-  .mobile-game #mobile-joystick{width:72px;height:72px}
-  .mobile-game #mobile-actions #mobile-sprint,.mobile-game #mobile-actions #mobile-crouch{left:96px}
+  .mobile-game{--move-size:clamp(86px,26dvh,96px);--move-gap:10px}
   .mobile-game #mobile-actions{gap:4px}
 }
 
@@ -54,7 +53,6 @@
 #mobile-punch{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2012V9a2%202%200%200%201%203-1.7V5a2%202%200%200%201%204%200v2a2%202%200%200%201%204%200v1a2%202%200%200%201%204%200v5c0%203-2%206-5%207H9l-4-6z%22%2F%3E%3C%2Fsvg%3E")}
 #mobile-sprint{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%224%22%20r%3D%222%22%2F%3E%3Cpath%20d%3D%22m6%2012%205-6%204%202%204%204m-8%200-2%205-5%204m7-8%205%203%202%205%22%2F%3E%3C%2Fsvg%3E")}
 #mobile-crouch{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2214%22%20cy%3D%226%22%20r%3D%222%22%2F%3E%3Cpath%20d%3D%22m12%209-4%205%207%201%203%204M8%2014l-3%205h6m1-10%206%204%22%2F%3E%3C%2Fsvg%3E")}
-#mobile-more{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%225%22%20cy%3D%2212%22%20r%3D%221.2%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%221.2%22%2F%3E%3Ccircle%20cx%3D%2219%22%20cy%3D%2212%22%20r%3D%221.2%22%2F%3E%3C%2Fsvg%3E")}
 #mobile-menu{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%206h14M5%2012h14M5%2018h14%22%2F%3E%3C%2Fsvg%3E")}
 #mobile-interact{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M7%203h10v18H7zM14%2012h.1%22%2F%3E%3C%2Fsvg%3E")}
 #mobile-car-camera{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%226%22%20width%3D%2218%22%20height%3D%2213%22%20rx%3D%222%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%223%22%2F%3E%3Cpath%20d%3D%22m8%206%202-3h4l2%203%22%2F%3E%3C%2Fsvg%3E")}

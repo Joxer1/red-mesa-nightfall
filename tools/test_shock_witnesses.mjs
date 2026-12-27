@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createWitnessPlanner,readWitnessPacket,witnessFrame,createShockWitnessView} from '../son-cikis/shock-witnesses.mjs';
+import {createWitnessPlanner,readWitnessPacket,witnessFrame,createShockWitnessView,witnessVoiceName} from '../son-cikis/shock-witnesses.mjs';
 const actor=(key,x,z,model='trucker',visible=true)=>({key,model,rig:{position:{x,y:0,z},visible,parent:{}}});
 test('host selects nearby visible adult customers, excludes victim, occlusion, busy and aliases',()=>{
   const victim=actor('shop:v',0,0),a=actor('walker:1',1,1),b=actor('queue:2',2,1,'barista'),c=actor('shop:c',3,1),far=actor('walker:7',20,0);
@@ -14,7 +14,7 @@ test('host selects nearby visible adult customers, excludes victim, occlusion, b
   assert.equal(plan.actors.filter(e=>e.voice).length,1);
   assert.equal(planner.select(victim,[a,b,c],200),null);
   const later=planner.select(victim,[a,b,c],8800);
-  assert.equal(later.actors[1].mode,'phone');assert.notEqual(later.actors[0].mode,'phone');
+  assert.equal(later.actors[1].mode,'phone');assert.notEqual(later.actors[0].mode,'phone');assert.equal(later.actors[1].voice,true);assert.equal(later.actors[0].voice,false);
 });
 test('network packet is bounded, copied, adult-only key schema, validated against duplicate and malicious values',()=>{
   const raw={id:3,target:[1,0,2],actors:[{key:'shop:1',gender:'f',mode:'phone',delay:0,voice:true,arm:'left'},
@@ -36,20 +36,29 @@ test('recoil, phone raise, two shutter beats and smooth exit have finite timing'
   assert.equal(witnessFrame(2240,'panic').flash,0);
   assert.equal(witnessFrame(6180,'phone').phone,false);
   assert.equal(witnessFrame(6200,'phone'),null);
+  const victim=actor('shop:v',0,0),w=actor('walker:1',1,0),p=createWitnessPlanner();
+  assert.equal(p.select(victim,[w],100).actors[0].mode,'phone');
+  assert.equal(p.select(victim,[w],9000).actors[0].mode,'phone');
 });
-test('only final four generated MP3 files are referenced; integration uses host packet and render restore',()=>{
+test('new photographer lines alternate deterministically; integration uses host packet and render restore',()=>{
   const base=new URL('../son-cikis/assets/station-scenery/shock-witnesses/',import.meta.url);
   const manifest=JSON.parse(readFileSync(new URL('SOURCES.json',base)));
-  assert.equal(manifest.clips.length,4);
+  assert.equal(manifest.clips.length,7);
+  assert.equal(witnessVoiceName('phone','m',1),'witness-photo-trafo-m');
+  assert.equal(witnessVoiceName('phone','m',2),'witness-photo-karim-m');
+  assert.equal(witnessVoiceName('phone','f',2),'witness-photo-trafo-f');
+  for(const name of ['witness-photo-trafo-m','witness-photo-trafo-f','witness-photo-karim-m']){
+    assert(manifest.clips.some(x=>x.filename===name+'.mp3'));assert(readFileSync(new URL(name+'.mp3',base)).length>10000);
+  }
   for(const kind of ['phone','shock'])for(const gender of ['m','f']){
     const file='witness-'+kind+'-'+gender+'.mp3';
     assert(manifest.clips.some(x=>x.filename===file));
     assert(readFileSync(new URL(file,base)).length>10000);
   }
   const main=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
-  assert.match(main,/if\(witnesses\)shockWitnesses.begin\(witnesses,now\)/);
+  assert.match(main,/if\(witnesses\)shockWitnesses.begin\(witnesses,now,entries\)/);
   assert.match(main,/type:'torch-zap',key:e.key,second,short,origin:origin.toArray\(\),witnesses/);
-  assert.match(main,/shockWitnesses.begin\(message.witnesses,now\)/);
+  assert.match(main,/shockWitnesses.begin\(message.witnesses,now,shockEntries\(\)\)/);
   assert.match(main,/shockWitnesses.hide\(\);comic.restore\(\)/);
 });
 test('real Three scene keeps original rigs; props follow wrists and are cleaned on timeout/reset', {skip:!process.env.THREE_MODULE_DIR},async()=>{
@@ -65,7 +74,10 @@ test('real Three scene keeps original rigs; props follow wrists and are cleaned 
   assert(view.begin(packet,0));assert(!view.begin(packet,100));
   view.draw(1500,[{key:'walker:1',rig}]);let prop=scene.children.find(o=>o.name==='Witness photo phone');
   assert(prop?.visible);assert(prop.position.distanceTo(hand.getWorldPosition(new T.Vector3()))<.06);
-  view.hide();assert(!prop.visible);view.draw(2250,[{key:'walker:1',rig}]);assert(prop.visible);
+  assert(view.isActing(rig,1500));
+  // Walk yaw near the ±π branch may oscillate, but the phone actor has one settled heading.
+  const stable=rig.rotation.y;view.hide();assert(!prop.visible);rig.rotation.y=Math.PI-.05;view.draw(2250,[{key:'walker:1',rig}]);assert(prop.visible);
+  assert(Math.abs(rig.rotation.y-stable)<1e-8);rig.rotation.y=-Math.PI+.05;view.draw(2300,[{key:'walker:1',rig}]);assert(Math.abs(rig.rotation.y-stable)<1e-8);
   rig.userData.shockUntil=4500;view.draw(3000,[{key:'walker:1',rig}]);assert(!prop.visible);
   view.draw(6300,[{key:'walker:1',rig}]);assert.equal(view.active.size,0);assert.deepEqual(scene.children,[rig]);
   view.reset();assert(view.begin(packet,8000));

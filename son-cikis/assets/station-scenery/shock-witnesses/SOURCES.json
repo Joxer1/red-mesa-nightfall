@@ -14,7 +14,8 @@
       "prompt": "[surprised] Dur, dur! Bunu çekmem lazım!",
       "provider": "ElevenLabs",
       "postprocess": "mono 44.1 kHz MP3 80kbps, loudness normalization to -18 LUFS, true peak target -2.0 dBTP",
-      "voice": "Barkın"
+      "voice": "Barkın",
+      "status": "previous photographer dialogue; retained as unused archive"
     },
     {
       "filename": "witness-shock-f.mp3",
@@ -28,7 +29,35 @@
       "prompt": "[surprised] Ay! Siz de gördünüz mü? [excited] Telefonumu çıkarayım!",
       "provider": "ElevenLabs",
       "postprocess": "mono 44.1 kHz MP3 80kbps, loudness normalization to -18 LUFS, true peak target -2.0 dBTP",
+      "voice": "Bade",
+      "status": "previous photographer dialogue; retained as unused archive"
+    },
+    {
+      "filename": "witness-photo-trafo-m.mp3",
+      "prompt": "[surprised] Adam yarrağı yedi, trafo götüne girdi resmen!",
+      "provider": "ElevenLabs",
+      "postprocess": "mono 44.1 kHz MP3 80kbps, loudness normalization to -18 LUFS, true peak target -2.0 dBTP",
+      "verified_words": "Adam yarrağı yedi, trafo götüne girdi resmen!",
+      "verification": "ElevenLabs returned full word-alignment script, duration, and completed generation. Not a separately run ASR or human listening test.",
+      "voice": "Barkın"
+    },
+    {
+      "filename": "witness-photo-trafo-f.mp3",
+      "prompt": "[surprised] Adam yarrağı yedi, trafo götüne girdi resmen!",
+      "provider": "ElevenLabs",
+      "postprocess": "mono 44.1 kHz MP3 80kbps, loudness normalization to -18 LUFS, true peak target -2.0 dBTP",
+      "verified_words": "Adam yarrağı yedi, trafo götüne girdi resmen!",
+      "verification": "ElevenLabs returned full word-alignment script, duration, and completed generation. Not a separately run ASR or human listening test.",
       "voice": "Bade"
+    },
+    {
+      "filename": "witness-photo-karim-m.mp3",
+      "prompt": "[laughs] En son karımdan bu kadar elektrik almıştım amına koyayım!",
+      "provider": "ElevenLabs",
+      "postprocess": "mono 44.1 kHz MP3 80kbps, loudness normalization to -18 LUFS, true peak target -2.0 dBTP",
+      "verified_words": "En son karımdan bu kadar elektrik almıştım amına koyayım!",
+      "verification": "ElevenLabs returned full word-alignment script, duration, and completed generation. Not a separately run ASR or human listening test.",
+      "voice": "Barkın"
     }
   ]
 }

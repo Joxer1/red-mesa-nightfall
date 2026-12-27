@@ -117,7 +117,6 @@
 .red-car-riding #cross,.mobile-game.red-car-riding #mobile-crouch{display:none!important}
 .mobile-game.red-car-passenger :is(#mobile-joystick,#mobile-sprint,#mobile-flashlight,#mobile-punch,#mobile-car-windows){display:none!important}
 #mobile-actions :is(#mobile-car-camera,#mobile-car-windows){display:none}
-.mobile-game.red-car-riding #mobile-more{display:none!important}
 .mobile-game #mobile-actions #mobile-interact{background:#824625ea;border-color:#ffbd67;color:white;font-weight:bold}
 .mobile-game #mobile-actions #mobile-punch.charged{color:#ccffff;border-color:#6feaff;background:#16445aec}
 .mobile-game.red-car-riding #mobile-actions :is(#mobile-car-camera,#mobile-car-windows){display:block}
@@ -359,7 +358,7 @@
 </style>
 <link rel="stylesheet" href="./assets/station-scenery/mesa-cursor.css?v=1">
 <link rel="stylesheet" href="./assets/station-scenery/market-stockout.css?v=1">
-<link rel="stylesheet" href="./assets/station-scenery/mobile-compass.css?v=1">
+<link rel="stylesheet" href="./assets/station-scenery/mobile-compass.css?v=controls3">
 </head><body><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross" aria-hidden="true"></div><div id="prompt" role="status" hidden></div><output id="red-car-instruments" aria-label="Araç göstergeleri" aria-live="off" hidden></output><aside id="game-hud-dock" aria-label="Oyun bilgileri">
   <div id="net-hud" class="net-hud-collapsed">
     <button id="net-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="net-hud-content" aria-expanded="false" aria-label="Odayı göster" aria-keyshortcuts="J"><span class="hud-dock-icon" aria-hidden="true">▸</span> ODA</button>
@@ -394,9 +393,8 @@
     <button id="mobile-flashlight" type="button">FENER</button>
     <button id="mobile-interact" type="button" hidden aria-label="Kullan">KULLAN</button>
     <button id="mobile-punch" type="button" aria-label="Yumruk at">VUR</button>
-    <button id="mobile-sprint" type="button">KOŞ</button>
-    <button id="mobile-crouch" type="button">ÇÖMEL</button>
-    <button id="mobile-more" type="button" aria-label="Diğer işlemler">DAHA</button>
+    <button id="mobile-sprint" type="button" aria-pressed="false">KOŞ</button>
+    <button id="mobile-crouch" type="button" aria-pressed="false">ÇÖMEL</button>
     <button id="mobile-car-camera" type="button" aria-label="Sürüş kamerasını değiştir">KAMERA</button>
     <button id="mobile-car-windows" type="button" aria-label="Yan camları aç veya kapat">CAM</button>
     <button id="mobile-menu" type="button" aria-label="Menü">MENÜ</button>
@@ -682,7 +680,7 @@
 import {advanceThiefEscape,easeThiefEscapeGuest,planThiefEscape} from './thief-escape.mjs?v=1';
 import * as THREE from 'three';
 import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight} from './comic-impact.mjs?v=rise2';
-import {createWitnessPlanner,createShockWitnessView} from './shock-witnesses.mjs?v=1';
+import {createWitnessPlanner,createShockWitnessView} from './shock-witnesses.mjs?v=photo2';
 import {improveStoreTrashBin,storeTrashCollider,STORE_TRASH_MOUTH_Y} from './store-trash-bin.mjs?v=1';
 import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware,makeBusinessEgress,
   holdBusinessEgress,marketDoorManualAllowed,placardAim,stepBusinessEgress} from './business-entrance.mjs?v=1';
@@ -710,7 +708,7 @@ import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVeh
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=compass1';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
-import {createForecourt} from './forecourt.js?v=road-access-context3';
+import {createForecourt} from './forecourt.js?v=easy-steering4';
 import {RED_CAR_BOARD_MS,RED_CAR_EXIT_MS,makeRedCarExit,selectRedCarBoarding,redCarDoorPathClear,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=door-access5';
 import {poseRedCarExitStance} from './assets/station-scenery/red-car-exit-stance.mjs?v=1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
@@ -719,7 +717,7 @@ import {CAMP_READY_NAMES,createCampWalkClip,stepSharedCampWalk} from './camp-rea
 import {createParkingView} from './parking-view.mjs?v=1';
 import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
-import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarPlayerCollision,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=road-access2';
+import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarPlayerCollision,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=easy-steering3';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
 import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,courierGaitScale,
   startCourierRest,tickCourierPerformance,requestCourierHurry,courierPerformancePacket,mirrorCourierPerformance,
@@ -2534,7 +2532,13 @@ function addWalkingAgent(instance,waypoints,speed=1.05) {
 }
 function updateWalkingAgents(delta) {
   for(const agent of walkingAgents) {
-    if(agent.instance.userData.shockUntil>performance.now())continue;
+    const now=performance.now();
+    if(agent.instance.userData.shockUntil>now)continue;
+    if(shockWitnesses.isActing(agent.instance,now)){
+      if(!agent.witnessStopped){agent.witnessStopped=true;setCharacterAnimation(agent.instance,'idle');}
+      continue;
+    }
+    if(agent.witnessStopped){agent.witnessStopped=false;setCharacterAnimation(agent.instance,'walk');}
     const target=agent.waypoints[agent.index];
     if(!target)continue;
     const dx=target[0]-agent.instance.position.x;
@@ -8977,7 +8981,8 @@ function selectTorchWitnesses(victim,entries,now){
   const point=e=>e.rig.getWorldPosition(new THREE.Vector3());
   return witnessPlanner.select(victim,entries,now,{point,
     busy:e=>!!comic.forRig(e.rig)||flashlightSocialView.actors.some(a=>a.key===e.key&&a.remaining>now-flashlightSocialAt)||
-      (e.rig===shiftState.customer?.instance&&(customerPanicking(shiftState.customer)||customerStunned(shiftState.customer)||!!shiftState.customer.phoneCall)),
+      (e.rig===shiftState.customer?.instance&&(customerPanicking(shiftState.customer)||customerStunned(shiftState.customer)||!!shiftState.customer.phoneCall||
+       ['checkout','paid-chat','complaining'].includes(shiftState.customer.state)||['taking','placing'].includes(shiftState.customer.shopping?.mode))),
     blocked:(p,target,e,v)=>{
       const barriers=collisionBoxes.filter(b=>b!==v.collider&&b.part!=='checkout-counter'&&(b.y1??2.2)>1.22);
       return punchLineBlocked(p.x,p.z,target.x,target.z,barriers,e.collider);
@@ -9017,7 +9022,7 @@ function fireTorch(actor,now,local){
   if(!comic.begin(e,second,origin,now,short))return;
   if(!second)shortReaction=!shortReaction;
   const witnesses=!second?selectTorchWitnesses(e,entries,now):null;
-  if(witnesses)shockWitnesses.begin(witnesses,now);
+  if(witnesses)shockWitnesses.begin(witnesses,now,entries);
   if(local){interactionToastText=second?'SİGORTA ATTI!':'BZZZT!  •  Bir daha bas';interactionToastUntil=now+1550;}
   if(online.isHost)sendToAllGuests({type:'torch-zap',key:e.key,second,short,origin:origin.toArray(),witnesses});
 }
@@ -11570,7 +11575,8 @@ function marketWaitTick(delta,guest){
   }
   const laneRows=s.rows.filter(marketCountsForLane);
   for(const row of [...s.rows]){
-    if(marketWaitActors.get(row.id)?.instance?.userData.shockUntil>performance.now()){
+    const waitingRig=marketWaitActors.get(row.id)?.instance,now=performance.now();
+    if(waitingRig?.userData.shockUntil>now||shockWitnesses.isActing(waitingRig,now)){
       row.moving=false;marketWaitVisual(row,delta,false);continue;
     }
     const spot=layout.spots[Math.max(0,laneRows.indexOf(row))]??layout.spots.at(-1);
@@ -11848,10 +11854,13 @@ function updateShiftSimulation(delta){
     if(customer.collider){customer.collider.x=actor.position.x;customer.collider.z=actor.position.z;}
   }
   const panicking=!guestMirror&&tickCustomerPanic(customer,performance.now(),delta);
+  const witnessing=Boolean(customer?.instance&&shockWitnesses.isActing(customer.instance,performance.now()));
+  if(customer?.instance&&witnessing&&!customer.witnessStopped){customer.witnessStopped=true;setCharacterAnimation(customer.instance,'idle');}
+  if(customer?.instance&&!witnessing&&customer.witnessStopped){customer.witnessStopped=false;setCharacterAnimation(customer.instance,['arriving','leaving'].includes(customer.state)?'walk':'idle');}
   const phonePlaying=customer?.phoneCall&&phoneCallFrame(customer.characterId,customer.phoneCall.index,performance.now()-customer.phoneCall.at);
   if(!guestMirror&&customer?.phoneCall&&(!phonePlaying||panicking||customerStunned(customer)||customer.state!=='arriving'||
      customer.citationCallUntil>performance.now()))customer.phoneCall=null;
-  if(!guestMirror&&!panicking&&customer&&['waiting','checkout'].includes(customer.state)&&
+  if(!guestMirror&&!panicking&&!witnessing&&customer&&['waiting','checkout'].includes(customer.state)&&
      !customer.quietQueue&&!checkoutSmallTalkByOrder.has(customer.order)&&!customerStunned(customer)){
     const clock=performance.now();
     if(clock>=(customer.nextCheckoutSpeechAt||0)){
@@ -11865,7 +11874,7 @@ function updateShiftSimulation(delta){
   }
   if(!guestMirror&&!panicking&&customerStunned(customer)&&['taking','placing'].includes(customer.shopping?.mode))
     customer.shopping.actAt+=delta*1000;
-  if(!guestMirror&&!panicking&&customer&&!customerStunned(customer)&&(customer.state==='arriving'||customer.state==='leaving')){
+  if(!guestMirror&&!panicking&&!witnessing&&customer&&!customerStunned(customer)&&(customer.state==='arriving'||customer.state==='leaving')){
     const now=performance.now();
     const handled=customer.state==='arriving'&&tickCustomerHands(customer,now);
     const target=handled?null:customer.path[customer.pathIndex];
@@ -11932,12 +11941,12 @@ function resetMobileInput() {
   mobileMove.set(0,0);
   mobileSprint = false;
   mobileCrouch = false;
-  document.getElementById('mobile-crouch')?.classList.remove('pressed');
+  setMobileToggleVisual(document.getElementById('mobile-crouch'),false);
   joystickPointerId=null;mobileLookTracker.clear();
   sprintPointerId=null;crouchPointerId=null;
   joystickRect=null;
   joystickThumb.style.transform = 'translate(-50%,-50%)';
-  document.getElementById('mobile-sprint').classList.remove('pressed');
+  setMobileToggleVisual(document.getElementById('mobile-sprint'),false);
 }
 function showMobileControls(show) {
   if (!isTouchDevice()) return;
@@ -12345,8 +12354,7 @@ document.getElementById('mobile-interact').addEventListener('pointerdown',event=
   }
   tryInteract();
 });
-document.getElementById('mobile-more').addEventListener('pointerdown',event=>{
-  event.preventDefault();
+function openMobileQuickActions(){
   if(!mobileWorldInputReady()||flight||localEmergencyDown())return;
   const actions=[];
   const add=(label,fn)=>actions.push({label,run:()=>{closeShiftPanel(false);fn();}});
@@ -12361,10 +12369,11 @@ document.getElementById('mobile-more').addEventListener('pointerdown',event=>{
     gameActive=false;shiftHudElement.style.display='none';showMobileControls(false);
     startScreen.style.display='grid';shiftSaveMenu.open=true;updateShiftSaveMenu();
   });
-  add('GERİ',()=>{});
+  add('ANA MENÜ',pauseMobileGame);
+  add('OYUNA DÖN',()=>{});
   showShiftPanel('quick','HIZLI İŞLEMLER','KULLAN ile kapıyı aç, ürünü okut veya yakındaki kişiyle etkileşime geç.',actions,
     'Feneri açınca VUR düğmesi ŞOK olur. İkinci şoku yerdeyken ver.');
-});
+}
 document.getElementById('mobile-punch').addEventListener('pointerdown',event=>{
   event.preventDefault();
   if(!mobileWorldInputReady())return;
@@ -12377,29 +12386,45 @@ document.getElementById('mobile-car-windows').addEventListener('pointerdown',eve
   event.preventDefault();if(mobileWorldInputReady())requestRedCarAccessory('windows');
 });
 const sprintButton=document.getElementById('mobile-sprint');
+const crouchButton=document.getElementById('mobile-crouch');
+function setMobileToggleVisual(button,on){
+  button?.classList.toggle('pressed',Boolean(on));
+  button?.setAttribute('aria-pressed',String(Boolean(on)));
+}
 function releaseSprint(event){
   if(event.pointerId!==sprintPointerId)return;
-  sprintPointerId=null;mobileSprint=false;sprintButton.classList.remove('pressed');
+  sprintPointerId=null;
+  // This button is a momentary brake in the driver's seat, never a toggle.
+  if(redCarSeat()===0){mobileSprint=false;setMobileToggleVisual(sprintButton,false);}
 }
 sprintButton.addEventListener('pointerdown',event=>{
   event.preventDefault();
   if(!mobileWorldInputReady()||sprintPointerId!==null)return;
-  sprintPointerId=event.pointerId;mobileSprint=true;sprintButton.classList.add('pressed');
+  sprintPointerId=event.pointerId;
+  if(redCarSeat()===0)mobileSprint=true;
+  else{mobileSprint=!mobileSprint;if(mobileSprint){mobileCrouch=false;setMobileToggleVisual(crouchButton,false);}}
+  setMobileToggleVisual(sprintButton,mobileSprint);
   captureMobilePointer(sprintButton,event.pointerId);
 });
 for(const name of ['pointerup','pointercancel','lostpointercapture'])sprintButton.addEventListener(name,releaseSprint);
-const crouchButton=document.getElementById('mobile-crouch');
 function releaseCrouch(event){
   if(event.pointerId!==crouchPointerId)return;
-  crouchPointerId=null;mobileCrouch=false;crouchButton.classList.remove('pressed');
+  crouchPointerId=null;
 }
 crouchButton.addEventListener('pointerdown',event=>{
   event.preventDefault();
-  if(!mobileWorldInputReady()||crouchPointerId!==null)return;
-  crouchPointerId=event.pointerId;mobileCrouch=true;crouchButton.classList.add('pressed');
+  if(!mobileWorldInputReady()||crouchPointerId!==null||redCarSeat()>=0)return;
+  crouchPointerId=event.pointerId;mobileCrouch=!mobileCrouch;
+  if(mobileCrouch){mobileSprint=false;setMobileToggleVisual(sprintButton,false);}
+  setMobileToggleVisual(crouchButton,mobileCrouch);
   captureMobilePointer(crouchButton,event.pointerId);
 });
 for(const name of ['pointerup','pointercancel','lostpointercapture'])crouchButton.addEventListener(name,releaseCrouch);
+function pauseMobileGame(){
+  gameActive=false;shiftHudElement.style.display='none';closeShiftPanel();showMobileControls(false);
+  playButton.textContent=online.peer?'OYUNA DÖN':'TEK OYUNCULU OYNA';
+  startScreen.style.display='grid';
+}
 document.getElementById('mobile-menu').addEventListener('pointerdown',event=>{
   if(npcTalkPanel.isOpen()){npcTalkPanel.close(false);event.preventDefault();return;}
   event.preventDefault();
@@ -12407,9 +12432,8 @@ document.getElementById('mobile-menu').addEventListener('pointerdown',event=>{
   if(MOBILE_GPU_MODE&&staffMonitorZoomActive){exitStaffMonitorZoom(true);return;}
   if(MOBILE_GPU_MODE&&posZoomActive){exitPhysicalPosZoom(true);return;}
   if(MOBILE_GPU_MODE&&shiftState.panelMode){closeShiftPanel();return;}
-  gameActive=false;shiftHudElement.style.display='none';closeShiftPanel();showMobileControls(false);
-  playButton.textContent=online.peer?'OYUNA DÖN':'TEK OYUNCULU OYNA';
-  startScreen.style.display='grid';
+  if(redCarSeat()>=0){pauseMobileGame();return;}
+  openMobileQuickActions();
 });
 
 // ---------------- RED MESA ONLINE MULTIPLAYER ----------------
@@ -15024,7 +15048,7 @@ function handleGuestMessage(message) {
     if(e&&Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)){
       const now=performance.now();
       if(comic.begin(e,!!message.second,new THREE.Vector3(...v),now,message.short===true)&&!message.second)
-        shockWitnesses.begin(message.witnesses,now);
+        shockWitnesses.begin(message.witnesses,now,shockEntries());
     }
   } else if(message.type==='guard-dog-result'){
     showGuardDogResult(message.status,message.monitor===true);

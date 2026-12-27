@@ -5,15 +5,16 @@ const yawDelta=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
 const HALF_WIDTH=.97, HALF_LENGTH=2.25;
 const TIMEOUT=350;
 export const RED_CAR_HANDLING=Object.freeze({
-  wheelBase:2.75,trackWidth:1.59,rackAngle:.76,lateralGrip:8.9,rackTurn:6.4,rackCenter:7.5,
+  wheelBase:2.75,trackWidth:1.59,rackAngle:.86,lateralGrip:8.9,rackTurn:7.05,rackCenter:8.25,
+  tightTurnSpeed:5.15,tightReverseSpeed:4.55,cornerAssistDelay:1.05,cornerDecel:3.6,
   brakeBuild:7.9,brakeRelease:10.6,serviceDecel:10.2
 });
 /** Rack travel is smaller at speed. Geometry and the steering-wheel pose share it. */
 export function redCarRackRequest(steer,speed){
   const response=clamp(number(steer),-1,1);
   const ratio=Math.min(1,Math.abs(number(speed))/17);
-  const curve=response*(.89+.11*Math.abs(response));
-  return curve/(1+1.90*ratio**1.75);
+  const curve=response*(.96+.04*Math.abs(response));
+  return curve/(1+2.38*ratio**2.6);
 }
 export function redCarWheelAngles(steering){
   const rack=clamp(number(steering),-1,1)*RED_CAR_HANDLING.rackAngle;
@@ -265,7 +266,7 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
   let ready=false,control={gas:0,steer:0,brake:false,at:-Infinity},candidate=null,candidateAge=0,shiftWait=0;
   let cornerAge=0,cornerSign=0,cornerCount=0,restActive=false,parkPending=false,parkAge=0,parkCheck=0,seenReady=false,exactPose=false;
   let renderedSerial=0,renderedAge=0,rollTarget=0;
-  let pedal=0,yawRate=0,momentumYaw=park.yaw,impactContact=null;
+  let pedal=0,yawRate=0,momentumYaw=park.yaw,impactContact=null,cornerAssistAge=0,cornerAssistWeight=0;
   const clearControl=()=>{control={gas:0,steer:0,brake:false,at:-Infinity};};
   const setEngine=on=>{
     if(pose.engineOn===on)return;
@@ -278,7 +279,7 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
   }
   const resetGear=()=>{
     pose.gear='N';pose.shift=null;pose.turnGrip=0;
-    pose.steering=pose.braking=0;pedal=yawRate=0;momentumYaw=pose.yaw;candidate=null;candidateAge=0;shiftWait=0;cornerSign=0;cornerAge=0;restActive=false;
+    pose.steering=pose.braking=0;pedal=yawRate=cornerAssistAge=cornerAssistWeight=0;momentumYaw=pose.yaw;candidate=null;candidateAge=0;shiftWait=0;cornerSign=0;cornerAge=0;restActive=false;
   };
   function parkAtStation(bounds,blocks,ignore,players){
     const target=redCarStationBay(parks,bounds,blocks,ignore,players);
@@ -445,7 +446,7 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
       pose.headlights=validBeam(packet.headlights);
       pose.steering=clamp(number(packet.steering),-1,1);
       pose.braking=clamp(number(packet.braking),0,1);
-      momentumYaw=pose.yaw;pedal=yawRate=0;
+      momentumYaw=pose.yaw;pedal=yawRate=cornerAssistAge=cornerAssistWeight=0;
       pose.windowsOpen=packet.windowsOpen===true;
       pose.windowSerial=serial(packet.windowSerial);
       pose.engineOn=packet.engineOn===true&&typeof packet.seats[0]==='string'&&packet.seats[0].length>0&&ready&&!pose.recoveryBusy;
@@ -561,7 +562,7 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
       if(seats[0]===null&&Math.abs(pose.speed)<STOPPED_SPEED){
         pose.speed=pose.braking=0;
         pose.steering=approach(pose.steering,0,elapsed*RED_CAR_HANDLING.rackCenter);
-        pedal=yawRate=0;momentumYaw=pose.yaw;
+        pedal=yawRate=cornerAssistAge=cornerAssistWeight=0;momentumYaw=pose.yaw;
         return;
       }
       const active=seats[0]!==null&&now-control.at<=TIMEOUT;
@@ -593,16 +594,30 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
         pedal=approach(pedal,stopping||fuel<=0?0:gas,(stopping?10:gas?11.2:8.4)*h);
         let speed=previousSpeed;
         if(stopping||pose.braking>.006){
+          cornerAssistAge=0;cornerAssistWeight=approach(cornerAssistWeight,0,h*5.8);
           const power=(active?H.serviceDecel*vehicle.brake:13.6)*(.87+.13*Math.min(1,currentSpeed/11));
           speed=approach(previousSpeed,0,(.72+power*pose.braking)*h);
         }else if(Math.abs(pedal)>.004){
           const demand=Math.abs(pedal);
-          const target=pedal<0?-maxReverse*demand:maxForward*demand;
+          const defaultTarget=(pedal<0?maxReverse:maxForward)*demand;
+          // Parking and street corners should not require feathering a
+          // keyboard's digital W/S keys. Ease speed into a sustained hard
+          // turn; a brief high-speed evasive steer keeps the original grip.
+          const maxSteer=Math.abs(steer);
+          const tightness=smooth((maxSteer-.47)/.53);
+          if(maxSteer>.64)cornerAssistAge+=h;
+          else cornerAssistAge=0;
+          const assistAllowed=currentSpeed<9.8||cornerAssistAge>=H.cornerAssistDelay||cornerAssistWeight>.01;
+          cornerAssistWeight=approach(cornerAssistWeight,assistAllowed?tightness:0,h*(tightness>cornerAssistWeight?3.2:5.8));
+          const turnSpeed=pedal<0?H.tightReverseSpeed:H.tightTurnSpeed;
+          const speedCap=(pedal<0?maxReverse:maxForward)*(1-cornerAssistWeight)+turnSpeed*cornerAssistWeight;
+          const target=Math.sign(pedal)*Math.min(defaultTarget,speedCap);
           const torque=(pedal<0?6.2:9.4-5.6*clamp(currentSpeed/maxForward,0,1))*vehicle.torque;
           const drive=pose.shift&&pose.shift.from.startsWith('D')&&pose.shift.to.startsWith('D')&&pose.shift.age>.24&&pose.shift.age<.48?.86:1;
           const force=Math.min(1,.56+.74*demand)*drive;
-          speed=approach(previousSpeed,target,(currentSpeed>Math.abs(target)?1.53:torque*force)*h);
+          speed=approach(previousSpeed,target,(currentSpeed>Math.abs(target)?1.53+(H.cornerDecel-1.53)*cornerAssistWeight:torque*force)*h);
         }else{
+          cornerAssistAge=0;cornerAssistWeight=approach(cornerAssistWeight,0,h*5.8);
           const drag=1.32+currentSpeed*currentSpeed*.0048;
           speed=approach(previousSpeed,0,drag*h);
         }
@@ -617,7 +632,7 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
         const grip=H.lateralGrip*vehicle.grip*(1-.19*pose.braking);
         const limit=grip/Math.max(3.2,absolute);
         const requested=clamp(speed*Math.tan(frontAngle)/H.wheelBase,-limit,limit);
-        const headingWeight=1-Math.exp(-h*(20.0-12.7*clamp(absolute/maxForward,0,1)));
+        const headingWeight=1-Math.exp(-h*(25.0-17.7*clamp(absolute/maxForward,0,1)));
         yawRate=absolute<.028?0:yawRate+(requested-yawRate)*headingWeight;
         const yaw=pose.yaw+yawRate*h;
         // Tyres align velocity to the chassis over a short settling time.

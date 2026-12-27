@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from '../son-cikis/mobile-context.mjs';
 const read=(s)=>readFileSync(new URL('../'+s,import.meta.url),'utf8');
 test('mobile context only advertises reachable and forward targets',()=>{
@@ -44,4 +45,34 @@ test('aimed market entrance takes precedence over the dog on both desktop and mo
  const mobile=html.slice(html.indexOf('function mobileContextAction('),html.indexOf('function updateMobileContextButton('));
  assert(mobile.indexOf('if(marketDoor)return marketDoorAction();')>=0);
  assert(mobile.indexOf('if(marketDoor)return marketDoorAction();')<mobile.indexOf('useGuardDog'));
+});
+
+test('joystick and movement buttons share a safe-area-aware nonoverlapping layout',()=>{
+ const css=read('son-cikis/assets/station-scenery/mobile-compass.css'),html=read('son-cikis/index.html');
+ assert.match(css,/--move-left:calc\(12px \+ env\(safe-area-inset-left,0px\)\)/);
+ assert.match(css,/left:calc\(var\(--move-left\) \+ var\(--move-size\) \+ var\(--move-gap\)\)/);
+ assert.match(css,/#mobile-joystick\{left:var\(--move-left\);bottom:var\(--move-bottom\);width:var\(--move-size\);height:var\(--move-size\)/);
+ assert.doesNotMatch(css,/#mobile-(?:sprint|crouch)[^{}]*\{left:\d+px/);
+ assert.doesNotMatch(html,/id="mobile-more"/);
+ assert.match(html,/add\('ANA MENÜ',pauseMobileGame\)/);
+ assert.match(html,/add\('OYUNA DÖN'/);
+ assert.match(html,/openMobileQuickActions\(\);\s*\}\);/);
+});
+
+test('foot sprint and crouch stay latched after release, driving brake stays momentary',()=>{
+ const html=read('son-cikis/index.html');
+ const snippet=html.slice(html.indexOf("const sprintButton=document.getElementById('mobile-sprint');"),html.indexOf('function pauseMobileGame()'));
+ const buttons=new Map();
+ const elem=id=>{if(!buttons.has(id))buttons.set(id,{listeners:{},active:false,attrs:{},classList:{toggle(_name,value){buttons.get(id).active=value;}},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,v){this.listeners[k]=v;}});return buttons.get(id);};
+ let seat=-1;
+ const ctx={document:{getElementById:elem},mobileSprint:false,mobileCrouch:false,sprintPointerId:null,crouchPointerId:null,mobileWorldInputReady:()=>true,redCarSeat:()=>seat,captureMobilePointer(){}};
+ runInNewContext(snippet,ctx);
+ const press=(id,type='pointerdown')=>elem(id).listeners[type]({pointerId:1,preventDefault(){}});
+ const tap=id=>{press(id);press(id,'pointerup');};
+ tap('mobile-sprint');assert.equal(ctx.mobileSprint,true);assert.equal(elem('mobile-sprint').attrs['aria-pressed'],'true');
+ tap('mobile-sprint');assert.equal(ctx.mobileSprint,false);
+ tap('mobile-crouch');assert.equal(ctx.mobileCrouch,true);tap('mobile-sprint');assert.equal(ctx.mobileCrouch,false);assert.equal(ctx.mobileSprint,true);
+ tap('mobile-crouch');assert.equal(ctx.mobileSprint,false);assert.equal(ctx.mobileCrouch,true);tap('mobile-crouch');assert.equal(ctx.mobileCrouch,false);
+ seat=0;press('mobile-sprint');assert.equal(ctx.mobileSprint,true);press('mobile-sprint','pointerup');assert.equal(ctx.mobileSprint,false);
+ press('mobile-sprint');press('mobile-sprint','pointercancel');assert.equal(ctx.mobileSprint,false);
 });
