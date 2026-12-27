@@ -364,7 +364,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 </style>
 <link rel="stylesheet" href="./assets/station-scenery/mesa-cursor.css?v=1">
 <link rel="stylesheet" href="./assets/station-scenery/market-stockout.css?v=1">
-<link rel="stylesheet" href="./assets/station-scenery/mobile-compass.css?v=controls3">
+<link rel="stylesheet" href="./assets/station-scenery/mobile-compass.css?v=gas1">
 <style>
 #phone-display{position:fixed;inset:0;z-index:13;background:#0c1513;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
   padding:max(3px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-right)) max(3px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left))}
@@ -409,6 +409,8 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
     <button id="mobile-flashlight" type="button">FENER</button>
     <button id="mobile-interact" type="button" hidden aria-label="Kullan">KULLAN</button>
     <button id="mobile-punch" type="button" aria-label="Yumruk at">VUR</button>
+    <button id="mobile-gas" type="button" aria-label="Osur; seri bas ya da basılı tutarak uç" aria-pressed="false">OSUR</button>
+    <button id="mobile-poop" type="button" aria-label="Sıç">SIÇ</button>
     <button id="mobile-sprint" type="button" aria-pressed="false">KOŞ</button>
     <button id="mobile-crouch" type="button" aria-pressed="false">ÇÖMEL</button>
     <button id="mobile-car-camera" type="button" aria-label="Sürüş kamerasını değiştir">KAMERA</button>
@@ -545,7 +547,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
           <summary>Nasıl kullanılır?</summary>
           <div class="menu-keyboard">
             <h3>Yaya ve iş</h3>
-            <dl class="menu-controls"><div><dt>Hareket / bakış</dt><dd>W A S D / Fare</dd></div><div><dt>Etkileşim / monitör ve barkod</dt><dd>E / Sol tık</dd></div><div><dt>Koş / eğil / koliyi bırak</dt><dd>Shift / C veya Ctrl / Q</dd></div><div><dt>Fener / yumruk / NPC ile konuş</dt><dd>F / V / B</dd></div><div><dt>Menü / kayıt / görevler / oda / sohbet</dt><dd>Esc / K / H / J / T</dd></div></dl>
+            <dl class="menu-controls"><div><dt>Hareket / bakış</dt><dd>W A S D / Fare</dd></div><div><dt>Etkileşim / monitör ve barkod</dt><dd>E / Sol tık</dd></div><div><dt>Koş / eğil / koliyi bırak</dt><dd>Shift / C veya Ctrl / Q</dd></div><div><dt>Fener / yumruk / NPC ile konuş</dt><dd>F / V / B</dd></div><div><dt>Gaz (seri bas / basılı tut: uç) / sıç</dt><dd>Z / X</dd></div><div><dt>Menü / kayıt / görevler / oda / sohbet</dt><dd>Esc / K / H / J / T</dd></div></dl>
             <h3>Araç kontrolleri</h3>
             <dl class="menu-controls"><div><dt>Gaz ve yön / fren</dt><dd>W A S D veya yön tuşları / Boşluk</dd></div><div><dt>Bakış / kamera / cam</dt><dd>Fare / C / X</dd></div><div><dt>Far / korna / bin ve in</dt><dd>F / G / E</dd></div><div><dt>Açılışta radyo / sahneyi geç</dt><dd>R / Boşluk</dd></div></dl>
           </div>
@@ -725,6 +727,7 @@ import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from
 import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,nearVehicleDealerTour,DEALER_LINES} from './vehicle-dealership.mjs?v=catalogue-rework1';
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=compass1';
+import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio} from './gas-comedy.mjs?v=3';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
 import {createForecourt} from './forecourt.js?v=sound1';
 import {RED_CAR_BOARD_MS,RED_CAR_EXIT_MS,makeRedCarExit,selectRedCarBoarding,redCarDoorPathClear,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=door-access5';
@@ -3086,6 +3089,7 @@ function pumpNozzleGrip(actor){
   return remote?{position:remote.target.clone().add(new THREE.Vector3(.36,1,-.12))}:null;
 }
 function interactWithWorld() {
+  if(comicGas.active||performance.now()<poopPoseUntil)return;
   if(flight||redCarBoardFrame(redCarId()))return;
   if(!gameActive || forecourt?.driving || shiftState.panelMode || localPunch||stationHome?.riding||stationHome?.action||localEmergencyDown())return;
   if(vehicleDealership?.interact(playerBody.position))return;
@@ -9020,6 +9024,72 @@ function selectTorchWitnesses(victim,entries,now){
 }
 let shortReaction=Math.random()<.5;
 let flight=null;
+const comicGas=createGasFlight();
+let gasSeq=0,gasPacket=null,gasPacketAt=-Infinity,gasPointer=null,lastPoopAt=-Infinity,poopPoseUntil=0;
+const gasPosition=()=>({x:playerBody.position.x,y:playerBody.position.y+comicGas.height,z:playerBody.position.z});
+const gasVisuals=createGasVisuals(THREE,scene,{audio:()=>punchAudioContext,listener:gasPosition});
+function gasEligible(){
+  return !flight&&!localEmergencyDown()&&canUsePunch()&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()&&
+    !worldMinimap.isExpanded()&&!vehicleDealership?.isOpen()&&!redCarBoardFrame(redCarId())&&!manualDoorForActor(manualDoorActor(),performance.now());
+}
+function gasEmit(kind,now=performance.now()){
+  if(kind==='gas'&&gasPacket?.kind==='gas'&&now-gasPacketAt<120)return;
+  gasVisuals.emit(kind,gasPosition(),playerBody.rotation.y,now);
+  gasPacket={seq:++gasSeq,kind};gasPacketAt=now;
+  sendOnlineState(now,true);
+}
+function startGas(){
+  if(!gasEligible()||!comicGas.press())return;
+  gasEmit('gas');document.getElementById('mobile-gas').setAttribute('aria-pressed','true');
+  document.getElementById('mobile-gas').classList.add('pressed');
+}
+function stopGas(){
+  comicGas.release();gasPointer=null;
+  const button=document.getElementById('mobile-gas');
+  button?.setAttribute('aria-pressed','false');button?.classList.remove('pressed');
+}
+function startPoop(){
+  const now=performance.now();
+  if(!gasEligible()||comicGas.active||comicGas.held||now-lastPoopAt<850)return;
+  lastPoopAt=now;poopPoseUntil=now+620;gasEmit('poop',now);
+}
+function tickGas(delta,now){
+  if((comicGas.active||comicGas.held)&&!gasEligible()){comicGas.reset();stopGas();}
+  const frame=comicGas.step(delta);
+  for(const kind of frame.events){
+    if(kind==='lift'){localPunch=null;interactionToastText='GAZ ROKETİ!';interactionToastUntil=now+1400;}
+    gasEmit(kind,now);
+  }
+  gasVisuals.tick(now);
+}
+function poseGasActor(actor,phase,now){
+  if(!actor)return;
+  const bones=contactBones(actor),fall=phase==='fall';
+  comic.hold(actor,bones);
+  for(const [side,sign] of [['left',1],['right',-1]]){
+    const wag=Math.sin(now*.011+sign)*.18;
+    bones[side+'arm']?.rotateZ(sign*((fall?.72:.39)+wag));
+    bones[side+'forearm']?.rotateZ(sign*(fall?.23:.12));
+    bones[side+'upleg']?.rotateX(sign*(fall?.27:.13)+wag*.35);
+    bones[side+'leg']?.rotateX(-.16);
+  }
+}
+function showGasCamera(now,delta){
+  if(!gameActive||!comicGas.active)return false;
+  const p=gasPosition(),yaw=playerBody.rotation.y,actor=ensureRescueAvatar();
+  if(actor){
+    actor.position.set(p.x,p.y,p.z);actor.visible=true;
+    actor.rotation.set(0,yaw,comicGas.phase==='fall'?Math.sin(now*.012)*.48:.06*Math.sin(now*.008),'YXZ');
+    actor.userData.rescueBaseMixer?.update(delta*.65);
+    poseGasActor(actor,comicGas.phase,now);
+  }
+  rescueCam.position.set(p.x+Math.cos(yaw)*3.5-Math.sin(yaw)*2.4,p.y+2.25,p.z-Math.sin(yaw)*3.5-Math.cos(yaw)*2.4);
+  rescueCam.lookAt(p.x,p.y+.85,p.z);
+  if(rescueCam.aspect!==camera.aspect){rescueCam.aspect=camera.aspect;rescueCam.updateProjectionMatrix();}
+  const hands=firstPersonHands.root,visible=hands.visible;hands.visible=false;
+  try{renderGameScene(rescueCam,now);}finally{hands.visible=visible;if(actor){actor.visible=false;actor.rotation.set(0,yaw,0,'YXZ');}}
+  return true;
+}
 const flyingPeers=new Map();
 function shockEntries(){
   collectFlashlightNpcEntries();
@@ -9040,7 +9110,7 @@ function torchEquipped(){
   return firstPersonHands.flashlightRequested||flashlightOn||firstPersonHands.flashlightProgress>.1;
 }
 function torchPointer(event){
-  if(checkoutPointerHandled||!torchEquipped()||roomChat.isOpen()||npcTalkPanel.isOpen())return;
+  if(comicGas.active||checkoutPointerHandled||!torchEquipped()||roomChat.isOpen()||npcTalkPanel.isOpen())return;
   // On touch the scanner ray already points through the finger, not the crosshair.
   let offset=0;
   if(event){
@@ -9141,7 +9211,7 @@ function applyRoadRageHit(hit,now=performance.now()){
 function flashlightStunned(now=performance.now()){return now<Math.max(flashlightStunUntil,roadRageStunUntil)||Boolean(localEmergencyDown(now));}
 function flashlightActorId(){return online.peer?.id||'local';}
 function resetFlashlightNpcRoom(){
-  marketFight.clear();mirrorDispute=null;comic.clear();shockWitnesses.reset();witnessPlanner.reset();flight=null;flyingPeers.clear();
+  marketFight.clear();mirrorDispute=null;comic.clear();shockWitnesses.reset();witnessPlanner.reset();flight=null;flyingPeers.clear();comicGas.reset();stopGas();gasVisuals.clear();gasPacket=null;lastPoopAt=-Infinity;poopPoseUntil=0;
   pendingDealerRecovery=null;lastDealerRecoveryId=0;localDealerIncidentUntil=0;
   flashlightEmergency.reset();flashlightEmergencyView.reset();resetFlashlightSocial();lastEmergencyId=lastSharedRescueSent=retiredEmergencyDriver=0;forecourt?.holdEmergencyDriver(null);emergencyCaption.hidden=true;
   flashlightReactions.reset();flashlightNpcView=null;
@@ -9411,6 +9481,7 @@ function currentPunchPoint(punch){
   return punch?.point||null;
 }
 function startPunch(offset=0){
+  if(comicGas.active)return;
   const now=performance.now();
   if(!canUsePunch()||localPunch||now<nextPunchAt)return false;
   preparePunchAudio();
@@ -12053,6 +12124,7 @@ let crouchPointerId=null;
 const TOUCH_LOOK_SENSITIVITY = 0.005;
 
 function resetMobileInput() {
+  stopGas();
   mobileMove.set(0,0);
   mobileSprint = false;
   mobileCrouch = false;
@@ -12104,6 +12176,7 @@ function tryInteract() {
   interactWithWorld();
 }
 function toggleFlashlight() {
+  if(comicGas.active)return;
   if(marketCleanupAction(marketActorId())?.kind==='trash')return;
   if(redCarSeat()>=0||localPunch||stationHome?.riding||stationHome?.action||localEmergencyDown())return;
   if(shiftState.carryingCrate || shiftState.carryingBox){
@@ -12230,7 +12303,7 @@ function mobileWorldInputReady(){
 let mobileActionProbeAt=-Infinity;
 const mobileContextButton=document.getElementById('mobile-interact');
 function mobileContextAction(now=performance.now()){
-  if(!mobileWorldInputReady()||flight||localEmergencyDown(now)||localPunch||redCarBoardFrame(redCarId(),now)||
+  if(!mobileWorldInputReady()||flight||comicGas.active||localEmergencyDown(now)||localPunch||redCarBoardFrame(redCarId(),now)||
     staffMonitorZoomActive||posZoomActive||stationHome?.riding||stationHome?.action||worldMinimap.isExpanded()||vehicleDealership?.isOpen()||
     manualDoorForActor(manualDoorActor(),now))return null;
   const pos=playerBody.position,yaw=getViewYaw(),aim=(point,reach=3.3,dot=.42)=>mobileAimHorizontal(pos,point,yaw,reach,dot);
@@ -12523,7 +12596,19 @@ function openMobileQuickActions(){
 document.getElementById('mobile-punch').addEventListener('pointerdown',event=>{
   event.preventDefault();
   if(!mobileWorldInputReady())return;
-  if(redCarSeat()===0)requestRedCarAccessory('horn');else startPunch();
+  if(redCarSeat()===0)requestRedCarAccessory('horn');else if(!comicGas.active)startPunch();
+});
+const gasButton=document.getElementById('mobile-gas');
+gasButton.addEventListener('pointerdown',event=>{
+  event.preventDefault();if(!mobileWorldInputReady()||gasPointer!==null)return;
+  startGas();if(!comicGas.held)return;
+  gasPointer=event.pointerId;captureMobilePointer(gasButton,event.pointerId);
+});
+for(const type of ['pointerup','pointercancel','lostpointercapture'])gasButton.addEventListener(type,event=>{
+  if(event.pointerId===gasPointer)stopGas();
+});
+document.getElementById('mobile-poop').addEventListener('pointerdown',event=>{
+  event.preventDefault();if(mobileWorldInputReady())startPoop();
 });
 document.getElementById('mobile-car-camera').addEventListener('pointerdown',event=>{
   event.preventDefault();if(mobileWorldInputReady())toggleRedCarCamera();
@@ -13505,6 +13590,8 @@ function applySharedWorldState(world){
 function getLocalOnlineActivity(){
   const rescue=rescuePlayerNetworkPose(localEmergencyDown());
   if(rescue)return rescue;
+  if(comicGas.active)return {activity:'gas-flight',seated:false,position:gasPosition(),yaw:playerBody.rotation.y,
+    headYaw:0,pitch:0,seatPosition:null,seatYaw:null};
   if(stationHome?.riding){
     const pose=playerBody.position;
     return {activity:'station-bus-seat',seated:true,position:pose,yaw:playerBody.rotation.y,
@@ -13561,7 +13648,8 @@ function localPlayerState() {
     carriedProductKind:playerRig.carriedProductKind||(thiefCarryLocal()?stolenItem.kind:null),
     crouching:crouchBlend>0.45,
     homeActivity:stationHome?.snapshotActivity()||null,
-    action:getPlayerNetworkActionState()
+    action:getPlayerNetworkActionState(),
+    gasPhase:comicGas.phase,gasEvent:performance.now()-gasPacketAt<900?gasPacket:null
   };
 }
 function snapshotAllPlayers() {
@@ -13576,7 +13664,7 @@ function snapshotAllPlayers() {
       carriedCrateId:remote.carriedCrateId,shiftCrate:remote.shiftCrate,
       carriedProductKind:remote.carriedProductKind,action:remote.actionPacket||null,
       homeActivity:remoteHomePacket(remote),
-      animation:remote.animation,activity:remote.activity,seated:remote.seated,
+      animation:remote.animation,activity:remote.activity,seated:remote.seated,gasPhase:remote.gasPhase,
       crouching:remote.targetCrouching,
       seatPosition:remote.seatPosition,seatYaw:remote.seatYaw
     });
@@ -14706,6 +14794,12 @@ function updateRemotePlayer(state) {
     ?remote.seatPosition
     :new THREE.Vector3(Number(state.x)||0,Number(state.y)||0,Number(state.z)||0);
   remote.target.copy(posePosition);
+  remote.gasPhase=remote.activity==='gas-flight'&&['rise','hover','fall'].includes(state.gasPhase)?state.gasPhase:'idle';
+  const gasEvent=acceptGasEvent(remote.lastGasEvent,state.gasEvent,performance.now());
+  if(gasEvent&&!rescue&&!remote.seated){
+    remote.lastGasEvent=gasEvent;
+    if(gameActive&&Math.abs(posePosition.y)<2500)gasVisuals.emit(gasEvent.kind,posePosition,Number(state.yaw)||0,gasEvent.at);
+  }
   const homeNow=performance.now();
   const allowed=!remote.seated&&!state.carryingCrate&&!state.carryingProduct;
   const activity=allowed?stationHome?.readRemoteActivity(state.homeActivity,posePosition):null;
@@ -16725,6 +16819,7 @@ function smoothRemotePlayers(delta) {
       const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
       remote.group.rotation.y+=yawDelta*blend;
     }
+    if(!activeRescue&&remote.gasPhase==='fall')remote.group.rotation.z=Math.sin(now*.012)*.48;
     const travel=!seatedVisual&&!doorStance?Math.hypot(remote.group.position.x-oldX,remote.group.position.z-oldZ):0;
     remote.gaitSpeed=gaitActivityRate(remote.gaitSpeed,delta,travel);
     const desiredSeatBlend=seatedVisual?1:0;
@@ -17683,6 +17778,9 @@ document.addEventListener('keydown', event => {
     }
     return;
   }
+  if(event.code==='KeyZ'){event.preventDefault();if(!event.repeat)startGas();return;}
+  if(event.code==='KeyX'){event.preventDefault();if(!event.repeat)startPoop();return;}
+  if(comicGas.active){event.preventDefault();return;}
   if(event.code==='KeyV'){event.preventDefault();if(!event.repeat)startPunch();return;}
   keys[event.code]=true;
   if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight'].includes(event.code))event.preventDefault();
@@ -17709,14 +17807,16 @@ document.addEventListener('keydown', event => {
   }
 });
 document.addEventListener('keyup', event => {
+  if(event.code==='KeyZ')stopGas();
   keys[event.code] = false;
 });
 window.addEventListener('blur', () => {
+  stopGas();
   for (const key in keys) keys[key] = false;
   if(isTouchDevice())resetMobileInput();
 });
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden && isTouchDevice())resetMobileInput();
+  if(document.hidden){stopGas();if(isTouchDevice())resetMobileInput();}
 });
 
 const clock=new THREE.Clock();
@@ -17864,6 +17964,7 @@ function ensureGameAudio(){
 function preparePunchAudio(){
   if(!ensureGameAudio()||punchAudioWarmup)return;
   punchAudioWarmup=true;
+  warmGasAudio(punchAudioContext);
   try{comic.prime();shockWitnesses.prime();}catch{}
   const warmup=()=>{try{preparePunchSoundBuffers(punchAudioContext);}catch{}};
   if(window.requestIdleCallback)window.requestIdleCallback(warmup,{timeout:1800});
@@ -18219,19 +18320,21 @@ function advanceGameFrame(timestamp){
   const riding=viewMode==='bus'||viewMode==='red-car'||Boolean(localBoarding);
   const homeSleeping=viewMode==='sleep'||viewMode==='home-action';
   const localPet=guardDogPetFrame(guardDogId());
+  tickGas(delta,now);
   let frameTravel=0;
   let frameSprinting=false,allowWalkSway=false;
 
   if(gameActive || controls.isLocked) {
     const cleanup=marketCleanupAction(marketActorId(),now/1000);
     if(emergency)flight=null;else moveFlight(now);
-    const interfaceLocked=!!flight||worldMinimap.isExpanded()||vehicleDealership?.isOpen()||Boolean(emergency)||npcTalkPanel.isOpen()||roomChat.isOpen()||posZoomActive||staffMonitorZoomActive||riding||homeSleeping||
+    const pooping=now<poopPoseUntil;
+    const interfaceLocked=!!flight||comicGas.active||pooping||worldMinimap.isExpanded()||vehicleDealership?.isOpen()||Boolean(emergency)||npcTalkPanel.isOpen()||roomChat.isOpen()||posZoomActive||staffMonitorZoomActive||riding||homeSleeping||
       Boolean(manualDoorForActor(manualDoorActor(),now))||Boolean(cleanup&&cleanup.phase!=='carry')||Boolean(localPet);
     allowWalkSway=gameActive&&viewMode==='walk'&&!interfaceLocked&&!shiftState.panelMode&&mobileLandscape;
     const wantsCrouch=!interfaceLocked && Boolean(keys.KeyC||keys.ControlLeft||keys.ControlRight||mobileCrouch);
-    const crouchTarget=localPet?localPet.press*.86:wantsCrouch?1:0;
+    const crouchTarget=pooping?.92:localPet?localPet.press*.86:wantsCrouch?1:0;
     crouchBlend+=(crouchTarget-crouchBlend)*(1-Math.exp(-delta*10));
-    if(!interfaceLocked||localPet)
+    if(!interfaceLocked||localPet||pooping)
       pitchPivot.position.y=THREE.MathUtils.lerp(1.66,1.08,crouchBlend);
     const sprinting=!wantsCrouch && !posZoomActive && Boolean(keys.ShiftLeft||keys.ShiftRight||mobileSprint);
     const speed=(wantsCrouch?2.1:(sprinting?8:4.2))*(flashlightStunned(now)?.13:1);
@@ -18290,7 +18393,7 @@ function advanceGameFrame(timestamp){
   if(gameActive){
     if(!online.peer || online.isHost){
       const driverWitnesses=[];
-      if(!riding&&!homeSleeping)driverWitnesses.push({id:online.peer?.id||'local',
+      if(!riding&&!homeSleeping&&!comicGas.active)driverWitnesses.push({id:online.peer?.id||'local',
         x:playerBody.position.x,z:playerBody.position.z});
       for(const visitor of online.remotePlayers.values()){
         if(visitor.seated||visitor.activity!=='standing'||(forecourt?.redCar.seatOf(visitor.id)??-1)>=0||
@@ -18435,12 +18538,13 @@ function advanceGameFrame(timestamp){
       if(!other.avatar||!other.group.parent||now-launch.at>=4050)flyingPeers.delete(other);
       else poseFlight(THREE,comic,other.group,contactBones(other.avatar),launch,now);
     }
+    for(const remote of online.remotePlayers.values())if(remote.gasPhase!=='idle'&&remote.gasPhase&&remote.group.visible&&!flashlightEmergencyView.state(remote.id,now))poseGasActor(remote.avatar,remote.gasPhase,now);
     updateTorchHint(now);
     zebraView.draw(camera);
     marketFight.draw(now);
     comic.draw(now,camera);
     if(gameActive&&shockWitnesses.active.size)shockWitnesses.draw(now,shockEntries());
-    if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!renderDealerShow(delta,timestamp))renderGameScene(camera,timestamp);}
+    if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!showGasCamera(timestamp,delta)&&!renderDealerShow(delta,timestamp))renderGameScene(camera,timestamp);}
   }catch(error){
     if(!sceneDrawPending)throw error;
     reportViewError('overlay',error);

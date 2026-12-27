@@ -65,7 +65,7 @@ test('four graphics levels preserve mobile limits and manual desktop presets',()
   assert.equal(renderRatio('auto',true)(),1.5*.82);
   for(const mode of ['low','medium','high'])assert.equal(renderRatio(mode,true)(),desktopGraphicsRatio(mode,1.5));
   assert.match(page,/worldDistanceProfile\(MOBILE_GPU_MODE\)/);
-  assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)\{if\(!renderRescueCamera\(sharedRescue,emergency,delta,timestamp\)&&!renderDealerShow\(delta,timestamp\)\)renderGameScene\(camera,timestamp\)/);
+  assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)\{if\(!renderRescueCamera\(sharedRescue,emergency,delta,timestamp\)&&!showGasCamera\(timestamp,delta\)&&!renderDealerShow\(delta,timestamp\)\)renderGameScene\(camera,timestamp\)/);
   assert.equal(desktopGraphicsRatio('auto',1.8),1.5);
   assert.equal(desktopGraphicsRatio('high',1),1);
   assert.ok(desktopGraphicsRatio('low',1)<desktopGraphicsRatio('medium',1));
