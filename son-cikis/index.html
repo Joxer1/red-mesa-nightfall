@@ -764,6 +764,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 import {advanceThiefEscape,easeThiefEscapeGuest,planThiefEscape} from './thief-escape.mjs?v=1';
 import * as THREE from 'three';
 import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight} from './comic-impact.mjs?v=zebra1';
+import {createTrafficImpactFeedback} from './traffic-hit-feedback.mjs?v=1';
 import {createZebraView} from './zebra-incident.mjs?v=1';
 import {createMarketFight,createQueueDisputes} from './market-fight.mjs?v=1';
 import {createWitnessPlanner,createShockWitnessView} from './shock-witnesses.mjs?v=steady3';
@@ -794,10 +795,10 @@ import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVeh
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=compass1';
 import {createGameInputHolds,repeatableInteraction} from './game-input-holds.mjs?v=1';
-import {createStinkState,createStinkView,readStinkPacket,STINK} from './stink-comedy.mjs?v=1';
+import {createStinkState,createStinkView,readStinkPacket,planStinkEscape,STINK} from './stink-comedy.mjs?v=3';
 import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio,gasShakeFrame} from './gas-comedy.mjs?v=5';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
-import {createForecourt} from './forecourt.js?v=rage1';
+import {createForecourt} from './forecourt.js?v=bat2';
 import {RED_CAR_BOARD_MS,RED_CAR_EXIT_MS,makeRedCarExit,selectRedCarBoarding,redCarDoorPathClear,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=door-access5';
 import {poseRedCarExitStance} from './assets/station-scenery/red-car-exit-stance.mjs?v=1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
@@ -806,7 +807,7 @@ import {CAMP_READY_NAMES,createCampWalkClip,stepSharedCampWalk} from './camp-rea
 import {createParkingView} from './parking-view.mjs?v=stink1';
 import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=stink1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
-import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarPlayerCollision,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=easy-steering3';
+import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarPlayerCollision,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=easy-steering4';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
 import {COURIER_REST_SECONDS,createCourierPerformance,markCourierActualDrop,courierGaitScale,
   startCourierRest,tickCourierPerformance,requestCourierHurry,courierPerformancePacket,mirrorCourierPerformance,
@@ -848,7 +849,7 @@ import {createGameAudioGate,playEffect,queueEffect,warmEffects} from './effect-a
 import {createSurfaceMap,createSurfaceFootsteps} from './surface-audio.mjs?v=sound1';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=mobile-static1';
 import {worldDistanceProfile} from './world-distance.mjs?v=1';
-import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=rage1';
+import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=bat2';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=expedition1';
 import {createDesertRoutineView} from './desert-routines-view.mjs?v=range2';
@@ -1215,6 +1216,7 @@ function prepareWarmLights(){
 const warmVehicleVisual=createArrivalWarmup({renderer,scene:warmScene,camera,schedule:scheduleMeshWarmup,
   prepare:prepareWarmLights,primeDraw:createArrivalDrawPrimer(THREE,renderer)});
 let sceneDrawPending=false;
+let roadRageFx=null;
 function renderGameScene(view,now){
   // A deliberate skip (hidden monitor view or full GPU queue) also counts.
   // Never draw twice or retry a failed WebGL call in the same callback.
@@ -1230,7 +1232,8 @@ function renderGameScene(view,now){
   scene.fog.near=worldDistance.fogStart*sceneDepthScale;
   scene.fog.far=worldDistance.fogEnd*sceneDepthScale;
   sceneLightBudget?.update(view,now);
-  withLocalBodyView(view,view===camera&&playerRig.model?.visible===true,()=>renderer.render(scene,view));
+  const restoreImpact=roadRageFx?.camera(view,performance.now());
+  try{withLocalBodyView(view,view===camera&&playerRig.model?.visible===true,()=>renderer.render(scene,view));}finally{restoreImpact?.();}
   renderPressure.submitted();
 }
 
@@ -9096,6 +9099,7 @@ function selectTorchWitnesses(victim,entries,now){
 }
 let shortReaction=Math.random()<.5;
 let flight=null;
+roadRageFx=createTrafficImpactFeedback(THREE,scene,{reduced:()=>matchMedia('(prefers-reduced-motion: reduce)').matches});
 const comicGas=createGasFlight();
 let gasSeq=0,gasPacket=null,gasPacketAt=-Infinity,gasPointer=null,lastPoopAt=-Infinity,poopPoseUntil=0;
 const gasPosition=()=>({x:playerBody.position.x,y:playerBody.position.y+comicGas.height,z:playerBody.position.z});
@@ -9104,6 +9108,7 @@ const stinkHost=createStinkState(),seenStinkProps=new Map();
 let stinkTickAt=-Infinity,stinkMirror={zones:[],reactions:[]};
 const stinkView=createStinkView(THREE,{scene,listener:()=>playerBody.position,context:()=>punchAudioContext,voiceEnabled:npcVoiceEnabled,
   bonesOf:contactBones,solve:solveContactArm,hold:comic.hold,setAnimation:setCharacterAnimation,
+  groundAt:(x,z)=>neighborhoodView?.floorAt(x,z)??desertSurface?.walkHeightAt(x,z)??0,
   retireVisual:(key,rig)=>{if(key.startsWith('walker:'))retireStinkNpc(key);}});
 function noteStinkProp(owner,event,p,yaw,now){
   if(event?.kind!=='poop')return;
@@ -9119,7 +9124,7 @@ function stinkNpcEntries(now){
     const shopping=e.rig===shiftState.customer?.instance&&(['checkout','paid-chat','complaining'].includes(shiftState.customer?.state)||['taking','placing'].includes(shiftState.customer?.shopping?.mode)||shiftState.customer?.phoneCall);
     const street=e.key.startsWith('street:')&&neighborhoodActors.get(Number(e.key.slice(7)));
     return {...e,x:p.x,y:p.y,z:p.z,gender:talkBystanderVoices.has(e.model)||/-f$/.test(e.model)?'f':'m',
-      lethal:!critical, busy:shopping||!!comic.forRig(e.rig)||e.rig.userData.shockUntil>now||e.rig.userData.fightUntil>now||
+      lethal:!critical,fleeEligible:true, busy:shopping||!!comic.forRig(e.rig)||e.rig.userData.shockUntil>now||e.rig.userData.fightUntil>now||
         shockWitnesses.isActing(e.rig,now)||!!e.rig.userData.busPassenger||!!e.rig.userData.zebraBusy||Boolean(street?.userData?.zebraBusy)};
   });
 }
@@ -9139,6 +9144,30 @@ function applyStinkSnapshot(raw,now=performance.now()){
   }
   if(stinkView.count||stinkMirror.reactions.length)stinkView.sync(stinkMirror,now,shockEntries());
 }
+function stinkEscapeRoute(e,zone){
+  const ground=(x,z)=>neighborhoodView?.floorAt(x,z)??desertSurface?.walkHeightAt(x,z)??0;
+  const offset=e.y-ground(e.x,e.z);
+  const height=(x,z)=>ground(x,z)+offset;
+  // Only let pedestrians choose an outward route with body-width clearance,
+  // reasonably continuous ground and a safe endpoint inside the scene.
+  const barriers=collisionBoxes.filter(b=>b!==e.collider&&(b.y1??2.2)>.35&&(b.y0??0)<1.7);
+  const clear=(a,b)=>{
+    if(b.x<playBounds.minX+.55||b.x>playBounds.maxX-.55||b.z<playBounds.minZ+.55||b.z>playBounds.maxZ-.55)return false;
+    const d=Math.hypot(b.x-a.x,b.z-a.z),nx=(b.z-a.z)/d,nz=(a.x-b.x)/d;
+    if(barriers.some(c=>Math.abs(b.x-c.x)<c.halfX+.34&&Math.abs(b.z-c.z)<c.halfZ+.34))return false;
+    if(![-.34,0,.34].every(w=>!punchLineBlocked(a.x+nx*w,a.z+nz*w,b.x+nx*w,b.z+nz*w,barriers,null)))return false;
+    const road=worldMapRoad,lo=Math.min(road?.near??Infinity,road?.far??Infinity)-2.1,hi=Math.max(road?.near??-Infinity,road?.far??-Infinity)+2.1;
+    if((a.z<lo&&b.z>lo)||(a.z>hi&&b.z<hi))return false;
+    const steps=Math.ceil(d/.5);let prev=a.y;
+    for(let i=1;i<=steps;i++){
+      const t=i/steps,y=height(a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t);
+      if(!Number.isFinite(y)||Math.abs(y-prev)>.24)return false;
+      prev=y;
+    }
+    return true;
+  };
+  return planStinkEscape(e,zone,clear,height);
+}
 function tickStink(now){
   if(now-stinkTickAt<200)return;
   stinkTickAt=now;
@@ -9147,6 +9176,7 @@ function tickStink(now){
   if(!stinkHost.active&&!stinkView.count)return;
   const changed=stinkHost.step(now,stinkNpcEntries(now),{
     blocked:(z,e)=>punchLineBlocked(z.x,z.z,e.x,e.z,collisionBoxes,e.collider,true),
+    escapeRoute:stinkEscapeRoute,
     onRetire:retireStinkNpc
   });
   const packet=stinkHost.snapshot(now);applyStinkSnapshot(packet,now);
@@ -9339,12 +9369,14 @@ function applyRoadRageHit(hit,now=performance.now()){
       const gain=1/(1+(other.group.position.distanceTo(playerBody.position)/9)**2);
       foley(punchAudioContext,'hit',gain);foley(punchAudioContext,'launch',gain);
       other.lastBat=hit.id;flyingPeers.set(other,{at,yaw});
+      if(now-at<520)roadRageFx.pulse(other.group.position,yaw,at);
     }
     return;
   }
   if(hit?.target!==flashlightActorId()||!Number.isSafeInteger(hit.id)||hit.id<=roadRageLastStun||
     !Number.isFinite(hit.remaining)||hit.remaining<=0||hit.remaining>5000)return;
   roadRageLastStun=hit.id;foley(punchAudioContext,"hit");roadRageStunUntil=now+hit.remaining;
+  if(now-at<520){roadRageFx.pulse(playerBody.position,yaw,at,true);if(navigator.vibrate&&!matchMedia("(prefers-reduced-motion: reduce)").matches)try{navigator.vibrate(45);}catch{}}
   if(redCarSeat()<0&&!stationHome?.riding&&!stationHome?.action&&!localEmergencyDown(now)){
     flight={at,yaw,distance:0};localPunch=null;
     foley(punchAudioContext,'launch');
@@ -9353,7 +9385,7 @@ function applyRoadRageHit(hit,now=performance.now()){
 function flashlightStunned(now=performance.now()){return now<Math.max(flashlightStunUntil,roadRageStunUntil)||Boolean(localEmergencyDown(now));}
 function flashlightActorId(){return online.peer?.id||'local';}
 function resetFlashlightNpcRoom(){
-  marketFight.clear();mirrorDispute=null;comic.clear();shockWitnesses.reset();stinkView.clear();stinkHost.clear();seenStinkProps.clear();stinkMirror={zones:[],reactions:[]};stinkTickAt=-Infinity;witnessPlanner.reset();flight=null;flyingPeers.clear();comicGas.reset();stopGas();gasVisuals.clear();gasPacket=null;lastPoopAt=-Infinity;poopPoseUntil=0;
+  marketFight.clear();mirrorDispute=null;comic.clear();shockWitnesses.reset();stinkView.clear();stinkHost.clear();seenStinkProps.clear();stinkMirror={zones:[],reactions:[]};stinkTickAt=-Infinity;witnessPlanner.reset();flight=null;flyingPeers.clear();roadRageFx.clear();comicGas.reset();stopGas();gasVisuals.clear();gasPacket=null;lastPoopAt=-Infinity;poopPoseUntil=0;
   pendingDealerRecovery=null;lastDealerRecoveryId=0;localDealerIncidentUntil=0;
   flashlightEmergency.reset();flashlightEmergencyView.reset();resetFlashlightSocial();lastEmergencyId=lastSharedRescueSent=retiredEmergencyDriver=0;forecourt?.holdEmergencyDriver(null);emergencyCaption.hidden=true;
   flashlightReactions.reset();flashlightNpcView=null;
@@ -16192,11 +16224,14 @@ function updateRedCarAccessoryUI(seat,mode,windowsOpen){
 }
 function readRedCarControls(){
   if(!gameActive||document.hidden)return {gas:0,steer:0,brake:true};
-  return {
-    gas:Number(Boolean(keys.KeyW||keys.ArrowUp))-Number(Boolean(keys.KeyS||keys.ArrowDown))-mobileMove.y,
-    steer:Number(Boolean(keys.KeyA||keys.ArrowLeft))-Number(Boolean(keys.KeyD||keys.ArrowRight))-mobileMove.x,
-    brake:Boolean(keys.Space||mobileSprint)
-  };
+  // Walking uses a circular stick; a car needs independent pedal and rack
+  // demand. Map the circle to a square so a full diagonal really means
+  // full throttle + full turn, without removing analogue precision.
+  const mx=mobileMove.x,my=mobileMove.y,axis=Math.max(Math.abs(mx),Math.abs(my));
+  const gain=axis>0?Math.min(1,Math.hypot(mx,my))/axis:0;
+  const gas=Number(Boolean(keys.KeyW||keys.ArrowUp))-Number(Boolean(keys.KeyS||keys.ArrowDown))-my*gain;
+  const steer=Number(Boolean(keys.KeyA||keys.ArrowLeft))-Number(Boolean(keys.KeyD||keys.ArrowRight))-mx*gain;
+  return {gas:Math.max(-1,Math.min(1,gas)),steer:Math.max(-1,Math.min(1,steer)),brake:Boolean(keys.Space||mobileSprint)};
 }
 function settleObservedRedCarExit(id,position){
   const remote=online.remotePlayers.get(id);
@@ -18704,7 +18739,6 @@ function advanceGameFrame(timestamp){
   if(gameActive&&forecourt?.parked)marketDelivery?.draw(playerBody.position,pumpActor(),!document.hidden,delta,isOnlineGuest(),stationProgress.deliveryService===true);
   updateCrowdView();
   stationHome?.lateBusPose(now,delta,playerBody.position);
-  forecourt?.lateTrafficPose?.();
   try{desertRoutine?.applyPoses();}
   catch(error){reportViewError('camp-pose',error);}
   drawStoreCashier(now);
@@ -18723,6 +18757,8 @@ function advanceGameFrame(timestamp){
   tickMarketShelfPreview(now);
   smoothRemotePlayers(delta);
   forecourt?.updateServiceVisual(now);
+  // Guest interpolation clears the preceding pose; apply held props and facial acting only after it.
+  forecourt?.lateTrafficPose?.();
   renderFlashlightNpcs(now);
   retireRoadEmergencyDriver(now);
   flashlightEmergencyView.tick(now);
@@ -18743,6 +18779,7 @@ function advanceGameFrame(timestamp){
       if(active&&((remote.gasPhase&&remote.gasPhase!=='idle')||now-(remote.lastGasBurst||-Infinity)<360))
         poseGasActor(remote.avatar,remote.gasPhase||'idle',now);
     }
+    roadRageFx.tick(now);
     updateTorchHint(now);
     zebraView.draw(camera);
     marketFight.draw(now);

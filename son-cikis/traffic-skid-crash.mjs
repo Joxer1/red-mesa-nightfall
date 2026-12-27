@@ -1,5 +1,7 @@
 import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
-import {angryDriverFrame,ANGER} from './driver-anger.mjs?v=1';
+import {angryDriverFrame,ANGER,driverAngerFace} from './driver-anger.mjs?v=face2';
+import {createCampFacialActing} from './camp-facial-acting.mjs?v=npc-speech1';
+import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {queueEffect} from './effect-audio.mjs?v=1';
 import {foley} from './comic-impact.mjs';
 /* Host-only traffic controls and deterministic mirrored game scenes. */
@@ -159,6 +161,22 @@ function undoOverlay(entry){
 export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getListener,npcVoiceEnabled,
   makeCrashDriver=()=>null,setCrashDriverAnimation=()=>{},captionMaterial=()=>null}){
   const activeSpeech=new Set(),effectsAudio=new Set(),entries=new Set();
+  let batSource=null;
+  // Load once, then share geometry and texture across all driver props.
+  if(typeof document!=='undefined')import('three/addons/loaders/GLTFLoader.js')
+    .then(({GLTFLoader})=>new GLTFLoader().loadAsync(new URL('./assets/station-scenery/traffic-bat/baseball-bat.glb',import.meta.url).href))
+    .then(({scene})=>{
+      const model=new THREE.Group();model.add(scene);scene.rotation.z=Math.PI/2;
+      model.updateMatrixWorld(true);
+      const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
+      if(!Number.isFinite(size.y)||size.y<.1)return;
+      // Authored low-poly sporting prop, grip at the existing hand origin.
+      const scale=.82/size.y;scene.scale.multiplyScalar(scale);
+      scene.position.set(-center.x*scale,-box.min.y*scale-.105,-center.z*scale);
+      model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+      model.name='CreativeTrio CC0 baseball bat';batSource=model;
+    }).catch(error=>console.warn('Traffic bat asset unavailable; using fallback',error?.message));
+  const faces=createCampFacialActing(THREE,{profiles:ROOM_AVATAR_FACE_PROFILES});
   let lastSkid=0,remoteInit=false,primed=false,maps=null;
   const ensureMaps=()=>maps??={
     fire:makeEffectMap(THREE,[[0,'rgba(255,250,122,.99)'],[.33,'rgba(255,136,35,.86)'],[.63,'rgba(200,31,4,.42)'],[1,'rgba(100,10,0,0)']]),
@@ -205,10 +223,11 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
       const tip=new THREE.Mesh(new THREE.SphereGeometry(.13,8,6),new THREE.MeshBasicMaterial({color:0xffad40}));tip.position.y=.4;bat.add(tip);
       const pop=new THREE.Mesh(new THREE.OctahedronGeometry(.22),new THREE.MeshBasicMaterial({color:0xffff8d}));pop.position.y=.57;pop.visible=false;bat.add(pop);bat.userData.pop=pop;
     }else{
-      bat.add(timber.clone(),grip.clone(),paint.clone());
+      if(batSource){bat.add(batSource.clone(true));bat.userData.authored=true;}
+      else bat.add(timber.clone(),grip.clone(),paint.clone());
       if(kind==='spiked'){
         knobGeo??=new THREE.ConeGeometry(.034,.11,5);knobMat??=new THREE.MeshStandardMaterial({color:0x756f80,roughness:.55});
-        for(let i=0;i<8;i++){const a=i*Math.PI*.5,mesh=new THREE.Mesh(knobGeo,knobMat);mesh.position.set(Math.cos(a)*.09,.35+.23*Math.floor(i/4),Math.sin(a)*.09);mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(Math.cos(a),0,Math.sin(a)));bat.add(mesh);}
+        for(let i=0;i<8;i++){const a=i*Math.PI*.5,mesh=new THREE.Mesh(knobGeo,knobMat);mesh.position.set(Math.cos(a)*(batSource?.043:.09),.35+.23*Math.floor(i/4),Math.sin(a)*(batSource?.043:.09));mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(Math.cos(a),0,Math.sin(a)));bat.add(mesh);}
       }
     }
     bat.userData.kind=kind;root.add(bat);return bat;
@@ -217,7 +236,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     const v=entry.incident;
     if(!v)return;
     undoOverlay(v);
-    if(v.actor){v.actor.visible=false;v.actorPose=null;}
+    if(v.actor){v.actor.visible=false;v.actorPose=null;faces.dispose(v.actor);v.faceTick=-1;v.faceBound=false;}
     if(v.bat)v.bat.visible=false;if(v.stars)v.stars.visible=false;
     v.group.visible=false;v.dustGroup.visible=false;
     if(v.caption)v.caption.visible=false;
@@ -256,7 +275,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     entries.add(v);
     const oldKey=v.epoch, key=target.id+':'+phase;
     if(key!==oldKey){
-      if(v.actor)v.actor.visible=false;
+      if(v.actor){v.actor.visible=false;faces.dispose(v.actor);v.faceTick=-1;v.faceBound=false;}
       v.actorPose=null;
       v.lastAge=-1;v.epoch=key;v.lastSample=null;
     }
@@ -281,7 +300,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     if(driver?.visible&&(!v.actor||v.appearance!==appearance)){
       const next=makeCrashDriver(castFor(appearance,target.style),target.style);
       if(next){
-        if(v.actor){v.actor.visible=false;root.remove(v.actor);}
+        if(v.actor){v.actor.visible=false;faces.dispose(v.actor);v.faceTick=-1;v.faceBound=false;root.remove(v.actor);}
         v.actor=next;v.appearance=appearance;v.bones=boneMap(next);v.model=castFor(appearance,target.style).characterId;
         root.add(next);
       }
@@ -320,6 +339,27 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     if(v.caption)v.caption.visible=false;
     const speech=crash?'escape':punch?(target.punch?.group?'group':'bat'):null;
     const shoutAt=crash?T.shout:dynamic?.62:.06;
+    // Animate the actual Poly Molly head (brows, eyes, jaw), independent
+    // of the patience emoji. Distant drivers and pooled actors use the
+    // original mesh; only visible close-up actors pay the geometry cost.
+    if(v.actor){
+      const observer=getListener();
+      const near=driver?.visible&&(!observer||Math.hypot(driver.x-observer.x,driver.z-observer.z)<23);
+      if(!near){if(v.faceBound){faces.dispose(v.actor);v.faceBound=false;v.faceTick=-1;}}
+      else if(punch){
+        const tick=Math.floor((dynamic?now:age)*15);
+        if(v.faceTick!==tick||v.faceStage!==driver.stage){
+          v.faceTick=tick;v.faceStage=driver.stage;
+          const length=speech==='group'?5.6:3.05,elapsed=age-shoutAt;
+          const line=CRASH_CAPTIONS[speech+'-'+castFor(appearance,target.style).voice];
+          const speaking=Boolean(elapsed>=0&&elapsed<length&&line&&!driver.fall);
+          const voice=speaking?{speaking,lineElapsed:elapsed,lineDuration:length,lineText:line}:null;
+          const stage=dynamic?driver.stage:'strike';
+          const frame=driverAngerFace(1,stage,age,voice);
+          v.faceBound=faces.apply(v.actor,{...frame,role:appearance%2});
+        }
+      }
+    }
     if(speech&&age>=shoutAt&&age<shoutAt+(punch?(speech==='group'?5.6:3.05):2.15)&&driver?.visible){
       const material=captionMaterial(CRASH_CAPTIONS[punch?speech+'-'+castFor(appearance,target.style).voice:speech]);
       if(material){
@@ -368,7 +408,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
         apply('leftforearm','Y',-.48);
         const hand=e.bones.righthand;
         if(!hand||weapon==='fist')continue;
-        if(e.bat?.userData.kind!==weapon&&e.bat){e.bat.visible=false;root.remove(e.bat);e.bat=null;}
+        if(e.bat&&(e.bat.userData.kind!==weapon||(weapon!=='blaster'&&batSource&&!e.bat.userData.authored))){e.bat.visible=false;root.remove(e.bat);e.bat=null;}
         const bat=e.bat??=makeBat(weapon);
         bat.visible=true;if(bat.userData.pop){bat.userData.pop.visible=pulse>.45;bat.userData.pop.scale.setScalar(1+pulse);}
         root.worldToLocal(hand.getWorldPosition(bat.position));
@@ -377,7 +417,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
           .87+.18*wind-.69*pulse-.32*follow,.29-1.04*wind+.91*pulse+.18*follow);
         axis.applyAxisAngle(new THREE.Vector3(0,1,0),yaw);
         bat.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis.normalize());
-        bat.scale.setScalar(.82+1.95*ease((t+.28)/.23)*(1-ease((t-.07)/.32)));
+        bat.scale.setScalar(1); // Keep the held prop's size stable throughout the swing.
       }
     }
   };

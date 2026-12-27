@@ -1,4 +1,4 @@
-import {ANGER,angerMeter,tickAnger,queueAngerTarget,beginAnger,disableAngryDriver,stepAngryDriver,paintAngerMeter} from './driver-anger.mjs?v=1';
+import {ANGER,angerMeter,tickAnger,queueAngerTarget,beginAnger,disableAngryDriver,stepAngryDriver,paintAngerMeter,driverAngerFace} from './driver-anger.mjs?v=face2';
 import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
 import {COMIC_DRIVER_CLIPS} from './comic-driver-clips.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
@@ -9,7 +9,7 @@ import {recordedNpcSpeechFrame} from './npc-speech-face.mjs?v=1';
 import {planStationCrossing,newCrossingSignal,stepCrossingSignal,crossingFrame,crossingRoadOccupied,
   crossingVehicleOccupies,crossingVehicleNose,crossingStopGap,createStationCrossingView} from './station-crossing.mjs?v=zebra1';
 // Lane geometry follows the authored road tiles and two sample lane offsets.
-import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=rage1";
+import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=bat2";
 const STATION_ROAD_TILES=18,OPEN_ROAD_TILES=43,ROAD_END_RUNOUT=30;
 const OUTER_VIEW=130,OUTER_APPROACH=24,OUTER_TURNOUT=35;
 export function stationRoadPlan(layout) {
@@ -899,7 +899,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     if(idx>=0)collisionBoxes.splice(idx,1);
   }
   function recycle(style,entry){
-    entry.object.visible=false;if(entry.angerBadge)entry.angerBadge.sprite.visible=false;uncollide(entry);entry.lastPhase=null;entry.lastGesture=false;
+    entry.object.visible=false;entry.roadRig?.dispose();entry.lastAngerFaceTick=-1;if(entry.angerBadge)entry.angerBadge.sprite.visible=false;uncollide(entry);entry.lastPhase=null;entry.lastGesture=false;entry.lastAngerFaceActive=false;
     entry.object.rotation.set(0,0,0);entry.object.position.y=0;incident.hide(entry);
     const available=pool.get(style)||[];available.push(entry);pool.set(style,available);
   }
@@ -916,15 +916,22 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
   }
   function drawRoadRage(entry,target,frame){
     const rage=target.reaction?.kind==='road-rage';
-    const gesture=rage||target.reaction?.kind==='road-warning';
-    if(entry.driver)entry.driver.visible=gesture;
+    const listener=getListener();
+    const nearby=listener&&Math.hypot(target.x-listener.x,target.z-listener.z)<25;
+    const amount=Math.max(Number(frame.rage)||0,Number(target.meter)||0);
+    const outside=target.phase==='road-punch'&&(!target.punch?.dynamic||target.punch.stage!=='exit'||target.punch.time>=.55);
+    const gesture=!outside&&nearby&&(rage||target.reaction?.kind==='road-warning'||amount>.015);
+    if(entry.driver){
+      if(entry.driver.visible&&!gesture){entry.roadRig?.dispose();entry.lastAngerFaceTick=-1;}
+      entry.driver.visible=gesture;
+    }
     const {object,vis}=entry;
     if(gesture&&!vis){
       const appearance=target.appearance||target.id;
       if(entry.driver&&entry.driverAppearance!==appearance){
         if(entry.roadRig)entry.roadRig.dispose();
         else entry.driver.traverse(mesh=>{if(mesh.isMesh){mesh.geometry.dispose();mesh.material.dispose();}});
-        entry.roadRig=null;
+        entry.roadRig=null;entry.lastAngerFaceTick=-1;
         object.remove(entry.driver);entry.driver=null;
       }
       if(!entry.driver){
@@ -954,16 +961,22 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
           body.userData.mouth.visible=false;
         }
       }
-      const amount=frame.rage||0;
+      const time=frame.elapsed??performance.now()/1000;
+      body.visible=true;
       body.position.set(-.57-.10*amount,target.style==='truck'?1.37:1.16,.25);
-      body.rotation.set(.08*Math.sin(frame.elapsed*17)*amount-.18*(frame.recoil||0),-.74*amount+.19*(frame.doubleTake||0),.16*amount+.13*(frame.appeal||0));
+      body.rotation.set(.08*Math.sin(time*17)*amount-.18*(frame.recoil||0),-.74*amount+.19*(frame.doubleTake||0),.16*amount+.13*(frame.appeal||0));
       if(entry.roadRig){
         body.rotation.y+=(frame.look||0)*-.18;
         const eyes=frame.target&&{x:frame.target.x,y:1.58,z:frame.target.z};
-        entry.roadRig.apply({time:frame.elapsed||0,role:appearance%2,anger:amount*.85,look:eyes,...frame.speech});
+        const face=driverAngerFace(amount,'wait',time,frame.speech);
+        const faceTick=Math.floor(performance.now()/1000*15);
+        if(entry.lastAngerFaceTick!==faceTick){
+          entry.lastAngerFaceTick=faceTick;
+          entry.roadRig.apply({...face,role:appearance%2,look:eyes});
+        }
       }else{
-        body.userData.arm?.rotation.set(-.52*frame.hornArm,0,-1.58*frame.flip);
-        const mouth=body.userData.mouth,level=frame.speech?.speechLevel||0;
+        body.userData.arm?.rotation.set(-.52*(frame.hornArm||0),0,-1.58*(frame.flip||0));
+        const mouth=body.userData.mouth,level=frame.speech?.speechLevel||driverAngerFace(amount,'wait',time).speechLevel;
         if(mouth){mouth.visible=level>.075;mouth.scale.set(.021+.010*level,.010+.028*level,.006);}
       }
     }
@@ -1004,9 +1017,11 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       entry.angerBadge={sprite,ctx,map,last:''};
     }
     const {sprite,ctx,map}=entry.angerBadge;
-    const time=performance.now()/1000,pulse=Math.sin(time*(active?12:6));
-    const percent=active?1:Math.round(value*36)/36,key=percent+':'+Math.floor(time*6);
-    if(key!==entry.angerBadge.last){paintAngerMeter(ctx,percent,active?'attack':'wait',pulse);map.needsUpdate=true;entry.angerBadge.last=key;}
+    const time=performance.now()/1000+target.id*.173,pulse=Math.sin(time*(active?12:6));
+    const distance=Math.hypot(target.x-listener.x,target.z-listener.z);
+    const hz=distance<18?15:distance<30?9:5;
+    const percent=active?1:Math.round(value*36)/36,key=percent+':'+Math.floor(time*hz);
+    if(key!==entry.angerBadge.last){paintAngerMeter(ctx,percent,active?'attack':'wait',time);map.needsUpdate=true;entry.angerBadge.last=key;}
     sprite.position.set(0,(target.style==='truck'?2.5:2.2)+.06*pulse,0);
     const size=.78+(active?.09*pulse:.035*pulse);sprite.scale.set(size,size,1);sprite.visible=true;
   }
@@ -1045,16 +1060,26 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       const frame=queueDriverFrame(target.reaction);
       const key=target.reaction?.lineKey;
       frame.captionCue=recordedDriverFace(key,trafficDriverLine(key),trafficSpeechOffset(target.reaction));
+      const nearActor=getListener();
+      const angerFaceActive=vis&&Number(target.meter)>.015&&target.phase!=='road-punch'&&nearActor&&Math.hypot(target.x-nearActor.x,target.z-nearActor.z)<25;
       const voice=voiceEnabled&&activeVoices.get(target.reaction?.voiceId);
       frame.speech=voice?recordedNpcSpeechFrame(voice):null;
-      if(vis&&(waiting||roadGesture||entry.lastGesture||entry.lastPhase!==target.phase)){
+      if(vis&&(angerFaceActive||waiting||roadGesture)){
+        const amount=Math.max(Number(frame.rage)||0,Number(target.meter)||0);
+        if(amount>.015){
+          const t=frame.elapsed??performance.now()/1000;
+          const face=driverAngerFace(amount,'wait',t,frame.speech);
+          frame.rage=face.anger;frame.speech=face;
+        }
+      }
+      if(vis&&(waiting||roadGesture||angerFaceActive||entry.lastAngerFaceActive||entry.lastGesture||entry.lastPhase!==target.phase)){
         const appearance=target.appearance||target.id;
-        vis.update(waiting||roadGesture,appearance,waiting?target.age+1:roadGesture?frame.elapsed:0,
+        vis.update(waiting||roadGesture||angerFaceActive,appearance,waiting?target.age+1:roadGesture?frame.elapsed:angerFaceActive?performance.now()/1000:0,
           Boolean(frame.speech),(appearance-1)%4,frame);
       }
       drawRoadRage(entry,target,frame);
       drawAngerBadge(entry,target);
-      entry.lastGesture=roadGesture;
+      entry.lastGesture=roadGesture;entry.lastAngerFaceActive=Boolean(angerFaceActive);
       entry.lastPhase=target.phase;
       collider.x=object.position.x;collider.z=object.position.z;
       const hw=target.style==='truck'?2.69:2.23,hd=target.style==='truck'?1.05:.96;

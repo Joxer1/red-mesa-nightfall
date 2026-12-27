@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {stationRoadPlan,newHighwayState,stepHighway,highwaySnapshot} from '../son-cikis/station-traffic.mjs';
-import {angerMeter,queueAngerTarget,tickAnger,beginAnger,disableAngryDriver,stepAngryDriver,angryDriverFrame} from '../son-cikis/driver-anger.mjs';
+import {angerMeter,queueAngerTarget,tickAnger,beginAnger,disableAngryDriver,stepAngryDriver,angryDriverFrame,driverAngerFace,angerEmojiFrame} from '../son-cikis/driver-anger.mjs';
 const road=stationRoadPlan({items:[...Array.from({length:7},(_,i)=>({part:'road-tile',position:[10*i-30,0,18],params:{length:10,width:8},rotY:90})),{id:'road-sedan',position:[0,0,16]},{id:'road-pickup',position:[0,0,20]}]});
 const make=(id,x,dir=1)=>({id,x,z:dir>0?road.far:road.near,direction:dir,yaw:dir*Math.PI/2,phase:'cruise',style:'sedan',roadSpeed:0,speed:15,age:0,honks:0});
 test('patience ring increases gradually, resets for new target and fades when clear',()=>{
@@ -56,4 +56,29 @@ test('hit is sampled only in range and does not strike through a wall',()=>{
  Object.assign(c.punch,{stage:'strike',time:.48,hit:false});
  assert.equal(stepAngryDriver(c,.05,[a])?.target,'guest');
  assert.equal(stepAngryDriver(c,.05,[a]),null);
+});
+
+import {sampleCampFace} from '../son-cikis/camp-facial-acting.mjs';
+test('emoji face continuously changes brows, eyes, jaw, color and movement at fixed patience',()=>{
+ const frames=Array.from({length:100},(_,i)=>angerEmojiFrame(.87,'wait',i*.037));
+ for(const key of ['eyeHeight','browTilt','mouthOpen','heat','shake'])assert.ok(new Set(frames.map(f=>f[key].toFixed(3))).size>10,key);
+ assert.ok(Math.min(...frames.map(f=>f.eyeHeight))<1.5,'blink produces distinct eyelids');
+ assert.ok(angerEmojiFrame(.95,'wait',.2).heat>angerEmojiFrame(.35,'wait',.2).heat);
+ assert.equal(angerEmojiFrame(.3,'attack',.2).anger,1);
+ assert.ok(frames.every(f=>f.progress===.87));
+});
+test('real actor anger ramps from calm to chase/strike and recovers; mouth and brows move independently',()=>{
+ const calm=sampleCampFace(driverAngerFace(0,'wait',1));
+ const rising=sampleCampFace(driverAngerFace(.7,'wait',1));
+ const angry=sampleCampFace(driverAngerFace(1,'chase',1));
+ assert.ok(angry.anger>rising.anger&&rising.anger>calm.anger);
+ assert.ok(angry.shut>calm.shut&&angry.browTilt>calm.browTilt);
+ const frames=Array.from({length:60},(_,i)=>sampleCampFace(driverAngerFace(1,'strike',i*.03)));
+ assert.ok(Math.max(...frames.map(f=>f.open))-Math.min(...frames.map(f=>f.open))>.09);
+ assert.ok(Math.max(...frames.map(f=>f.browTilt))-Math.min(...frames.map(f=>f.browTilt))>.05);
+ assert.equal(driverAngerFace(1,'return',1).anger,0);
+ assert.equal(driverAngerFace(1,'down',1).anger,0);
+ assert.equal(driverAngerFace(1,'enter',1).anger,0);
+ const cue={speaking:true,lineText:'Çekil!',lineElapsed:.3,lineDuration:1.5};
+ assert.equal(driverAngerFace(1,'chase',1,cue).lineText,cue.lineText);
 });

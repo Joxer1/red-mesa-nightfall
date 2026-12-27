@@ -9,9 +9,10 @@ const page=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8
 const controlsSrc=page.slice(page.indexOf('function readRedCarControls('),page.indexOf('function settleObservedRedCarExit('));
 const inputs=(keys={},mobileMove={x:0,y:0},active=true,hidden=false,mobileSprint=false)=>runInNewContext('('+controlsSrc.trim()+')',{keys,mobileMove,gameActive:active,document:{hidden},mobileSprint})();
 const radius=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z)/(2*Math.sin(Math.abs(b.yaw-a.yaw)/2));
-function rig(speed=0,gear='D1',profile=Object.keys(PLAYER_VEHICLES)[0]){
- const car=createRedCar(origin,[],{vehicleId:profile});
- car.activate();assert.equal(car.enter('driver',origin),'ok');
+function rig(speed=0,gear='D1',profile=Object.keys(PLAYER_VEHICLES)[0],heading=0){
+ const parked={...origin,yaw:heading};
+ const car=createRedCar(parked,[],{vehicleId:profile});
+ car.activate();assert.equal(car.enter('driver',parked),'ok');
  car.sync({...car.snapshot(),ready:true,speed,gear});
  let clock=0;
  function drive(seconds,control,rate=60,blocks=[]){
@@ -70,4 +71,61 @@ test('30/60 Hz corner assist is deterministic and tight turns do not tunnel thro
  const end=blocked.drive(4,control,60,wall);
  assert.ok(!redCarCollides(end,bounds,wall));
  assert.ok(end.speed<.2,'car stops at obstructed turn');
+});
+
+test('normal mobile stick diagonal keeps simultaneous full acceleration and steering; intermediate input stays analogue',()=>{
+ const diagonal=Math.SQRT1_2;
+ for(const side of [-1,1]){
+   const c=inputs({}, {x:-side*diagonal,y:-diagonal});
+   assert.ok(Math.abs(c.gas-1)<1e-6);
+   assert.ok(Math.abs(c.steer-side)<1e-6);
+   const reverse=inputs({}, {x:-side*diagonal,y:diagonal});
+   assert.ok(Math.abs(reverse.gas+1)<1e-6);
+   assert.ok(Math.abs(reverse.steer-side)<1e-6);
+ }
+ const soft=inputs({}, {x:-.35,y:-.35});
+ assert.ok(soft.gas>.35&&soft.gas<.50);
+ assert.equal(soft.gas,soft.steer);
+ const pureForward=inputs({}, {x:0,y:-.54});
+ assert.equal(pureForward.gas,.54);assert.equal(pureForward.steer,0);
+ const pureTurn=inputs({}, {x:-.54,y:0});
+ assert.equal(pureTurn.gas,0);assert.equal(pureTurn.steer,.54);
+});
+test('moderate and urban-speed turns remain responsive at all headings, both directions and vehicle profiles',()=>{
+ // Rotate the entire test through cardinal and diagonal directions. The
+ // physical steering result must be independent of map heading.
+ for(const vehicleId of Object.keys(PLAYER_VEHICLES)){
+   for(const speed of [7,9,10,12]){
+     for(const yaw of [0,Math.PI/4,Math.PI/2,Math.PI,Math.PI*1.5]){
+       for(const sign of [-1,1]){
+         const {drive}=rig(speed,speed<9?'D2':'D3',vehicleId,yaw);
+         const c=inputs({KeyW:true,[sign===1?'KeyA':'KeyD']:true});
+         const p=drive(1,c);
+         assert.ok(sign*(p.yaw-yaw)>(speed===12?.72:1.02),vehicleId+' speed '+speed+' yaw '+p.yaw);
+         // The car can advance and rotate, but cannot teleport sideways.
+         assert.ok(Math.hypot(p.x,p.z)<=speed+7);
+         assert.ok(p.speed>0&&p.speed<speed+1,vehicleId+' sustained turn eases speed');
+       }
+     }
+   }
+ }
+});
+test('analogue partial steer no longer duplicates full-steer yaw at road speed',()=>{
+ for(const speed of [10,12,15]){
+   const gear=speed===15?'D4':'D3';
+   const a=rig(speed,gear).drive(1,{gas:speed/17,steer:.5});
+   const b=rig(speed,gear).drive(1,{gas:speed/17,steer:1});
+   assert.ok(a.yaw>.3&&b.yaw>a.yaw+.075,'gas and turn magnitude must be independent at '+speed);
+ }
+});
+test('parked steering turns the wheels only; reverse and coasting still have usable steering',()=>{
+ const parked=rig(0,'N'),p=parked.drive(.5,{gas:0,steer:1});
+ assert.equal(p.yaw,0);assert.equal(p.x,0);assert.equal(p.z,0);
+ assert.equal(p.steering,1);
+ for(const dir of [-1,1]){
+   const reversing=rig(-5,'R').drive(1,{gas:-1,steer:dir});
+   assert.ok(dir*reversing.yaw< -1.4&&reversing.speed<0);
+   const coast=rig(12,'D3').drive(1,{gas:0,steer:dir});
+   assert.ok(dir*coast.yaw>.95&&coast.speed>9);
+ }
 });

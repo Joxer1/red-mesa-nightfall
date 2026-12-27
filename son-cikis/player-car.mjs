@@ -5,16 +5,22 @@ const yawDelta=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
 const HALF_WIDTH=.97, HALF_LENGTH=2.25;
 const TIMEOUT=350;
 export const RED_CAR_HANDLING=Object.freeze({
-  wheelBase:2.75,trackWidth:1.59,rackAngle:.86,lateralGrip:8.9,rackTurn:7.05,rackCenter:8.25,
-  tightTurnSpeed:5.15,tightReverseSpeed:4.55,cornerAssistDelay:1.05,cornerDecel:3.6,
+  wheelBase:2.75,trackWidth:1.59,rackAngle:.86,lateralGrip:8.9,urbanGripBoost:.55,urbanRackBoost:.26,rackTurn:7.05,rackCenter:8.25,
+  tightTurnSpeed:5.15,tightReverseSpeed:4.55,cornerAssistDelay:1.05,cornerDecel:4.45,
   brakeBuild:7.9,brakeRelease:10.6,serviceDecel:10.2
 });
+// Blend a bounded arcade grip band in at ordinary street speeds (25–45 km/h).
+// Fade it out before top speed; the fast evasive envelope is unchanged.
+function urbanTurnBoost(speed){
+  const v=Math.abs(number(speed));
+  return smooth((v-4)/3)*(1-smooth((v-12)/3));
+}
 /** Rack travel is smaller at speed. Geometry and the steering-wheel pose share it. */
 export function redCarRackRequest(steer,speed){
   const response=clamp(number(steer),-1,1);
   const ratio=Math.min(1,Math.abs(number(speed))/17);
   const curve=response*(.96+.04*Math.abs(response));
-  return curve/(1+2.38*ratio**2.6);
+  return clamp(curve*(1+RED_CAR_HANDLING.urbanRackBoost*urbanTurnBoost(speed))/(1+2.38*ratio**2.6),-1,1);
 }
 export function redCarWheelAngles(steering){
   const rack=clamp(number(steering),-1,1)*RED_CAR_HANDLING.rackAngle;
@@ -266,7 +272,7 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
   let ready=false,control={gas:0,steer:0,brake:false,at:-Infinity},candidate=null,candidateAge=0,shiftWait=0;
   let cornerAge=0,cornerSign=0,cornerCount=0,restActive=false,parkPending=false,parkAge=0,parkCheck=0,seenReady=false,exactPose=false;
   let renderedSerial=0,renderedAge=0,rollTarget=0;
-  let pedal=0,yawRate=0,momentumYaw=park.yaw,impactContact=null,cornerAssistAge=0,cornerAssistWeight=0;
+  let pedal=0,yawRate=0,momentumYaw=park.yaw,impactContact=null,cornerAssistAge=0,cornerAssistWeight=0,cornerAssistStartSpeed=0;
   const clearControl=()=>{control={gas:0,steer:0,brake:false,at:-Infinity};};
   const setEngine=on=>{
     if(pose.engineOn===on)return;
@@ -604,10 +610,14 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
           // keyboard's digital W/S keys. Ease speed into a sustained hard
           // turn; a brief high-speed evasive steer keeps the original grip.
           const maxSteer=Math.abs(steer);
-          const tightness=smooth((maxSteer-.47)/.53);
-          if(maxSteer>.64)cornerAssistAge+=h;
+          const tightness=smooth((maxSteer-.40)/.60);
+          if(maxSteer>.47){
+            if(cornerAssistAge===0)cornerAssistStartSpeed=currentSpeed;
+            cornerAssistAge+=h;
+          }
           else cornerAssistAge=0;
-          const assistAllowed=currentSpeed<9.8||cornerAssistAge>=H.cornerAssistDelay||cornerAssistWeight>.01;
+          const turnDelay=H.cornerAssistDelay*smooth((cornerAssistStartSpeed-11)/4);
+          const assistAllowed=turnDelay===0||cornerAssistAge>=turnDelay||cornerAssistWeight>.01;
           cornerAssistWeight=approach(cornerAssistWeight,assistAllowed?tightness:0,h*(tightness>cornerAssistWeight?3.2:5.8));
           const turnSpeed=pedal<0?H.tightReverseSpeed:H.tightTurnSpeed;
           const speedCap=(pedal<0?maxReverse:maxForward)*(1-cornerAssistWeight)+turnSpeed*cornerAssistWeight;
@@ -629,10 +639,15 @@ export function createRedCar(park,otherParks=[],{vehicleId=DEFAULT_PLAYER_VEHICL
         const unwind=Math.abs(rack)<Math.abs(pose.steering)||rack*pose.steering<0;
         pose.steering=approach(pose.steering,rack,(unwind?H.rackCenter:H.rackTurn)*h);
         const absolute=Math.abs(speed),frontAngle=pose.steering*H.rackAngle;
-        const grip=H.lateralGrip*vehicle.grip*(1-.19*pose.braking);
-        const limit=grip/Math.max(3.2,absolute);
+        const urbanGrip=1+H.urbanGripBoost*urbanTurnBoost(absolute);
+        const grip=H.lateralGrip*urbanGrip*vehicle.grip*(1-.19*pose.braking);
+        // Cap in proportion to wheel travel instead of flattening moderate and
+        // full analogue steering into exactly the same heading rate.
+        const rackLimit=Math.max(.01,Math.abs(redCarRackRequest(1,speed)));
+        const effort=clamp(Math.abs(pose.steering)/rackLimit,0,1);
+        const limit=grip*(.64+.36*effort)/Math.max(3.2,absolute);
         const requested=clamp(speed*Math.tan(frontAngle)/H.wheelBase,-limit,limit);
-        const headingWeight=1-Math.exp(-h*(25.0-17.7*clamp(absolute/maxForward,0,1)));
+        const headingWeight=1-Math.exp(-h*(25.0-14.8*clamp(absolute/maxForward,0,1)));
         yawRate=absolute<.028?0:yawRate+(requested-yawRate)*headingWeight;
         const yaw=pose.yaw+yawRate*h;
         // Tyres align velocity to the chassis over a short settling time.

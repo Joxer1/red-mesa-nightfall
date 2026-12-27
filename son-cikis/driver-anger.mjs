@@ -93,24 +93,69 @@ export function angryDriverFrame(p){
       stage==='enter'?Math.sin(Math.PI*clamp(t/.85)):0,fall,shock:down&&shock,
     pulse:stage==='strike'?clamp((t-.28)/.18)*(1-clamp((t-.56)/.28)):0,strike,stage,weapon:p.weapon};
 }
-export function paintAngerMeter(ctx,level,stage,phase=0){
-  const n=clamp(level),red=n>=.72||stage==='attack';
+// Continuous, deterministic expression state for the actual skin and emoji.
+const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
+export function driverAngerFace(level,stage,time=0,voice=null){
+  const t=Math.max(0,Number.isFinite(time)?time:0);
+  const strength=stage==='down'||stage==='return'||stage==='enter'?0:
+    stage==='strike'?1:stage==='chase'?.94:stage==='exit'?.86:smooth(clamp(level));
+  const breath=.5+.5*Math.sin(t*(stage==='strike'?12:6.7));
+  const anger=clamp(strength*(.86+.14*breath));
+  // Recorded line cues, when supplied, control the mouth. Otherwise tense
+  // jaw/breath cycles give the angry face movement without a fake new line.
+  const audible=voice&&voice.speaking;
+  const jaw=strength>.38?strength*(.07+.19*breath*breath):0;
+  return {time:t,action:stage==='chase'?'chase':'',...(audible?voice:
+    {liveSpeech:true,speaking:jaw>.01,speechLevel:jaw}),anger};
+}
+export function angerEmojiFrame(level,stage,time=0){
+  const t=Number.isFinite(time)?time:0,progress=clamp(Number(level)||0);
+  const anger=stage==='attack'?1:smooth(progress);
+  const breath=.5+.5*Math.sin(t*(4+anger*8));
+  const cycle=((t+.75)%2.85+2.85)%2.85;
+  const blink=1-smooth(Math.abs(cycle-1.18)/.12);
+  const heat=clamp(anger*(.92+.08*breath));
+  return {progress,anger,heat,breath,blink,shake:Math.sin(t*21)*anger*anger*2.6,
+    eyeHeight:Math.max(.7,(7-anger*3.3+anger*breath*.8)*(1-blink*.96)),
+    browTilt:anger*(8+3.5*breath),mouthOpen:anger*(2.5+9*breath*breath),
+    smile:1-2*anger};
+}
+function blendColor(a,b,t){
+  const c=a.map((x,i)=>Math.round(x+(b[i]-x)*t));return 'rgb('+c.join(',')+')';
+}
+export function paintAngerMeter(ctx,level,stage,time=0){
+  const f=angerEmojiFrame(level,stage,time),{progress:n,anger,heat,breath}=f;
   ctx.clearRect(0,0,128,128);
   ctx.save();ctx.translate(64,64);
   ctx.shadowColor='rgba(0,0,0,.5)';ctx.shadowBlur=8;
   ctx.beginPath();ctx.arc(0,0,56,0,Math.PI*2);ctx.fillStyle='#17212b';ctx.fill();ctx.shadowBlur=0;
   ctx.lineWidth=8;ctx.strokeStyle='#58636a';ctx.stroke();
-  ctx.beginPath();ctx.arc(0,0,56,-Math.PI/2,-Math.PI/2+Math.PI*2*n);ctx.strokeStyle=red?'#ff574c':n>.28?'#ffc747':'#7fe4ac';ctx.lineCap='round';ctx.stroke();
-  const g=ctx.createRadialGradient(-13,-18,2,0,0,45);g.addColorStop(0,red?'#ffad70':'#fff49b');g.addColorStop(1,red?'#e84332':'#edaa2c');
+  ctx.beginPath();ctx.arc(0,0,56,-Math.PI/2,-Math.PI/2+Math.PI*2*n);
+  ctx.strokeStyle=n<.5?blendColor([127,228,172],[255,199,71],n*2):blendColor([255,199,71],[255,87,76],n*2-1);
+  ctx.lineCap='round';ctx.stroke();
+  ctx.save();ctx.translate(f.shake,anger*Math.sin(time*12)*.9);
+  const g=ctx.createRadialGradient(-13,-18,2,0,0,45);
+  g.addColorStop(0,blendColor([255,244,155],[255,160,101],heat));
+  g.addColorStop(1,blendColor([237,170,44],[228,50,43],heat));
   ctx.beginPath();ctx.arc(0,0,43,0,Math.PI*2);ctx.fillStyle=g;ctx.fill();
   ctx.lineWidth=5;ctx.strokeStyle='#39251e';ctx.fillStyle='#39251e';
-  for(const s of [-1,1]){
-    ctx.beginPath();ctx.ellipse(s*15,-6,4,7,0,0,Math.PI*2);ctx.fill();
-    ctx.beginPath();ctx.moveTo(s*7,-16+(red?4:0));ctx.lineTo(s*24,-17-(red?7:0));ctx.stroke();
+  for(const side of [-1,1]){
+    ctx.beginPath();ctx.ellipse(side*15,-6,4+anger*.65,f.eyeHeight,side*anger*.16,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.moveTo(side*7,-16+f.browTilt*.45);
+    ctx.lineTo(side*24,-17-f.browTilt*.85+anger*breath*.75);ctx.stroke();
+    if(anger>.45){
+      ctx.globalAlpha=anger*.36;ctx.fillStyle='#a82920';ctx.beginPath();ctx.ellipse(side*27,9,6,3,side*.15,0,Math.PI*2);ctx.fill();
+      ctx.globalAlpha=1;ctx.fillStyle='#39251e';
+    }
   }
-  ctx.beginPath();
-  if(red){ctx.moveTo(-15,20);ctx.quadraticCurveTo(0,5+phase*4,15,20);}
-  else if(n>.28){ctx.moveTo(-12,19);ctx.lineTo(12,19);}
-  else {ctx.moveTo(-13,13);ctx.quadraticCurveTo(0,26,13,13);}
-  ctx.stroke();ctx.restore();
+  const y=15+anger*3;
+  ctx.beginPath();ctx.moveTo(-14,y);ctx.quadraticCurveTo(0,y+f.smile*15-f.mouthOpen*.55,14,y);
+  if(f.mouthOpen>1.7){
+    ctx.quadraticCurveTo(0,y+f.smile*15+f.mouthOpen, -14,y);ctx.closePath();ctx.fill();
+    if(anger>.65&&breath>.35){
+      ctx.strokeStyle='#fff7db';ctx.lineWidth=2;ctx.beginPath();
+      ctx.moveTo(-8,y+f.smile*8);ctx.lineTo(8,y+f.smile*8);ctx.stroke();
+    }
+  }else ctx.stroke();
+  ctx.restore();ctx.restore();
 }
