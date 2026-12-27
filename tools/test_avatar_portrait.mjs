@@ -33,7 +33,7 @@ test('all playable portrait models frame and animate their own face, with no ext
  const portrait=mountAvatarPortrait({THREE,mobile:true,settings,getRenderer:()=>renderer,getSource:()=>source,cloneCharacter:g=>clone(g.scene),getPacket:()=>packet,canDraw:()=>permitted});
  let now=1000;
  for(const item of ROOM_AVATAR_FACE_PROFILES){
-   const b=fs.readFileSync(new URL('../son-cikis/assets/polymolly/characters/'+item.id+'.glb',import.meta.url));
+   const b=fs.readFileSync(process.env.AVATAR_PORTRAIT_RIG_ROOT?resolve(process.env.AVATAR_PORTRAIT_RIG_ROOT,item.id+'.glb'):new URL('../son-cikis/assets/polymolly/characters/'+item.id+'.glb',import.meta.url));
    const gltf=await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'');
    const original=gltf.scene.getObjectByName('head').geometry,originalPosition=original.getAttribute('position').array.slice();
    packet=null;source={gltf,tag:item.id,color:'#a77b4d'};
