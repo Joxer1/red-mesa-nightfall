@@ -61,7 +61,7 @@ test('joystick and movement buttons share a safe-area-aware nonoverlapping layou
 
 test('foot sprint and crouch stay latched after release, driving brake stays momentary',()=>{
  const html=read('son-cikis/index.html');
- const snippet=html.slice(html.indexOf("const sprintButton=document.getElementById('mobile-sprint');"),html.indexOf('function pauseMobileGame()'));
+ const snippet=html.slice(html.indexOf("const sprintButton=document.getElementById('mobile-sprint');"),html.indexOf('function pauseMobileGame('));
  const buttons=new Map();
  const elem=id=>{if(!buttons.has(id))buttons.set(id,{listeners:{},active:false,attrs:{},classList:{toggle(_name,value){buttons.get(id).active=value;}},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,v){this.listeners[k]=v;}});return buttons.get(id);};
  let seat=-1;
@@ -75,4 +75,14 @@ test('foot sprint and crouch stay latched after release, driving brake stays mom
  tap('mobile-crouch');assert.equal(ctx.mobileSprint,false);assert.equal(ctx.mobileCrouch,true);tap('mobile-crouch');assert.equal(ctx.mobileCrouch,false);
  seat=0;press('mobile-sprint');assert.equal(ctx.mobileSprint,true);press('mobile-sprint','pointerup');assert.equal(ctx.mobileSprint,false);
  press('mobile-sprint');press('mobile-sprint','pointercancel');assert.equal(ctx.mobileSprint,false);
+});
+
+test('settings can open directly from quick actions and game can resume from settings',()=>{
+ const html=read('son-cikis/index.html'),css=read('son-cikis/assets/station-scenery/mobile-compass.css');
+ assert.match(html,/add\('AYARLAR',\(\)=>pauseMobileGame\('settings'\)\)/);
+ assert.match(html,/startScreen.dataset.openTab=tab/);
+ assert.match(html,/showTab\(requested\|\|/);
+ assert.match(html,/id="settings-resume"/);
+ assert.match(html,/id="mobile-face-camera" type="button"/);
+ assert.match(css,/#mobile-face-camera\{position:fixed;left:calc/);
 });

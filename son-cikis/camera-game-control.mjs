@@ -20,7 +20,7 @@ export function createCameraExpressionBridge({face=createCameraFaceControl(),onS
  }
  return {enable,disable,calibrate,feed,expression,get ready(){return enabled&&Boolean(result?.valid&&result?.calibrated);}};
 }
-export function mountCameraGameControl({mobile=false,settings,gameplay}={}){
+export function mountCameraGameControl({mobile=false,settings,gameplay,quickToggle=null}={}){
  const root=document.createElement('section');
  root.className='menu-graphics-performance camera-control-settings';
  root.innerHTML='<label class="menu-field">Kamera ile yüz mimikleri</label><p class="camera-control-note">Kameran yalnızca karakterinin yüz mimiklerini, baş hareketlerini ve konuşurken dudaklarını canlandırır. Yürüyüş, kamera yönü ve etkileşimler normal kontrollerle çalışır. Görüntü cihazında işlenir; diğer oyunculara sadece animasyon değerleri gider.</p><div class="camera-control-buttons"><button type="button" id="camera-control-enable">Kamerayı aç</button><button type="button" id="camera-control-calibrate" disabled>Yeniden kalibre et</button></div><div class="camera-preview-wrap" hidden><video playsinline muted autoplay></video></div><p id="camera-control-status" class="camera-control-note">Kamera kapalı</p><small id="camera-control-rates"></small>';
@@ -31,21 +31,24 @@ export function mountCameraGameControl({mobile=false,settings,gameplay}={}){
  const video=root.querySelector('video'),enable=root.querySelector('#camera-control-enable'),calibrate=root.querySelector('#camera-control-calibrate'),preview=root.querySelector('.camera-preview-wrap'),status=root.querySelector('#camera-control-status'),rates=root.querySelector('#camera-control-rates');
  const hud=document.createElement('aside');hud.className='camera-input-hud';hud.hidden=true;hud.innerHTML='<i></i><div class="camera-hud-info"><span>Yüz mimikleri hazırlanıyor</span></div><button type="button" title="Kamerayı kapat">Kapat</button>';document.body.append(hud);
  const sink=document.createElement('div');sink.id='camera-video-sink';sink.style.cssText='position:fixed;bottom:0;left:0;width:2px;height:2px;opacity:.015;pointer-events:none;overflow:hidden;z-index:0';sink.setAttribute('aria-hidden','true');document.body.append(sink);
- let tracker=null,generation=0,running=false,starting=false,enteredGame=false,lastStatus='Kamera kapalı',fps=0,cameraFps=0,cameraConfiguredFps=0,latency=0,backend='',trackerMessage='';
+ let tracker=null,generation=0,running=false,starting=false,enteredGame=false,lastStatus='Kamera kapalı',fps=0,cameraFps=0,cameraConfiguredFps=0,latency=0,backend='',trackerMessage='',noticeUntil=0;
  function show(){
   const text=lastStatus+(running&&fps>0?' · '+fps.toFixed(1)+' FPS':'');
   if(status.textContent!==text)status.textContent=text;const hudText=hud.querySelector('span');if(hudText.textContent!==text)hudText.textContent=text;
   const rateText=running?'Yüz '+fps.toFixed(1)+' FPS · '+(cameraFps>0?'Kamera '+cameraFps.toFixed(1)+' FPS · ':cameraConfiguredFps>0?'Kamera ayarı '+cameraConfiguredFps.toFixed(0)+' FPS · ':'')+Math.round(latency)+' ms'+(backend?' · '+backend:''):'';
   if(rates.textContent!==rateText)rates.textContent=rateText;
+  if(quickToggle){const state=starting?'starting':running?'on':noticeUntil>performance.now()?'error':'off';if(quickToggle.dataset.state!==state){quickToggle.dataset.state=state;quickToggle.setAttribute('aria-pressed',String(running||starting));quickToggle.setAttribute('aria-label',starting?'Yüz kamerasını iptal et':running?'Yüz kamerasını kapat':'Yüz kamerasını aç');}if(quickToggle.title!==lastStatus)quickToggle.title=lastStatus;}
  }
  const bridge=createCameraExpressionBridge({onStatus:s=>{lastStatus=s.label;hud.dataset.ready=String(s.ready);show();}});
  function stop(reason='Kamera kapalı.'){
   generation++;const old=tracker;tracker=null;old?.stop();running=false;starting=false;enteredGame=false;fps=cameraFps=cameraConfiguredFps=latency=0;backend='';bridge.disable();
   if(video.parentNode!==preview)preview.prepend(video);video.removeAttribute('style');preview.hidden=true;
-  enable.textContent='Kamerayı aç';calibrate.disabled=true;hud.hidden=true;lastStatus=reason;show();
+  enable.textContent='Kamerayı aç';calibrate.disabled=true;hud.hidden=true;lastStatus=reason;noticeUntil=reason.startsWith('Kamera kapalı')?0:performance.now()+4500;show();
  }
  async function start(){
-  const id=++generation;starting=true;running=false;enable.textContent='İptal';lastStatus='Kamera izni ve yüz modeli hazırlanıyor…';preview.hidden=false;show();
+  const id=++generation;starting=true;running=false;noticeUntil=0;enable.textContent='İptal';lastStatus='Kamera izni ve yüz modeli hazırlanıyor…';preview.hidden=false;
+  if(gameplay?.()&&video.parentNode!==sink){sink.append(video);video.style.cssText='width:2px;height:2px';}
+  show();
   try{
    const instance=createCameraTracker({mobile,maxFps:30,hands:false,pose:false,face:true,
     onFrame(f){if(generation===id&&running)bridge.feed(f,Number.isFinite(f.arrivalTime)?f.arrivalTime:performance.now());},
@@ -57,14 +60,17 @@ export function mountCameraGameControl({mobile=false,settings,gameplay}={}){
    starting=false;running=true;enable.textContent='Kamerayı kapat';calibrate.disabled=false;bridge.enable();
   }catch(error){if(generation===id)stop('Kamera açılamadı: '+(error?.message||'izin veya model hatası'));}
  }
- enable.addEventListener('click',()=>running||starting?stop():void start());
+ const toggle=()=>running||starting?stop():void start();
+ enable.addEventListener('click',toggle);
+ if(quickToggle){quickToggle.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(gameplay?.())toggle();});quickToggle.addEventListener('click',e=>{if(e.detail===0&&gameplay?.())toggle();});show();}
  calibrate.addEventListener('click',()=>bridge.calibrate());
  hud.querySelector('button').addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();});
  hud.querySelector('button').addEventListener('click',e=>{e.stopPropagation();stop();});
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&(running||starting))stop('Sayfa gizlendiği için kamera kapatıldı.');});
  addEventListener('pagehide',()=>stop());
  return {tick(now,ctx){
-   const game=Boolean(gameplay?.());hud.hidden=!game||!running;
+   const game=Boolean(gameplay?.());hud.hidden=!game||!(running||starting||noticeUntil>now);
+   if(quickToggle?.dataset.state==='error'&&noticeUntil<=now)show();
    if(running&&game&&video.parentNode!==sink){sink.append(video);video.style.cssText='width:2px;height:2px';void video.play()?.catch(()=>{});}
    else if(running&&!game&&video.parentNode!==preview){preview.prepend(video);video.removeAttribute('style');void video.play()?.catch(()=>{});}
    if(game)enteredGame=true;if(enteredGame&&!game&&ctx?.exited)stop();

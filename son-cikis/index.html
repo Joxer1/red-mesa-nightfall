@@ -429,7 +429,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 </style>
 <link rel="stylesheet" href="./assets/station-scenery/mesa-cursor.css?v=1">
 <link rel="stylesheet" href="./assets/station-scenery/market-stockout.css?v=1">
-<link rel="stylesheet" href="./assets/station-scenery/mobile-compass.css?v=gas1">
+<link rel="stylesheet" href="./assets/station-scenery/mobile-compass.css?v=face-shortcut1">
 <style>
 #phone-display{position:fixed;inset:0;z-index:13;background:#0c1513;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
   padding:max(3px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-right)) max(3px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left))}
@@ -480,6 +480,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
     <button id="mobile-crouch" type="button" aria-pressed="false">ÇÖMEL</button>
     <button id="mobile-car-camera" type="button" aria-label="Sürüş kamerasını değiştir">KAMERA</button>
     <button id="mobile-car-windows" type="button" aria-label="Yan camları aç veya kapat">CAM</button>
+    <button id="mobile-face-camera" type="button" aria-label="Yüz kamerasını aç" aria-pressed="false">YÜZ</button>
     <button id="mobile-menu" type="button" aria-label="Menü">MENÜ</button>
   </div>
 </div>
@@ -588,7 +589,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
         </details>
       </section>
       <section class="menu-view" id="menu-view-settings" role="tabpanel" aria-labelledby="menu-tab-settings" hidden>
-        <h2>Ayarlar</h2><p class="menu-help">Grafik tercihlerini ve oyun kontrollerini buradan kontrol et.</p>
+        <h2>Ayarlar</h2><button id="settings-resume" class="menu-button menu-primary menu-pause-copy" type="button">Oyuna dön</button><p class="menu-help">Grafik tercihlerini ve oyun kontrollerini buradan kontrol et.</p>
         <div class="menu-graphics-performance">
           <label class="menu-field" for="mobile-performance-mode">Grafik kalitesi</label>
           <select id="mobile-performance-mode"><option value="auto">Otomatik</option><option value="low">Düşük</option><option value="medium">Orta</option><option value="high">Yüksek</option></select>
@@ -645,6 +646,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
   const play=document.getElementById('play');
   const save=document.getElementById('shift-save-menu');
   const tabs=[...menu.querySelectorAll('[data-menu-tab]')];
+  document.getElementById('settings-resume').addEventListener('click',()=>{if(!play.disabled)play.click();});
   let current='play',played=false,menuWasOpen=true;
   for(const id of ['play','create-room','join-room','open-friends'])
     document.getElementById(id).classList.add('menu-button',...(id==='play'?['menu-primary']:[]));
@@ -689,9 +691,10 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
       menu.dataset.menuSession='paused';
       play.textContent='Oyuna dön';
     }
+    const requested=menu.dataset.openTab;delete menu.dataset.openTab;
     const openSave=save.open;
-    showTab(openSave?'save':'play',openSave);
-    if(!openSave&&!play.disabled)play.focus({preventScroll:true});
+    showTab(requested||(openSave?'save':'play'),Boolean(requested||openSave));
+    if(!requested&&!openSave&&!play.disabled)play.focus({preventScroll:true});
   }).observe(menu,{attributes:true,attributeFilter:['style']});
   new MutationObserver(()=>{
     menu.toggleAttribute('data-menu-ready',!play.disabled);
@@ -873,7 +876,7 @@ import {WAIT_BENCH_THIGH_HEIGHT,waitingBenchLegTargets} from './assets/station-h
 import {createHomeMealRig,homeMealContact,homeMealStage} from './home-meal-motion.mjs?v=bites2';
 import {homeBedMotion,createHomeBedRig} from './home-bed-motion.mjs?v=sok1';
 import {createRoomAvatarVoice,applyAvatarHeadLook} from './room-avatar-voice.mjs?v=camera5';
-import {mountCameraGameControl} from './camera-game-control.mjs?v=5';
+import {mountCameraGameControl} from './camera-game-control.mjs?v=6';
 import {readCameraExpression,cameraAvatarLook} from './camera-face-control.mjs?v=4';
 var cameraInput=null;
 import {mountRoomChat,roomChatText,createRoomChatThrottle,ROOM_MAX_PLAYERS} from './assets/station-scenery/room-chat.mjs?v=room-eight1';
@@ -12799,6 +12802,7 @@ function openMobileQuickActions(){
   if(!mobileWorldInputReady()||flight||localEmergencyDown())return;
   const actions=[];
   const add=(label,fn)=>actions.push({label,run:()=>{closeShiftPanel(false);fn();}});
+  add('AYARLAR',()=>pauseMobileGame('settings'));
   if(shiftState.carryingCrate&&!shiftState.carryingBox)add('KOLİYİ BIRAK',dropStockCrate);
   if(chooseNpcTalkTarget())add('KONUŞ',()=>npcTalkPanel.open());
   if(online.ready)add('SOHBET',()=>roomChat.open());
@@ -12876,8 +12880,9 @@ crouchButton.addEventListener('pointerdown',event=>{
   captureMobilePointer(crouchButton,event.pointerId);
 });
 for(const name of ['pointerup','pointercancel','lostpointercapture'])crouchButton.addEventListener(name,releaseCrouch);
-function pauseMobileGame(){
+function pauseMobileGame(tab='play'){
   gameActive=false;shiftHudElement.style.display='none';closeShiftPanel();showMobileControls(false);
+  startScreen.dataset.openTab=tab;
   playButton.textContent=online.peer?'OYUNA DÖN':'TEK OYUNCULU OYNA';
   startScreen.style.display='grid';
 }
@@ -12888,7 +12893,7 @@ document.getElementById('mobile-menu').addEventListener('pointerdown',event=>{
   if(MOBILE_GPU_MODE&&staffMonitorZoomActive){exitStaffMonitorZoom(true);return;}
   if(MOBILE_GPU_MODE&&posZoomActive){exitPhysicalPosZoom(true);return;}
   if(MOBILE_GPU_MODE&&shiftState.panelMode){closeShiftPanel();return;}
-  if(redCarSeat()>=0){pauseMobileGame();return;}
+  if(redCarSeat()>=0||flight||localEmergencyDown()){pauseMobileGame('settings');return;}
   openMobileQuickActions();
 });
 
@@ -18836,7 +18841,7 @@ function advanceGameFrame(timestamp){
   }
 }
 cameraInput=mountCameraGameControl({THREE,mobile:MOBILE_GPU_MODE,settings:document.getElementById('menu-view-settings'),
-  gameplay:()=>gameActive});
+  quickToggle:MOBILE_GPU_MODE?document.getElementById('mobile-face-camera'):null,gameplay:()=>gameActive});
 animate();
 
 window.SonCikisUpdate?.setReloadGuard(()=>!gameActive&&!online.peer&&!shiftSaveRole&&!savedRoomConnecting);
