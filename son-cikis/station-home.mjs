@@ -1,11 +1,11 @@
-import {registerMotor} from './toon-motors.mjs?v=glass1';
+import {registerMotor} from './toon-motors.mjs?v=vehicle-rig2';
 import {homeMealStage,homeMealContact} from './home-meal-motion.mjs?v=bites2';
 import {createHomeCupWater,homeDrinkFill} from './home-cup-water.mjs?v=1';
 import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=sok1';
 import {hingedDoorCoordinates} from './hinged-door-pose.mjs?v=right-pull1';
 import {bakeVehicleRoute,createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
-import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=bus-smooth1';
-import {BUS_SERVICE,BUS_NPCS,busRideSegment,busDoorAmount,busPassengerCue,busNpcCabinFrame,busMarketPassengerCue} from './bus-passengers.mjs?v=stop-life1';
+import {BUS_CABIN_FLOOR,BUS_PASSENGER_X,busSteeringAngle,installBusCabin,bindBusCabin,makeBusRenderMaterials} from './bus-cabin.mjs?v=vehicle-rig2';
+import {BUS_SERVICE,BUS_NPCS,busRideSegment,busDoorAmount,busPassengerCue,busNpcCabinFrame,busMarketPassengerCue} from './bus-passengers.mjs?v=vehicle-rig2';
 import {BUS_DOCK_OFFSET,BUS_LATE_AT,BUS_LATE_WARM_FROM,busExcessDelay,busServicePace,busWaitPose} from './bus-stop-life.mjs?v=smoke-bench1';
 export const HOME_ASSETS=Object.freeze({
   bus:'./assets/station-home/replacement-bus.glb',
@@ -378,7 +378,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const road=lamps.add(new THREE.SpotLight(0xffeed2,mobile?24:38,33,Math.PI*.19,.58,1.68));
     road.position.set(0,.65,2.97);road.target.position.set(0,.05,14);
     return [from,{from,docks:busDocks(plan,from),state:homeTravelState(),group,lamps,elapsed:0,idle:0,loadAt:0,scale:1,ready:false,
-      crowd:BUS_NPCS.map(()=>null),wheelTravel:0,wheelX:null,wheelZ:null}];
+      crowd:BUS_NPCS.map(()=>null),seatedVisuals:[],wheelTravel:0,wheelX:null,wheelZ:null}];
   }));
   const fleet=Object.values(units);
   const outsideHouse=new THREE.Group();outsideHouse.name='Kenney village house';
@@ -712,7 +712,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       if(!sizes)continue;
       unit.cabin=unit.from==='station'?cabin:bindBusCabin(THREE,source);
       unit.scale=sizes.k;unit.halfWidth=sizes.halfX;unit.halfLength=sizes.halfZ;unit.ready=Boolean(unit.cabin);
-      registerMotor(unit.group,'bus');
+      registerMotor(unit.group,'bus',{followers:()=>unit.seatedVisuals});
       warmBusPrograms(unit.group);
     }
     busModel=fleet.every(unit=>unit.ready);
@@ -1130,10 +1130,11 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const location=cue.mode==='seated'?worldBus:dock;
     const p=cabinPoint(pose.at,location,scale);
     const ground=pose.at.y<.06?Math.max(-.12,groundAt(p.x,p.z)??0):0;
-    const cushion=cabinPoint({x:seat.x,y:seat.cushionY,z:seat.z},worldBus,scale);
-    const grips=index===0&&unit.cabin?[1,-1].map(side=>unit.cabin.grip(side,new THREE.Vector3())):null;
+    const cushion=cabinPoint({x:seat.x,y:seat.cushionY,z:seat.z+(index===0?.075:0)},worldBus,scale);
+    const gripPoses=index===0&&unit.cabin?[1,-1].map(side=>unit.cabin.gripPose(side)):null;
+    const grips=gripPoses?.map(grip=>grip.position)??null;
     return {x:p.x,y:p.y+ground,z:p.z,yaw:location.yaw+pose.yaw,cushion,seat,
-      walk:pose.walking,sit:pose.sit,duck:pose.at.y>=.63&&cue.mode!=='seated'?(1-pose.sit)*.85:0,grips};
+      walk:pose.walking,sit:pose.sit,duck:pose.at.y>=.63&&cue.mode!=='seated'?(1-pose.sit)*.85:0,grips,gripRotations:gripPoses?.map(grip=>grip.quaternion)};
   }
   const marketStages={wait:'waiting',gather:'gather',board:'board',seated:'onboard',exit:'alight',complete:'finished'};
   function crossingVehicles(){
@@ -1178,6 +1179,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
     const mounted=busForActor(getBusActor());
     waitVoice=waitPreview=null;
     for(const unit of fleet){
+      unit.seatedVisuals.length=0;
       if(unit.ready&&now>=nextBusClone&&now>=unit.loadAt&&unit.crowd.some(o=>!o)){
         nextBusClone=now+100;
         unit.loadAt=now+680;
@@ -1205,6 +1207,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
         actor.visible=near;
         if(near){
           poseBusActor(actor,frame,dt);
+          if(seated)unit.seatedVisuals.push(actor);
           const speaking=frame.waitPerformance?.annoyed;
           if((speaking||frame.waitPerformance?.prewarm)&&crowdNear(viewer,frame.x,frame.z,speaking?11:15)){
             const d=viewer?Math.hypot(viewer.x-frame.x,viewer.z-frame.z):0;

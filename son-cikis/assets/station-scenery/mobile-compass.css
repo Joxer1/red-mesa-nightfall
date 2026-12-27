@@ -43,7 +43,7 @@
 .mobile-game .world-map:not([data-open=true]) .world-map-minimize{font-size:11px;min-height:28px;min-width:28px;padding:2px 5px}
 .mobile-game .world-map:not([data-open=true])[data-mini-visible=true] .world-map-minimize{position:absolute;top:0;left:calc(100% + 3px);width:28px}
 .mobile-game .world-map:not([data-open=true]) .world-map-distance,.mobile-game .world-map:not([data-open=true]) .world-map-nav-hint{grid-column:1/-1;font-size:10px;pointer-events:none}
-.mobile-game:not(.red-car-riding) #mobile-actions #mobile-car-camera,.mobile-game:not(.red-car-riding) #mobile-actions #mobile-car-windows,.mobile-game.red-car-riding #mobile-crouch,.mobile-game.red-car-passenger :is(#mobile-joystick,#mobile-sprint,#mobile-flashlight,#mobile-punch,#mobile-car-windows),.mobile-game.mobile-monitor-open #mobile-actions button:not(#mobile-menu){display:none!important}
+.mobile-game:not(.red-car-riding) #mobile-actions #mobile-car-windows,.mobile-game.red-car-riding #mobile-crouch,.mobile-game.red-car-passenger :is(#mobile-joystick,#mobile-sprint,#mobile-flashlight,#mobile-punch,#mobile-car-windows),.mobile-game.mobile-monitor-open #mobile-actions button:not(#mobile-menu){display:none!important}
 @media(orientation:landscape) and (max-height:360px){
   .mobile-game{--move-size:clamp(86px,26dvh,96px);--move-gap:10px}
   .mobile-game #mobile-actions{gap:4px}
@@ -76,3 +76,8 @@
 #mobile-face-camera{--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3H4v3m13-3h3v3M4 18v3h3m13-3v3h-3'/%3E%3Crect x='7' y='5' width='10' height='14' rx='5'/%3E%3Cpath d='M10 10h.1m4 0h.1M10 15q2 2 4 0'/%3E%3C/svg%3E")}
 
 @media (max-width:680px) and (orientation:landscape){.mobile-game .camera-input-hud{top:calc(max(10px,env(safe-area-inset-top)) + 50px)}}
+
+/* One camera toggle for both walking and driving. The existing Pusula
+   glyph remains on the button and never overlaps the swipe surface. */
+.mobile-game #mobile-actions #mobile-car-camera,.mobile-game.red-car-riding #mobile-actions :is(#mobile-car-camera,#mobile-car-windows){display:grid}
+.mobile-game #mobile-actions #mobile-car-camera:disabled{opacity:.45}

@@ -1,3 +1,4 @@
+import {buildRouteWheelRig,createRouteWheelMotion} from './route-wheel-visual.mjs';
 import {windscreenMaterial} from './auto-glass.mjs?v=1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=npc-speech1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
@@ -27,10 +28,12 @@ function buildFallbackCar(T){
     box(root,x,1.17,-.24,.062,.62,.055,paint);
   }
   for(const x of [-1,1])for(const z of [-1.39,1.37]){
+    const axle=new T.Group();axle.name='wheel-'+(z>0?'front':'back')+'-'+(x>0?'left':'right');
+    axle.position.set(x*.89,.33,z);root.add(axle);
     const tire=new T.Mesh(new T.CylinderGeometry(.31,.31,.23,12),rubber);
-    tire.rotation.z=Math.PI*.5;tire.position.set(x*.89,.33,z);root.add(tire);
+    tire.rotation.z=Math.PI*.5;axle.add(tire);
     const hub=new T.Mesh(new T.CylinderGeometry(.155,.155,.026,8),rim);
-    hub.rotation.z=Math.PI*.5;hub.position.set(x*1.017,.33,z);root.add(hub);
+    hub.rotation.z=Math.PI*.5;hub.position.x=x*.127;axle.add(hub);
   }
   for(const x of [-.65,.65]){
     box(root,x,.72,2.135,.35,.14,.035,headlight);
@@ -169,6 +172,12 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
   const wheel=new T.Mesh(new T.TorusGeometry(.131,.020,5,14),wheelMaterial);
   wheel.position.set(-.40,1.02,.36);wheel.rotation.x=-.42;interior.add(wheel);
   box(-.40,1.018,.365,.24,.035,.028,.16);
+  const wheelMotion=createRouteWheelMotion(),fallbackWheels=buildRouteWheelRig(T,fallback.root,.31);
+  let assetWheels;
+  function updateWheels(dt=0,reset=false){
+    const motion=wheelMotion.sample(root.position.x,root.position.z,root.rotation.y,dt,reset);
+    (assetWheels||fallbackWheels).apply(motion);
+  }
   let asset,pane,paneY=0,driver,lastId=-1,lastModel=null,lastChoice=null,paintSource=null,paintMaterial=null,lastPaint=-1;
   const driverFaces=createCampFacialActing(T,{profiles:ROOM_AVATAR_FACE_PROFILES});
   let dialogueFace=null,driverSeated=true;
@@ -476,7 +485,7 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
         paintSource=o.material.map;paintMaterial=o.material.clone();o.material=paintMaterial;
       }
     });
-    root.add(model);interior.visible=true;
+    root.add(model);assetWheels=buildRouteWheelRig(T,model,.31);interior.visible=true;
     fallback.root.visible=false;
     // If a GLB or rig failed to load, show the small fallback occupant through
     // the same clear opening, while keeping the selected ID stable.
@@ -492,6 +501,6 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     if(gesture==='nod')head.rotateX(.18*weight*Math.sin(progress*Math.PI*4));
     else if(gesture==='shake')head.rotateY(.32*weight*Math.sin(progress*Math.PI*5));
   }
-  return {root,ready,update,setDriverSeated,setDialogueFace,flashlightFace,flashlightAtWindow,flashlightPose,emergencyPropPose,socialPose,
+  return {root,ready,update,updateWheels,setDriverSeated,setDialogueFace,flashlightFace,flashlightAtWindow,flashlightPose,emergencyPropPose,socialPose,
     get driverGlass(){return pane||fallback.driverGlass;}};
 }

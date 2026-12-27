@@ -1,9 +1,9 @@
 import {windscreenMaterial} from './auto-glass.mjs?v=1';
 import {splitPatrolGlass} from './patrol-seating.mjs?v=1';
-import {registerMotor} from './toon-motors.mjs?v=glass1';
+import {registerMotor} from './toon-motors.mjs?v=vehicle-rig2';
 import {setGameMediaVolume} from './game-master-audio.mjs?v=1';
 import {rescueTimings,readRescueTransportPlan,sharedRescueFrame} from './rescue-transport.mjs?v=patient-first1';
-import {CHASE,createRoadEmergencyCinematic,emergencyChaseFrame} from './road-emergency-cinematic.mjs?v=glass1';
+import {CHASE,createRoadEmergencyCinematic,emergencyChaseFrame} from './road-emergency-cinematic.mjs?v=vehicle-rig2';
 import {installRescueStretcherView,createRescueCarrierGrip} from './rescue-stretcher-view.mjs?v=patient-first1';
 export {CHASE};
 // A stylized, time-based game scene. The host owns the encounter and sends poses,

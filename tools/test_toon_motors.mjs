@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {registerMotor,createToonMotors,motorBeat} from '../son-cikis/toon-motors.mjs?v=glass1';
+import {registerMotor,createToonMotors,motorBeat} from '../son-cikis/toon-motors.mjs?v=vehicle-rig2';
 import {buildPlayerCarCabin,separateGlass} from '../son-cikis/assets/station-scenery/player-car-cabin.mjs?v=glass1';
 
 function rig(mobile=false){
@@ -88,4 +88,83 @@ test('pickup upper pane uses slot 12, sedan roof stays solid, front is never ass
   assert.equal(root.getObjectByName('Clear windshield'),undefined);
   const sedan=panel(v,12);separateGlass(T,sedan.mesh,'cabin',[]);
   assert.equal(sedan.mesh.geometry.index.count,3);
+});
+
+// The actual bus mesh's grip frame comes from its separated steering wheel.
+// A world-map sibling must receive precisely the same transient matrix as
+// the bus, without moving walking riders or altering simulation transforms.
+test('bus cabin palms follow the animated wheel at idle and while traveling',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+  const {installBusCabin,BUS_STEER_LIMIT}=await import('../son-cikis/bus-cabin.mjs');
+  globalThis.self??=globalThis;
+  globalThis.createImageBitmap??=async()=>({width:1,height:1,close(){}});
+  const bytes=await readFile(new URL('../son-cikis/assets/station-home/replacement-bus.glb',import.meta.url));
+  const bus=(await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'')).scene;
+  const scene=new T.Scene(),map=new T.Group(),car=new T.Group(),actor=new T.Group(),walker=new T.Group();
+  scene.add(map);map.position.set(2,0,1);map.rotation.y=.17;
+  map.add(car,actor,walker);car.add(bus);
+  const cabin=installBusCabin(T,bus);assert.ok(cabin);
+  const driverHands=[new T.Group(),new T.Group()];actor.add(...driverHands);
+  actor.scale.setScalar(.94);actor.position.set(.3,1,1.2);actor.rotation.y=.37;
+  walker.position.set(-4,0,1);
+  const view=new T.PerspectiveCamera(64,1.6,.02,110);
+  const motors=createToonMotors(T,scene,{mobile:true});
+  registerMotor(car,'bus',{followers:()=>[actor]});
+  const palmCenter=(hand,side)=>hand.localToWorld(new T.Vector3(side*.062/.94,0,0));
+  let maxError=0,bodyChanged=0;
+  for(let i=0;i<100;i++){
+    const angle=Math.sin(i*.25)*BUS_STEER_LIMIT;
+    car.position.z=i>=50?(i-50)*.04:0;car.rotation.y=Math.sin(i*.05)*.35;
+    cabin.update(angle,0,i*.03);
+    scene.updateMatrixWorld(true);
+    view.position.copy(car.getWorldPosition(new T.Vector3()).add(new T.Vector3(4,2,6)));
+    view.lookAt(car.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,1,0)));
+    for(const [index,side] of [1,-1].entries()){
+      const frame=cabin.gripPose(side),hand=driverHands[index];
+      hand.position.copy(actor.worldToLocal(frame.position));
+      hand.quaternion.copy(actor.getWorldQuaternion(new T.Quaternion()).invert().multiply(frame.quaternion));
+    }
+    scene.updateMatrixWorld(true);
+    const baseCar=car.matrix.clone(),baseActor=actor.matrix.clone(),baseWalker=walker.matrixWorld.clone();
+    const handsBefore=driverHands.map((hand,index)=>palmCenter(hand,index===0?1:-1));
+    motors.draw(view,i/30,null);
+    if(!car.matrix.equals(baseCar))bodyChanged++;
+    for(const [index,side] of [1,-1].entries()){
+      const rim=cabin.grip(side,new T.Vector3());
+      maxError=Math.max(maxError,palmCenter(driverHands[index],side).distanceTo(rim));
+    }
+    assert.ok(walker.matrixWorld.equals(baseWalker),'unseated actors stay in world coordinates');
+    motors.restore();
+    assert.ok(car.matrix.equals(baseCar));assert.ok(actor.matrix.equals(baseActor));
+    assert.ok(actor.matrixAutoUpdate&&car.matrixAutoUpdate);
+    for(const [index,side] of [1,-1].entries())assert.ok(handsBefore[index].distanceTo(palmCenter(driverHands[index],side))<1e-8);
+    for(const hub of cabin.tyreHubs)assert.ok(Math.abs(hub.rotation.y-(/_f/.test(hub.name)?-angle*.31:0))<1e-10);
+  }
+  assert.ok(bodyChanged>90,'cartoon rocking still runs');
+  assert.ok(maxError<1e-7,'palm contact must not drift: '+maxError);
+});
+test('route-driven wheels steer left and right, roll backwards and reset after spawn or teleport',async()=>{
+  const {createRouteWheelMotion,buildRouteWheelRig}=await import('../son-cikis/route-wheel-visual.mjs');
+  const car=new T.Group();
+  for(const x of [-1,1])for(const z of [-1.4,1.4]){
+    const hub=new T.Group();hub.position.set(x,.33,z);hub.name='wheel-'+(z>0?'front':'back')+'-'+(x>0?'left':'right');car.add(hub);
+  }
+  const rig=buildRouteWheelRig(T,car,.33),move=createRouteWheelMotion();assert.equal(rig.count,4);
+  const check=(state,sign)=>{
+    rig.apply(state);
+    for(const hub of car.children){
+      const axle=new T.Vector3(1,0,0).applyQuaternion(hub.quaternion);
+      if(hub.position.z>0)assert.ok(sign*(-axle.z)>.01);
+      else assert.ok(Math.abs(axle.z)<1e-8,'rear wheel rolls without yaw');
+    }
+  };
+  move.sample(0,0,0,.05);
+  let s=move.sample(.04,.25,.3,.05);assert.ok(s.steer>0&&s.meters>0);check(s,1);
+  move.reset();move.sample(0,0,0,.05);
+  s=move.sample(-.04,.25,-.3,.05);check(s,-1);
+  move.reset();move.sample(0,0,0,.05);
+  s=move.sample(.04,-.25,-.3,.05);assert.ok(s.meters<0);check(s,1);
+  s=move.sample(40,30,2,.05);assert.equal(s.steer,0);assert.equal(s.meters,0);
+  rig.apply(s);assert.ok(car.children.every(hub=>hub.quaternion.angleTo(new T.Quaternion())<1e-8));
 });

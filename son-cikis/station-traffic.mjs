@@ -1,4 +1,5 @@
-import {registerMotor,prepareRoadCabin} from './toon-motors.mjs?v=glass1';
+import {buildRouteWheelRig,createRouteWheelMotion} from './route-wheel-visual.mjs';
+import {registerMotor,prepareRoadCabin} from './toon-motors.mjs?v=vehicle-rig2';
 import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 import {ANGER,angerMeter,tickAnger,queueAngerTarget,beginAnger,disableAngryDriver,stepAngryDriver,paintAngerMeter,driverAngerFace} from './driver-anger.mjs?v=rage-recovery1';
 import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
@@ -984,7 +985,8 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     }else registerMotor(object,'visitor');
     object.name='Highway traffic '+style;
     root.add(object);
-    return {object,vis,driver:null,caption:null,collider:{x:0,z:0,halfX:2.2,halfZ:.97},lastPhase:null};
+    return {object,vis,wheelRig:vis?null:buildRouteWheelRig(THREE,object,style==='truck'?.40:.33),
+      wheelMotion:vis?null:createRouteWheelMotion(style==='truck'?3.77:2.75),driver:null,caption:null,collider:{x:0,z:0,halfX:2.2,halfZ:.97},lastPhase:null};
   }
   function uncollide(entry){
     const idx=collisionBoxes.indexOf(entry.collider);
@@ -1150,6 +1152,8 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
         object.rotation.set(slide*.025,angleBlend(object.rotation.y,target.yaw+Math.sin(slideAge*16)*slide*.093,t),
           Math.sin(slideAge*16+1)*slide*.031,'YXZ');
       }
+      if(vis)vis.updateWheels(dt,newSlot);
+      else entry.wheelRig.apply(entry.wheelMotion.sample(object.position.x,object.position.z,object.rotation.y,dt,newSlot));
       const viewer=target.outer?getListener():null;
       object.visible=!target.outer||!viewer||Math.hypot(target.x-viewer.x,target.z-viewer.z)<=145;
       const roadGesture=target.reaction?.kind==='road-warning'||target.reaction?.kind==='road-rage';

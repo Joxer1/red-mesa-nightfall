@@ -1,4 +1,4 @@
-import {registerMotor,addInterior} from './toon-motors.mjs?v=glass1';
+import {registerMotor,addInterior} from './toon-motors.mjs?v=vehicle-rig2';
 import {setGameMediaVolume} from './game-master-audio.mjs?v=1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';

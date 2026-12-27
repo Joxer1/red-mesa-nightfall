@@ -1,5 +1,6 @@
+import {buildRouteWheelRig,createRouteWheelMotion} from './route-wheel-visual.mjs';
 import {windscreenMaterial} from './auto-glass.mjs?v=1';
-import {registerMotor} from './toon-motors.mjs?v=glass1';
+import {registerMotor} from './toon-motors.mjs?v=vehicle-rig2';
 import {validatedTowVisual} from './red-car-recovery.mjs?v=fuel-tow1';
 
 // Artist-authored tow truck, small fixed scene cost. All moving parts are
@@ -14,7 +15,8 @@ export function createTowTruckView(THREE,root,{warmVisual=()=>{}}={}){
   curve.setAttribute('position',new THREE.BufferAttribute(new Float32Array(6),3));
   const cable=new THREE.Line(curve,new THREE.LineBasicMaterial({color:0x30282b}));
   cable.name='Towing cable';cable.visible=false;cable.frustumCulled=false;root.add(cable);
-  let model=null,lift=null,extension=null,boom=null,hook=null,beacons=[],wheels=[],active=null,lastX=0,lastZ=0,wheelTravel=0,clock=0;
+  let model=null,lift=null,extension=null,boom=null,hook=null,beacons=[],wheelRig=null,active=null,clock=0;
+  const wheelMotion=createRouteWheelMotion(3.4);
   function install(gltf){
     model=gltf.scene;
     model.scale.setScalar(scale);
@@ -24,7 +26,7 @@ export function createTowTruckView(THREE,root,{warmVisual=()=>{}}={}){
     const pick=s=>model.getObjectByName(s);
     lift=pick('underlift');extension=pick('underlift_extension');boom=pick('boom');hook=pick('hook');
     for(const bone of [lift,extension,boom,hook])if(bone){bone.userData.basePosition=bone.position.clone();bone.userData.baseRotation=bone.rotation.clone();}
-    wheels=['wheel_FL','wheel_FR','wheel_RL','wheel_RR'].map(pick).filter(Boolean);
+    wheelRig=buildRouteWheelRig(THREE,model,.31);
     // Use the licensed painted geometry, but give the moving tow model
     // baked, softly quantized lighting. It looks modeled without introducing
     // a fresh PBR program when a truck first comes into view at night.
@@ -76,15 +78,11 @@ export function createTowTruckView(THREE,root,{warmVisual=()=>{}}={}){
     if(!carrier.visible){active=null;return;}
     const snap=active!==state.id;
     const t=!guest||snap?1:1-Math.exp(-17*Math.max(dt,0));
-    const spin=state.stage==='arrive'?-1:1;
     carrier.position.x+=(state.x-carrier.position.x)*t;
     carrier.position.z+=(state.z-carrier.position.z)*t;
     const d=state.yaw-carrier.rotation.y;
     carrier.rotation.y+=Math.atan2(Math.sin(d),Math.cos(d))*t;
-    if(snap){lastX=carrier.position.x;lastZ=carrier.position.z;wheelTravel=0;}
-    wheelTravel+=spin*Math.hypot(carrier.position.x-lastX,carrier.position.z-lastZ);
-    lastX=carrier.position.x;lastZ=carrier.position.z;active=state.id;
-    for(const wheel of wheels)wheel.rotation.x=wheelTravel/.31;
+    wheelRig?.apply(wheelMotion.sample(carrier.position.x,carrier.position.z,carrier.rotation.y,dt,snap));active=state.id;
     const f=state.loading;
     if(lift)lift.rotation.x=lift.userData.baseRotation.x-.29*f;
     if(extension)extension.position.z=extension.userData.basePosition.z-.54*f;

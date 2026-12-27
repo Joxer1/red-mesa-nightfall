@@ -1,12 +1,13 @@
-import {registerMotor} from './toon-motors.mjs?v=glass1';
+import {createRouteWheelMotion} from './route-wheel-visual.mjs';
+import {registerMotor} from './toon-motors.mjs?v=vehicle-rig2';
 import {gameAudioDestination,registerGameAudioContext,setGameMediaVolume} from './game-master-audio.mjs?v=1';
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=durability1';
-import {createTowTruckView} from './tow-truck-view.mjs?v=glass1';
+import {createTowTruckView} from './tow-truck-view.mjs?v=vehicle-rig2';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=glass1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=vehicle-rig2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
@@ -17,7 +18,7 @@ import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=ma
 import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=glass1';
 import {createRedCarHornCue,createRedCarDoorCues,createRedCarDoorAudio,RED_CAR_HORN_RELEASE} from './assets/station-scenery/red-car-controls-cues.mjs?v=masteraudio1';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
-import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=glass1';
+import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=vehicle-rig2';
 
 import {selectNpcClip} from './assets/station-scenery/npc-dialogue.mjs?v=masteraudio1';
 import {compileFuelSpeech} from './station-speech.mjs?v=road3';
@@ -434,7 +435,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   }
 
   const owner = sedan(models.get('passenger-car'),0x814334);
-  const updateOwnerWheels=buildRedCarWheelRig(owner);
+  const updateOwnerWheels=buildRedCarWheelRig(owner),introWheelMotion=createRouteWheelMotion();
+  let introWheelDistance=0;
   const cockpit=buildPlayerCarCabin(THREE,owner,Boolean(models.get('passenger-car')),clonePlayerCarOccupant);
   // One stable, shadowless projected beam serves both the intro and the
   // drivable sedan. Intensity 0 is the off state; adding/removing a SpotLight
@@ -673,6 +675,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     const t = Math.min(elapsed/introDuration,1);
     const travel = 1-(1-Math.min(elapsed/(introDuration-1),1))**1.35;
     positionOnRoute(owner,drive,travel);followPlayerLamp();
+    const motion=introWheelMotion.sample(owner.position.x,owner.position.z,owner.rotation.y,dt);
+    updateOwnerWheels(motion.steer/.86,motion.meters-introWheelDistance);introWheelDistance=motion.meters;
     // Cut on route distance so the geography reads the same at any frame rate.
     if (travel<.29) {
       eye.set(-2.8,3.45,-8.8).applyQuaternion(owner.quaternion).add(owner.position);
@@ -927,9 +931,10 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       const idx=collisionBoxes.indexOf(visitorBlock);
       if(visitor.visible&&idx<0)collisionBoxes.push(visitorBlock);
       if(!visitor.visible&&idx>=0)collisionBoxes.splice(idx,1);
-      if(!visitor.visible)return;
+      if(!visitor.visible){customerCar.updateWheels(0,true);return;}
       if(sale.phase==='leaving')positionOnRoute(visitor,stop.outbound,sale.time/7);
       else positionOnRoute(visitor,stop.inbound,sale.phase==='arriving'?sale.time/8:1);
+      customerCar.updateWheels();
       Object.assign(visitorBlock,{x:visitor.position.x,z:visitor.position.z,...redCarExtent(visitor.rotation.y)});
     }
     const departureStart=new THREE.Vector3(),departureEnd=new THREE.Vector3();

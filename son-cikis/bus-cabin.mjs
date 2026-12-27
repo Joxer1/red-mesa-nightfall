@@ -176,17 +176,36 @@ export function bindBusCabin(T,source){
   if(!wheel||!door)return null;
   const movingWheel=wheel.children[0];
   const wheelAxis=new T.Vector3(0,BUS_WHEEL.axisY,BUS_WHEEL.axisZ).normalize();
-  const tyreHubs=[],temp=new T.Vector3();
+  const tyreHubs=[],temp=new T.Vector3(),axisX=new T.Vector3(),axisY=new T.Vector3(),axisZ=new T.Vector3();
+  const fingerDirection=new T.Vector3(),orientation=new T.Matrix4(),worldWheel=new T.Quaternion();
   source.traverse(node=>{if(/^minibus_wheel_(fl|fr|rl|rr)$/.test(node.name))tyreHubs.push(node);});
   return {
     door,wheel,movingWheel,tyreHubs,
     update(angle,open,roll){
       wheel.quaternion.setFromAxisAngle(wheelAxis,angle);
       door.rotation.y=-1.42*open;
-      for(const hub of tyreHubs)hub.rotation.set(roll,/_f/.test(hub.name)?angle*.24:0,0,'YXZ');
+      // Cabin steering wheel rotates in the opposite sense to route yaw.
+      // The front hubs turn toward the travel tangent, while rear hubs only roll.
+      for(const hub of tyreHubs)hub.rotation.set(roll,/_f/.test(hub.name)?-angle*.31:0,0,'YXZ');
     },
     grip(side,out){
       return wheel.localToWorld(out.copy(temp.set(side*.16,.099,.067)));
+    },
+    gripPose(side,position=new T.Vector3(),quaternion=new T.Quaternion()){
+      // The authored closed hand mesh extends ~6 cm from its wrist along
+      // signed local X. Align the *palm*, not just the wrist bone, to the rim.
+      // Fingers curl towards the wheel centre and its front, thumbs upwards.
+      temp.set(side*.16,.099,.067);
+      fingerDirection.copy(temp).normalize().multiplyScalar(-.72).addScaledVector(wheelAxis,.69).normalize();
+      axisX.copy(fingerDirection).multiplyScalar(side);
+      axisY.copy(wheelAxis).cross(axisX).multiplyScalar(side).normalize();
+      axisZ.copy(axisX).cross(axisY).normalize();
+      orientation.makeBasis(axisX,axisY,axisZ);
+      wheel.getWorldQuaternion(worldWheel);
+      quaternion.setFromRotationMatrix(orientation).premultiply(worldWheel);
+      position.copy(temp).addScaledVector(fingerDirection,-.062);
+      wheel.localToWorld(position);
+      return {position,quaternion};
     }
   };
 }

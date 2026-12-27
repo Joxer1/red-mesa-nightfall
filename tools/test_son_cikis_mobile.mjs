@@ -68,7 +68,7 @@ test('four graphics levels preserve mobile limits and manual desktop presets',()
   assert.match(page,/withGasCameraShake\(view,f,draw\)/);
   const gas=readFileSync(new URL('../son-cikis/gas-comedy.mjs',import.meta.url),'utf8');
   assert.match(gas,/finally\{\s*view.position.copy\(p\);view.quaternion.copy\(q\);\s*view.updateWorldMatrix\(true,false\);/);
-  assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)\{if\(!renderRescueCamera\(sharedRescue,emergency,delta,timestamp\)&&!showGasCamera\(timestamp,delta\)&&!renderDealerShow\(delta,timestamp\)\)renderGameScene\(camera,timestamp\)/);
+  assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)\{if\(!renderRescueCamera\(sharedRescue,emergency,delta,timestamp\)&&!showGasCamera\(timestamp,delta\)&&!renderDealerShow\(delta,timestamp\)\)renderGameScene\(normalWalkRenderView\(\),timestamp\)/);
   assert.equal(desktopGraphicsRatio('auto',1.8),1.5);
   assert.equal(desktopGraphicsRatio('high',1),1);
   assert.ok(desktopGraphicsRatio('low',1)<desktopGraphicsRatio('medium',1));

@@ -56,7 +56,7 @@ test('desktop and touch raycasts dispatch only to the active physical monitor wh
   const env={gameActive:true,shiftState:{panelMode:null},localPunch:false,forecourt:{driving:false},
     roomChat:{isOpen:()=>false},npcTalkPanel:{isOpen:()=>false},stationHome:null,redCarSeat:()=>-1,
     staffRoomMonitor:stock,checkoutTerminal3D:pos,staffMonitorZoomActive:false,posZoomActive:false,
-    checkoutPointerHandled:false, getStaffMonitorFrontView:()=>!!env.front,front:false,
+    checkoutPointerHandled:false,footExteriorActive:false,controls:{isLocked:false}, getStaffMonitorFrontView:()=>!!env.front,front:false,
     setCheckoutRayFromPointer:()=>{},hasActiveCheckoutOrder:()=>false,
     checkoutRaycaster:{intersectObject:o=>env.hits.has(o)?[{distance:1}]:[]},hits:new Set([stock.screen,pos.screen]),
     enterStaffMonitorZoom:()=>calls.push('open stock'),touchStaffStockMonitor:()=>calls.push('stock button'),
@@ -66,7 +66,7 @@ test('desktop and touch raycasts dispatch only to the active physical monitor wh
   env.staffMonitorZoomActive=true;
   vm.runInContext('handleCheckoutWorldPointerDown({button:0})',env);
   assert.deepEqual(calls.splice(0),['stock button']);
-  env.staffMonitorZoomActive=false;env.posZoomActive=true;env.front=true;
+  env.staffMonitorZoomActive=false;env.posZoomActive=true;env.front=true;env.footExteriorActive=true;
   vm.runInContext('handleCheckoutWorldPointerDown({},true)',env);
   assert.deepEqual(calls.splice(0),['POS button']);
   env.hits.delete(pos.screen);
@@ -79,6 +79,7 @@ test('POS zoom locks the camera to the actual monitor world pose while picking',
   assert.match(pos,/\.lookAt\(zoomCameraPosition,screenCenter,camera\.up\)/);
   assert.match(pos,/setLockedSeatCameraPose\(posZoomView.position,posZoomView.quaternion\)/);
   assert.match(page,/else if\(posZoomActive&&posZoomView\)\{\s*setLockedSeatCameraPose\(/);
-  assert.match(functionBlock('setCheckoutRayFromPointer','touchPhysicalCheckoutScreen'),
-    /camera\.updateWorldMatrix\(true,false\);\s*checkoutRaycaster\.setFromCamera/);
+  const ray=functionBlock('setCheckoutRayFromPointer','touchPhysicalCheckoutScreen');
+  assert.match(ray,/const view=event&&!controls\.isLocked&&footExteriorActive&&!posZoomActive&&!staffMonitorZoomActive\?footExteriorCamera:camera;/);
+  assert.match(ray,/view\.updateWorldMatrix\(true,false\);\s*checkoutRaycaster\.setFromCamera\(checkoutPointerNdc,view\)/);
 });

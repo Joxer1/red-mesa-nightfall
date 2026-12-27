@@ -4,7 +4,7 @@ import {normalizeGarage,garageFuelCheckpoint,garageDurabilityCheckpoint} from '.
 import {marketFixturePose} from './market-fixture-placement.mjs?v=typed1';
 import {normalizeStationProgression} from './station-progression.mjs?v=delivery1';
 import {normalizeTrafficCheckpoint} from './traffic-day.mjs?v=1';
-import {normalizeHomeNeeds} from './station-home.mjs?v=walkin2';
+import {normalizeHomeNeeds} from './station-home.mjs?v=vehicle-rig2';
 import {makeStationLedger} from './station-ledger.mjs?v=20min1';
 import {PUMP_WORKER_SLOTS} from './pump-workers.mjs';
 import {isStoreProduct,cashierStatus,SUPPLIER_IDS} from './store-economy.mjs?v=typed1';

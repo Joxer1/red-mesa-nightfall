@@ -117,3 +117,8 @@ html:not(.mobile-game) #start .settings-category .menu-control-help{margin:0;bac
 .mobile-game #game-hud-dock .shift-stat{padding:4px 6px}
 .mobile-game #game-hud-dock .shift-stat>span{font-size:9px}
 .mobile-game #game-hud-dock .shift-stat>b{font-size:12px}
+
+/* Desktop perspective toggle, matching the existing 44px dock icons. */
+#game-hud-dock #desktop-view-camera{flex:0 0 44px;pointer-events:auto}
+#game-hud-dock #desktop-view-camera[hidden],.mobile-game #game-hud-dock #desktop-view-camera{display:none!important}
+#game-hud-dock #desktop-view-camera[aria-pressed=true]{background:#78512edf;border-color:#f4c78d}

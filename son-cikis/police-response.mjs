@@ -1,5 +1,6 @@
+import {buildRouteWheelRig,createRouteWheelMotion} from './route-wheel-visual.mjs';
 import {windscreenMaterial} from './auto-glass.mjs?v=1';
-import {registerMotor} from './toon-motors.mjs?v=glass1';
+import {registerMotor} from './toon-motors.mjs?v=vehicle-rig2';
 import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 import {PATROL_BODY_SIZE, PATROL_SEAT_MARKS, PATROL_ENTER_MS, PATROL_EXIT_MS, patrolSeatFrame, splitPatrolGlass} from './patrol-seating.mjs?v=1';
 import {createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
@@ -180,7 +181,7 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
   }
   const tyres=[],tyreGeom=new THREE.CylinderGeometry(.35,.35,.225,14),capGeom=new THREE.CylinderGeometry(.186,.186,.239,10);
   for(const side of [-1,1])for(const z of [-1.427,1.427]){
-    const hub=new THREE.Group();hub.position.set(side*.934,.345,z);placeholder.add(hub);
+    const hub=new THREE.Group();hub.position.set(side*.934,.345,z);hub.name='wheel-'+(z>0?'front':'back')+'-'+(side>0?'left':'right');placeholder.add(hub);
     const tyre=shape(tyreGeom,matte,0,0,0,hub),cap=shape(capGeom,wheels,0,0,0,hub);
     tyre.rotation.z=cap.rotation.z=Math.PI/2;
     for(let i=0;i<3;i++){
@@ -193,6 +194,7 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
   box(1.13,.07,.29,navy,0,1.537,-.135);
   box(.54,.16,.29,red,-.285,1.617,-.135);box(.54,.16,.29,blue,.285,1.617,-.135);
   box(.055,.16,.29,paint,0,1.617,-.135);
+  const fallbackWheelRig=buildRouteWheelRig(THREE,placeholder,.35),wheelMotion=createRouteWheelMotion();
   const lamps=mobile?null:createVehicleLampRig(THREE,group);
   const redLight=lamps?.add(new THREE.PointLight(0xff2738,0,7,1.8));
   const blueLight=lamps?.add(new THREE.PointLight(0x386bff,0,7,1.8));
@@ -241,17 +243,15 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
     }
     redLens.material=redLens.material.clone();blueLens.material=blueLens.material.clone();
     redLens.material.emissive.setHex(0xff0d18);blueLens.material.emissive.setHex(0x2657ff);
-    const rolling=[];
-    model.traverse(node=>{if(node.isMesh&&/^wheel-/.test(node.name))rolling.push(node);});
     if(redLight){redLight.position.set(.35,1.53,.16);blueLight.position.set(-.35,1.53,.16);}
     placeholder.visible=false;
-    authored={front,rear,redLens,blueLens,rolling};
+    authored={front,rear,redLens,blueLens,wheelRig:buildRouteWheelRig(THREE,model,.35)};
     warmVisual(fitted,{urgent:true});
   }
   if(patrolScene)installPatrol(patrolScene);
   else {warmVisual(placeholder,{urgent:true});void preloadPatrol().then(installPatrol);}
   const camPos=new THREE.Vector3(),camRot=new THREE.Quaternion(),right=new THREE.Vector3();
-  let siren=null,lastAt=null,shown=false,spin=0,lastSirenContext=null;
+  let siren=null,lastAt=null,shown=false,lastSirenContext=null;
   function stop(){
     if(!siren)return;
     try{siren.source.stop();siren.source.disconnect();siren.gain.disconnect();siren.pan?.disconnect();}catch{}
@@ -290,17 +290,17 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
       const beforeX=group.position.x,beforeZ=group.position.z;
       group.position.set(beforeX+(x-beforeX)*f,.025,beforeZ+(z-beforeZ)*f);
       group.rotation.y+=Math.atan2(Math.sin(yaw-group.rotation.y),Math.cos(yaw-group.rotation.y))*f;
-      if(shown)spin+=Math.min(.8,Math.hypot(group.position.x-beforeX,group.position.z-beforeZ))/.35;
+      const wheelFrame=wheelMotion.sample(group.position.x,group.position.z,group.rotation.y,delta*.001,!shown);
       group.visible=true;shown=true;
       const flashing=policeBeacon(state.age);
       if(authored){
-        authored.rolling.forEach(w=>w.rotation.x=spin);
+        authored.wheelRig.apply(wheelFrame);
         authored.front.rotation.y=1.13*state.driverDoor;
         authored.rear.rotation.y=1.13*state.rearDoor;
         authored.redLens.material.emissiveIntensity=.2+flashing.red*4.9;
         authored.blueLens.material.emissiveIntensity=.2+flashing.blue*4.9;
       }else{
-        tyres.forEach(w=>w.rotation.x=spin);
+        fallbackWheelRig.apply(wheelFrame);
         doors.forEach(({pivot,front})=>pivot.rotation.y=1.13*(front?state.driverDoor:state.rearDoor));
         red.emissiveIntensity=.26+flashing.red*6;blue.emissiveIntensity=.26+flashing.blue*6;
       }

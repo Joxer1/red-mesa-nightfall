@@ -1,5 +1,6 @@
+import {buildRouteWheelRig,createRouteWheelMotion} from './route-wheel-visual.mjs';
 import {windscreenMaterial} from './auto-glass.mjs?v=1';
-import {registerMotor} from './toon-motors.mjs?v=glass1';
+import {registerMotor} from './toon-motors.mjs?v=vehicle-rig2';
 import {parkingPlan,createParkingShoppers} from './parking-shoppers.mjs?v=stink1';
 export function createParkingView({THREE:T,root,store,road,homes,models,market,walkRoute,groundAt,
   createActor,poseActor,disposeActor,collisionBoxes,obstacles=()=>[],guest=()=>false}){
@@ -38,7 +39,8 @@ export function createParkingView({THREE:T,root,store,road,homes,models,market,w
     box(car,.86,1.265,-.1,.035,.4,1.8,glass);
     box(car,-.86,1.265,-.75,.035,.4,.47,glass);
     box(car,0,1.0,.62,1.53,.135,.29,rubber);
-    registerMotor(car,'parking');
+    // Seated parking driver is posed outside the car hierarchy.
+    let visual;registerMotor(car,'parking',{followers:()=>visual?.seated&&visual.actor?[visual.actor]:[]});
     for(const x of [-.8,.8])for(const z of [-1,.84])box(car,x,1.16,z,.08,.65,.08,body);
     box(car,0,.82,-1.65,1.68,.09,1.05,rubber);
     for(const x of [-.4,.4])box(car,x,.99,-.3,.45,.45,.16,rubber);
@@ -48,11 +50,11 @@ export function createParkingView({THREE:T,root,store,road,homes,models,market,w
     box(trunk,0,0,-.56,1.78,.10,1.12,body);
     const wheels=[];
     for(const x of [-.94,.94])for(const z of [-1.4,1.4]){
-      const wheel=new T.Mesh(new T.CylinderGeometry(.32,.32,.20,10),rubber);wheel.rotation.z=Math.PI/2;wheel.position.set(x,.33,z);car.add(wheel);wheels.push(wheel);
+      const wheel=new T.Mesh(new T.CylinderGeometry(.32,.32,.20,10),rubber);wheel.rotation.z=Math.PI/2;wheel.position.set(x,.33,z);wheel.name='wheel-'+(z>0?'front':'back')+'-'+(x>0?'left':'right');car.add(wheel);wheels.push(wheel);
     }
     for(const x of [-.62,.62]){box(car,x,.71,2.14,.33,.15,.03,paint);box(car,x,.71,-2.14,.33,.15,.03,tailLight);}
     const collider={x:row.car.x,z:row.car.z,halfX:1.1,halfZ:2.3,y1:1.65,part:'parking-customer-car'};collisionBoxes.push(collider);
-    return {car,door,trunk,wheels,collider,actor:null,owned:true,bag:null};
+    visual={car,door,trunk,wheels,collider,actor:null,owned:true,bag:null,wheelRig:buildRouteWheelRig(T,car,.32),wheelMotion:createRouteWheelMotion(),seated:false};return visual;
   }
   function remove(v){disposeActor(v.actor);v.car.removeFromParent();const i=collisionBoxes.indexOf(v.collider);if(i>=0)collisionBoxes.splice(i,1);
     v.car.traverse(n=>{if(n.isMesh)n.geometry.dispose();});}
@@ -60,11 +62,10 @@ export function createParkingView({THREE:T,root,store,road,homes,models,market,w
     let v=visuals.get(row.id);if(!v){v=makeCar(row);visuals.set(row.id,v);}
     v.onFoot=['walking','returning','ready','home'].includes(row.phase);
     v.model=row.model;
-    const old=v.car.position.clone();v.car.position.set(row.car.x,groundAt(row.car.x,row.car.z)+.03,row.car.z);v.car.rotation.y=row.car.yaw;
+    v.car.position.set(row.car.x,groundAt(row.car.x,row.car.z)+.03,row.car.z);v.car.rotation.y=row.car.yaw;v.seated=false;
     const turn=Math.abs(Math.sin(row.car.yaw)),straight=Math.abs(Math.cos(row.car.yaw));
     Object.assign(v.collider,{x:row.car.x,z:row.car.z,halfX:straight*1.03+turn*2.2,halfZ:straight*2.2+turn*1.03});
-    const travel=old.distanceTo(v.car.position),direction=Math.sign((v.car.position.x-old.x)*Math.sin(row.car.yaw)+(v.car.position.z-old.z)*Math.cos(row.car.yaw));
-    if(travel<3)for(const wheel of v.wheels)wheel.rotateY(direction*travel/.32);
+    v.wheelRig.apply(v.wheelMotion.sample(v.car.position.x,v.car.position.z,v.car.rotation.y,dt));
     const alight=row.phase==='alighting',board=row.phase==='boarding',load=row.phase==='loading';
     v.door.rotation.y=(alight||board)?-1.1:0;
     v.trunk.rotation.x=load?-Math.sin(Math.min(1,row.age/.65)*Math.PI/2)*1.15:0;
@@ -86,6 +87,7 @@ export function createParkingView({THREE:T,root,store,road,homes,models,market,w
       const blend=alight?Math.min(1,row.age/1.3):board?Math.max(0,1-(row.age-2)/1):0;
       p={x:seated.x+(row.person.x-seated.x)*blend,z:seated.z+(row.person.z-seated.z)*blend,y:seated.y*(1-blend)+groundAt(row.person.x,row.person.z)*blend,yaw:row.car.yaw};sit=1-blend;
     }
+    v.seated=sit>.99;
     const cushion=v.car.localToWorld(new T.Vector3(-.40,.78,-.05));
     let grips=sit>.8?[-.60,-.20].map(x=>v.car.localToWorld(new T.Vector3(x,1.06,.57))):null;
     if(load&&row.paid){

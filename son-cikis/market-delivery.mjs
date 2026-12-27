@@ -1,5 +1,5 @@
 import {gameAudioDestination} from './game-master-audio.mjs?v=1';
-import {createFuelCustomerCar} from './fuel-customer-car.mjs';
+import {createFuelCustomerCar} from './fuel-customer-car.mjs?v=vehicle-rig2';
 
 export const MARKET_COURIER_PRICE=3700;
 export const MARKET_DELIVERY_PAY=280;

@@ -1,4 +1,4 @@
-import {BUS_PASSENGER_X,BUS_CABIN_FLOOR} from './bus-cabin.mjs?v=fleet1';
+import {BUS_PASSENGER_X,BUS_CABIN_FLOOR} from './bus-cabin.mjs?v=vehicle-rig2';
 // Scene-independent service motion. Every peer samples this plan from the
 // host's existing bus phase/elapsed packet, without extra avatar packets.
 const u=x=>Math.min(1,Math.max(0,x));

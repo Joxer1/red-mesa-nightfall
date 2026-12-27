@@ -1,6 +1,6 @@
 import {windscreenMaterial} from './auto-glass.mjs?v=1';
 import {splitPatrolGlass} from './patrol-seating.mjs?v=1';
-import {registerMotor} from './toon-motors.mjs?v=glass1';
+import {registerMotor} from './toon-motors.mjs?v=vehicle-rig2';
 // Storyboard-only scene. All beats, scenery paths and effects are sampled
 // from synchronized scene age; none are collision, input or damage rules.
 export const CHASE=Object.freeze({run:2140,follow:3110,swish:5250,burst:5580,gone:8950,
