@@ -14,6 +14,15 @@ export function shockBeat(age,second=false){
     done:age>=shockDuration(second)};
 }
 
+// This is a cosmetic animation only. Hit selection and networking remain host-owned.
+export function electricTetherFrame(age,second=false){
+  const travel=.115,fadeStart=second?.34:.51,finish=second?.53:.75;
+  return {reach:ease(age/travel),impact:age>=travel,
+    opacity:1-ease((age-fadeStart)/(finish-fadeStart)),
+    burst:age>=travel?1-ease((age-travel)/.24):0,
+    visible:age>=0&&age<finish};
+}
+
 // The pelvis moves relative to the idle body. The world root, collision
 // center and network position never move during the fall or recovery.
 export function poseShock(T,rig,b,beat,t,second,from,solve){
@@ -182,7 +191,65 @@ export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,l
     bolts.frustumCulled=false;root.add(bolts);
     const ember=new T.MeshBasicMaterial({color:0xff8225,toneMapped:false});
     const sparks=Array.from({length:12},()=>mesh(sphere,ember,root));
-    return {root,skull,eyes,sticks,bolts,sparks};
+    // Two camera-facing ribbons form a vivid, thick electrical strand without
+    // relying on WebGL lineWidth (which is unsupported on many phones).
+    const ribbons=[{color:0x098bff,width:.048,opacity:.31},{color:0xcaffff,width:.013,opacity:1}].map(style=>{
+      const geometry=new T.BufferGeometry(),positions=new Float32Array(14*18);
+      geometry.setAttribute('position',new T.BufferAttribute(positions,3).setUsage(T.DynamicDrawUsage));
+      const material=new T.MeshBasicMaterial({color:style.color,transparent:true,opacity:style.opacity,depthWrite:false,
+        side:T.DoubleSide,blending:T.AdditiveBlending,toneMapped:false});
+      const ribbon=mesh(geometry,material,root);ribbon.frustumCulled=false;
+      return {ribbon,positions,...style};
+    });
+    const tip=mesh(sphere,new T.MeshBasicMaterial({color:0xd7ffff,transparent:true,depthWrite:false,
+      toneMapped:false,blending:T.AdditiveBlending}),root);
+    const corona=mesh(new T.RingGeometry(.75,1,18),new T.MeshBasicMaterial({color:0x80eaff,transparent:true,
+      depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,toneMapped:false}),root);
+    return {root,skull,eyes,sticks,bolts,sparks,ribbons,tip,corona,
+      path:Array.from({length:15},vector),eye:vector(),forward:vector(),right:vector(),
+      edgeNormal:Array.from({length:15},vector),leftA:vector(),rightA:vector(),leftB:vector(),rightB:vector()};
+  }
+  function tether(fx,e,age,center,camera){
+    const state=electricTetherFrame(age,e.second);
+    fx.tip.visible=fx.corona.visible=state.visible;
+    for(const r of fx.ribbons)r.ribbon.visible=state.visible;
+    if(!state.visible)return state;
+    // A curved luminous tendril advances toward the confirmed target, then
+    // flickers back along the complete strand. Stable endpoints follow the rig.
+    camera.getWorldPosition(fx.eye);
+    const path=fx.path,tip=path[14].lerpVectors(e.origin,center,state.reach);
+    fx.forward.copy(center).sub(e.origin).normalize();
+    fx.right.crossVectors(fx.forward,up).normalize();
+    if(fx.right.lengthSq()<.01)fx.right.set(1,0,0);
+    for(let i=0;i<14;i++){
+      const u=i/14,envelope=Math.sin(Math.PI*u)*state.reach;
+      path[i].lerpVectors(e.origin,tip,u).addScaledVector(up,envelope*(.16+.065*Math.sin(i*2.63+age*83)))
+        .addScaledVector(fx.right,envelope*(.19*Math.sin(i*1.7-age*92)+.062*Math.sin(i*5.2+age*131)));
+    }
+    for(let i=0;i<15;i++){
+      const here=path[i],before=path[Math.max(0,i-1)],after=path[Math.min(14,i+1)];
+      fx.forward.subVectors(fx.eye,here);
+      fx.edgeNormal[i].subVectors(after,before).cross(fx.forward).normalize().multiplyScalar(.63+.37*Math.sin(Math.PI*i/14));
+    }
+    for(const r of fx.ribbons){
+      const {positions,width,ribbon}=r;
+      ribbon.material.opacity=r.opacity*state.opacity*(.74+.26*Math.cos(age*74)**2);
+      let k=0;
+      const put=v=>{positions[k++]=v.x;positions[k++]=v.y;positions[k++]=v.z;};
+      for(let i=0;i<14;i++){
+        const a=path[i],b=path[i+1];
+        fx.leftA.copy(a).addScaledVector(fx.edgeNormal[i],width);fx.rightA.copy(a).addScaledVector(fx.edgeNormal[i],-width);
+        fx.leftB.copy(b).addScaledVector(fx.edgeNormal[i+1],width);fx.rightB.copy(b).addScaledVector(fx.edgeNormal[i+1],-width);
+        put(fx.leftA);put(fx.rightA);put(fx.leftB);put(fx.rightA);put(fx.rightB);put(fx.leftB);
+      }
+      ribbon.geometry.attributes.position.needsUpdate=true;
+    }
+    fx.tip.position.copy(tip);fx.tip.scale.setScalar(.038+.045*state.burst);
+    fx.tip.material.opacity=state.opacity;
+    fx.corona.visible=state.burst>0;
+    fx.corona.position.copy(tip);camera.getWorldQuaternion(fx.corona.quaternion);
+    fx.corona.scale.setScalar(.08+(1-state.burst)*.58);fx.corona.material.opacity=state.burst*.75;
+    return state;
   }
   function restore(){
     for(let i=overlays.length-1;i>=0;i--)overlays[i]();
@@ -202,7 +269,7 @@ export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,l
   function stop(key){
     const e=active.get(key);if(!e)return;
     if(e.clip&&speakers.has(e.clip))e.clip.stop();
-    owners.delete(e.rig);e.rig.userData.shockUntil=0;
+    if(!e.visualOnly){owners.delete(e.rig);e.rig.userData.shockUntil=0;}
     e.fx.root.removeFromParent();e.fx.root.visible=false;pool.push(e.fx);active.delete(key);
   }
   function begin(entry,second,origin,now,short=false){
@@ -222,19 +289,32 @@ export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,l
     if(!second)speak(e,gain);
     return true;
   }
+  // Drivers have a separate state machine for knockdown and recovery. Add
+  // only its cosmetic strike overlay, never write their pose or gameplay state.
+  function beginTether(entry,origin,now){
+    if(!entry?.rig?.visible||!entry.rig.parent)return false;
+    stop(entry.key);
+    const fx=pool.pop()||makeFX();fx.root.visible=false;
+    const e={...entry,fx,bones:bonesOf(entry.rig),at:now,origin,second:false,visualOnly:true};
+    active.set(entry.key,e);
+    return true;
+  }
   function draw(now,camera){
     if(!voiceEnabled())for(const clip of speakers)clip.stop();
     for(const [key,e] of active){
       const {rig,bones:b,fx,second}=e,t=(now-e.at)/1000,beat=shockBeat(t,second);
-      if(beat.done||!rig.parent||!rig.visible){stop(key);continue;}
+      if(beat.done||e.visualOnly&&t>=.75||!rig.parent||!rig.visible){stop(key);continue;}
+      if(!e.visualOnly){
       hold(rig,b);
       e.pose(1-beat.stand);
-      poseShock(T,rig,b,beat,t,second,e.from,solve);
+      const poseBeat=!second&&t<.115?{...beat,shake:beat.shake*ease((t-.07)/.045)}:beat;
+      poseShock(T,rig,b,poseBeat,t,second,e.from,solve);
       e.ground=beat.fall>.6?b.spine1?.getWorldPosition(e.ground||vector()):null;
       if(!e.thud&&t>=(second?.45:1.76)){foley(context(),'hit',e.gain);e.thud=true;}
       rig.updateWorldMatrix(true,true);
-      if(beat.charred)for(const o of e.meshes){
+      if(beat.charred&&(second||t>=.115))for(const o of e.meshes){
         const m=o.material;o.material=coal;overlays.push(()=>o.material=m);
+      }
       }
       // Never leave a second silhouette of the body in the world.
       if(t>=(second?.91:2.32)){fx.root.removeFromParent();continue;}
@@ -243,7 +323,8 @@ export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,l
       overlays.push(()=>{fx.root.visible=false;});
       const head=(b.head||rig).getWorldPosition(vector());
       const center=(b.spine1||rig).getWorldPosition(vector());
-      const xray=!second&&beat.flash;
+      const effect=tether(fx,e,t,center,camera);
+      const xray=!e.visualOnly&&!second&&beat.flash&&effect.impact;
       fx.skull.visible=xray;fx.skull.position.copy(head);
       fx.eyes.forEach((eye,i)=>{eye.visible=xray;eye.position.set(i?.041:-.041,.027,.105).applyQuaternion(camera.getWorldQuaternion(new T.Quaternion())).add(head);});
       const pa=vector(),pb=vector();
@@ -253,12 +334,12 @@ export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,l
         o.position.lerpVectors(pa,pb,.5);o.scale.y=pa.distanceTo(pb);
         o.quaternion.setFromUnitVectors(up,pb.sub(pa).normalize());
       });
-      fx.bolts.visible=beat.flash;
-      if(beat.flash){
+      fx.bolts.visible=beat.flash&&effect.impact;
+      if(fx.bolts.visible){
         const pos=fx.bolts.geometry.attributes.position;
         for(let line=0;line<5;line++){
           const angle=line*1.6+t*8;
-          const start=line===0&&t<.32?e.origin:pa.copy(center).add(vector().set(.51*Math.sin(angle),.56,.51*Math.cos(angle)));
+          const start=pa.copy(center).add(vector().set(.51*Math.sin(angle),.56,.51*Math.cos(angle)));
           const end=line===0?center:pb.copy(center).add(vector().set(.54*Math.sin(angle+.62),-.59,.54*Math.cos(angle+.62)));
           const pt=start.clone();
           for(let n=0;n<8;n++){
@@ -271,13 +352,15 @@ export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,l
       }
       fx.sparks.forEach((spark,i)=>{
         const a=i*2.39,p=(t*1.65+i/12)%1;
-        spark.visible=true;spark.scale.set(.022,.067,.022).multiplyScalar(1-p);
+        spark.visible=effect.impact;
+        spark.scale.set(.022,.067,.022).multiplyScalar((1-p)*(1+effect.burst));
+
         spark.position.copy(center).add(vector().set(Math.sin(a)*(.16+.5*p),p*.86+.18*Math.cos(i),Math.cos(a)*(.18+.5*p)));
         spark.rotation.z=Math.sin(a)*.72;
       });
     }
   }
-  return {draw,begin,restore,hold,active,forRig:rig=>owners.get(rig),prime:()=>{for(const key of ['zap-m','zap-f','brr-m','brr-f'])load(key);},
+  return {draw,begin,beginTether,restore,hold,active,forRig:rig=>owners.get(rig),prime:()=>{for(const key of ['zap-m','zap-f','brr-m','brr-f'])load(key);},
     clear(){restore();for(const key of active.keys())stop(key);for(const s of speakers)s.stop();}};
 }
 

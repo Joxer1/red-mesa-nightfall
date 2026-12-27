@@ -1,5 +1,5 @@
 import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
-import {angryDriverFrame,ANGER,driverAngerFace} from './driver-anger.mjs?v=face2';
+import {angryDriverFrame,ANGER,driverAngerFace} from './driver-anger.mjs?v=seatlane1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=npc-speech1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {queueEffect} from './effect-audio.mjs?v=1';
@@ -92,7 +92,23 @@ export function trafficPunchFrame(p,age){
     visible:age>=R.exit&&age<R.done-.19};
 }
 
+// One visibility decision for both the seated clone and the actor outside.
+export function trafficDriverSeated(target,age=target.age){
+  if(target.phase==='crash')return age<TRAFFIC_CRASH.exit;
+  if(target.phase!=='road-punch')return true;
+  if(target.punch?.dynamic)return !angryDriverFrame(target.punch)?.visible;
+  return !trafficPunchFrame(target.punch,age)?.visible;
+}
 export function trafficBypassFrame(p,age){
+  // Returning rage drivers accelerate in their own lane after boarding.
+  // Never take the old scripted shoulder detour into sand/sidewalks.
+  if(Number.isFinite(p.laneZ)){
+    const t=clamp(age/4.35),blend=ease(clamp(age/1.2));
+    const x=p.x+p.dir*14*t*t,z=interpolate(p.z,p.laneZ,blend);
+    const vx=p.dir*Math.max(.01,28*t/4.35),u=clamp(age/1.2);
+    const vz=(p.laneZ-p.z)*6*u*(1-u)/1.2;
+    return {x,z,yaw:Math.atan2(vx,vz)};
+  }
   const near=age<1.05, mid=age<3.25;
   const x=p.x+p.dir*14*ease((age-1.05)/2.20);
   const z=p.z+p.sign*3.85*(near?ease(age/1.05):mid?1:1-ease((age-3.25)/1.1));
@@ -108,6 +124,15 @@ const CRASH_CAPTIONS=Object.freeze({
   'group-m':'Ulan senin yüzünden geç kaldık amına koyduğum! Derdin varsa bizimle gör lan it herif!',
   'group-f':'Senin yüzünden geç kaldık be! Yeter lan! Şimdi belanı sikeceğim!'
 });
+const ARENA_DURATIONS=Object.freeze({'lead-m':4.08,'lead-f':2.75,'cheer-m':3.49,'cheer-f':2.60,'swarm-m':3.43,'swarm-f':3.41});
+const ARENA_CAPTIONS=Object.freeze({
+  'lead-m':'Hadi lan! Gel bakalım! Yolun ortasında şov yapıyorsun!',
+  'lead-f':'Hadi bakalım! Şimdi göster kendini!',
+  'cheer-m':'Hadi be! Hadi! Göster şuna! Vay anasını!',
+  'cheer-f':'Hadi hadi! Haydi bakalım! Vay be!',
+  'swarm-m':'Lan bizimkini devirdi! Hadi beyler, sıra bizde!',
+  'swarm-f':'Aa, bizimkini devirdi! Hadi millet, sıra bizde!'
+});
 const assetPath=new URL('./assets/station-scenery/traffic-crash/',import.meta.url);
 const audioAssets=new Map(),audioBuffers=new WeakMap();
 function loadAudio(key){
@@ -115,13 +140,13 @@ function loadAudio(key){
     audioAssets.set(key,fetch(new URL(key+(/^(bat|zap|group)-/.test(key)?'.mp3':'.ogg'),assetPath)).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null));
   return audioAssets.get(key);
 }
-const CRASH_KEYS=['bat-m','bat-f','zap-m','zap-f','group-m','group-f'];
+const CRASH_KEYS=['bat-m','bat-f','zap-m','zap-f','group-m','group-f',...['lead','cheer','swarm'].flatMap(phase=>['m','f'].map(g=>'arena-'+phase+'-'+g))];
 function preloadAudio(){for(const key of CRASH_KEYS)loadAudio(key);}
 function playCue(audio,listener,x,z,key,active,muted){
   if(audio?.state!=='running'||muted())return;
   const d=listener?Math.hypot(x-listener.x,z-listener.z):0;
   if(d>34)return;
-  if(!/^(bat|zap|group)-/.test(key)){
+  if(!/^(bat|zap|group|arena-(?:lead|cheer|swarm))-/.test(key)){
     queueEffect(audio,key+'.ogg',(key==='skid'?.38:.6)/(1+(d/12)**2),{active,maxWait:950,allowed:()=>!muted()});
     return;
   }
@@ -241,7 +266,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     v.group.visible=false;v.dustGroup.visible=false;
     if(v.caption)v.caption.visible=false;
     for(const [door,y] of v.doors||[])door.rotation.y=y;
-    v.epoch=null;v.lastStage=null;v.lastAge=-1;v.lastSample=null;v.pendingPose=null;
+    v.epoch=null;v.lastStage=null;v.lastAge=-1;v.lastSample=null;v.pendingPose=null;v.pendingCheer=null;v.driverSeated=true;v.lastArenaCue=0;
     entries.delete(v);
   }
   function fadeSprites(sprites,position,age,power,kind,seed){
@@ -277,7 +302,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     if(key!==oldKey){
       if(v.actor){v.actor.visible=false;faces.dispose(v.actor);v.faceTick=-1;v.faceBound=false;}
       v.actorPose=null;
-      v.lastAge=-1;v.epoch=key;v.lastSample=null;
+      v.lastAge=-1;v.epoch=key;v.lastSample=null;v.lastArenaCue=0;
     }
     const base=Math.max(0,Number(target.age)||0);
     const now=typeof performance!=='undefined'?performance.now()/1000:0;
@@ -286,7 +311,8 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     const crash=isCrash?trafficCrashFrame(target.crash,age):null;
     const dynamic=Boolean(target.punch?.dynamic);
     const punch=isPunch?(dynamic?angryDriverFrame(target.punch):trafficPunchFrame(target.punch,age)):null;
-    v.pendingPose=null;v.carId=target.id;v.dynamic=dynamic;v.attackStage=punch?.stage;
+    v.driverSeated=trafficDriverSeated(target,age);
+    v.pendingPose=null;v.pendingCheer=null;v.carId=target.id;v.dynamic=dynamic;v.attackStage=punch?.stage;
     if(v.bat)v.bat.visible=false;
     v.group.visible=Boolean(crash?.fire>.02);
     v.dustGroup.visible=Boolean(skid>.08||isCrash&&age<T.roll);
@@ -327,6 +353,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
           setCrashDriverAnimation(v.actor,driver.pose==='punch'?'idle':driver.pose==='crawl'?'walk':driver.pose);
           v.actorPose=driver.pose;
         }
+        if(dynamic&&Number.isFinite(punch?.cheer))v.pendingCheer={time:punch.cheer,baseY:v.actor.position.y};
         if(punch&&(!dynamic||punch.stage==='strike'||punch.stage==='chase'&&punch.weapon!=='fist'))v.pendingPose={age:dynamic?R.hit+(punch.strike-ANGER.impact):age,pulse:punch.pulse,weapon:dynamic?punch.weapon:'bat',dynamic};
         if(dynamic&&punch.stage==='down'&&v.lastStage!=='down'){
           const a=getAudioContext(),listener=getListener(),gain=listener?1/(1+(Math.hypot(listener.x-driver.x,listener.z-driver.z)/10)**2):.6;
@@ -337,8 +364,14 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
       }
     }
     if(v.caption)v.caption.visible=false;
-    const speech=crash?'escape':punch?(target.punch?.group?'group':'bat'):null;
+    const arena=dynamic&&target.punch?.arenaCue;
+    const speech=crash?'escape':punch&&!target.punch?.group?'bat':null;
     const shoutAt=crash?T.shout:dynamic?.62:.06;
+    const arenaGender=castFor(appearance,target.style).voice;
+    const arenaLine=arena&&ARENA_CAPTIONS[arena.kind+'-'+arenaGender];
+    const arenaElapsed=arenaLine&&Number.isFinite(arena.age)?age-arena.age:Infinity;
+    const arenaDuration=arena?ARENA_DURATIONS[arena.kind+'-'+arenaGender]||4.1:0;
+    const arenaSpeaking=arenaElapsed>=0&&arenaElapsed<arenaDuration;
     // Animate the actual Poly Molly head (brows, eyes, jaw), independent
     // of the patience emoji. Distant drivers and pooled actors use the
     // original mesh; only visible close-up actors pay the geometry cost.
@@ -351,17 +384,17 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
         if(v.faceTick!==tick||v.faceStage!==driver.stage){
           v.faceTick=tick;v.faceStage=driver.stage;
           const length=speech==='group'?5.6:3.05,elapsed=age-shoutAt;
-          const line=CRASH_CAPTIONS[speech+'-'+castFor(appearance,target.style).voice];
-          const speaking=Boolean(elapsed>=0&&elapsed<length&&line&&!driver.fall);
-          const voice=speaking?{speaking,lineElapsed:elapsed,lineDuration:length,lineText:line}:null;
+          const line=arenaSpeaking?arenaLine:CRASH_CAPTIONS[speech+'-'+arenaGender];
+          const speaking=Boolean(line&&!driver.fall&&(arenaSpeaking||elapsed>=0&&elapsed<length));
+          const voice=speaking?{speaking,lineElapsed:arenaSpeaking?arenaElapsed:elapsed,lineDuration:arenaSpeaking?arenaDuration:length,lineText:line}:null;
           const stage=dynamic?driver.stage:'strike';
           const frame=driverAngerFace(1,stage,age,voice);
           v.faceBound=faces.apply(v.actor,{...frame,role:appearance%2});
         }
       }
     }
-    if(speech&&age>=shoutAt&&age<shoutAt+(punch?(speech==='group'?5.6:3.05):2.15)&&driver?.visible){
-      const material=captionMaterial(CRASH_CAPTIONS[punch?speech+'-'+castFor(appearance,target.style).voice:speech]);
+    if((arenaSpeaking||speech&&age>=shoutAt&&age<shoutAt+(punch?(speech==='group'?5.6:3.05):2.15))&&driver?.visible){
+      const material=captionMaterial(arenaSpeaking?arenaLine:CRASH_CAPTIONS[punch?speech+'-'+arenaGender:speech]);
       if(material){
         if(!v.caption){v.caption=new THREE.Sprite(material);v.caption.position.set(0,2.05,0);v.caption.scale.set(3.8,.64,1);v.actor?.add(v.caption);}
         if(v.actor&&v.caption.parent!==v.actor)v.actor.add(v.caption);
@@ -370,6 +403,11 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     }
     for(const [door,y] of v.doors)door.rotation.y=y+.94*(crash?.door??punch?.door??0);
     const audio=getAudioContext(),listener=getListener();
+    if(arena&&Number.isSafeInteger(arena.id)&&arena.id>0&&arena.id!==v.lastArenaCue&&arenaLine){
+      v.lastArenaCue=arena.id;
+      if(driver?.visible&&arenaElapsed>=0&&arenaElapsed<1.15)
+        playCue(audio,listener,driver.x,driver.z,'arena-'+arena.kind+'-'+arenaGender,activeSpeech,()=>!npcVoiceEnabled());
+    }
     if(crash&&v.lastAge<.70&&age>=.70&&age-.70<.75)
       playCue(audio,listener,crash.x,crash.z,'impact',effectsAudio,()=>false);
     if(speech&&driver&&v.lastAge<shoutAt&&age>=shoutAt&&age-shoutAt<.65)
@@ -386,11 +424,22 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
   }
   return {
     update,acknowledgeSkid,hide:resetVisual,
-    angryActors(){return [...entries].filter(v=>v.dynamic&&v.actor?.visible&&['chase','strike'].includes(v.attackStage))
+    angryActors(){return [...entries].filter(v=>v.dynamic&&v.actor?.visible&&['cheer','chase','strike'].includes(v.attackStage))
       .map(v=>({key:'rage-driver:'+v.carId,rig:v.actor,model:v.model,carId:v.carId}));},
     beforePose(){for(const v of entries)undoOverlay(v);},
     latePose(){
       for(const e of entries){
+        if(e.pendingCheer&&e.actor?.visible){
+          const {time,baseY}=e.pendingCheer,beat=.5+.5*Math.sin(time*9+e.carId*.63);
+          const lift=(key,axis,amount)=>{
+            const b=e.bones[key];if(!b)return;
+            (e.overlay??=[]).push([b,b.quaternion.clone()]);b['rotate'+axis](amount);
+          };
+          lift('rightarm','Z',-1.15-.45*beat);lift('leftarm','Z',1.15+.45*beat);
+          lift('rightforearm','Y',.42+.39*beat);lift('leftforearm','Y',-.42-.39*beat);
+          lift('spine','X',.08*Math.sin(time*9));
+          e.actor.position.y=baseY+.10*beat*beat;
+        }
         if(!e.pendingPose||!e.actor?.visible)continue;
         const {age,pulse,weapon}=e.pendingPose,t=age-R.hit;
         const wind=ease((t+.61)/.38)*(1-ease((t+.23)/.24));

@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {stationRoadPlan,newHighwayState,stepHighway,highwaySnapshot} from '../son-cikis/station-traffic.mjs';
-import {disableAngryDriver,angryDriverFrame} from '../son-cikis/driver-anger.mjs';
-import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficBrakeMotion,trafficCrashFrame,trafficPunchFrame} from '../son-cikis/traffic-skid-crash.mjs';
+import {disableAngryDriver,angryDriverFrame,beginAnger} from '../son-cikis/driver-anger.mjs';
+import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficBrakeMotion,trafficCrashFrame,trafficPunchFrame,trafficDriverSeated,trafficBypassFrame} from '../son-cikis/traffic-skid-crash.mjs';
 const plan=stationRoadPlan({items:[...Array.from({length:7},(_,i)=>({part:'road-tile',position:[10*i-30,0,18],params:{length:10,width:8},rotY:90})),
   {id:'road-sedan',position:[0,0,16]},{id:'road-pickup',position:[0,0,20]}]});
 function sim(direction=1,style='sedan'){
@@ -81,4 +81,48 @@ test('never attacks a player who disconnected before the first strike',()=>{
  for(let i=0;i<120;i++)tick(.05,()=>.059,[]);
  assert.equal(highwaySnapshot(state).rageHit,null);
  assert.notEqual(car.punch?.stage,'strike');
+});
+
+test('host and guest snapshot agree on exactly one seated or outside driver, including a late guest',()=>{
+ const {car,player,state}=sim();beginAnger(car,player,plan,true);
+ for(const [stage,time,inside] of [['exit',.1,true],['exit',.55,false],['cheer',.2,false],
+   ['chase',.4,false],['strike',.55,false],['down',.9,false],['return',.4,false],['enter',.83,false]]){
+  Object.assign(car.punch,{stage,time});
+  const mirror=highwaySnapshot(state).cars[0];
+  assert.equal(trafficDriverSeated(car),inside);assert.equal(trafficDriverSeated(mirror),inside);
+  assert.equal(angryDriverFrame(mirror.punch).visible,!inside);
+ }
+ car.phase='bypass';car.punch=null;
+ assert.equal(trafficDriverSeated(car),true);assert.equal(trafficDriverSeated(highwaySnapshot(state).cars[0]),true);
+});
+test('reboarded angry cars accelerate on their own asphalt lane in both directions, core and outer',()=>{
+ for(const dir of [-1,1])for(const outer of [false,true]){
+  const {state,car,player}=sim(dir,'truck');
+  if(outer){
+    state.cars=[];car.x=(plan.west+plan.stationWest)/2;car.side='west';car.outer=true;state.outerCars=[car];
+  }else car.x=plan.approach-65;
+  const startX=car.x,startZ=car.z;player.x=startX+dir*2.94;player.z=car.z;
+  beginAnger(car,player,plan);
+  Object.assign(car.punch,{stage:'enter',time:.84,downKind:'shock'});
+  const observer={id:'guest',x:startX,z:car.z};const tick=(blocked=()=>false,vehicles=[])=>stepHighway(state,plan,.05,()=>.5,blocked,[],null,1,{observers:outer?[observer]:[],vehicles});
+  tick();assert.equal(car.phase,'bypass');assert.equal(car.bypass.laneZ,startZ);
+  for(let i=0;i<10;i++)tick(()=>true);
+  assert.equal(car.x,startX,'obstacle stops it rather than driving around shoulder');
+  let previous=startX;
+  for(let i=0;i<100&&car.phase==='bypass';i++){
+    tick();assert.ok(dir*(car.x-previous)>=-.00001);
+    assert.equal(car.z,startZ,'exact authored lane throughout departure');
+    assert.ok(Math.abs(car.z-plan.z)+1.05<plan.width/2,'wheelbase inside asphalt');
+    previous=car.x;
+  }
+  assert.equal(car.phase,'cruise');assert.ok(dir*(car.x-startX)>13.8);
+ }
+});
+test('lane return trajectory never jumps laterally or crosses centerline',()=>{
+ for(const dir of [-1,1]){
+  const z=dir<0?plan.near:plan.far,p={x:0,z,dir,sign:dir,laneZ:z};
+  const frames=Array.from({length:89},(_,i)=>trafficBypassFrame(p,i*.05));
+  assert.ok(frames.every(f=>f.z===z&&Math.abs(f.yaw-dir*Math.PI/2)<1e-7));
+  assert.ok(frames.every((f,i)=>i===0||dir*(f.x-frames[i-1].x)>=0));
+ }
 });

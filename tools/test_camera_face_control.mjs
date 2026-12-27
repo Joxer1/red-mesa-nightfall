@@ -50,7 +50,7 @@ test('head yaw/pitch follow relative pose with deadzones and camera convention',
  assert(a.valid&&a.headYaw>rad(15)&&a.headYaw<rad(21));
  assert(a.headPitch<rad(-6)&&a.headPitch>rad(-10));
 });
-test('eyes use iris-relative offsets; blinks zero gaze and movement stays tiny',()=>{
+test('eyes use iris-relative offsets; long blinks release gaze and avatar movement stays tiny',()=>{
  const c=createCameraFaceControl();neutral(c);
  const a=drive(c,{irisX:.025,irisY:-.012});
  assert(a.eyeYaw>rad(2)&&a.eyeYaw<=CAMERA_FACE_LIMITS.eyeYaw);
@@ -58,6 +58,63 @@ test('eyes use iris-relative offsets; blinks zero gaze and movement stays tiny',
  assert.equal(a.headYaw,0);
  const b=drive(c,{irisX:.025,irisY:-.012,blendshapes:{eyeBlinkLeft:1,eyeBlinkRight:1}},false,1540,2240);
  assert(b.blink>.96&&Math.abs(b.eyeYaw)<.002&&Math.abs(b.eyePitch)<.002);
+});
+test('a quick blink preserves both gaze offsets and head motion',()=>{
+ const c=createCameraFaceControl();neutral(c);
+ const a=drive(c,{irisX:.016,irisY:-.009});
+ assert(a.lookEyeYaw>rad(9)&&a.lookEyePitch>rad(5));
+ const b=c.sample(frame(1720,{yaw:rad(12),irisX:.04,blendshapes:{eyeBlinkLeft:1,eyeBlinkRight:1}}));
+ assert(Math.abs(a.lookEyeYaw-b.lookEyeYaw)<.0001&&Math.abs(a.lookEyePitch-b.lookEyePitch)<.0001);
+ assert(b.headYaw>rad(7));
+ const open=c.sample(frame(1970,{irisX:.016,irisY:-.009}));
+ assert(open.lookEyeYaw>rad(9));
+});
+test('4,6,9 FPS motion has consistent useful head and gaze angles with little latency',()=>{
+ for(const fps of [4,6,9]){
+  const c=createCameraFaceControl(),step=1000/fps;let now=0;
+  for(;now<1000;now+=step)c.sample(frame(now));
+  assert(c.calibrated,'did not calibrate at '+fps);
+  const r=c.sample(frame(now,{yaw:rad(28),pitch:rad(-15),irisX:.011,irisY:.007}));
+  assert(r.lookHeadYaw>rad(20)&&r.lookHeadPitch<rad(-10),'first movement '+fps);
+  assert(r.lookEyeYaw>rad(5)&&r.lookEyePitch<rad(-3),'eye movement '+fps);
+  let t=r;
+  for(let n=1;n<=Math.ceil(.6*fps);n++)t=c.sample(frame(now+n*step,{yaw:rad(28),pitch:rad(-15),irisX:.011,irisY:.007}));
+  assert(t.lookYaw>rad(37)&&t.lookPitch<rad(-9)&&t.lookYaw<rad(60),'settled angles '+fps);
+  assert(t.eyeYaw<=CAMERA_FACE_LIMITS.eyeYaw&&t.lookEyeYaw<=CAMERA_FACE_LIMITS.lookEyeYaw);
+ }
+});
+test('detector-specific time ignores stale duplicates and one calibration blink at 4FPS',()=>{
+ const c=createCameraFaceControl();
+ for(let t=0;t<=1000;t+=250){
+  c.sample({...frame(t,{blendshapes:t===500?{eyeBlinkLeft:1,eyeBlinkRight:1}:{}}),faceTime:t});
+  c.sample({...frame(t+20,{yaw:rad(50)}),faceTime:t});
+ }
+ assert(c.calibrated);
+ const a=c.sample({...frame(1250,{yaw:rad(18)}),faceTime:1250});
+ const b=c.sample({...frame(1450,{yaw:rad(48)}),faceTime:1250});
+ assert.equal(a.headYaw,b.headYaw);
+ const stale=c.sample({...frame(2500),faceTime:1250});
+ assert(!stale.valid&&stale.lookYaw===0);
+});
+test('gaze fallback uses calibrated blend coefficients and gain is adjustable',()=>{
+ const c=createCameraFaceControl();const mk=(t,v={})=>{
+  const f=frame(t,{blendshapes:{eyeLookOutLeft:0,eyeLookInRight:0,eyeLookInLeft:0,eyeLookOutRight:0,eyeLookUpLeft:0,eyeLookUpRight:0,...v}});
+  f.face=f.face.slice(0,468);return f;
+ };
+ for(let t=0;t<=900;t+=250)c.sample(mk(t));
+ let o=c.sample(mk(1000,{eyeLookOutLeft:.7,eyeLookInRight:.7,eyeLookUpLeft:.6,eyeLookUpRight:.6}));
+ assert(o.lookEyeYaw>rad(10)&&o.lookEyePitch>rad(9));
+ o=c.sample(mk(1250,{eyeLookOutLeft:.7,eyeLookInRight:.7}),{eyeGain:0});
+ assert.equal(o.lookYaw,0);
+});
+test('portrait fixture captured actual MediaPipe column-major matrix; sign and tilt verified',()=>{
+ const portraitMatrix=[0.9990420341491699,0.016755787655711174,-0.04042738303542137,0,-0.012562005780637264,0.9947210550308228,0.10184593498706818,0,0.04192047193646431,-0.10124045610427856,0.9939783215522766,0,-0.4553893208503723,23.10484504699707,-66.65389251708984,1];
+ const c=createCameraFaceControl();neutral(c);
+ const q=drive(c,{rawMatrix:portraitMatrix});
+ assert(q.headYaw>0&&q.headPitch<rad(-3));
+ const d=createCameraFaceControl();neutral(d,{rawMatrix:portraitMatrix});
+ const n=drive(d,{rawMatrix:portraitMatrix});
+ assert(Math.abs(n.lookYaw)<.001&&Math.abs(n.lookPitch)<.001);
 });
 test('mirrored landmark input flips only horizontal direction, setting change recalibrates',()=>{
  const a=createCameraFaceControl(),b=createCameraFaceControl();neutral(a);neutral(b,{},true);
@@ -71,7 +128,7 @@ test('mirrored landmark input flips only horizontal direction, setting change re
 test('matrix and landmarks handle missing, transposed and malformed pose; hard limits and slew apply',()=>{
  const c=createCameraFaceControl();neutral(c);
  const first=c.sample(frame(770,{yaw:rad(75),pitch:rad(20)}));
- assert(first.headYaw<=rad(180)*.07+.0001);
+ assert(first.headYaw<=rad(220)*.07+.0001);
  const a=drive(c,{yaw:rad(75),pitch:rad(20)},false,840,2100);
  assert(a.headYaw<=CAMERA_FACE_LIMITS.headYaw);
  const x=createCameraFaceControl();
@@ -93,7 +150,7 @@ test('lost/invalid/out-of-order input releases face and extended loss restarts c
  assert.equal(missing.valid,false);assert.equal(missing.headYaw,0);assert.equal(missing.jawOpen,0);
  assert(missing.calibrated);
  assert.equal(c.sample({time:1500,face:face(),faceMatrix:matrix()}).valid,false);
- const lost=c.sample({time:2400,face:[]});assert(!lost.calibrated);
+ const lost=c.sample({time:2700,face:[]});assert(!lost.calibrated);
  c.reset();assert(!c.calibrated);
 });
 test('mouth/brow/eye expression preserves only strictly verified small fields',()=>{

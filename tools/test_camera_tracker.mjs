@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createCameraTracker} from '../son-cikis/camera-tracker.mjs';
+import {createCameraTracker,cameraWorkerGroups,cameraHardwareGPU,createTrackingFrameMerger} from '../son-cikis/camera-tracker.mjs';
 import {createTrackingEngine,readTrackingFrame} from '../son-cikis/camera-tracker-engine.mjs';
 
 const flush=ms=>new Promise(r=>setTimeout(r,ms));
@@ -22,7 +22,7 @@ function preview(){
   srcObject:null,muted:false,setAttribute(){},async play(){},pause(){}};
 }
 function mainEngine(counter={close:0,detect:0}){
- return async()=>({delegate:'CPU',detect(_image,time){counter.detect++;return {time,pose:[],poseWorld:[],hands:[],face:[],blendshapes:{},faceMatrix:null};},
+ return async()=>({delegate:'CPU',detect(_image,time,kinds=['hands','face','pose']){counter.detect++;const result={};for(const kind of kinds)result[kind]={landmarks:[]};return readTrackingFrame(time,result);},
   close(){counter.close++;}});
 }
 const wait=async predicate=>{for(let i=0;i<40;i++){if(predicate())return;await flush(10);}throw Error('timed out');};
@@ -108,4 +108,74 @@ test('inference errors release camera rather than silently freezing controls',as
  await tracker.start({video:preview()});
  await wait(()=>tracker.state==='error');
  assert.equal(stream.track.readyState,'ended');assert.equal(errors.length,1);assert.equal(tracker.active,false);
+});
+
+test('worker grouping avoids parallel overhead on small devices, isolates fast hands on mobile',()=>{
+ const enabled={hands:true,pose:true,face:true};
+ assert.deepEqual(cameraWorkerGroups(enabled,{mobile:true,hardwareConcurrency:2}),[['hands','face','pose']]);
+ assert.deepEqual(cameraWorkerGroups(enabled,{mobile:true,hardwareConcurrency:8}),[['hands'],['face','pose']]);
+ assert.deepEqual(cameraWorkerGroups(enabled,{mobile:false,hardwareConcurrency:8}),[['hands'],['face','pose']]);
+ assert.deepEqual(cameraWorkerGroups({hands:false,pose:true,face:true},{hardwareConcurrency:4}),[['face'],['pose']]);
+});
+test('out of order partial detectors preserve each real timestamp and never fabricate new samples',()=>{
+ const m=createTrackingFrameMerger(),hand={handedness:'Left'};
+ let f=m.ingest({time:120,handTime:120,hands:[hand]},160);
+ assert.equal(f.time,120);assert.deepEqual(f.updated,['hands']);assert.equal(f.handsTime,120);
+ f=m.ingest({time:100,poseTime:100,pose:[{x:.1}]},200);
+ assert.equal(f.time,120);assert.equal(f.arrivalTime,200);assert.equal(f.poseTime,100);assert.equal(f.handTime,120);assert.deepEqual(f.updated,['pose']);
+ assert.equal(m.ingest({time:110,handTime:110,hands:[{}]},220),null);
+ f=m.ingest({time:800,faceTime:800,face:[{}]},830);
+ assert.equal(f.handTime,120);assert.deepEqual(f.hands,[]);assert.equal(f.poseTime,100);assert.deepEqual(f.pose,[]);assert.equal(f.faceTime,800);
+ f=m.ingest({time:840,handTime:840,hands:[]},900);
+ assert.equal(f.handTime,840);assert.deepEqual(f.hands,[]);
+});
+test('separate detector requests can reuse a capture timestamp without violating model time monotonicity',async()=>{
+ const sdk={FilesetResolver:{forVisionTasks:async()=>({})}},calls=[];
+ for(const key of ['HandLandmarker','PoseLandmarker','FaceLandmarker'])sdk[key]={createFromOptions:async()=>({
+  detectForVideo(_image,time){calls.push([key,time]);return {};},close(){}
+ })};
+ const engine=await createTrackingEngine({assets:'https://test.invalid/assets/',preferred:'CPU',loadSDK:async()=>sdk});
+ const hands=engine.detect({},10,['hands']),pose=engine.detect({},10,['pose']);
+ assert.equal(hands.handTime,10);assert.equal(hands.poseTime,undefined);assert.equal(pose.poseTime,10);
+ assert.throws(()=>engine.detect({},10,['hands']),/Eski kamera/);assert.deepEqual(calls,[['HandLandmarker',10],['PoseLandmarker',10]]);
+ engine.close();
+});
+
+test('confirmed hardware GPU is preferred conservatively; software renderer stays CPU',()=>{
+ const fake=(name)=>{let lost=false;
+  const gl={getExtension:key=>key==='WEBGL_debug_renderer_info'?{UNMASKED_RENDERER_WEBGL:1}:key==='WEBGL_lose_context'?{loseContext(){lost=true;}}:null,getParameter:()=>name};
+  return {OffscreenCanvas:class{getContext(){return gl;}},get lost(){return lost;}};
+ };
+ const soft=fake('ANGLE Vulkan SwiftShader'),real=fake('ANGLE NVIDIA GeForce');
+ assert.equal(cameraHardwareGPU(soft),false);assert.equal(soft.lost,true);
+ assert.equal(cameraHardwareGPU(real),true);assert.equal(real.lost,true);
+ assert.equal(cameraHardwareGPU({}),false);
+});
+
+test('one stalled worker only disables its own detector and keeps the other camera input available',async()=>{
+ const stream=makeStream(),env=makeEnv(async()=>stream),video=preview(),statuses=[],frames=[],workers=[];
+ env.navigator.hardwareConcurrency=8;
+ env.setTimeout=(fn,ms)=>setTimeout(fn,ms===12000?50:ms);
+ const workerFactory=()=>{
+  const worker={ended:false,enabled:{},terminate(){this.ended=true;},postMessage(msg){
+   if(msg.type==='init'){
+    this.enabled=msg.enabled;queueMicrotask(()=>this.onmessage({data:{type:'ready',delegate:'CPU'}}));
+   }else if(msg.type==='frame'){
+    if(this.enabled.hands){const time=msg.time;queueMicrotask(()=>this.onmessage({data:{type:'frame',frame:{time,handTime:time,hands:[],processingMs:4}}}));}
+    // Face intentionally never responds.
+   }
+  }};
+  workers.push(worker);return worker;
+ };
+ const tracker=createCameraTracker({env,face:true,pose:false,hands:true,workerFactory,onStatus:s=>statuses.push(s),onFrame:f=>frames.push(f)});
+ const clock=setInterval(()=>video.currentTime+=.033,10);
+ try{
+  assert.equal(await tracker.start({video}),true);
+  await wait(()=>statuses.some(s=>s.message.includes('kısmi')));
+  assert.equal(tracker.active,true);assert.equal(stream.track.readyState,'live');
+  assert.equal(workers.find(w=>w.enabled.face).ended,true);assert.equal(workers.find(w=>w.enabled.hands).ended,false);
+  const count=frames.length;await wait(()=>frames.length>count);
+  assert.ok(frames.at(-1).updated.includes('hands'));assert.equal(statuses.at(-1).rates.face,0);
+ }finally{clearInterval(clock);tracker.stop();}
+ assert.equal(stream.track.readyState,'ended');
 });

@@ -1,5 +1,5 @@
 // Host-authoritative fictional cartoon road rage. No independent guest AI.
-export const ANGER=Object.freeze({warning:.28,red:.72,limit:4,groupLimit:4,run:5.4,returnRun:6.2,exit:1.15,impact:.50,cycle:1.20,shockDown:2.1,punchDown:2.8});
+export const ANGER=Object.freeze({warning:.28,red:.72,limit:4,groupLimit:6,run:5.4,returnRun:6.2,exit:1.15,impact:.50,cycle:1.20,shockDown:2.1,punchDown:2.8});
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export function angerLimit(car){return car.punchCandidate?2.6:6.8+(Math.abs(car.id||0)%3)*.55;}
@@ -12,7 +12,7 @@ export function queueAngerTarget(car,cars,actors){
       car.direction*(c.x-current.x)>0&&car.direction*(c.x-current.x)<10&&
       (c.roadSpeed??c.speed)<1).sort((a,b)=>car.direction*(a.x-b.x))[0];
     if(!lead)return null;
-    if(lead.angerTarget&&(!lead.punch?.dynamic||['exit','chase','strike'].includes(lead.punch.stage))){
+    if(lead.angerTarget&&(!lead.punch?.dynamic||['exit','cheer','chase','strike'].includes(lead.punch.stage))){
       const actor=actors.find(a=>a.id===lead.angerTarget);
       if(actor&&dist(lead,actor)<20)return actor;
     }
@@ -36,42 +36,71 @@ export function beginAnger(car,target,road,group=false){
   const doorX=car.x+dir*.35,doorZ=car.z+dir*1.28;
   car.phase='road-punch';car.age=0;car.roadSpeed=0;car.skid=0;car.join=false;car.reaction=null;car.punchCandidate=false;
   car.punch={dynamic:true,target:target.id,x:car.x,z:car.z,dir,sign:side,doorX,doorZ,atX:doorX,atZ:doorZ,
-    yaw:Math.atan2(target.x-doorX,target.z-doorZ),stage:'exit',time:0,weapon:group?['fist','spiked','blaster','bat'][Math.abs(car.id)%4]:Math.abs(car.id)%3===1?'fist':'bat',group,hit:false};
+    yaw:Math.atan2(target.x-doorX,target.z-doorZ),stage:'exit',time:0,avoidSign:Math.abs(car.id)%2?1:-1,weapon:group?['fist','spiked','blaster','bat'][Math.abs(car.id)%4]:Math.abs(car.id)%3===1?'fist':'bat',group,hit:false};
 }
 export function disableAngryDriver(car,kind){
   const p=car?.punch;
-  if(!p?.dynamic||!['chase','strike'].includes(p.stage))return false;
+  if(!p?.dynamic||!['cheer','chase','strike'].includes(p.stage))return false;
   p.stage='down';p.time=0;p.hit=false;p.downKind=kind==='shock'?'shock':'punch';
   car.angerTarget=null;car.angerTime=0;return true;
 }
-function toward(p,x,z,dt,speed,blocked){
-  const dx=x-p.atX,dz=z-p.atZ,d=Math.hypot(dx,dz);
-  if(d<.05)return true;
-  p.yaw=Math.atan2(dx,dz);
-  const step=Math.min(d,speed*dt),nx=p.atX+dx/d*step,nz=p.atZ+dz/d*step;
-  if(!blocked(nx,nz)){p.atX=nx;p.atZ=nz;}
-  else if(!blocked(nx,p.atZ))p.atX=nx;
-  else if(!blocked(p.atX,nz))p.atZ=nz;
+// Small swept steps and deterministic side choices prevent bodies from
+// tunnelling through one another, even on a slow host frame.
+function toward(p,x,z,dt,speed,blocked,neighbors){
+  let travel=Math.max(0,speed*dt),remaining=32;
+  const side=p.avoidSign||1;
+  while(travel>.001&&remaining-->0){
+    const dx=x-p.atX,dz=z-p.atZ,d=Math.hypot(dx,dz);
+    if(d<.14)return true;
+    const desired=Math.atan2(dx,dz),step=Math.min(d,travel,.20);
+    let moved=false;
+    for(const turn of [0,side*.50,-side*.50,side*1.0,-side*1.0,side*1.52,-side*1.52]){
+      const heading=desired+turn,nx=p.atX+Math.sin(heading)*step,nz=p.atZ+Math.cos(heading)*step;
+      if(blocked(nx,nz)||neighbors.some(other=>{
+        const old=Math.hypot(p.atX-other.x,p.atZ-other.z),next=Math.hypot(nx-other.x,nz-other.z);
+        return next<(other.radius||.80)&&next<=old+.001;
+      }))continue;
+      p.atX=nx;p.atZ=nz;p.yaw=heading;moved=true;break;
+    }
+    if(!moved)break;
+    travel-=step;
+  }
   return Math.hypot(x-p.atX,z-p.atZ)<.16;
 }
-export function stepAngryDriver(car,dt,actors,blocked=()=>false){
+export function stepAngryDriver(car,dt,actors,blocked=()=>false,neighbors=[],arena=null){
   const p=car.punch;if(!p?.dynamic)return null;
   p.time+=dt;car.age+=dt;
   const a=actors.find(x=>x.id===p.target),here={x:p.atX,z:p.atZ};
   if(p.stage==='exit'){
-    if(p.time>=ANGER.exit){p.stage='chase';p.time=0;}return null;
+    if(p.time>=.55&&neighbors.some(other=>Math.hypot(p.atX-other.x,p.atZ-other.z)<(other.radius||.80))){
+      p.time=.54;return null; // wait at the open door rather than spawning through a person
+    }
+    if(p.time>=ANGER.exit){p.stage=p.group&&arena?.leaderActive?'cheer':'chase';p.time=0;}return null;
   }
   if(p.stage==='down'){
     if(p.time>=(p.downKind==='shock'?ANGER.shockDown:ANGER.punchDown)){p.stage='return';p.time=0;}return null;
   }
   if(p.stage==='return'){
-    if(toward(p,p.doorX,p.doorZ,dt,ANGER.returnRun,blocked)){p.stage='enter';p.time=0;}return null;
+    if(toward(p,p.doorX,p.doorZ,dt,ANGER.returnRun,blocked,neighbors)){p.stage='enter';p.time=0;}return null;
   }
   if(p.stage==='enter')return p.time>=.85?{done:true,escaped:!!p.downKind}:null;
   if(!a){p.stage='return';p.time=0;return null;}
+  if(p.stage==='cheer'){
+    if(!arena?.leaderActive){p.stage='chase';p.time=0;p.cheerMoving=false;return null;}
+    const spot=arena.spot;
+    if(spot){
+      const before=Math.hypot(p.atX-spot.x,p.atZ-spot.z);
+      p.cheerMoving=before>.26;
+      if(p.cheerMoving)toward(p,spot.x,spot.z,dt,ANGER.run*.75,blocked,neighbors);
+      if(!p.cheerMoving||Math.hypot(p.atX-spot.x,p.atZ-spot.z)<.26){
+        p.cheerMoving=false;p.yaw=Math.atan2(a.x-p.atX,a.z-p.atZ);
+      }
+    }
+    return null;
+  }
   if(p.stage==='chase'){
     if(dist(here,a)<(p.weapon==='blaster'?2.9:1.48)){p.stage='strike';p.time=0;p.hit=false;}
-    else toward(p,a.x,a.z,dt,ANGER.run,blocked);
+    else toward(p,a.x,a.z,dt,ANGER.run,blocked,neighbors);
     return null;
   }
   if(p.stage==='strike'){
@@ -88,10 +117,10 @@ export function angryDriverFrame(p){
   const t=p.time,stage=p.stage,down=stage==='down',shock=p.downKind==='shock';
   const fall=down?clamp(t/.23)*(1-clamp((t-((shock?ANGER.shockDown:ANGER.punchDown)-.42))/.42)):0;
   const strike=stage==='strike'?t:0;
-  return {x:p.atX,z:p.atZ,yaw:p.yaw,pose:['chase','return'].includes(stage)?'run':stage==='strike'?'punch':'idle',
+  return {x:p.atX,z:p.atZ,yaw:p.yaw,pose:['chase','return'].includes(stage)||stage==='cheer'&&p.cheerMoving?'run':stage==='strike'?'punch':'idle',
     visible:stage!=='exit'||t>=.55,door:stage==='exit'?Math.sin(Math.PI*clamp(t/ANGER.exit)):
       stage==='enter'?Math.sin(Math.PI*clamp(t/.85)):0,fall,shock:down&&shock,
-    pulse:stage==='strike'?clamp((t-.28)/.18)*(1-clamp((t-.56)/.28)):0,strike,stage,weapon:p.weapon};
+    pulse:stage==='strike'?clamp((t-.28)/.18)*(1-clamp((t-.56)/.28)):0,strike,stage,weapon:p.weapon,cheer:stage==='cheer'&&!p.cheerMoving?t:null};
 }
 // Continuous, deterministic expression state for the actual skin and emoji.
 const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};

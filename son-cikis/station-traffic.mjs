@@ -1,4 +1,4 @@
-import {ANGER,angerMeter,tickAnger,queueAngerTarget,beginAnger,disableAngryDriver,stepAngryDriver,paintAngerMeter,driverAngerFace} from './driver-anger.mjs?v=face2';
+import {ANGER,angerMeter,tickAnger,queueAngerTarget,beginAnger,disableAngryDriver,stepAngryDriver,paintAngerMeter,driverAngerFace} from './driver-anger.mjs?v=seatlane1';
 import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
 import {COMIC_DRIVER_CLIPS} from './comic-driver-clips.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
@@ -9,7 +9,7 @@ import {recordedNpcSpeechFrame} from './npc-speech-face.mjs?v=1';
 import {planStationCrossing,newCrossingSignal,stepCrossingSignal,crossingFrame,crossingRoadOccupied,
   crossingVehicleOccupies,crossingVehicleNose,crossingStopGap,createStationCrossingView} from './station-crossing.mjs?v=zebra1';
 // Lane geometry follows the authored road tiles and two sample lane offsets.
-import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=bat2";
+import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=seatlane1";
 const STATION_ROAD_TILES=18,OPEN_ROAD_TILES=43,ROAD_END_RUNOUT=30;
 const OUTER_VIEW=130,OUTER_APPROACH=24,OUTER_TURNOUT=35;
 export function stationRoadPlan(layout) {
@@ -385,6 +385,60 @@ function capMotion(car,motion,gap,dt){
   const travel=Math.min(motion.travel,gap,(Math.min(speed,envelope)+safeSpeed)*.5*dt);
   return {...motion,speed:travel>=gap-.003?0:safeSpeed,travel};
 }
+function angryDriverNeighbors(state,car){
+  return [...state.cars,...(state.outerCars||[])].filter(other=>other!==car&&other.punch?.dynamic&&
+    (other.punch.stage!=='exit'||other.punch.time>=.55)).map(other=>({
+      x:other.punch.atX,z:other.punch.atZ,radius:other.punch.stage==='down'?.92:.80
+    })).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.z));
+}
+// The original front driver fights first. Its blocked followers take
+// stable, separated semicircle slots and do not strike until that driver
+// falls or retreats; the same host state is mirrored to each guest.
+function angryDriverArena(state,car,actors){
+  const p=car.punch;if(!p?.group)return null;
+  const active=[...state.cars,...(state.outerCars||[])];
+  const leader=active.filter(c=>c!==car&&c.punch?.dynamic&&!c.punch.group&&
+    c.punch.target===p.target&&['exit','chase','strike'].includes(c.punch.stage))
+    .sort((a,b)=>Math.hypot(a.x-car.x,a.z-car.z)-Math.hypot(b.x-car.x,b.z-car.z)||a.id-b.id)[0];
+  const actor=actors.find(a=>a.id===p.target);
+  if(!leader||!actor)return {leaderActive:false};
+  const spectators=active.filter(c=>c.punch?.dynamic&&c.punch.group&&c.punch.target===p.target&&
+    ['exit','cheer'].includes(c.punch.stage)).sort((a,b)=>a.id-b.id);
+  const slot=Math.max(0,spectators.indexOf(car)),angle=Math.atan2(actor.x-leader.x,actor.z-leader.z);
+  // Slots fan away from the parked lead car; player remains free to walk.
+  const offset=spectators.length<=1?1.25:-1.35+2.70*slot/(spectators.length-1);
+  const radius=4.0;
+  return {leaderActive:true,spot:{x:actor.x+Math.sin(angle+offset)*radius,z:actor.z+Math.cos(angle+offset)*radius}};
+}
+// Exactly one host-selected speaker per scene phase, with a shared
+// refractory interval. Mirrored guests receive the event in the same punch
+// snapshot rather than independently rolling a voice.
+function updateAngerArenaCues(state){
+  const active=[...state.cars,...(state.outerCars||[])].filter(c=>c.punch?.dynamic);
+  const groups=new Map();
+  for(const car of active)if(car.punch.group){
+    const key=car.punch.target,list=groups.get(key)||[];list.push(car);groups.set(key,list);
+  }
+  const scenes=state.arenaVoices??=new Map();
+  for(const key of scenes.keys())if(!groups.has(key))scenes.delete(key);
+  for(const [key,list] of groups){
+    const scene=scenes.get(key)||{lead:false,cheer:false,swarm:false};
+    scenes.set(key,scene);
+    if(state.clock<(state.nextArenaVoiceAt||0))continue;
+    const leader=active.find(c=>!c.punch.group&&c.punch.target===key&&
+      ['exit','chase','strike'].includes(c.punch.stage));
+    const sorted=list.sort((a,b)=>a.id-b.id);
+    let who=null,kind='';
+    if(leader&&leader.age>=3.6&&!scene.lead){who=leader;kind='lead';}
+    else if(leader&&scene.lead&&!scene.cheer){
+      who=sorted.find(c=>c.punch.stage==='cheer'&&!c.punch.cheerMoving);
+      kind='cheer';
+    }else if(!leader&&!scene.swarm){who=sorted.find(c=>['chase','strike'].includes(c.punch.stage));kind='swarm';}
+    if(!who)continue;
+    scene[kind]=true;state.nextArenaVoiceAt=state.clock+4.3;
+    who.punch.arenaCue={kind,id:++state.sequence,age:who.age};
+  }
+}
 // Outer lanes are separate traffic, not extra drives to the fuel queue.
 // Only a relevant observer starts each 2-car stretch, including a room guest.
 // An empty stretch contributes no moving cars, collision objects or audio.
@@ -414,16 +468,23 @@ function stepOuterHighway(state,plan,dt,random,isBlocked,actors,observers,driver
       const car=cars[i];if(car.side!==side)continue;
       if(!near(car.x,OUTER_VIEW)){cars.splice(i,1);continue;}
       if(car.punch?.dynamic){
-        const p=car.punch,hit=stepAngryDriver(car,dt,actors,(x,z)=>driverBlocked?.(car,x,z)??false);
+        const p=car.punch,hit=stepAngryDriver(car,dt,actors,(x,z)=>driverBlocked?.(car,x,z)??false,angryDriverNeighbors(state,car),angryDriverArena(state,car,actors));
         if(hit?.target&&(!state.rageHit||state.rageHit.until<=state.clock||state.rageHit.target!==hit.target))
           state.rageHit={id:++state.sequence,target:hit.target,yaw:hit.yaw,until:state.clock+TRAFFIC_PUNCH.daze};
-        if(hit?.done){car.phase='bypass';car.age=0;car.bypass={x:car.x,z:car.z,dir:car.direction,sign:p.sign};car.escapeRage=hit.escaped;car.punch=null;car.angerTime=0;car.angerTarget=null;car.opponentCooldown=state.clock+12;}
+        if(hit?.done){car.phase='bypass';car.age=0;car.bypass={x:car.x,z:car.z,dir:car.direction,sign:p.sign,laneZ:car.direction>0?plan.far:plan.near};car.escapeRage=hit.escaped;car.punch=null;car.angerTime=0;car.angerTarget=null;car.opponentCooldown=state.clock+12;}
         continue;
       }
       if(car.phase==='bypass'){
         const age=car.age+dt,p=trafficBypassFrame(car.bypass,age);
-        if(!isBlocked(car,p.x,p.z)){car.age=age;car.x=p.x;car.z=p.z;car.yaw=p.yaw;}
-        if(car.age>=4.35){car.phase='cruise';car.age=0;car.bypass=null;car.escapeRage=false;}
+        const travel=Math.abs(p.x-car.x),laneReturn=Number.isFinite(car.bypass.laneZ);
+        const playerInLine=laneReturn&&actors.find(a=>Number.isFinite(a?.x)&&Number.isFinite(a?.z)&&
+          Math.abs(a.x-p.x)<2.7&&Math.abs(a.z-p.z)<1.45&&Math.abs(a.z-p.z)<=Math.abs(a.z-car.z));
+        const clear=!isBlocked(car,p.x,p.z)&&(!laneReturn||travel<=followingGap(cars,car));
+        if(clear&&car.escapeRage&&playerInLine&&!(car.escapeImpactUntil>state.clock)){
+          state.rageHit={id:++state.sequence,target:playerInLine.id,yaw:p.yaw,until:state.clock+TRAFFIC_PUNCH.daze};car.escapeImpactUntil=state.clock+6;
+        }
+        if(clear&&(!playerInLine||car.escapeRage)){car.age=age;car.x=p.x;car.z=p.z;car.yaw=p.yaw;}
+        if(car.age>=4.35){car.phase='cruise';car.age=0;car.bypass=null;car.roadSpeed=car.escapeRage?Math.min(car.speed,12):5.5;car.escapeRage=false;}
         continue;
       }
       const reach=car.speed*dt,person=frontBlockingPlayer(car,actors,7),
@@ -539,11 +600,11 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
     }
     if(car.phase==='road-punch'&&car.punch?.dynamic){
       const p=car.punch;
-      const hit=stepAngryDriver(car,dt,actors,(x,z)=>crossingContext.driverBlocked?.(car,x,z)??false);
+      const hit=stepAngryDriver(car,dt,actors,(x,z)=>crossingContext.driverBlocked?.(car,x,z)??false,angryDriverNeighbors(state,car),angryDriverArena(state,car,actors));
       if(hit?.target&&(!state.rageHit||state.rageHit.until<=state.clock||state.rageHit.target!==hit.target))
         state.rageHit={id:++state.sequence,target:hit.target,yaw:hit.yaw,until:state.clock+TRAFFIC_PUNCH.daze};
       if(hit?.done){
-        car.bypass={x:car.x,z:car.z,dir:car.direction,sign:p.sign};
+        car.bypass={x:car.x,z:car.z,dir:car.direction,sign:p.sign,laneZ:car.direction>0?plan.far:plan.near};
         car.phase='bypass';car.age=0;car.punch=null;car.reaction=null;
         car.blockTime=0;car.angerTime=0;car.angerTarget=null;car.roadBlocked=false;car.join=false;
         car.opponentCooldown=state.clock+12;car.escapeRage=hit.escaped;
@@ -574,7 +635,9 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
       if(Math.abs(p.x-car.x)>signalGap)continue;
       const playerInLine=actors.some(a=>Number.isFinite(a?.x)&&Number.isFinite(a?.z)&&
         Math.abs(a.x-p.x)<2.7&&Math.abs(a.z-p.z)<1.45&&Math.abs(a.z-p.z)<=Math.abs(a.z-car.z));
-      const bypassClear=!isBlocked(car,p.x,p.z)&&!queryLaneAhead(state,car,p.x);
+      const laneReturn=Number.isFinite(car.bypass.laneZ);
+      const laneClear=!laneReturn||Math.abs(p.x-car.x)<=Math.min(followingGap(state.cars,car),followingGap(external,car));
+      const bypassClear=laneClear&&!isBlocked(car,p.x,p.z)&&!queryLaneAhead(state,car,p.x);
       if(bypassClear&&car.escapeRage&&playerInLine&&!(car.escapeImpactUntil>state.clock)){
         const victim=actors.find(a=>Math.abs(a.x-p.x)<2.7&&Math.abs(a.z-p.z)<1.45);
         if(victim){state.rageHit={id:++state.sequence,target:victim.id,yaw:p.yaw,until:state.clock+TRAFFIC_PUNCH.daze};car.escapeImpactUntil=state.clock+6;}
@@ -626,7 +689,7 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
     const direct=stopped&&person.gap<6.7?person:null;
     const queued=!direct&&vehicleGap<2&&motion.speed<.7?queueAngerTarget(car,cars,actors):null;
     const angry=tickAnger(car,dt,direct||queued,state.clock);
-    if(angry&&motion.speed<.7&&cars.filter(c=>c.punch?.dynamic).length<ANGER.groupLimit){
+    if(angry&&motion.speed<.7&&[...state.cars,...state.outerCars].filter(c=>c.punch?.dynamic).length<ANGER.groupLimit){
       beginAnger(car,direct||queued,plan,Boolean(queued));continue;
     }
     const wasRoadReaction=isRoadReaction(car);
@@ -659,6 +722,7 @@ export function stepHighway(state,plan,delta,random=Math.random,isBlocked=()=>fa
   state.cars=state.cars.filter(car=>car.phase==='crash'?car.age<TRAFFIC_CRASH.gone:car.x>coreWest(plan)&&car.x<coreEast(plan));
   const observers=Array.isArray(crossingContext.observers)?crossingContext.observers:actors;
   stepOuterHighway(state,plan,dt,random,isBlocked,actors,observers,crossingContext.driverBlocked);
+  updateAngerArenaCues(state);
   return state;
 }
 export function waitingHighwayDriver(state,plan){
@@ -675,7 +739,7 @@ function currentTrafficRageHit(state){
   return e?.until>state.clock?{id:e.id,target:e.target,yaw:e.yaw,remaining:Math.round((e.until-state.clock)*1000)}:null;
 }
 export function highwaySnapshot(state){
-  return {cars:[...state.cars,...(state.outerCars||[])].map(({id,phase,age,x,z,yaw,style,outer,appearance,advance,reaction,skid,brakeAge,crash,punch,angerTime,angerLimit,wait})=>({id,phase,age,x,z,yaw,style,meter:Math.max(angerTime?angerMeter({id,angerTime,angerLimit}):0,phase==='waiting'?Math.round(100*Math.min(1,(wait||0)/queuePatience(id)))/100:0),...(outer?{outer:true}:{}),appearance,advance,skid,brakeAge,crash:crash?{...crash}:null,punch:punch?{...punch}:null,
+  return {cars:[...state.cars,...(state.outerCars||[])].map(({id,phase,age,x,z,yaw,style,outer,appearance,advance,reaction,skid,brakeAge,crash,punch,angerTime,angerLimit,wait,flashlightMeter})=>({id,phase,age,x,z,yaw,style,meter:phase==='waiting'&&style==='visitor'&&Number.isFinite(flashlightMeter)?Math.max(.02,Math.min(1,flashlightMeter)):Math.max(angerTime?angerMeter({id,angerTime,angerLimit}):0,phase==='waiting'?Math.round(100*Math.min(1,(wait||0)/queuePatience(id)))/100:0),...(outer?{outer:true}:{}),appearance,advance,skid,brakeAge,crash:crash?{...crash}:null,punch:punch?{...punch}:null,
       reaction:reaction?{...reaction,target:reaction.target?{...reaction.target}:null}:null})),
     crossing:crossingFrame(state.signal),queueCount:state.queue.length,horn:state.horn,shout:state.shout,skid:state.skid,rageHit:currentTrafficRageHit(state)};
 }
@@ -899,7 +963,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     if(idx>=0)collisionBoxes.splice(idx,1);
   }
   function recycle(style,entry){
-    entry.object.visible=false;entry.roadRig?.dispose();entry.lastAngerFaceTick=-1;if(entry.angerBadge)entry.angerBadge.sprite.visible=false;uncollide(entry);entry.lastPhase=null;entry.lastGesture=false;entry.lastAngerFaceActive=false;
+    entry.object.visible=false;entry.roadRig?.dispose();entry.lastAngerFaceTick=-1;if(entry.angerBadge)entry.angerBadge.sprite.visible=false;uncollide(entry);entry.lastPhase=null;entry.lastGesture=false;entry.lastAngerFaceActive=false;entry.lastDriverSeated=true;entry.returnedDriver=false;entry.vis?.setDriverSeated?.(true);
     entry.object.rotation.set(0,0,0);entry.object.position.y=0;incident.hide(entry);
     const available=pool.get(style)||[];available.push(entry);pool.set(style,available);
   }
@@ -914,13 +978,14 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     const cue=data.cars.map(currentTrafficVoice).find(c=>c?.id===event.id);
     playRant(getAudioContext(),getListener(),event,activeVoices,cue?.offset||0);
   }
-  function drawRoadRage(entry,target,frame){
+  function drawRoadRage(entry,target,frame,seated){
     const rage=target.reaction?.kind==='road-rage';
     const listener=getListener();
     const nearby=listener&&Math.hypot(target.x-listener.x,target.z-listener.z)<25;
     const amount=Math.max(Number(frame.rage)||0,Number(target.meter)||0);
-    const outside=target.phase==='road-punch'&&(!target.punch?.dynamic||target.punch.stage!=='exit'||target.punch.time>=.55);
-    const gesture=!outside&&nearby&&(rage||target.reaction?.kind==='road-warning'||amount>.015);
+    if(!seated&&target.phase==='road-punch')entry.returnedDriver=true;
+    const restored=target.phase==='bypass'||entry.returnedDriver;
+    const gesture=seated&&nearby&&(rage||target.reaction?.kind==='road-warning'||amount>.015||restored||target.phase==='road-punch'||target.phase==='crash');
     if(entry.driver){
       if(entry.driver.visible&&!gesture){entry.roadRig?.dispose();entry.lastAngerFaceTick=-1;}
       entry.driver.visible=gesture;
@@ -981,6 +1046,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       }
     }
     if(entry.caption)entry.caption.visible=false;
+    if(!seated)return;
     const lineKey=target.reaction?.lineKey,text=trafficDriverLine(lineKey);
     if(text&&frame.captionCue){
       const listener=getListener();
@@ -1004,7 +1070,7 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
   }
   function drawAngerBadge(entry,target){
     const listener=getListener(),value=Number(target.meter)||0;
-    const active=target.punch?.dynamic&&['exit','chase','strike'].includes(target.punch.stage);
+    const active=target.punch?.dynamic&&['exit','cheer','chase','strike'].includes(target.punch.stage);
     const visible=(active||value>.005)&&listener&&Math.hypot(target.x-listener.x,target.z-listener.z)<42;
     if(!visible){if(entry.angerBadge)entry.angerBadge.sprite.visible=false;return;}
     // One tiny texture per pooled car; update on quantized progress, not each frame.
@@ -1046,6 +1112,8 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
       object.position.z+=(target.z-object.position.z)*t;
       const slide=Math.min(1,Math.max(0,Number(target.skid)||0)),slideAge=Number(target.brakeAge)||0;
       const pose=incident.update(entry,target,dt,remote);
+      const seated=entry.incident?.driverSeated!==false;
+      vis?.setDriverSeated?.(seated);
       if(pose){
         object.position.set(pose.x,pose.lift,pose.z);
         object.rotation.set(0,pose.yaw,pose.roll,'YXZ');
@@ -1072,12 +1140,13 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
           frame.rage=face.anger;frame.speech=face;
         }
       }
-      if(vis&&(waiting||roadGesture||angerFaceActive||entry.lastAngerFaceActive||entry.lastGesture||entry.lastPhase!==target.phase)){
+      if(vis&&(waiting||roadGesture||angerFaceActive||entry.lastAngerFaceActive||entry.lastGesture||entry.lastPhase!==target.phase||entry.lastDriverSeated!==seated)){
         const appearance=target.appearance||target.id;
         vis.update(waiting||roadGesture||angerFaceActive,appearance,waiting?target.age+1:roadGesture?frame.elapsed:angerFaceActive?performance.now()/1000:0,
           Boolean(frame.speech),(appearance-1)%4,frame);
       }
-      drawRoadRage(entry,target,frame);
+      drawRoadRage(entry,target,frame,seated);
+      entry.lastDriverSeated=seated;
       drawAngerBadge(entry,target);
       entry.lastGesture=roadGesture;entry.lastAngerFaceActive=Boolean(angerFaceActive);
       entry.lastPhase=target.phase;
@@ -1132,6 +1201,15 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
     interpolate(dt){if(remote)visual(dt);},
     latePose(){incident.latePose();},
     snapshot(){return data;},
+    setQueueFlashlightMeters(meters){
+      if(remote)return;
+      let changed=false;
+      for(const car of state.cars){
+        const value=car.phase==='waiting'&&car.style==='visitor'?meters.get('queued-driver:'+car.id):undefined;
+        if(car.flashlightMeter!==value){car.flashlightMeter=value;changed=true;}
+      }
+      if(changed)data=highwaySnapshot(state);
+    },
     get crossingCars(){return state.cars;},
     get crossingSignal(){return data.crossing;},
     rageHit(){return remote?data.rageHit??null:currentTrafficRageHit(state);},

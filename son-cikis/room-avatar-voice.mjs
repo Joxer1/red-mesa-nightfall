@@ -1,5 +1,5 @@
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=room-face2';
-import {readCameraExpression} from './camera-face-control.mjs?v=1';
+import {readCameraExpression} from './camera-face-control.mjs?v=2';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 
 const MAX_PEERS=3;

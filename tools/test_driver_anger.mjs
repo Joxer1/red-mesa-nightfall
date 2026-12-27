@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {stationRoadPlan,newHighwayState,stepHighway,highwaySnapshot} from '../son-cikis/station-traffic.mjs';
-import {angerMeter,queueAngerTarget,tickAnger,beginAnger,disableAngryDriver,stepAngryDriver,angryDriverFrame,driverAngerFace,angerEmojiFrame} from '../son-cikis/driver-anger.mjs';
+import {angerMeter,queueAngerTarget,tickAnger,beginAnger,disableAngryDriver,stepAngryDriver,angryDriverFrame,driverAngerFace,angerEmojiFrame,ANGER} from '../son-cikis/driver-anger.mjs';
 const road=stationRoadPlan({items:[...Array.from({length:7},(_,i)=>({part:'road-tile',position:[10*i-30,0,18],params:{length:10,width:8},rotY:90})),{id:'road-sedan',position:[0,0,16]},{id:'road-pickup',position:[0,0,20]}]});
 const make=(id,x,dir=1)=>({id,x,z:dir>0?road.far:road.near,direction:dir,yaw:dir*Math.PI/2,phase:'cruise',style:'sedan',roadSpeed:0,speed:15,age:0,honks:0});
 test('patience ring increases gradually, resets for new target and fades when clear',()=>{
@@ -11,7 +11,7 @@ test('patience ring increases gradually, resets for new target and fades when cl
  tickAnger(c,1,{...a,id:'guest'},3);assert.equal(angerMeter(c),before);
  tickAnger(c,1,null,4);assert.equal(angerMeter(c),0);
 });
-test('queued motorists share original actual blocker and independently exit, capped at four',()=>{
+test('queued motorists share original actual blocker and independently exit, capped by the shared group limit',()=>{
  for(const dir of [-1,1]){
    const state=newHighwayState();state.nextEast=state.nextWest=Infinity;
    const cars=Array.from({length:5},(_,i)=>make(i+1,-dir*i*6.1,dir));
@@ -21,7 +21,7 @@ test('queued motorists share original actual blocker and independently exit, cap
    const before=highwaySnapshot(state);assert.ok(before.cars[0].meter>.5);assert.ok(before.cars[1].meter>.25);
    for(let i=0;i<110;i++)tick();
    const attack=cars.filter(c=>c.punch?.dynamic);
-   assert.ok(attack.length>=3&&attack.length<=4,JSON.stringify(cars.map(c=>[c.id,c.phase,c.angerTime])));
+   assert.ok(attack.length===5&&attack.length<=ANGER.groupLimit,JSON.stringify(cars.map(c=>[c.id,c.phase,c.angerTime])));
    assert.ok(attack.some(c=>c.punch.group));assert.ok(attack.every(c=>c.punch.target==='guest'));
    assert.equal(new Set(attack.map(c=>c.punch.weapon)).size>=2,true);
    const snapshot=highwaySnapshot(state);assert.equal(snapshot.cars.find(c=>c.id===attack[0].id).punch.stage,attack[0].punch.stage);
@@ -81,4 +81,46 @@ test('real actor anger ramps from calm to chase/strike and recovers; mouth and b
  assert.equal(driverAngerFace(1,'enter',1).anger,0);
  const cue={speaking:true,lineText:'Çekil!',lineElapsed:.3,lineDuration:1.5};
  assert.equal(driverAngerFace(1,'chase',1,cue).lineText,cue.lineText);
+});
+
+test('all grouped followers exit independently, cheer around one fighter, then join without body overlap',()=>{
+ for(const dir of [-1,1]){
+  const state=newHighwayState();state.nextEast=Infinity;state.nextWest=Infinity;
+  const cars=Array.from({length:5},(_,i)=>make(i+1,-dir*i*6.1,dir));
+  state.cars=cars;const player={id:'guest',x:dir*2.94,z:cars[0].z};
+  const seen=new Set(),hitters=new Set(),cues=new Map();
+  let closest=Infinity;
+  const tick=()=>{
+    stepHighway(state,road,.05,()=>.5,()=>false,[player],null,1,{observers:[],
+      driverBlocked:(car,x,z)=>cars.some(other=>other!==car&&Math.abs(x-other.x)<2.38&&Math.abs(z-other.z)<1.11)});
+    const outside=cars.filter(c=>angryDriverFrame(c.punch)?.visible);
+    for(const c of outside){seen.add(c.id);if(c.punch.hit)hitters.add(c.id);
+      const cue=c.punch.arenaCue;if(cue&&!cues.has(cue.id)){
+        cues.set(cue.id,{...cue,at:state.clock,speaker:c.id});
+        assert.deepEqual(highwaySnapshot(state).cars.find(other=>other.id===c.id).punch.arenaCue,cue);
+      }
+    }
+    for(let i=0;i<outside.length;i++)for(let j=i+1;j<outside.length;j++){
+      const a=outside[i].punch,b=outside[j].punch;
+      closest=Math.min(closest,Math.hypot(a.atX-b.atX,a.atZ-b.atZ));
+    }
+  };
+  for(let i=0;i<330;i++)tick();
+  assert.equal(seen.size,5,'five drivers leave their own car');
+  const leader=cars.find(c=>c.punch?.dynamic&&!c.punch.group);
+  const rest=cars.filter(c=>c!==leader);
+  assert.ok(leader&&['chase','strike'].includes(leader.punch.stage));
+  assert.ok(rest.every(c=>c.punch.stage==='cheer'),JSON.stringify(rest.map(c=>[c.id,c.punch?.stage,c.punch?.cheerMoving])));
+  assert.ok(rest.every(c=>!c.punch.hit),'spectators cannot attack before the lead falls');
+  assert.ok(rest.filter(c=>!c.punch.cheerMoving).length>=3,'spectators reach their assigned ring slots');
+  const snapshot=highwaySnapshot(state);assert.equal(snapshot.cars.filter(c=>c.punch?.stage==='cheer').length,4);
+  assert.ok(disableAngryDriver(leader,'shock'));
+  for(let i=0;i<100;i++)tick();
+  assert.ok(rest.every(c=>['chase','strike'].includes(c.punch.stage)),'remaining drivers join together');
+  assert.ok(closest>=.78,'minimum separation '+closest);
+  const timeline=[...cues.values()];
+  assert.deepEqual(timeline.map(c=>c.kind),['lead','cheer','swarm']);
+  assert.equal(timeline[0].speaker,leader.id);assert.notEqual(timeline[1].speaker,leader.id);
+  assert.ok(timeline.slice(1).every((cue,i)=>cue.at-timeline[i].at>=4.29),'spaced voice cues');
+ }
 });

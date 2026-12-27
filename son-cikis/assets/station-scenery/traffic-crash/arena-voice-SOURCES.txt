@@ -1,0 +1,13 @@
+Arena dialogue for Son Çıkış, original Turkish lines, synthetic native Turkish speakers.
+Generated locally with Enpe AI TTS Turbo6 ONNX model, not ElevenLabs (workspace credits exhausted).
+Model and code: Apache-2.0, https://huggingface.co/Enpeai/enpe-ai-tts
+Original local-inference demo: https://huggingface.co/spaces/Enpeai/enpe-ai-tts-demo
+Training data: cloud0day3/antalia-voice-corpus and CC BY 4.0 subset of alperiox/alania-tr-250h-24k. Vocos vocoder MIT; normalizer-tr Apache-2.0.
+No voice model, third-party API, external connection, or microphone permission needed during playback.
+Postprocessing: high/low pass, restrained compression, loudness normalization, 24 kHz mono Vorbis OGG.
+lead-m (erkek_4): Hadi lan! Gel bakalım! Yolun ortasında şov yapıyorsun!
+lead-f (kadin_1): Hadi bakalım! Şimdi göster kendini!
+cheer-m (erkek_3): Hadi be! Hadi! Göster şuna! Vay anasını!
+cheer-f (kadin_4): Hadi hadi! Haydi bakalım! Vay be!
+swarm-m (erkek_4): Lan bizimkini devirdi! Hadi beyler, sıra bizde!
+swarm-f (kadin_1): Aa, bizimkini devirdi! Hadi millet, sıra bizde!

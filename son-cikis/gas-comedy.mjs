@@ -89,10 +89,32 @@ export function playGasAudio(ctx,kind,level){
     if(!played)gasSound(ctx,kind,level);
   }catch{/* Sound must never cancel the visible render frame. */}
 }
-export function gasShakeFrame(now,burstAt,phase,held=false){
-  const age=Math.max(0,(now-burstAt)/1000),flight=phase==='rise'?1:phase==='hover'?.52:0;
-  const power=Math.max(flight,Math.exp(-age*7)*.48,held?.22:0);
-  return {power,x:Math.sin(now*.047)*power*.065,y:Math.sin(now*.066)*power*.042,z:Math.sin(now*.038)*power*.023,roll:Math.sin(now*.052)*power*.026};
+// Render-only, camera-local rumble: use real elapsed time and a long enough
+// envelope for lower refresh-rate devices. Angles are in radians.
+export function gasShakeFrame(now,burstAt,phase,held=false,kind='gas'){
+  const age=Math.max(0,(now-burstAt)/1000);
+  const amplitude=kind==='boom'?1.2:kind==='land'?.9:kind==='lift'?1:kind==='poop'?.4:.62;
+  const envelope=age>=1.35?0:amplitude*Math.exp(-age*2.9)*(1-Math.pow(age/1.35,3));
+  const flight=phase==='rise'?1:phase==='hover'?.35:phase==='fall'?.46:0;
+  const power=Math.max(flight,envelope,held?.46:0);
+  const t=now/1000;
+  return {power,x:Math.sin(t*31)*power*.105,y:Math.cos(t*39)*power*.08,z:Math.sin(t*23)*power*.03,
+    pitch:(Math.sin(t*29+.9)*.8+Math.cos(t*13)*.2)*power*.080,
+    yaw:(Math.cos(t*35)*.72+Math.sin(t*17)*.28)*power*.085,
+    roll:Math.sin(t*27+.6)*power*.048};
+}
+export function withGasCameraShake(view,frame,draw){
+  if(frame.power<.025)return draw();
+  const p=view.position.clone(),q=view.quaternion.clone();
+  try{
+    view.translateX(frame.x);view.translateY(frame.y);view.translateZ(frame.z);
+    view.rotateX(frame.pitch);view.rotateY(frame.yaw);view.rotateZ(frame.roll);
+    view.updateWorldMatrix(true,false);
+    return draw();
+  }finally{
+    view.position.copy(p);view.quaternion.copy(q);
+    view.updateWorldMatrix(true,false);
+  }
 }
 export function createGasVisuals(T,scene,{audio=()=>null,listener=()=>null}={}){
   const entries=[],pool=[],smokePool=[],trailPool=[],trails=new Map(),sphere=new T.SphereGeometry(1,8,6);

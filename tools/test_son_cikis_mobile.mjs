@@ -65,8 +65,10 @@ test('four graphics levels preserve mobile limits and manual desktop presets',()
   assert.equal(renderRatio('auto',true)(),1.5*.82);
   for(const mode of ['low','medium','high'])assert.equal(renderRatio(mode,true)(),desktopGraphicsRatio(mode,1.5));
   assert.match(page,/worldDistanceProfile\(MOBILE_GPU_MODE\)/);
-  assert.match(page,/finally\{view.position.copy\(pos\);view.quaternion.copy\(rot\);\}/);
-  assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)\{if\(!renderRescueCamera\(sharedRescue,emergency,delta,timestamp\)&&!showGasCamera\(timestamp,delta\)&&!renderDealerShow\(delta,timestamp\)\)renderGasShake\(camera,timestamp\)/);
+  assert.match(page,/withGasCameraShake\(view,f,draw\)/);
+  const gas=readFileSync(new URL('../son-cikis/gas-comedy.mjs',import.meta.url),'utf8');
+  assert.match(gas,/finally\{\s*view.position.copy\(p\);view.quaternion.copy\(q\);\s*view.updateWorldMatrix\(true,false\);/);
+  assert.match(page,/if\(!MOBILE_GPU_MODE\|\|\(gameActive&&mobileLandscape\)\)\{if\(!renderRescueCamera\(sharedRescue,emergency,delta,timestamp\)&&!showGasCamera\(timestamp,delta\)&&!renderDealerShow\(delta,timestamp\)\)renderGameScene\(camera,timestamp\)/);
   assert.equal(desktopGraphicsRatio('auto',1.8),1.5);
   assert.equal(desktopGraphicsRatio('high',1),1);
   assert.ok(desktopGraphicsRatio('low',1)<desktopGraphicsRatio('medium',1));

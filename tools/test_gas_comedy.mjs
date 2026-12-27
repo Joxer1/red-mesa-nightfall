@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {createGasFlight,createGasVisuals,GAS,acceptGasEvent,gasEffectAlive,gasShakeFrame} from '../son-cikis/gas-comedy.mjs';
+import {createGasFlight,createGasVisuals,GAS,acceptGasEvent,gasEffectAlive,gasShakeFrame,withGasCameraShake} from '../son-cikis/gas-comedy.mjs';
 test('tap farts without taking flight, sustained hold rises vertically, release hovers then explodes and lands',()=>{
   const g=createGasFlight();assert.equal(g.press(),true);g.step(.1);g.release();assert.equal(g.active,false);
   assert.equal(g.press(),true);const events=[];for(let i=0;i<50;i++)events.push(...g.step(.05).events);
@@ -60,6 +60,34 @@ test('green smoke is soft textured and rocket plume stays under the avatar witho
 });
 test('rocket shake is stronger than a single fart and never changes simulation state',()=>{
  const tap=gasShakeFrame(1000,1000,'idle'),rise=gasShakeFrame(1000,1000,'rise');
- assert.ok(rise.power>tap.power);assert.ok(Math.abs(rise.roll)<=.027);
+ assert.ok(rise.power>tap.power);assert.ok(Math.abs(rise.roll)<=.048);
  assert.ok(gasShakeFrame(5000,1000,'idle').power<.001);
+});
+
+test('single burst survives low-FPS frames and rotation is visibly graded',()=>{
+ const t=1000;
+ let peak=0;
+ for(let i=0;i<6;i++){const f=gasShakeFrame(t+i*100,t,'idle');peak=Math.max(peak,Math.abs(f.yaw),Math.abs(f.pitch));}
+ assert.ok(peak>.025);
+ assert.ok(gasShakeFrame(1400,t,'idle').power>.15);
+ assert.ok(gasShakeFrame(1500,t,'idle',true).power>.4);
+ assert.ok(gasShakeFrame(1500,t,'rise',true).power>=1);
+ assert.ok(gasShakeFrame(t,t,'fall',false,'boom').power>1);
+ assert.equal(gasShakeFrame(3000,t,'idle').power,0);
+});
+test('render camera local axes visibly move projected landmarks; pose and matrices restore even on errors',()=>{
+ const rig=new THREE.Group(),cam=new THREE.PerspectiveCamera(72,844/390,.1,200);
+ rig.rotation.y=1.2;rig.position.set(2,0,7);cam.position.set(0,1.5,0);rig.add(cam);
+ cam.updateWorldMatrix(true,false);
+ const basePos=cam.position.clone(),baseQ=cam.quaternion.clone(),baseM=cam.matrixWorld.clone(),baseInv=cam.matrixWorldInverse.clone();
+ const world=new THREE.Vector3(0,0,-10).applyMatrix4(baseM);
+ let max=0;
+ for(let i=0;i<8;i++){
+   const f=gasShakeFrame(1000+i*100,1000,'idle');
+   withGasCameraShake(cam,f,()=>{const projected=world.clone().project(cam);max=Math.max(max,Math.abs(projected.x)*422,Math.abs(projected.y)*195);});
+   assert.ok(cam.position.equals(basePos)&&cam.quaternion.equals(baseQ)&&cam.matrixWorld.equals(baseM)&&cam.matrixWorldInverse.equals(baseInv));
+ }
+ assert.ok(max>7,'visible pixel displacement '+max);
+ assert.throws(()=>withGasCameraShake(cam,gasShakeFrame(1000,1000,'rise'),()=>{throw Error('draw failure');}));
+ assert.ok(cam.position.equals(basePos)&&cam.quaternion.equals(baseQ)&&cam.matrixWorld.equals(baseM));
 });

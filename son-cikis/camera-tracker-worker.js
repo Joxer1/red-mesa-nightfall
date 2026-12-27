@@ -6,7 +6,7 @@ self.onmessage=async event=>{
   if(data.type==='init'&&!engine&&!initializing){
     initializing=true;
     try{
-      const mod=await import('./camera-tracker-engine.mjs');
+      const mod=await import('./camera-tracker-engine.mjs?v=2');
       engine=await mod.createTrackingEngine({
         assets:data.assets,enabled:data.enabled,preferred:data.preferred,
         onProgress:arg=>self.postMessage({type:'loading',...arg})
@@ -19,7 +19,7 @@ self.onmessage=async event=>{
     const image=data.image;
     try{
       if(!engine)throw Error('Kamera modeli henüz hazır değil.');
-      const t=performance.now(),frame=engine.detect(image,data.time);
+      const t=performance.now(),frame=engine.detect(image,data.time,data.kinds);
       frame.width=image.width;frame.height=image.height;
       frame.processingMs=performance.now()-t;
       self.postMessage({type:'frame',frame});

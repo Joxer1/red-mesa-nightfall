@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {findShockTarget,flightFrame,shockVoice,shockBeat,shockDuration,createComicEffects} from '../son-cikis/comic-impact.mjs';
+import {findShockTarget,flightFrame,shockVoice,shockBeat,shockDuration,createComicEffects,electricTetherFrame} from '../son-cikis/comic-impact.mjs';
 test('short-range torch selects visible adult targets and respects barriers',()=>{
   const actor={x:0,y:0,z:0,yaw:0};
   const entry=(z,model='trucker')=>({model,rig:{parent:{},visible:true,position:{x:0,y:0,z}}});
@@ -58,4 +58,51 @@ test('a rig has only one effect, even on alias or interrupted recovery', {skip:!
   assert.equal(fx.active.size,0);assert.equal(actor.userData.shockUntil,0);
   assert.deepEqual(scene.children,[actor]);assert.equal(mesh.material,material);
   assert.deepEqual(actor.position.toArray(),[0,0,0]);assert.equal(hips.position.y,.9);
+});
+
+test('fictional tether advances before the impact, then fades cleanly in both variants',()=>{
+  for(const second of [false,true]){
+    assert.equal(electricTetherFrame(0,second).reach,0);
+    assert(electricTetherFrame(.05,second).reach>.25);
+    assert(electricTetherFrame(.05,second).reach<.75);
+    assert.equal(electricTetherFrame(.05,second).impact,false);
+    const hit=electricTetherFrame(.115,second);
+    assert.equal(hit.reach,1);assert(hit.impact);assert.equal(hit.burst,1);
+    assert(electricTetherFrame(.4,second).opacity>.5);
+    assert.equal(electricTetherFrame(.76,second).visible,false);
+  }
+});
+test('rendered tether connects the origin and target and returns its pool on completion',{skip:!process.env.THREE_MODULE_DIR},async()=>{
+  const {pathToFileURL}=await import('node:url');
+  const T=await import(pathToFileURL(process.env.THREE_MODULE_DIR+'/build/three.module.js'));
+  const scene=new T.Scene(),rig=new T.Group(),hips=new T.Bone(),spine1=new T.Bone();
+  hips.position.y=.9;spine1.position.y=.35;hips.add(spine1);rig.position.set(1,0,-3);rig.add(hips);scene.add(rig);
+  const camera=new T.PerspectiveCamera(),origin=new T.Vector3(0,1.4,0),fx=createComicEffects(T,{scene,bonesOf:()=>({hips,spine1}),context:()=>null,listener:()=>origin,voiceEnabled:()=>true});
+  assert(fx.begin({key:'test',rig,model:'barista'},false,origin,100,true));
+  fx.draw(150,camera);
+  const active=fx.active.get('test'),f=active.fx,center=new T.Vector3();spine1.getWorldPosition(center);
+  assert.deepEqual(f.path[0].toArray(),origin.toArray());
+  assert(f.path.at(-1).distanceTo(origin)<center.distanceTo(origin));assert.equal(f.bolts.visible,false);
+  fx.restore();fx.draw(240,camera);
+  spine1.getWorldPosition(center);assert(f.path.at(-1).distanceTo(center)<1e-6);
+  assert(f.corona.visible&&f.bolts.visible);
+  for(const r of f.ribbons){assert(r.ribbon.visible);assert(r.positions.every(Number.isFinite));}
+  fx.restore();fx.draw(900,camera);
+  assert(f.ribbons.every(r=>!r.ribbon.visible));assert(!f.corona.visible);
+  fx.restore();fx.clear();assert.deepEqual(scene.children,[rig]);assert.equal(fx.active.size,0);
+});
+test('driver visual-only overlay leaves authoritative pose and shock timer alone',{skip:!process.env.THREE_MODULE_DIR},async()=>{
+  const {pathToFileURL}=await import('node:url');
+  const T=await import(pathToFileURL(process.env.THREE_MODULE_DIR+'/build/three.module.js'));
+  const scene=new T.Scene(),rig=new T.Group(),hips=new T.Bone(),spine1=new T.Bone();
+  hips.position.y=.85;spine1.position.y=.3;hips.add(spine1);rig.add(hips);scene.add(rig);
+  rig.userData.shockUntil=1234;const pose=hips.position.clone(),origin=new T.Vector3(0,1.4,2);
+  const camera=new T.PerspectiveCamera(),fx=createComicEffects(T,{scene,bonesOf:()=>({hips,spine1}),context:()=>null,listener:()=>origin,voiceEnabled:()=>true});
+  assert(fx.beginTether({key:'rage-driver:7',rig,model:'barista'},origin,100));
+  assert.equal(fx.forRig(rig),undefined);
+  fx.draw(260,camera);assert(hips.position.equals(pose));assert.equal(rig.userData.shockUntil,1234);
+  assert(fx.active.get('rage-driver:7').fx.corona.visible);fx.restore();
+  fx.draw(900,camera);fx.restore();
+  assert.equal(fx.active.size,0);assert.equal(rig.userData.shockUntil,1234);assert(hips.position.equals(pose));
+  assert.deepEqual(scene.children,[rig]);
 });

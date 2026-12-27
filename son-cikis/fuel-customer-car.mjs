@@ -170,7 +170,7 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
   box(-.40,1.018,.365,.24,.035,.028,.16);
   let asset,pane,paneY=0,driver,lastId=-1,lastModel=null,lastChoice=null,paintSource=null,paintMaterial=null,lastPaint=-1;
   const driverFaces=createCampFacialActing(T,{profiles:ROOM_AVATAR_FACE_PROFILES});
-  let dialogueFace=null;
+  let dialogueFace=null,driverSeated=true;
   function setDialogueFace(frame){
     dialogueFace=frame;
     if(previous.parked)update(previous.parked,previous.id,previous.time,Boolean(frame),previous.driverIndex,previous.frame);
@@ -282,6 +282,19 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     if(len>.001)mesh.quaternion.setFromUnitVectors(vertical,handLocalDirection.divideScalar(len));
     mesh.scale.y=len;
   }
+  function applySeatVisibility(){
+    // Fallback may still be under its own vehicle, or reparented to the
+    // cabin after asynchronous GLB loading. Both representations obey one flag.
+    cabin.visible=driverSeated;
+    fallback.occupant.visible=driverSeated&&!driver;
+    if(driver)driver.rig.visible=driverSeated;
+    if(!driverSeated)for(const part of [leftGesture,wheelContact,fallbackArm,comicStars,comicMouth])part.visible=false;
+  }
+  function setDriverSeated(value){
+    const next=Boolean(value),changed=next!==driverSeated;
+    driverSeated=next;applySeatVisibility();
+    if(changed&&next)update(previous.parked,previous.id,previous.time,previous.talking,previous.driverIndex,previous.frame);
+  }
   function update(parked,id,time,talking,driverIndex,frame){
     previous={parked,id,time,talking,driverIndex,frame};
     let lookYaw=frame&&!frame.speechOnly?0:undefined;
@@ -310,11 +323,12 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
       if(gltf)driver=fitDriver(gltf,chosen);
     }
     root.userData.fuelDriverId=id>0?chosen:null;
-    fallback.occupant.visible=!driver;
+    applySeatVisibility();
     if(pane){
       pane.position.y=paneY-.43*(parked?Math.min(1,Math.max(0,time)/.34):0);
       pane.visible=!parked||time<.34;
     }
+    if(!driverSeated)return;
     // Turn toward the real driver-side aperture and lightly tilt while
     // speaking. This quaternion works with rotated/sloped Mixamo bones.
     if(driver){
@@ -413,7 +427,7 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     return viewPoint.x<-.84&&viewPoint.z>-.78&&viewPoint.z<1.38&&viewPoint.y>.72&&viewPoint.y<2.34;
   }
   function flashlightPose(from,shield,strike){
-    if(shield<=.001&&strike<=.001)return;
+    if(!driverSeated||shield<=.001&&strike<=.001)return;
     const face=root.worldToLocal(flashlightFace(facePoint));
     root.worldToLocal(viewPoint.copy(from));
     faceDirection.copy(viewPoint).sub(face).normalize();
@@ -434,7 +448,7 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     }
   }
   function emergencyPropPose(from,weight,out){
-    if(!out||!driver?.arms?.[0]||weight<=.001)return null;
+    if(!driverSeated||!out||!driver?.arms?.[0]||weight<=.001)return null;
     const face=root.worldToLocal(flashlightFace(facePoint));
     root.worldToLocal(viewPoint.copy(from));
     faceDirection.copy(viewPoint).sub(face).normalize();
@@ -467,13 +481,13 @@ export function createFuelCustomerCar(T,{getCharacters=()=>null,loadModel=getSed
     return true;
   }).catch(()=>false);
   function socialPose(gesture,progress){
-    if(!previous.parked||previous.time<.34||!Number.isFinite(progress)||progress<0||progress>1)return;
+    if(!driverSeated||!previous.parked||previous.time<.34||!Number.isFinite(progress)||progress<0||progress>1)return;
     const head=driver?.head||fallback.head;
     if(!head)return;
     const weight=Math.sin(progress*Math.PI)**2;
     if(gesture==='nod')head.rotateX(.18*weight*Math.sin(progress*Math.PI*4));
     else if(gesture==='shake')head.rotateY(.32*weight*Math.sin(progress*Math.PI*5));
   }
-  return {root,ready,update,setDialogueFace,flashlightFace,flashlightAtWindow,flashlightPose,emergencyPropPose,socialPose,
+  return {root,ready,update,setDriverSeated,setDialogueFace,flashlightFace,flashlightAtWindow,flashlightPose,emergencyPropPose,socialPose,
     get driverGlass(){return pane||fallback.driverGlass;}};
 }

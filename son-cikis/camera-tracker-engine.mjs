@@ -61,16 +61,17 @@ export async function createTrackingEngine({assets=new URL(CAMERA_ASSETS,import.
         });
         if(!isCurrent())throw stopped();
       }
-      let closed=false,lastTime=-Infinity;
+      let closed=false;const lastTime={};
       return {
         delegate,
-        detect(image,time){
+        detect(image,time,kinds=Object.keys(models)){
           if(closed)throw stopped();
-          if(!Number.isFinite(time)||time<=lastTime)throw Error('Eski kamera karesi.');
-          lastTime=time;
+          if(!Number.isFinite(time)||!Array.isArray(kinds)||!kinds.length||
+            kinds.some(kind=>!models[kind]||time<=(lastTime[kind]??-Infinity)))throw Error('Eski kamera karesi.');
           const result={};
-          for(const [kind,task] of Object.entries(models)){
-            result[kind]=task.detectForVideo(image,time);
+          for(const kind of new Set(kinds)){
+            lastTime[kind]=time;
+            result[kind]=models[kind].detectForVideo(image,time);
           }
           return readTrackingFrame(time,result);
         },

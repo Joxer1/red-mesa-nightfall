@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createCameraGestures} from '../son-cikis/camera-gestures.mjs';
+import {createCameraGestures,classifyCameraHand} from '../son-cikis/camera-gestures.mjs';
 const p=(x,y,z=0,visibility=1)=>({x,y,z,visibility});
 function pose(a=0,b=-a,{yaw=0,shift=0,ySwing=false,hideWrist=false,lean=0}={}){
  const points=new Array(33).fill(null);
@@ -167,4 +167,92 @@ test('real MediaPipe hand landmarks with default visibility=0 remain usable; low
  for(let t=900;t<=1200;t+=100)g.sample(frame(t,[],[zero(hand('point'))]),c);
  assert.equal(g.sample(frame(1300,[],[zero(hand('point',{scale:.15}))]),c).interact,true);
  const bad=createCameraGestures();assert.equal(bad.calibrate(frame(0,[],[{...zero(hand()),score:.1}])),false);
+});
+
+// Actual MediaPipe Tasks Vision 0.10.21 hand Landmarker outputs, CPU, against
+// the documented public Google MediaPipe test images (not user camera data):
+// https://storage.googleapis.com/mediapipe-assets/fist.jpg
+// https://storage.googleapis.com/mediapipe-assets/pointing_up.jpg
+// https://storage.googleapis.com/mediapipe-assets/thumb_up.jpg
+const actual={"thumb_up":[[[0.63766,0.67251,-0.0],[0.63553,0.53672,-0.06463],[0.5739,0.41198,-0.08622],[0.49846,0.32476,-0.0988],[0.47504,0.25069,-0.09537],[0.40855,0.47194,-0.04455],[0.33809,0.46786,-0.09547],[0.44137,0.50818,-0.10529],[0.48065,0.5157,-0.10386],[0.3939,0.55102,-0.0294],[0.34182,0.55766,-0.08081],[0.4623,0.58221,-0.08122],[0.47268,0.56166,-0.07628],[0.39498,0.62047,-0.02503],[0.34252,0.62936,-0.08353],[0.44986,0.64314,-0.06416],[0.46511,0.62137,-0.04176],[0.39607,0.68433,-0.0253],[0.35818,0.70205,-0.05784],[0.42559,0.70193,-0.04406],[0.44209,0.69025,-0.02799]],[[0.06767,0.03154,0.05232],[0.0632,-0.00387,0.02011],[0.05398,-0.03926,0.01002],[0.03504,-0.06931,0.00357],[0.01851,-0.08722,0.00745],[0.00449,-0.02814,-0.004],[-0.00393,-0.02502,-0.03295],[0.00733,-0.01996,-0.03219],[0.02427,-0.01566,-0.00475],[-0.00451,-0.00414,0.00254],[-0.01123,-0.00381,-0.03554],[0.01569,0.00245,-0.03558],[0.0192,-0.00407,0.00375],[-0.00539,0.01719,0.00352],[-0.01136,0.01739,-0.02873],[0.01331,0.01883,-0.02674],[0.02057,0.01271,-0.00058],[0.00082,0.04363,0.00549],[-0.01115,0.03869,-0.01641],[0.00596,0.03601,-0.02908],[0.01175,0.03884,-0.01461]]],"fist":[[[0.47585,0.66203,-0.0],[0.60849,0.55699,-0.04231],[0.71095,0.43155,-0.06501],[0.68636,0.31985,-0.08633],[0.56278,0.31982,-0.09477],[0.60802,0.30134,-0.0171],[0.62907,0.21235,-0.06478],[0.62234,0.33191,-0.09101],[0.60741,0.36827,-0.10657],[0.51314,0.31746,-0.02301],[0.52953,0.24506,-0.067],[0.54899,0.38086,-0.07748],[0.54313,0.38799,-0.08344],[0.42918,0.34495,-0.03757],[0.44858,0.27254,-0.08287],[0.47715,0.39672,-0.06619],[0.4671,0.40961,-0.05002],[0.34773,0.37293,-0.0564],[0.38645,0.32721,-0.07132],[0.41112,0.39776,-0.04647],[0.39374,0.41053,-0.0285]],[[-0.0098,0.08273,0.00874],[0.02566,0.06255,-0.00652],[0.0492,0.03617,-0.01514],[0.05035,0.00591,-0.02679],[0.01609,-0.00532,-0.03206],[0.02897,-0.00357,0.00153],[0.03409,-0.01726,-0.02163],[0.0335,-0.00391,-0.0252],[0.02785,0.01134,-0.00704],[0.00153,-0.00491,0.00536],[0.01033,-0.0189,-0.02674],[0.0129,0.00826,-0.0343],[0.01317,0.01189,-0.00294],[-0.01989,-0.00046,-0.00076],[-0.011,-0.008,-0.0284],[-0.00549,0.01338,-0.03423],[-0.00296,0.02241,-0.00992],[-0.03907,0.01264,-0.00772],[-0.03082,0.0023,-0.02245],[-0.0181,0.01447,-0.03234],[-0.024,0.02345,-0.0225]]],"pointing_up":[[[0.48025,0.74567,0.0],[0.54213,0.66409,-0.04049],[0.57817,0.56229,-0.06957],[0.52712,0.50257,-0.09801],[0.44323,0.49833,-0.12644],[0.47279,0.44165,-0.05651],[0.47991,0.32852,-0.09778],[0.48487,0.26073,-0.12376],[0.47704,0.19792,-0.14565],[0.39346,0.47317,-0.06853],[0.42033,0.4232,-0.13001],[0.46133,0.52108,-0.14259],[0.45788,0.55748,-0.1414],[0.33393,0.51892,-0.08361],[0.36148,0.48817,-0.14844],[0.41062,0.57325,-0.13258],[0.40525,0.59683,-0.10965],[0.2803,0.57427,-0.10181],[0.3081,0.53875,-0.14221],[0.35448,0.59111,-0.12148],[0.3535,0.61333,-0.09992]],[[0.01647,0.08629,0.03691],[0.04206,0.0563,0.02061],[0.05095,0.03182,0.00477],[0.04324,0.00812,-0.02255],[0.01607,0.00446,-0.03482],[0.02428,-0.01303,0.0054],[0.02479,-0.0419,-0.00192],[0.02575,-0.06288,-0.00924],[0.02402,-0.07992,-0.03056],[0.00038,-0.00624,0.00498],[0.00821,-0.01749,-0.02968],[0.01845,0.00749,-0.03731],[0.01729,0.01733,-0.01216],[-0.01795,0.00615,-0.00321],[-0.00926,0.00507,-0.03461],[0.00529,0.02765,-0.03308],[0.00605,0.03649,-0.00811],[-0.03125,0.02934,-0.01052],[-0.02409,0.0206,-0.02853],[-0.00821,0.03096,-0.0329],[-0.00952,0.03874,-0.01909]]]};
+function realHand(name,{scale=.09,x=.48,y=.65}={}){
+ const [image,world]=actual[name],a=image[0];
+ const dist=(i,j)=>Math.hypot(image[i][0]-image[j][0],image[i][1]-image[j][1]);
+ const factor=scale/((dist(5,17)+dist(0,9))/2);
+ return {landmarks:image.map(b=>p(x+(b[0]-a[0])*factor,y+(b[1]-a[1])*factor,(b[2]-a[2])*factor,0)),
+   worldLandmarks:world.map(b=>p(...b,0)),handedness:'Right',score:.98};
+}
+test('actual Hand Landmarker frontal fist is NOT rejected as a pinch; thumb-up remains inert',()=>{
+ for(const world of [true,false]){
+  for(const [name,expected] of [['fist','fist'],['pointing_up','point'],['thumb_up','other']]){
+   const h=realHand(name);if(!world)delete h.worldLandmarks;
+   assert.equal(classifyCameraHand(h),expected,name+' world='+world);
+  }
+ }
+});
+for(const fps of [4,6,9,15])test(fps+' FPS: single-sample real fist closure+thrust, grip/pull, press, release and partial detector reuse',()=>{
+ let time=0;const dt=1000/fps;
+ const g=createCameraGestures(),combat=ctx({canPunch:true});
+ const base=frame(time,[],[realHand('thumb_up')]);
+ assert.ok(g.calibrate(base));
+ const update=(hands,c= combat)=>{time+=dt;return g.sample(frame(time,[],hands),c);};
+ while(time<800)update([realHand('thumb_up')]);
+ // No intermediate fist recognition: at this detector cadence the hand may
+ // close and reach forward in one frame. This was lost by the old classifier.
+ assert.equal(update([realHand('fist',{scale:.125})]).punch,true);
+ let n=0;while(n++<Math.ceil(fps*1.0))assert.equal(update([realHand('fist',{scale:.125})]).punch,false);
+ // Retraction rearms a held fist after cooldown, then next fast forward motion fires once.
+ for(let i=0;i<Math.ceil(fps*.6);i++)assert.equal(update([realHand('fist',{scale:.09})]).punch,false);
+ assert.equal(update([realHand('fist',{scale:.126})]).punch,true);
+ // A button and door each retain their target keys. Switch context with a
+ // released hand, then deliberately grasp or push.
+ g.reset();const pull=ctx({canInteract:true,interactKind:'pull',targetKey:'door'});
+ assert.ok(g.calibrate(frame(time,[],[hand('open')])));
+ while(time<base.time+4000)update([hand('open')],pull);
+ update([realHand('fist',{scale:.12})],pull);
+ assert.equal(update([realHand('fist',{scale:.085})],pull).interact,true);
+ for(let i=0;i<Math.ceil(fps*.9);i++)assert.equal(update([realHand('fist',{scale:.085})],pull).interact,false);
+ g.reset();const press=ctx({canInteract:true,interactKind:'press',targetKey:'button'});
+ assert.ok(g.calibrate(frame(time,[],[realHand('pointing_up')])));
+ for(let i=0;i<Math.ceil(fps*.8);i++)update([realHand('pointing_up')],press);
+ const sampleTime=time; const sample=frame(sampleTime,[],[realHand('pointing_up')]);
+ assert.equal(g.sample({...sample,time:time+35,handsTime:sampleTime},press).interact,false);
+ time+=dt;assert.equal(g.sample({...frame(time,[],[realHand('pointing_up',{scale:.117})]),handsTime:time},press).interact,true);
+ assert.equal(g.sample({...frame(time+30,[],[realHand('pointing_up',{scale:.117})]),handsTime:time},press).interact,false);
+});
+for(const fps of [4,6,9,15])test(fps+' FPS variable timestamps: walking, jogging and stop',()=>{
+ const g=createCameraGestures();g.calibrate(frame(0));let t=0,i=0;
+ const tick=(period,amp)=>{t+=1000/fps*[.83,1.13,.96,1.08][i++%4];const a=Math.sin(t/period*Math.PI*2+.1)*amp;
+  return g.sample(frame(t,pose(a,-a)),ctx());};
+ let walk=false,run=false,slowMisrun=false;
+ while(t<3200){const v=tick(1100,.44);walk ||= v.moveY>0;slowMisrun ||= v.sprint;}
+ assert.ok(walk,'no walk');assert.equal(slowMisrun,false,'slow stride became running');
+ while(t<6200){const v=tick(600,.63);run ||= v.sprint;}
+ assert.ok(run,'no run');
+ for(let j=0;j<Math.ceil(fps*.8);j++){t+=1000/fps;g.sample(frame(t),ctx());}
+ assert.equal(g.sample(frame(t+100,pose(0,0,{hideWrist:true})),ctx()).moveY,0);
+});
+test('changing focus while fist is closed and stale/duplicated samples cannot trigger a new action',()=>{
+ const g=warmed({calib:frame(0,[],[hand('open')]),context:ctx({canInteract:true,targetKey:'old',interactKind:'pull'})});
+ const old=ctx({canInteract:true,targetKey:'old',interactKind:'pull'}),next=ctx({canInteract:true,targetKey:'new',interactKind:'pull'});
+ g.sample(frame(900,[],[realHand('fist',{scale:.12})]),old);
+ assert.equal(g.sample(frame(1150,[],[realHand('fist',{scale:.08})]),next).interact,false);
+ assert.equal(g.sample(frame(1400,[],[realHand('fist',{scale:.06})]),next).interact,false);
+ assert.equal(g.sample({...frame(1800,[],[realHand('fist',{scale:.14})]),handsTime:1000},next).interact,false);
+});
+test('wrist tilt and late retraction are not new forward punches',()=>{
+ const c=ctx({canPunch:true});const h=warmed({calib:frame(0,[],[realHand('fist')]),context:c});
+ const stretch=realHand('fist');stretch.landmarks.forEach(p=>{p.x=.48+(p.x-.48)*1.7;});
+ assert.equal(h.sample(frame(900,[],[stretch]),c).punch,false,'one-axis tilt must not look like approaching fist');
+ const g=createCameraGestures();g.calibrate(frame(0,[],[realHand('fist')]));
+ g.sample(frame(100,[],[realHand('fist')]),c);
+ assert.equal(g.sample(frame(350,[],[realHand('fist',{scale:.145})]),c).punch,false,'cooldown active');
+ assert.equal(g.sample(frame(600,[],[realHand('fist',{scale:.135})]),c).punch,false,'withdrawing while near old anchor must not punch');
+});
+test('temporary loss does not rearm an extended fist that never retracted',()=>{
+ const c=ctx({canPunch:true});const g=warmed({calib:frame(0,[],[realHand('fist')]),context:c});
+ assert.equal(g.sample(frame(900,[],[realHand('fist',{scale:.13})]),c).punch,true);
+ g.sample(frame(1150,[],[]),c);
+ g.sample(frame(1400,[],[realHand('fist',{scale:.135})]),c);
+ assert.equal(g.sample(frame(1550,[],[realHand('fist',{scale:.175})]),c).punch,false);
 });

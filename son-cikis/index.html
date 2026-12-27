@@ -763,7 +763,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 <script type="module" id="red-mesa-main">
 import {advanceThiefEscape,easeThiefEscapeGuest,planThiefEscape} from './thief-escape.mjs?v=1';
 import * as THREE from 'three';
-import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight} from './comic-impact.mjs?v=zebra1';
+import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight} from './comic-impact.mjs?v=torch2';
 import {createTrafficImpactFeedback} from './traffic-hit-feedback.mjs?v=1';
 import {createZebraView} from './zebra-incident.mjs?v=1';
 import {createMarketFight,createQueueDisputes} from './market-fight.mjs?v=1';
@@ -781,7 +781,7 @@ import {makeViewGait,resetViewGait,stepViewGait,gaitActivityRate,nativeGaitSpeed
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {roomFrameDecision,unchangedCratePose,sameShelfPlacements,mergeOpaqueScenery,freezeStaticWorldBranch} from './frame-optimization.mjs?v=mobile-static1';
-import {fuelDriverRoster} from './fuel-customer-car.mjs?v=road3';
+import {fuelDriverRoster} from './fuel-customer-car.mjs?v=seatlane1';
 import {applyProductPackaging,productPackaging} from './product-packaging.mjs?v=1';
 import {checkoutScannerOwner,mayUseCheckoutScanner,makeBarcodeScanner,SCANNER_MOUNT,sampleCheckoutScan,updateBarcodeScanner,disposeBarcodeRig} from './checkout-scanner.js?v=reader3';
 import {CHECKOUT_CONTACT,CHECKOUT_SPEECH_RANGE,checkoutApproachCandidates,checkoutStanceValid,checkoutHandReachable,checkoutPlacePose,checkoutVoiceCanHear} from './checkout-contact.mjs?v=1';
@@ -796,9 +796,9 @@ import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleH
 import {createWorldMinimap} from './world-minimap.mjs?v=compass1';
 import {createGameInputHolds,repeatableInteraction} from './game-input-holds.mjs?v=1';
 import {createStinkState,createStinkView,readStinkPacket,planStinkEscape,STINK} from './stink-comedy.mjs?v=3';
-import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio,gasShakeFrame} from './gas-comedy.mjs?v=5';
+import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio,gasShakeFrame,withGasCameraShake} from './gas-comedy.mjs?v=shake6';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
-import {createForecourt} from './forecourt.js?v=bat2';
+import {createForecourt} from './forecourt.js?v=seatlane-queue2';
 import {RED_CAR_BOARD_MS,RED_CAR_EXIT_MS,makeRedCarExit,selectRedCarBoarding,redCarDoorPathClear,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=door-access5';
 import {poseRedCarExitStance} from './assets/station-scenery/red-car-exit-stance.mjs?v=1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
@@ -849,7 +849,7 @@ import {createGameAudioGate,playEffect,queueEffect,warmEffects} from './effect-a
 import {createSurfaceMap,createSurfaceFootsteps} from './surface-audio.mjs?v=sound1';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=mobile-static1';
 import {worldDistanceProfile} from './world-distance.mjs?v=1';
-import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=bat2';
+import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=seatlane-queue2';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=expedition1';
 import {createDesertRoutineView} from './desert-routines-view.mjs?v=range2';
@@ -860,6 +860,7 @@ import {createRescuePatientPose} from './rescue-stretcher-view.mjs?v=patient-fir
 import {makeRescueTransportPlan,rescueTimings,rescueMarketCamera} from './rescue-transport.mjs?v=patient-first1';
 import {createMedicTreatment,medicTreatmentWeight} from './medic-treatment.mjs?v=patient-first1';
 import {createFlashlightSocial,readFlashlightSocialPacket} from './flashlight-social.mjs?v=driver2';
+import {createQueueFlashlightCharge} from './queue-flashlight-charge.mjs?v=1';
 import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileFrameBudget,mobileBudgetRatio,
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=stable-lights1';
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
@@ -871,9 +872,9 @@ import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeActivi
 import {WAIT_BENCH_THIGH_HEIGHT,waitingBenchLegTargets} from './assets/station-home/waiting-bench-seat.mjs?v=1';
 import {createHomeMealRig,homeMealContact,homeMealStage} from './home-meal-motion.mjs?v=bites2';
 import {homeBedMotion,createHomeBedRig} from './home-bed-motion.mjs?v=sok1';
-import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=camera2';
-import {mountCameraGameControl} from './camera-game-control.mjs?v=1';
-import {readCameraExpression} from './camera-face-control.mjs?v=1';
+import {createRoomAvatarVoice} from './room-avatar-voice.mjs?v=camera3';
+import {mountCameraGameControl} from './camera-game-control.mjs?v=3';
+import {readCameraExpression} from './camera-face-control.mjs?v=2';
 var cameraInput=null;
 import {mountRoomChat,roomChatText,createRoomChatThrottle,ROOM_MAX_PLAYERS} from './assets/station-scenery/room-chat.mjs?v=room-eight1';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
@@ -1133,6 +1134,7 @@ function onMouseMove(event) {
 
   const movementX = Number.isFinite(event.movementX) ? event.movementX : 0;
   const movementY = Number.isFinite(event.movementY) ? event.movementY : 0;
+  if(Math.abs(movementX)+Math.abs(movementY)>.5)cameraInput?.noteManualLook(performance.now());
 
   if(stationHome?.action)return;
   if(stationHome?.riding){busHeadLook.move(movementX,movementY,MOUSE_SENSITIVITY);return;}
@@ -1236,7 +1238,13 @@ function renderGameScene(view,now){
   scene.fog.far=worldDistance.fogEnd*sceneDepthScale;
   sceneLightBudget?.update(view,now);
   const restoreImpact=roadRageFx?.camera(view,performance.now());
-  try{withLocalBodyView(view,view===camera&&playerRig.model?.visible===true,()=>renderer.render(scene,view));}finally{restoreImpact?.();}
+  try{
+    const draw=()=>withLocalBodyView(view,view===camera&&playerRig.model?.visible===true,()=>renderer.render(scene,view));
+    if(gameActive&&!reduceViewMotion?.matches){
+      const f=gasShakeFrame(performance.now(),gasPacketAt,comicGas.phase,comicGas.held,gasPacket?.kind);
+      withGasCameraShake(view,f,draw);
+    }else draw();
+  }finally{restoreImpact?.();}
   renderPressure.submitted();
 }
 
@@ -8852,6 +8860,7 @@ function handleShiftPanelKey(event){
 // NPC reactions use the authoritative world snapshot, never a client hit message.
 const flashlightReactions=createFlashlightReactions();
 const flashlightSocial=createFlashlightSocial();
+const queueFlashlightCharge=createQueueFlashlightCharge();
 let flashlightSocialView={actors:[]},flashlightSocialAt=0;
 const flashlightSocialVisuals=new Map();
 function applyFlashlightSocial(packet,now=performance.now()){
@@ -9222,14 +9231,6 @@ function tickGas(delta,now){
   gasVisuals.tick(now);
   if(gameActive)tickStink(now);
 }
-function renderGasShake(view,now){
-  if(!gameActive||reduceViewMotion?.matches)return renderGameScene(view,now);
-  const f=gasShakeFrame(now,gasPacketAt,comicGas.phase,comicGas.held);
-  if(f.power<.025)return renderGameScene(view,now);
-  const pos=view.position.clone(),rot=view.quaternion.clone();
-  try{view.position.add(new THREE.Vector3(f.x,f.y,f.z));view.rotateZ(f.roll);return renderGameScene(view,now);}
-  finally{view.position.copy(pos);view.quaternion.copy(rot);}
-}
 function poseGasActor(actor,phase,now){
   if(!actor)return;
   const bones=contactBones(actor),fall=phase==='fall';
@@ -9255,7 +9256,7 @@ function showGasCamera(now,delta){
   rescueCam.lookAt(p.x,p.y+.85,p.z);
   if(rescueCam.aspect!==camera.aspect){rescueCam.aspect=camera.aspect;rescueCam.updateProjectionMatrix();}
   const hands=firstPersonHands.root,visible=hands.visible;hands.visible=false;
-  try{renderGasShake(rescueCam,now);}finally{hands.visible=visible;if(actor){actor.visible=false;actor.rotation.set(0,yaw,0,'YXZ');}}
+  try{renderGameScene(rescueCam,now);}finally{hands.visible=visible;if(actor){actor.visible=false;actor.rotation.set(0,yaw,0,'YXZ');}}
   return true;
 }
 const flyingPeers=new Map();
@@ -9311,8 +9312,13 @@ function fireTorch(actor,now,local){
     if(local){foley(punchAudioContext,'zap',.45);interactionToastText='ŞOK • Hedefe yaklaş ve nişan al';interactionToastUntil=now+960;}
     return;
   }
+  const origin=local&&firstPersonHands.flashlightRoot?.visible?
+    firstPersonHands.flashlightRoot.localToWorld(new THREE.Vector3(0,0,-.215)):
+    new THREE.Vector3(actor.x,actor.y+1.28,actor.z);
   if(e.key.startsWith('rage-driver:')){
     if(!forecourt?.stopAngryDriver(e.carId,'shock'))return false;
+    comic.beginTether(e,origin,now);
+    if(online.isHost)sendToAllGuests({type:'torch-zap',key:e.key,visualOnly:true,origin:origin.toArray()});
     if(local){interactionToastText='BZZZT! SÜRÜCÜ KAÇIYOR';interactionToastUntil=now+1400;}
     if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
     return true;
@@ -9320,9 +9326,6 @@ function fireTorch(actor,now,local){
   const old=comic.forRig(e.rig);
   if(old&&(old.second||now-old.at<400))return;
   const second=!!old;
-  const origin=local&&firstPersonHands.flashlightRoot?.visible?
-    firstPersonHands.flashlightRoot.localToWorld(new THREE.Vector3(0,0,-.215)):
-    new THREE.Vector3(actor.x,actor.y+1.28,actor.z);
   // One decision on the host, shared by all listeners. Alternate shivers
   // and full lines so the same phrase cannot repeat on every encounter.
   const short=second||shortReaction;
@@ -9390,7 +9393,7 @@ function flashlightActorId(){return online.peer?.id||'local';}
 function resetFlashlightNpcRoom(){
   marketFight.clear();mirrorDispute=null;comic.clear();shockWitnesses.reset();stinkView.clear();stinkHost.clear();seenStinkProps.clear();stinkMirror={zones:[],reactions:[]};stinkTickAt=-Infinity;witnessPlanner.reset();flight=null;flyingPeers.clear();roadRageFx.clear();comicGas.reset();stopGas();gasVisuals.clear();gasPacket=null;lastPoopAt=-Infinity;poopPoseUntil=0;
   pendingDealerRecovery=null;lastDealerRecoveryId=0;localDealerIncidentUntil=0;
-  flashlightEmergency.reset();flashlightEmergencyView.reset();resetFlashlightSocial();lastEmergencyId=lastSharedRescueSent=retiredEmergencyDriver=0;forecourt?.holdEmergencyDriver(null);emergencyCaption.hidden=true;
+  flashlightEmergency.reset();flashlightEmergencyView.reset();resetFlashlightSocial();queueFlashlightCharge.reset();forecourt?.setQueueFlashlightMeters(new Map());lastEmergencyId=lastSharedRescueSent=retiredEmergencyDriver=0;forecourt?.holdEmergencyDriver(null);emergencyCaption.hidden=true;
   flashlightReactions.reset();flashlightNpcView=null;
   flashlightNpcTick=-Infinity;flashlightLastStun=0;flashlightStunUntil=0;roadRageLastStun=0;roadRageStunUntil=0;
   flashlightWarningSoundKey='';flashlightWarningLastAt=-Infinity;
@@ -9484,8 +9487,13 @@ function tickFlashlightNpcs(now){
       const next=faceBeamScore(from,face);
       if(next<score && canSeeFlashlightFace(entry,from,face)){best=entry;score=next;}
     }
-    if(best&&(!hits.has(best.key)||flashlightReactions.focus(best.key)===pid))hits.set(best.key,pid);
+    if(best&&(!hits.has(best.key)||(queueFlashlightCharge.focus(best.key)||flashlightReactions.focus(best.key))===pid))hits.set(best.key,pid);
   }
+  // Only the host-selected, unobstructed queued customer charges. At full
+  // progress the original forecourt reaction policies receive the same hit.
+  const charge=queueFlashlightCharge.tick(now,hits);
+  forecourt?.setQueueFlashlightMeters(charge.meters);
+  for(const key of hits.keys())if(!charge.eligible.has(key))hits.delete(key);
   const emergencies=new Map();
   for(const [key,target] of hits){
     if(!emergencyDriverKey(key))continue;
@@ -9552,7 +9560,7 @@ function renderFlashlightNpcs(now){
     if(p.flashlightOn&&now-p.lastSeen<400){hasBeam=true;break;}
   }
   const hasSocial=flashlightSocialView.actors.some(a=>a.remaining>now-flashlightSocialAt);
-  const due=authority&&(hasBeam||hasSocial||flashlightNpcView?.actors.length||flashlightNpcView?.events?.length)&&now-flashlightNpcTick>=70;
+  const due=authority&&(hasBeam||queueFlashlightCharge.active||hasSocial||flashlightNpcView?.actors.length||flashlightNpcView?.events?.length)&&now-flashlightNpcTick>=70;
   if(!due&&!hasReaction&&!hasSocial){
     if(authority){
       flashlightEmergency.tick(now,new Map(),flashlightVictimAt);
@@ -12692,8 +12700,9 @@ if(MOBILE_GPU_MODE){
   for(const eventName of ['touchmove','gesturestart','gesturechange','gestureend','dblclick'])
     document.addEventListener(eventName,suppressGameBrowserGesture,{capture:true,passive:false});
 }
-function applyTouchLook(dx,dy) {
+function applyTouchLook(dx,dy,fromCamera=false) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  if(!fromCamera&&Math.abs(dx)+Math.abs(dy)>.5)cameraInput?.noteManualLook(performance.now());
   // A lost/replaced touch sample must not spin the camera across the map.
   const stepLimit=Math.max(32,Math.min(innerWidth,innerHeight)*.36);
   const yawStep=THREE.MathUtils.clamp(dx,-stepLimit,stepLimit);
@@ -15525,6 +15534,9 @@ function handleGuestMessage(message) {
     const e=shockEntries().find(e=>e.key===message.key),v=message.origin;
     if(e&&Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)){
       const now=performance.now();
+      if(message.visualOnly===true&&message.key.startsWith('rage-driver:')){
+        comic.beginTether(e,new THREE.Vector3(...v),now);return;
+      }
       if(e.rig.userData.fightUntil>now)marketFight.clear();
       if(comic.begin(e,!!message.second,new THREE.Vector3(...v),now,message.short===true)&&!message.second)
         shockWitnesses.begin(message.witnesses,now,shockEntries());
@@ -18811,7 +18823,7 @@ function advanceGameFrame(timestamp){
     comic.draw(now,camera);
     if(gameActive&&shockWitnesses.active.size)shockWitnesses.draw(now,shockEntries());
     if(gameActive&&stinkView.count)stinkView.draw(now);
-    if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!showGasCamera(timestamp,delta)&&!renderDealerShow(delta,timestamp))renderGasShake(camera,timestamp);}
+    if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!showGasCamera(timestamp,delta)&&!renderDealerShow(delta,timestamp))renderGameScene(camera,timestamp);}
   }catch(error){
     if(!sceneDrawPending)throw error;
     reportViewError('overlay',error);
@@ -18822,7 +18834,7 @@ function advanceGameFrame(timestamp){
 }
 cameraInput=mountCameraGameControl({THREE,mobile:MOBILE_GPU_MODE,settings:document.getElementById('menu-view-settings'),
   gameplay:()=>gameActive,
-  onLook:(yaw,pitch)=>applyTouchLook(-yaw/TOUCH_LOOK_SENSITIVITY,-pitch/TOUCH_LOOK_SENSITIVITY)});
+  onLook:(yaw,pitch)=>applyTouchLook(-yaw/TOUCH_LOOK_SENSITIVITY,-pitch/TOUCH_LOOK_SENSITIVITY,true)});
 animate();
 
 window.SonCikisUpdate?.setReloadGuard(()=>!gameActive&&!online.peer&&!shiftSaveRole&&!savedRoomConnecting);

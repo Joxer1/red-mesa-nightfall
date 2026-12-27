@@ -4,7 +4,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=durability1';
 import {createTowTruckView} from './tow-truck-view.mjs?v=fuel-tow1';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=bat2';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=seatlane-queue2';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
@@ -15,7 +15,7 @@ import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=te
 import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=horn-palm1';
 import {createRedCarHornCue,createRedCarDoorCues,createRedCarDoorAudio,RED_CAR_HORN_RELEASE} from './assets/station-scenery/red-car-controls-cues.mjs?v=sound1';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
-import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=road3';
+import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=seatlane1';
 
 import {selectNpcClip} from './assets/station-scenery/npc-dialogue.mjs?v=camp-spatial-comedy1';
 import {compileFuelSpeech} from './station-speech.mjs?v=road3';
@@ -1219,6 +1219,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     trafficCheckpoint:()=>traffic.checkpoint(serviceList.filter(({sale})=>['arriving','waiting','filling'].includes(sale.phase)&&!sale.complete).length),
     restoreTraffic:(checkpoint,day,actors)=>traffic.restore(checkpoint,day,actors,enabledPumps().length),
     trafficRageHit:()=>traffic.rageHit(),
+    setQueueFlashlightMeters:meters=>traffic.setQueueFlashlightMeters(meters),
     angryDrivers:()=>traffic.angryActors(),
     stopAngryDriver:(id,kind)=>traffic.stopAnger(id,kind),
     lateTrafficPose:()=>traffic.latePose?.(),
