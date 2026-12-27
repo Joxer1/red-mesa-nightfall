@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mobileAimHorizontal,mobileActionText} from '../son-cikis/mobile-context.mjs';
+import {mobileAimHorizontal,mobileActionText,marketDoorAim} from '../son-cikis/mobile-context.mjs';
 const read=(s)=>readFileSync(new URL('../'+s,import.meta.url),'utf8');
 test('mobile context only advertises reachable and forward targets',()=>{
  const pos={x:0,z:0},door={x:0,z:-2};
@@ -29,4 +29,19 @@ test('compass layout leaves its empty touch areas transparent to camera and keep
  assert.match(html,/const target=mobileContextAction\(\);\s*if\(isTouchDevice\(\)\)\{if\(target\?\.run\)target.run\(\);return;\}/);
  assert.match(html,/updateMobileContextButton\(now\)/);
  assert.match(html,/class="menu-button" type="button" disabled><span>Açık oda kur<small>/);
+});
+
+test('aimed market entrance takes precedence over the dog on both desktop and mobile',()=>{
+ const pos={x:0,z:0},door={x:0,z:-1.55};
+ assert(marketDoorAim(pos,door,0,0));
+ assert(!marketDoorAim(pos,door,0,-.65));
+ assert(!marketDoorAim(pos,door,Math.PI,0));
+ assert(!marketDoorAim(pos,{x:0,z:-3},0,0));
+ const html=read('son-cikis/index.html');
+ const main=html.slice(html.indexOf('function interactWithWorld()'),html.indexOf('function applyStoreDoorCollision()'));
+ assert(main.indexOf('if(aimedMarketDoor()){toggleShopDoor();return;}')>=0);
+ assert(main.indexOf('if(aimedMarketDoor()){toggleShopDoor();return;}')<main.indexOf('||useGuardDog()'));
+ const mobile=html.slice(html.indexOf('function mobileContextAction('),html.indexOf('function updateMobileContextButton('));
+ assert(mobile.indexOf('if(marketDoor)return marketDoorAction();')>=0);
+ assert(mobile.indexOf('if(marketDoor)return marketDoorAction();')<mobile.indexOf('useGuardDog'));
 });

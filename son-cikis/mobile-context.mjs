@@ -11,3 +11,9 @@ export function mobileActionText(label){
   const lower=text.toLocaleLowerCase('tr-TR');
   return lower[0].toLocaleUpperCase('tr-TR')+lower.slice(1,38);
 }
+
+// Door wins over a nearby guard dog when the player looks at the entry.
+// A deliberate downward look remains available for reaching the animal.
+export function marketDoorAim(position,door,yaw,forwardY,reach=2.6){
+  return Number.isFinite(forwardY)&&forwardY>=-.40&&mobileAimHorizontal(position,door,yaw,reach,.40);
+}

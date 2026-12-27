@@ -709,7 +709,7 @@ import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from
 import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,nearVehicleDealerTour,DEALER_LINES} from './vehicle-dealership.mjs?v=catalogue-rework1';
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=compass1';
-import {mobileAimHorizontal,mobileActionText} from './mobile-context.mjs?v=1';
+import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
 import {createForecourt} from './forecourt.js?v=road-access-context3';
 import {RED_CAR_BOARD_MS,RED_CAR_EXIT_MS,makeRedCarExit,selectRedCarBoarding,redCarDoorPathClear,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=door-access5';
 import {poseRedCarExitStance} from './assets/station-scenery/red-car-exit-stance.mjs?v=1';
@@ -2636,6 +2636,10 @@ function distanceTo(point) {
   return point?Math.hypot(playerBody.position.x-point.x,playerBody.position.z-point.z):Infinity;
 }
 function getDoorDistance(){return distanceTo(storeDoor.position);}
+const marketDoorAimDirection=new THREE.Vector3();
+function aimedMarketDoor(){
+  return Boolean(storeDoor.root&&getDoorDistance()<2.6&&marketDoorAim(playerBody.position,storeDoor.position,getViewYaw(),camera.getWorldDirection(marketDoorAimDirection).y));
+}
 function getCashierDistance(){return distanceTo(cashierPosition);}
 function getGeneratorDistance(){return distanceTo(generatorPosition);}
 function registerShopShelfSlot(item,entry,gltf){
@@ -3060,6 +3064,9 @@ function interactWithWorld() {
   const doorTarget=findStaffDoorInteraction();
   // A visible lever at hand range wins over nearby cargo/garage proxies.
   if(doorTarget?.aimed){requestManualDoor(doorTarget.kind);return;}
+  // The guard dog often stands directly beside this entrance. Aimed door
+  // interaction must win before proximity-only dog commands are considered.
+  if(aimedMarketDoor()){toggleShopDoor();return;}
   if(tryPlayerCarFuel()||useCustomerFuel()||useTruckCargo()||useThiefInteraction()||tryRedCarInteraction()||useGuardDog())return;
   if(!staffMonitorZoomActive&&!posZoomActive&&useCartonAtShelfOrBin())return;
   if(staffMonitorZoomActive)return;
@@ -12080,7 +12087,7 @@ function mobileContextAction(now=performance.now()){
   if(seat>=0)return Math.abs(car?.pose.speed||0)<=.08?action('Araçtan in',tryRedCarInteraction):null;
   if(nearVehicleDealer(dealerPlan,pos)&&aim(vehicleDealership?.actorPosition?.(),3.6))return action('Galerici ile konuş',()=>vehicleDealership?.interact(pos));
   const cleanup=marketCleanupAction(marketActorId()),door=findStaffDoorInteraction();
-  const marketDoor=storeDoor.root&&getDoorDistance()<2.6&&aim(storeDoor.position,2.6,.40)&&
+  const marketDoor=aimedMarketDoor()&&
     marketDoorManualAllowed(storeDoorFrame(),pos,businessClosed&&stationProgress.shopOpened);
   const marketDoorAction=()=>action(storeDoor.target?'Kapıyı kapat':'Kapıyı aç',toggleShopDoor);
   if(cleanup?.phase==='carry'){
@@ -12104,6 +12111,7 @@ function mobileContextAction(now=performance.now()){
     });
   }
   if(door?.aimed)return action('Kapıyı kullan',()=>requestManualDoor(door.kind));
+  if(marketDoor)return marketDoorAction();
   if(car&&canUsePlayerCarFuel()&&car.fuel<car.tank-.001&&aim(car.pose,4.0))return action('Araca yakıt doldur',tryPlayerCarFuel);
   const pump=handsFreeForPump()?forecourt?.interaction(pos,pumpActor()):null;
   if(pump?.action&&(!pump.target||aim(pump.target,2.2)))return action(pump.label,useCustomerFuel);
@@ -12147,7 +12155,6 @@ function mobileContextAction(now=performance.now()){
   if(rack&&aim(rack,3.0))return action(rack.shelf.generatedProducts.length?'Rafı taşı':'Rafı kaldır',()=>{
     if(rack.shelf.generatedProducts.length)beginStockedShelfMove(rack);else requestShopShelfAction('remove',rack.item.id);
   });
-  if(marketDoor)return marketDoorAction();
   if(chooseNpcTalkTarget())return action('Konuş',()=>npcTalkPanel.open());
   return null;
 }
