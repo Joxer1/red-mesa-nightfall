@@ -1,0 +1,119 @@
+/* The room and shift information share a compact, icon-led dock. */
+#game-hud-dock{
+  --dock-line:#d2a67848;--dock-ink:#f2e0c9;--dock-gold:#e9bb83;--dock-muted:#bdb1a2;
+  flex-direction:row;align-items:flex-start;gap:6px;max-width:none;overflow:visible;touch-action:manipulation;
+  font:600 12px/1.35 system-ui,sans-serif
+}
+#game-hud-dock :is(#net-hud,#shift-hud),#game-hud-dock :is(#net-hud.net-hud-collapsed,#shift-hud.shift-hud-collapsed){
+  position:relative;flex:0 0 44px;width:44px;max-width:44px;padding:0;border:0;background:none;color:var(--dock-ink);font:600 12px/1.35 system-ui,sans-serif
+}
+#game-hud-dock .hud-dock-toggle{
+  position:relative;box-sizing:border-box;display:grid;gap:1px;justify-items:center;align-content:center;width:44px;height:44px;min-height:44px;padding:2px;
+  border-radius:50%;background:linear-gradient(150deg,#35291ec0,#0e1012bd);border:1px solid #eac69680;color:#ffe9cd;
+  font:650 8px/1.05 system-ui,sans-serif;letter-spacing:0;box-shadow:0 2px 9px #0003
+}
+#game-hud-dock .hud-dock-toggle svg{width:18px;height:18px}
+#game-hud-dock .hud-dock-toggle:hover,#game-hud-dock .hud-dock-toggle[aria-expanded=true]{background:#78512edf;border-color:#f4c78d}
+#game-hud-dock .hud-dock-toggle kbd{position:absolute;right:-4px;bottom:-3px;display:grid;place-items:center;width:15px;height:15px;padding:0;border:1px solid #d9b1807f;border-radius:4px;background:#211e1b;color:#dfb881;font:700 9px/1 system-ui,sans-serif}
+#game-hud-dock :is(#net-hud-content,#shift-hud-content){
+  position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 51px);right:max(12px,env(safe-area-inset-right));
+  width:min(245px,calc(100vw - 24px));max-height:calc(100dvh - max(12px,env(safe-area-inset-top)) - 60px - max(8px,env(safe-area-inset-bottom)));overflow:auto;
+  overscroll-behavior:contain;touch-action:pan-y;padding:10px;border:1px solid var(--dock-line);border-radius:12px;
+  background:linear-gradient(150deg,#262422fa,#151819fa 55%);box-shadow:0 7px 24px #0008;color:var(--dock-ink)
+}
+#game-hud-dock .hud-dock-content>header{display:flex;flex-direction:column;gap:1px;padding-bottom:7px;margin-bottom:7px;border-bottom:1px solid var(--dock-line)}
+#game-hud-dock .hud-dock-kicker{font:700 9px/1.15 system-ui,sans-serif;letter-spacing:.13em;color:var(--dock-gold)}
+#game-hud-dock .hud-dock-content>header strong{font:750 16px/1.2 system-ui,sans-serif;color:#ffe7cc}
+#game-hud-dock .hud-dock-status{font:550 11px/1.3 system-ui,sans-serif;color:var(--dock-muted);overflow-wrap:anywhere}
+#game-hud-dock .hud-room-code{margin:7px 0;padding:8px 10px;display:flex;flex-direction:column;gap:3px;border:1px solid var(--dock-line);border-radius:8px;background:#101315}
+#game-hud-dock .hud-room-code>span,#game-hud-dock .hud-current-task>span{font:700 9px/1.1 system-ui,sans-serif;letter-spacing:.1em;color:var(--dock-muted)}
+#game-hud-dock #room-code-display{font:800 20px/1.2 ui-monospace,Consolas,monospace;letter-spacing:.19em;color:#ffce92}
+#game-hud-dock .net-hud-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:0}
+#game-hud-dock .net-hud-actions button{min-width:0;margin:0;min-height:34px;padding:5px 6px;border:1px solid var(--dock-line);border-radius:7px;background:#302a25;color:#f7dfbd;font:650 11px/1.15 system-ui,sans-serif;letter-spacing:0;text-transform:none;touch-action:manipulation}
+#game-hud-dock .net-hud-actions button[hidden]{display:none!important}
+#game-hud-dock .net-hud-actions #copy-room-code{background:#c38f53;border-color:#e4bb89;color:#20160c}
+#game-hud-dock .net-hud-actions #leave-online{grid-column:1/-1;background:#452d28;border-color:#c78c7266;color:#f1c4af}
+#game-hud-dock .net-hud-actions #room-listing-toggle[aria-pressed=true]{border-color:#86ba89;color:#c1e1c4;background:#273d2d}
+#game-hud-dock .net-hud-actions button:hover{filter:brightness(1.2)}
+#game-hud-dock .net-hud-return{margin-top:7px;color:var(--dock-muted);line-height:1.3;font-size:10px}
+#game-hud-dock .hud-current-task{padding:8px 9px;margin:0 0 7px;border:1px solid #d8aa7160;border-radius:8px;background:linear-gradient(150deg,#4a3525,#2b2520)}
+#game-hud-dock .hud-current-task>span{color:#e9b680}
+#game-hud-dock #shift-task{margin:4px 0 0;color:#ffdfae;font:650 12px/1.35 system-ui,sans-serif}
+#game-hud-dock #shift-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:0}
+#game-hud-dock .shift-stat{display:flex;flex-direction:column;gap:2px;min-width:0;padding:6px 7px;border:1px solid #b8966338;border-radius:7px;background:#191b1c;overflow-wrap:anywhere;font:550 10px/1.2 system-ui,sans-serif}
+#game-hud-dock .shift-stat>span{color:var(--dock-muted)}
+#game-hud-dock .shift-stat>b{font:750 13px/1.3 system-ui,sans-serif;color:#f5e3ca}
+#game-hud-dock .hud-stat-cash>b{color:#b5dba9}
+#game-hud-dock .shift-stat:last-child{grid-column:1/-1}
+#game-hud-dock #fuel-status:not(:empty){font:550 11px/1.3 system-ui,sans-serif;margin:6px 0 0;color:#d9b98f}
+#game-hud-dock #fuel-status:empty{display:none}
+.mobile-game #game-hud-dock{right:max(62px,calc(62px + env(safe-area-inset-right)));top:max(8px,env(safe-area-inset-top));max-width:none;gap:6px}
+.mobile-game #game-hud-dock .hud-dock-toggle{padding:2px}
+.mobile-game #game-hud-dock :is(#net-hud-content,#shift-hud-content){
+  right:max(62px,calc(62px + env(safe-area-inset-right)));top:calc(max(8px,env(safe-area-inset-top)) + 51px);
+  width:min(226px,calc(100vw - 74px));max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - 62px - max(8px,env(safe-area-inset-bottom)));padding:8px
+}
+.mobile-game #game-hud-dock .net-hud-actions button{min-height:40px}
+.mobile-game #game-hud-dock .hud-dock-toggle kbd,.mobile-game #game-hud-dock .net-hud-return{display:none}
+.mobile-game #game-hud-dock .hud-dock-content>header{padding-bottom:5px;margin-bottom:5px}
+.mobile-game #game-hud-dock .hud-current-task{padding:6px 7px;margin-bottom:5px}
+.mobile-game #game-hud-dock .shift-stat{padding:5px 6px}
+body:has(#shift-panel[data-mode=quick]) #game-hud-dock :is(#net-hud-content,#shift-hud-content),body:has(#room-chat-panel:not([hidden])) #game-hud-dock :is(#net-hud-content,#shift-hud-content){visibility:hidden}
+/* A collapsed chat advertises the keyboard shortcut without a wide launcher. */
+#room-chat-widget .rc-shortcut{position:absolute;right:-4px;bottom:-3px;display:grid;place-items:center;width:15px;height:15px;border:1px solid #d9b1807f;border-radius:4px;background:#211e1b;color:#dfb881;font:700 9px/1 system-ui,sans-serif}
+.mobile-game #room-chat-widget .rc-shortcut{display:none}
+
+/* Grouping is semantic but unobtrusive on small mobile screens. */
+#start .settings-layout,#start .settings-category,#start #settings-navigation-controls{display:contents}
+#start .settings-category-heading{display:none}
+.mobile-game #start[data-menu-session=paused] #menu-view-settings:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.mobile-game #start[data-menu-session=paused] #menu-view-settings :is(.settings-category>.menu-graphics-performance,.settings-category>.avatar-portrait-setting,.settings-category>#menu-control-help,.settings-category>.menu-credits,.world-map-settings){min-width:0;grid-column:1/-1;margin:0}
+@media(min-width:460px){
+ .mobile-game #start[data-menu-session=paused] #menu-view-settings .settings-category>.menu-graphics-performance:not(.camera-control-settings){grid-column:auto}
+}
+@media(max-width:459px){
+ .mobile-game #start[data-menu-session=paused] #menu-view-settings:not([hidden]){display:block}
+ .mobile-game #start[data-menu-session=paused] #menu-view-settings .settings-category>.menu-graphics-performance{margin-bottom:7px}
+}
+/* Desktop-only expanded settings console. No duplicate control or resume action. */
+html:not(.mobile-game) #start:has(#menu-view-settings:not([hidden])) #panel{display:block;width:min(860px,calc(100vw - 36px));max-height:calc(100dvh - 28px);padding:0}
+html:not(.mobile-game) #start:has(#menu-view-settings:not([hidden])) .menu-brand{display:none}
+html:not(.mobile-game) #start #menu-view-settings:not([hidden]){display:block;padding:18px 20px}
+html:not(.mobile-game) #start #menu-view-settings>h2{font-size:26px;color:#fff0d9}
+html:not(.mobile-game) #start #menu-view-settings>.menu-help{font:550 13px/1.45 system-ui,sans-serif;margin:5px 0 16px;color:#c7baac}
+html:not(.mobile-game) #start .settings-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+html:not(.mobile-game) #start .settings-category{display:grid;gap:8px;align-content:start;min-width:0;padding:13px;border:1px solid #d0aa7948;border-radius:11px;background:linear-gradient(150deg,#272522,#171a1d)}
+html:not(.mobile-game) #start .settings-category-heading{display:flex;align-items:center;gap:9px;padding:0 0 9px;border-bottom:1px solid #d0aa7933;color:#e7b986}
+html:not(.mobile-game) #start .settings-category-heading svg{display:block;width:27px;height:27px;padding:4px;box-sizing:content-box;flex:none;border:1px solid #d0aa795e;border-radius:9px;background:#3a3027}
+html:not(.mobile-game) #start .settings-category-heading>span{min-width:0;display:flex;flex-direction:column;gap:2px}
+html:not(.mobile-game) #start .settings-category-heading strong{font:780 15px/1.2 system-ui,sans-serif;color:#f8e5cb}
+html:not(.mobile-game) #start .settings-category-heading small{font:550 10px/1.2 system-ui,sans-serif;color:#baa997}
+html:not(.mobile-game) #start .settings-category .menu-graphics-performance{display:grid;gap:5px;padding:8px 9px;margin:0;border-color:#aa95642c;border-radius:8px;background:#101518}
+html:not(.mobile-game) #start .settings-category .menu-field{font-size:12px;margin:0;color:#f0e2cf}
+html:not(.mobile-game) #start .settings-category .menu-graphics-performance>span{display:block;font:500 11px/1.3 system-ui,sans-serif;color:#b9ad9f;margin:0}
+html:not(.mobile-game) #start .settings-category select{min-height:36px;font-size:14px;padding:4px 8px}
+html:not(.mobile-game) #start .settings-category input[type=range]{min-height:30px}
+html:not(.mobile-game) #start .settings-category .camera-control-note{font-size:11px;line-height:1.3}
+html:not(.mobile-game) #start .settings-category .camera-control-buttons button{min-height:35px;padding:6px 8px}
+html:not(.mobile-game) #start .settings-category .avatar-portrait-setting{margin:0;background:#101518;border-color:#aa95642c}
+html:not(.mobile-game) #start #settings-navigation-controls{display:block}
+html:not(.mobile-game) #start .world-map-settings{display:grid;gap:7px;padding:8px 9px;border:1px solid #aa95642c;border-radius:8px;background:#101518;color:#e4d3bd}
+html:not(.mobile-game) #start .world-map-settings label{display:flex;align-items:center;justify-content:space-between;gap:8px;font:600 12px/1.2 system-ui,sans-serif}
+html:not(.mobile-game) #start .world-map-settings input[type=checkbox]{min-height:0;width:18px;height:18px;flex:0 0 auto;accent-color:#e1ad6c;order:2}
+html:not(.mobile-game) #start .world-map-settings select{width:auto;max-width:50%}
+html:not(.mobile-game) #start .menu-credits{font-size:11px;margin:0}
+html:not(.mobile-game) #start .settings-category .menu-control-help{margin:0;background:#101518}
+@media(max-width:700px){
+ html:not(.mobile-game) #start .settings-layout{grid-template-columns:1fr}
+ html:not(.mobile-game) #start #menu-view-settings:not([hidden]){padding:12px}
+}
+
+#game-hud-dock .net-hud-actions:has(#room-listing-toggle[hidden]) #copy-room-code{grid-column:1/-1}
+
+/* Expanded dock never covers the mobile action strip; overflow remains scrollable. */
+.mobile-game #game-hud-dock :is(#net-hud-content,#shift-hud-content){max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - 61px - max(64px,calc(64px + env(safe-area-inset-bottom))))}
+.mobile-game #game-hud-dock .hud-dock-content>header{flex-direction:row;align-items:baseline;justify-content:space-between;gap:6px}
+.mobile-game #game-hud-dock .hud-dock-content>header strong{font-size:14px}
+.mobile-game #game-hud-dock .shift-stat{padding:4px 6px}
+.mobile-game #game-hud-dock .shift-stat>span{font-size:9px}
+.mobile-game #game-hud-dock .shift-stat>b{font-size:12px}

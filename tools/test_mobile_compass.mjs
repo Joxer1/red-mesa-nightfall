@@ -111,3 +111,28 @@ test('room chat keeps a direct icon, screen reader states, safe message renderin
  assert.match(js,/aria-label="Gönder"/);
  assert.match(js,/onLocalStream\(id,stream\)\{onLocalVoiceStream\(id,stream\);\}/);
 });
+
+test('room and task dock use compact separate icon controls and one expanded panel',()=>{
+ const html=read('son-cikis/index.html'),css=read('son-cikis/assets/station-scenery/hud-settings.css');
+ assert.match(css,/#game-hud-dock\{[\s\S]*?flex-direction:row/);
+ assert.match(css,/\.hud-dock-toggle\{[\s\S]*?width:44px;height:44px/);
+ assert.match(html,/if\(remember&&!collapsed\)setNetHudCollapsed\(true\)/);
+ assert.match(html,/if\(remember&&!collapsed\)setShiftHudCollapsed\(true\)/);
+ for(const id of ['net-hud-line','room-code-display','copy-room-code','room-listing-toggle','leave-online','shift-task','shift-cash','shift-day','shift-time','shift-stock','shift-boxes','shift-served','fuel-status'])assert.equal(html.split('id="'+id+'"').length-1,1,id);
+});
+test('desktop settings have four logical groups, one resume and no duplicate controls',()=>{
+ const html=read('son-cikis/index.html'),css=read('son-cikis/assets/station-scenery/hud-settings.css');
+ for(const name of ['Görüntü ve hareket','Ses ve atmosfer','Karakter ve yüz','Harita ve kontroller'])assert.ok(html.includes(name),name);
+ for(const id of ['settings-resume','mobile-performance-mode','camera-sway-mode','npc-voice-enabled','game-music-volume','menu-control-help'])assert.equal(html.split('id="'+id+'"').length-1,1,id);
+ assert.match(html,/settingsMount:document\.getElementById\('settings-navigation-controls'\)/);
+ assert.equal(html.split("settings:document.getElementById('settings-avatar-group')").length-1,2);
+ assert.match(css,/html:not\(\.mobile-game\) #start \.settings-layout\{display:grid;grid-template-columns:repeat\(2/);
+});
+test('T shortcut reopens from launcher focus and preserves typed or composing T',()=>{
+ const html=read('son-cikis/index.html'),js=read('son-cikis/assets/station-scenery/room-chat.mjs');
+ assert.match(js,/event\.code==='KeyT'&&!editing&&!event\.repeat/);
+ assert.match(js,/if\(panel\.hidden\)open\(true\);else close\(\)/);
+ assert.match(js,/const editing=event\.isComposing\|\|event\.target\?\.closest\?\.\('input,textarea,select,\[contenteditable\]'\)/);
+ assert.match(html,/event\.code==='KeyT'&&\(event\.isComposing\|\|event\.altKey/);
+ assert.match(html,/if\(roomChat\.isOpen\(\)\)\{controls\.unlock\(\);return;\}/);
+});

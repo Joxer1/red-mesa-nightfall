@@ -155,7 +155,7 @@ export function mountRoomChat({send,onOpen=()=>{},onClose=()=>{},onMicDisabled=(
     close:'<path d="m6 6 12 12m0-12L6 18"/>',
     send:'<path d="m3 4 18 8-18 8 4-8zM7 12h14"/>'
   }[shape]||'')+'</svg>';
-  root.innerHTML='<button type="button" class="rc-launch" aria-controls="room-chat-panel" aria-expanded="false" aria-keyshortcuts="T" aria-label="Oda sohbeti (T)" title="Oda sohbeti (T)">'+icon('chat')+'<span class="rc-launch-title">SOHBET</span><span class="rc-unread" hidden></span><i class="rc-mic-indicator" aria-hidden="true"></i></button><section id="room-chat-panel" aria-label="Oyun odası sohbeti" hidden><header><span class="rc-heading">'+icon('chat')+'<strong>Oda sohbeti</strong></span><button type="button" class="rc-close" aria-label="Sohbeti kapat" title="Sohbeti kapat">'+icon('close')+'</button></header><div class="rc-voice"><button class="rc-mic" type="button" aria-pressed="false" aria-label="Mikrofonu aç">'+icon('mic')+'<span>Mikrofon</span></button><button class="rc-sound" type="button" aria-pressed="true" aria-label="Sesi kapat">'+icon('sound')+'<span>Ses</span></button><button class="rc-play" type="button" hidden>'+icon('play')+'<span>Sesi başlat</span></button></div><div class="rc-status" role="status" aria-live="polite">Mikrofon kapalı</div><div class="rc-log" role="log" aria-label="Oda mesajları" tabindex="0"></div><form><input aria-label="Odaya mesaj yaz" maxlength="480" autocomplete="off" placeholder="Mesaj yaz…" enterkeyhint="send"><button type="submit" aria-label="Gönder" title="Gönder">'+icon('send')+'</button></form></section>';
+  root.innerHTML='<button type="button" class="rc-launch" aria-controls="room-chat-panel" aria-expanded="false" aria-keyshortcuts="T" aria-label="Oda sohbeti (T)" title="Oda sohbeti (T)">'+icon('chat')+'<span class="rc-launch-title">SOHBET</span><kbd class="rc-shortcut" aria-hidden="true">T</kbd><span class="rc-unread" hidden></span><i class="rc-mic-indicator" aria-hidden="true"></i></button><section id="room-chat-panel" aria-label="Oyun odası sohbeti" hidden><header><span class="rc-heading">'+icon('chat')+'<strong>Oda sohbeti</strong></span><button type="button" class="rc-close" aria-label="Sohbeti kapat" title="Sohbeti kapat">'+icon('close')+'</button></header><div class="rc-voice"><button class="rc-mic" type="button" aria-pressed="false" aria-label="Mikrofonu aç">'+icon('mic')+'<span>Mikrofon</span></button><button class="rc-sound" type="button" aria-pressed="true" aria-label="Sesi kapat">'+icon('sound')+'<span>Ses</span></button><button class="rc-play" type="button" hidden>'+icon('play')+'<span>Sesi başlat</span></button></div><div class="rc-status" role="status" aria-live="polite">Mikrofon kapalı</div><div class="rc-log" role="log" aria-label="Oda mesajları" tabindex="0"></div><form><input aria-label="Odaya mesaj yaz" maxlength="480" autocomplete="off" placeholder="Mesaj yaz…" enterkeyhint="send"><button type="submit" aria-label="Gönder" title="Gönder">'+icon('send')+'</button></form></section>';
   document.body.append(root);
   const get=s=>root.querySelector(s);
   const panel=get('#room-chat-panel'),input=get('input'),launcher=get('.rc-launch'),badge=get('.rc-unread'),log=get('.rc-log'),mic=get('.rc-mic'),sound=get('.rc-sound'),play=get('.rc-play'),status=get('.rc-status');
@@ -219,10 +219,21 @@ export function mountRoomChat({send,onOpen=()=>{},onClose=()=>{},onMicDisabled=(
     input.value='';status.textContent=localVoiceStatus;
   });
   root.addEventListener('keydown',event=>{
-    if(event.key==='Escape'&&!event.isComposing){event.preventDefault();close();}
+    const editing=event.isComposing||event.target?.closest?.('input,textarea,select,[contenteditable]');
+    // Closing chat focuses its launcher; T must still reopen from that focus.
+    if(event.code==='KeyT'&&!editing&&!event.repeat&&!event.altKey&&!event.ctrlKey&&!event.metaKey){
+      event.preventDefault();if(panel.hidden)open(true);else close();event.stopPropagation();return;
+    }
+    if(panel.hidden){
+      // Native Enter/Space activation stays local, but ordinary gameplay keys
+      // (including Escape to pause) must not be swallowed by a closed chat.
+      if(event.target===launcher&&['Enter','Space'].includes(event.code))event.stopPropagation();
+      return;
+    }
+    if(event.key==='Escape'&&!event.isComposing&&!event.repeat){event.preventDefault();close();}
     event.stopPropagation();
   });
-  root.addEventListener('keyup',event=>event.stopPropagation());
+  root.addEventListener('keyup',event=>{if(!panel.hidden||(event.target===launcher&&['Enter','Space'].includes(event.code)))event.stopPropagation();});
   function add(name,message){
     if(!ready)return;
     const clean=roomChatText(message);if(!clean)return;

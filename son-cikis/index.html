@@ -83,7 +83,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#08090b">
-<link rel="stylesheet" href="./assets/station-scenery/room-chat.css?v=compact2">
+<link rel="stylesheet" href="./assets/station-scenery/room-chat.css?v=dock3">
 <link rel="stylesheet" href="./assets/station-scenery/pos-captions.css?v=1">
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08090b;color:#e8dfce;font-family:Consolas,monospace}canvas{display:block}#overlay{position:fixed;z-index:1;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 35%,#050607b8 100%)}#title{position:fixed;z-index:2;top:20px;left:24px;letter-spacing:4px;font-size:18px;color:#c6a16d;text-shadow:0 2px 8px #000}#prompt,#red-car-instruments{position:fixed;z-index:2;pointer-events:none;left:50%;transform:translateX(-50%);width:max-content;max-width:min(360px,70vw);color:#fff1db;text-align:center;text-shadow:0 1px 3px #000,0 1px 5px #000;font:600 12px/1.3 system-ui,sans-serif}#prompt{bottom:max(34px,calc(env(safe-area-inset-bottom) + 20px));overflow-wrap:anywhere}#red-car-instruments{bottom:max(12px,calc(env(safe-area-inset-bottom) + 8px));font-variant-numeric:tabular-nums;white-space:nowrap}#prompt[hidden],#red-car-instruments[hidden]{display:none}#cross,#title{pointer-events:none}#cross{position:fixed;z-index:2;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#e8dfceaa;box-shadow:0 0 4px #000;transform:translate(-50%,-50%)}#start{position:fixed;inset:0;background:linear-gradient(#07090bd9,#07090bf2),radial-gradient(ellipse at 50% 60%,#49331e,#08090b 65%);display:grid;place-items:center;pointer-events:auto;z-index:5}#panel{width:min(560px,90vw);border:1px solid #80613d;background:#0b0d0eeF;padding:34px;box-shadow:0 20px 80px #000;text-align:center}h1{font-size:clamp(30px,7vw,54px);letter-spacing:7px;color:#c18b55;margin:0 0 8px}#sub{letter-spacing:4px;color:#9b8a72;font-size:12px;margin-bottom:26px}p{color:#c6bba9;line-height:1.6;font-size:13px}button{pointer-events:auto;border:1px solid #a57a4c;background:#8b4d2d;color:#fff1df;padding:13px 26px;font:inherit;letter-spacing:2px;cursor:pointer;margin-top:15px}button:hover{background:#a65c35}#note{font-size:11px;color:#817766;margin-top:18px}
@@ -432,6 +432,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 <link rel="stylesheet" href="./assets/station-scenery/mobile-compass.css?v=face-shortcut1">
 <link rel="stylesheet" href="./assets/station-scenery/avatar-portrait.css?v=1">
 <link rel="stylesheet" href="./assets/station-scenery/compact-ui.css?v=1">
+<link rel="stylesheet" href="./assets/station-scenery/hud-settings.css?v=1">
 <style>
 #phone-display{position:fixed;inset:0;z-index:13;background:#0c1513;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
   padding:max(3px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-right)) max(3px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left))}
@@ -444,17 +445,22 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 </style>
 </head><body><div id="sleep-eyelids" aria-hidden="true"><span></span><span></span></div><div id="title">RED MESA <span style="color:#77634e">/</span> NIGHT SHIFT</div><div id="cross" aria-hidden="true"></div><div id="prompt" role="status" hidden></div><output id="red-car-instruments" aria-label="Araç göstergeleri" aria-live="off" hidden></output><aside id="game-hud-dock" aria-label="Oyun bilgileri">
   <div id="net-hud" class="net-hud-collapsed">
-    <button id="net-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="net-hud-content" aria-expanded="false" aria-label="Odayı göster" aria-keyshortcuts="J"><span class="hud-dock-icon" aria-hidden="true">▸</span> ODA</button>
-    <div id="net-hud-content">
-      <div id="net-hud-line">Bağlantı hazırlanıyor...</div>
-      <div>ODA: <span id="room-code-display">------</span></div>
-      <div class="net-hud-actions"><button id="copy-room-code">KODU KOPYALA</button><button id="room-listing-toggle" type="button" aria-pressed="false" hidden>Listeye aç</button><button id="leave-online">ODADAN ÇIK</button></div>
+    <button id="net-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="net-hud-content" aria-expanded="false" aria-label="Odayı göster" aria-keyshortcuts="J" title="Oda · J"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M17 5a3 3 0 0 1 0 6m1 2a5 5 0 0 1 3 4v3"/></svg><span>ODA</span><kbd aria-hidden="true">J</kbd></button>
+    <div id="net-hud-content" class="hud-dock-content" role="region" aria-labelledby="net-hud-heading">
+      <header><span class="hud-dock-kicker">ÇEVRİM İÇİ</span><strong id="net-hud-heading">Oda bilgileri</strong></header>
+      <div id="net-hud-line" class="hud-dock-status">Bağlantı hazırlanıyor...</div>
+      <div class="hud-room-code"><span>ODA KODU</span><b id="room-code-display">------</b></div>
+      <div class="net-hud-actions"><button id="copy-room-code" type="button">Kodu kopyala</button><button id="room-listing-toggle" type="button" aria-pressed="false" hidden>Listeye aç</button><button id="leave-online" type="button">Odadan çık</button></div>
       <div class="net-hud-return">Fareyi yeniden kullanmak için oyun alanına tıkla.</div>
     </div>
   </div>
   <div id="shift-hud" class="shift-hud-collapsed">
-    <button id="shift-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="shift-hud-content" aria-expanded="false" aria-label="Görevleri göster" aria-keyshortcuts="H"><span class="hud-dock-icon" aria-hidden="true">▸</span> GÖREV</button>
-    <div id="shift-hud-content"><div id="shift-stats"><div class="shift-stat"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span id="shift-day">Gün 1</span><b id="shift-time">06:00</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Depo kutusu</span><b id="shift-boxes">3 kutu</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div></div><div id="fuel-status"></div><div id="shift-task">Görev: Rafları doldur</div></div>
+    <button id="shift-hud-toggle" class="hud-dock-toggle" type="button" aria-controls="shift-hud-content" aria-expanded="false" aria-label="Görevleri göster" aria-keyshortcuts="H" title="Görevler · H"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="m8 10 1.5 1.5 3-3m-4 7 1.5 1.5 3-3M15 10h1m-1 6h1M10 4V2h4v2"/></svg><span>GÖREV</span><kbd aria-hidden="true">H</kbd></button>
+    <div id="shift-hud-content" class="hud-dock-content" role="region" aria-labelledby="shift-hud-heading">
+      <header><span class="hud-dock-kicker">VARDİYA</span><strong id="shift-hud-heading">İş takibi</strong></header>
+      <div class="hud-current-task"><span>SONRAKİ ADIM</span><div id="shift-task">Görev: Rafları doldur</div></div>
+      <div id="shift-stats"><div class="shift-stat hud-stat-cash"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span id="shift-day">Gün 1</span><b id="shift-time">06:00</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Depo kutusu</span><b id="shift-boxes">3 kutu</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div></div><div id="fuel-status"></div>
+    </div>
   </div>
 </aside><div id="overlay"></div>
 <div id="drive-ui"><strong id="drive-dial"></strong><p id="drive-caption"></p>
@@ -592,7 +598,9 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
         </details>
       </section>
       <section class="menu-view" id="menu-view-settings" role="tabpanel" aria-labelledby="menu-tab-settings" hidden>
-        <h2>Ayarlar</h2><p class="menu-help">Grafik tercihlerini ve oyun kontrollerini buradan kontrol et.</p>
+        <h2>Ayarlar</h2><p class="menu-help">Grafik, ses ve oyun deneyimini kişiselleştir.</p>
+        <div class="settings-layout">
+        <section class="settings-category" aria-labelledby="settings-display-heading"><header class="settings-category-heading"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span><strong id="settings-display-heading">Görüntü ve hareket</strong><small>Sahne kalitesi · Kamera konforu</small></span></header>
         <div class="menu-graphics-performance">
           <label class="menu-field" for="mobile-performance-mode">Grafik kalitesi</label>
           <select id="mobile-performance-mode"><option value="auto">Otomatik</option><option value="low">Düşük</option><option value="medium">Orta</option><option value="high">Yüksek</option></select>
@@ -603,6 +611,8 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
           <select id="camera-sway-mode" aria-describedby="camera-sway-note"><option value="auto">Otomatik</option><option value="normal">Normal</option><option value="light">Hafif</option><option value="off">Kapalı</option></select>
           <span id="camera-sway-note">Otomatik, cihazın hareketi azaltma tercihini kullanır.</span>
         </div>
+        </section>
+        <section class="settings-category" aria-labelledby="settings-audio-heading"><header class="settings-category-heading"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/></svg><span><strong id="settings-audio-heading">Ses ve atmosfer</strong><small>Karakterler · Müzik</small></span></header>
         <div class="menu-graphics-performance">
           <label class="menu-field" for="npc-voice-enabled">NPC konuşma sesi</label>
           <select id="npc-voice-enabled" aria-describedby="npc-voice-note"><option value="on">Açık</option><option value="off">Kapalı</option></select>
@@ -613,6 +623,10 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
           <input id="game-music-volume" type="range" min="0" max="100" step="1" aria-describedby="game-music-value" style="width:100%;accent-color:#d6ab79">
           <output id="game-music-value" for="game-music-volume"></output>
         </div>
+        </section>
+        <section class="settings-category" id="settings-avatar-group" aria-labelledby="settings-avatar-heading"><header class="settings-category-heading"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M7 3H4v3m13-3h3v3M4 18v3h3m13-3v3h-3"/><rect x="7" y="5" width="10" height="14" rx="5"/><path d="M10 10h.1m4 0h.1M10 15q2 2 4 0"/></svg><span><strong id="settings-avatar-heading">Karakter ve yüz</strong><small>Mimikler · Canlı portre</small></span></header></section>
+        <section class="settings-category" aria-labelledby="settings-navigation-heading"><header class="settings-category-heading"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15 9-2 5-4 2 2-5z"/></svg><span><strong id="settings-navigation-heading">Harita ve kontroller</strong><small>Yön bulma · Tuş kısayolları</small></span></header>
+        <div id="settings-navigation-controls"></div>
         <details id="menu-control-help" class="menu-control-help">
           <summary>Nasıl kullanılır?</summary>
           <div class="menu-keyboard">
@@ -629,6 +643,8 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
           </div>
         </details>
         <a class="menu-credits" href="./assets/police-open/CREDITS.txt" target="_blank" rel="noopener">Model kredileri</a>
+        </section>
+        </div>
       </section>
       <footer class="menu-menu-status">
         <p id="note" role="status" aria-live="polite">Oyun motoru yükleniyor…</p>
@@ -883,7 +899,7 @@ import {createRoomAvatarVoice,applyAvatarHeadLook} from './room-avatar-voice.mjs
 import {mountCameraGameControl} from './camera-game-control.mjs?v=7';
 import {readCameraExpression,cameraAvatarLook} from './camera-face-control.mjs?v=4';
 var cameraInput=null;
-import {mountRoomChat,roomChatText,createRoomChatThrottle,ROOM_MAX_PLAYERS} from './assets/station-scenery/room-chat.mjs?v=compact2';
+import {mountRoomChat,roomChatText,createRoomChatThrottle,ROOM_MAX_PLAYERS} from './assets/station-scenery/room-chat.mjs?v=dock3';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
 import {createNpcSpeechFace} from './npc-speech-face.mjs?v=1';
 import {currentNpcSpeechFace,playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=zebra1';
@@ -7830,6 +7846,7 @@ function setShiftHudCollapsed(collapsed,remember=true){
   shiftHudToggle.setAttribute('aria-expanded',String(!collapsed));
   const label=collapsed?'Görevleri göster':'Görev kutusunu küçült';
   shiftHudToggle.setAttribute('aria-label',label);
+  if(remember&&!collapsed)setNetHudCollapsed(true);
   if(remember){
     try{localStorage.setItem(shiftHudStorageKey,collapsed?'collapsed':'expanded');}catch{}
   }
@@ -13241,6 +13258,7 @@ function setNetHudCollapsed(collapsed,remember=true){
   netHudToggle.setAttribute('aria-expanded',String(!collapsed));
   const label=collapsed?'Odayı göster':'Oda kutusunu küçült';
   netHudToggle.setAttribute('aria-label',label);
+  if(remember&&!collapsed)setShiftHudCollapsed(true);
   if(remember){
     try{localStorage.setItem(netHudStorageKey,collapsed?'collapsed':'expanded');}catch{}
   }
@@ -13255,6 +13273,7 @@ function toggleNetHud(focus=false){
 let savedNetHud;
 try{savedNetHud=localStorage.getItem(netHudStorageKey);}catch{}
 setNetHudCollapsed(initialShiftHudCollapsed(savedNetHud),false);
+if(!netHud.classList.contains('net-hud-collapsed')&&!shiftHudElement.classList.contains('shift-hud-collapsed'))setShiftHudCollapsed(true,false);
 netHudToggle.addEventListener('click',toggleNetHud);
 const netHudLine = document.getElementById('net-hud-line');
 const roomCodeDisplay = document.getElementById('room-code-display');
@@ -17989,7 +18008,7 @@ function sampleWorldMinimap(){
     bounds:playBounds,road:worldMapRoad,terrain:worldMapTerrain,footprints:worldMapFootprints,landmarks:worldMapLandmarks,
     originAccess:mode==='vehicle'&&nearby?.vehicle?.access?nearby.vehicle.access:nearby?.access};
 }
-const worldMinimap=createWorldMinimap({settingsMount:document.getElementById('menu-view-settings'),
+const worldMinimap=createWorldMinimap({settingsMount:document.getElementById('settings-navigation-controls'),
   canOpen:()=>gameActive&&Boolean(forecourt?.parked)&&(!MOBILE_GPU_MODE||innerWidth>=innerHeight)&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()&&!shiftState.panelMode&&!staffMonitorZoomActive&&!posZoomActive&&!marketShelfPlacement&&!localEmergencyDown()&&!stationHome?.action&&!vehicleDealership?.isOpen(),
   onOpen:openWorldOverlay,onClose:closeWorldOverlay,sample:sampleWorldMinimap});
 document.getElementById('menu-world-map').addEventListener('click',()=>{
@@ -18013,15 +18032,18 @@ document.addEventListener('keydown', event => {
     if(event.code==='Escape'&&!event.repeat){event.preventDefault();npcTalkPanel.close();}
     return;
   }
+  if(roomChat.isOpen()){
+    const editing=event.isComposing||event.target?.closest?.('input,textarea,select,[contenteditable]');
+    if(!event.repeat&&!event.isComposing&&event.code==='Escape'){event.preventDefault();roomChat.close();}
+    else if(!editing&&!event.repeat&&event.code==='KeyT'&&!event.altKey&&!event.ctrlKey&&!event.metaKey){event.preventDefault();roomChat.close();}
+    return;
+  }
   if(event.code==='Escape'&&marketShelfPlacement){closeMarketShelfPreview();event.preventDefault();return;}
+  if(event.code==='KeyT'&&(event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.target?.closest?.('input,textarea,select,[contenteditable]')))return;
   if(event.code==='KeyT'&&!event.repeat&&chooseMarketShelfType()){event.preventDefault();return;}
   if(event.code==='KeyH'&&!event.repeat&&toggleMarketShelfPreview()){event.preventDefault();return;}
   if(event.code==='KeyR'&&!event.repeat&&rotateMarketShelfPreview()){event.preventDefault();return;}
   if(event.code==='KeyB'&&!event.repeat&&npcTalkPanel.open()){event.preventDefault();return;}
-  if(roomChat.isOpen()){
-    if(event.code==='Escape'&&!event.repeat){event.preventDefault();roomChat.close();}
-    return;
-  }
   if(event.code==='KeyT'&&!event.repeat&&online.ready&&!shiftState.panelMode&&!posZoomActive&&!staffMonitorZoomActive){
     event.preventDefault();roomChat.open();return;
   }
@@ -18864,9 +18886,9 @@ function advanceGameFrame(timestamp){
     stinkView.hidePose();shockWitnesses.hide();comic.restore();
   }
 }
-cameraInput=mountCameraGameControl({THREE,mobile:MOBILE_GPU_MODE,settings:document.getElementById('menu-view-settings'),
+cameraInput=mountCameraGameControl({THREE,mobile:MOBILE_GPU_MODE,settings:document.getElementById('settings-avatar-group'),
   quickToggle:MOBILE_GPU_MODE?document.getElementById('mobile-face-camera'):null,gameplay:()=>gameActive});
-const avatarPortrait=mountAvatarPortrait({THREE,mobile:MOBILE_GPU_MODE,settings:document.getElementById('menu-view-settings'),
+const avatarPortrait=mountAvatarPortrait({THREE,mobile:MOBILE_GPU_MODE,settings:document.getElementById('settings-avatar-group'),
   getRenderer:()=>characterPreviewRenderer,cloneCharacter,
   getSource:()=>{const id=playerRig.characterId||selectedCharacterId,gltf=activeCharacters?.get(id);return gltf?{gltf,color:selectedOutfitColor,tag:id+':'+selectedOutfitColor}:null;},
   getPacket:now=>cameraInput?.expression(now),canDraw:()=>renderPressure.ready(false)});
