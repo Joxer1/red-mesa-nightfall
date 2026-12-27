@@ -27,7 +27,7 @@ test('compass layout leaves its empty touch areas transparent to camera and keep
  assert.match(css,/world-map:not\(\[data-open=true\]\)\{[^}]*left:[^;]+;top:/);
  assert.match(css,/world-map-toggle\{grid-column:1\/-1;grid-row:1;z-index:1;width:100%;height:100%;/);
  assert.match(html,/id="mobile-interact" type="button" hidden/);
- assert.match(html,/const target=mobileContextAction\(\);\s*if\(isTouchDevice\(\)\)\{if\(target\?\.run\)target.run\(\);return;\}/);
+ assert.match(html,/const target=mobileContextAction\(\);\s*if\(isTouchDevice\(\)\)\{if\(target\?\.run\)target.run\(\);if\(repeatableInteraction\(target\?\.label\)\)beginHeldMobileAction\(mobileUseButton,event,\x27use\x27\);return;\}/);
  assert.match(html,/updateMobileContextButton\(now\)/);
  assert.match(html,/class="menu-button" type="button" disabled><span>Açık oda kur<small>/);
 });

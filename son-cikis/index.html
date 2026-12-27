@@ -109,7 +109,9 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 #fuel-litres-form button{margin-top:0;}
 
 /* Game-only surfaces do not expose browser selection, drag ghosts or WebKit callouts. */
-:is(.game-render-surface,#touch-look-area,#mobile-controls,#shift-hud,#net-hud,#drive-ui,#shift-panel,#title,#prompt,#red-car-instruments,#cross){
+:is(.game-render-surface,#touch-look-area,#mobile-controls,#shift-hud,#net-hud,#drive-ui,#shift-panel,#title,#prompt,#red-car-instruments,#cross),
+:is(.game-render-surface,#touch-look-area,#mobile-controls,#shift-hud,#net-hud,#drive-ui,#shift-panel,#title,#prompt,#red-car-instruments,#cross) *{
+  -webkit-tap-highlight-color:transparent;
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none
 }
 .mobile-game :is(.game-render-surface,#touch-look-area,#mobile-controls,#drive-ui){
@@ -727,6 +729,7 @@ import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from
 import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,nearVehicleDealerTour,DEALER_LINES} from './vehicle-dealership.mjs?v=catalogue-rework1';
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=compass1';
+import {createGameInputHolds,repeatableInteraction} from './game-input-holds.mjs?v=1';
 import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio,gasShakeFrame} from './gas-comedy.mjs?v=4';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
 import {createForecourt} from './forecourt.js?v=rage1';
@@ -1081,8 +1084,13 @@ function onMouseMove(event) {
 document.addEventListener('mousemove', onMouseMove, { passive: true });
 renderer.domElement.addEventListener('pointerdown',event=>{
   handleCheckoutWorldPointerDown(event);
-  if(controls.isLocked&&event.button===0&&event.pointerType!=='touch')torchPointer();
+  if(controls.isLocked&&event.button===0&&event.pointerType!=='touch'){
+    if(torchEquipped()&&!checkoutPointerHandled)actionHolds.press('mouse:primary','strike',performance.now());
+    torchPointer();
+  }
 });
+document.addEventListener('pointerup',event=>{if(event.button===0&&event.pointerType!=='touch')actionHolds.release('mouse:primary');},true);
+document.addEventListener('pointercancel',event=>{if(event.pointerType!=='touch')actionHolds.release('mouse:primary');},true);
 renderer.domElement.addEventListener('click',()=>{
   if(checkoutPointerHandled){checkoutPointerHandled=false;return;}
   if(gameActive && !npcTalkPanel.isOpen() && !roomChat.isOpen() && !posZoomActive && !staffMonitorZoomActive && !shiftState.panelMode && !isTouchDevice() && !controls.isLocked)controls.lock();
@@ -12139,6 +12147,7 @@ function updateShiftSimulation(delta){
   if(hudNow-lastShiftHudFrame>=100){lastShiftHudFrame=hudNow;updateShiftHud();}
 }
 
+const actionHolds=createGameInputHolds();
 let mobileSprint = false;
 let joystickPointerId = null;
 const mobileLookTracker=createMobileLookTracker();
@@ -12147,6 +12156,7 @@ let crouchPointerId=null;
 const TOUCH_LOOK_SENSITIVITY = 0.005;
 
 function resetMobileInput() {
+  actionHolds.clear();
   stopGas();
   mobileMove.set(0,0);
   mobileSprint = false;
@@ -12479,11 +12489,23 @@ function shouldSuppressGameBrowserUI(target,playing){
   if(!playing)return false;
   const element=target?.closest?target:target?.parentElement;
   if(!element||element.isContentEditable||
-    element.closest('input,textarea,select,option,[contenteditable=true],#start,#mobile-orientation-guard'))return false;
+    element.closest('input,textarea,select,option,[contenteditable],#start,#mobile-orientation-guard'))return false;
   return Boolean(element.closest('.game-render-surface,#touch-look-area,#mobile-controls,#shift-hud,#net-hud,#drive-ui,#shift-panel,#title,#prompt,#red-car-instruments,#cross'));
 }
 function suppressGameBrowserUI(event){
   if(event.cancelable&&shouldSuppressGameBrowserUI(event.target,gameActive))event.preventDefault();
+}
+function suppressGameBrowserLongPress(event){
+  if(!gameActive||!event.cancelable)return;
+  const el=event.target?.closest?event.target:event.target?.parentElement;
+  if(!el||el.isContentEditable||el.closest('input,textarea,select,option,[contenteditable],#start,#shift-panel,#game-hud-dock,#world-map'))return;
+  if(el.closest('.game-render-surface,#touch-look-area,#mobile-controls'))event.preventDefault();
+}
+function clearGameSelection(){
+  if(!gameActive)return;
+  const selection=window.getSelection?.();
+  if(selection&&!selection.isCollapsed&&shouldSuppressGameBrowserUI(selection.anchorNode,gameActive))
+    selection.removeAllRanges();
 }
 function suppressGameBrowserGesture(event){
   if(!MOBILE_GPU_MODE||!gameActive||!event.cancelable)return;
@@ -12492,12 +12514,17 @@ function suppressGameBrowserGesture(event){
   if(element?.closest('#shift-panel,#game-hud-dock'))return;
   const isSurface=shouldSuppressGameBrowserUI(event.target,gameActive);
   const docGesture=!element&&(mobileLookTracker.count>0||joystickPointerId!==null||
-    sprintPointerId!==null||crouchPointerId!==null);
+    sprintPointerId!==null||crouchPointerId!==null||actionHolds.count()>0);
   if(isSurface||docGesture)event.preventDefault();
 }
 for(const eventName of ['contextmenu','selectstart','dragstart'])
   document.addEventListener(eventName,suppressGameBrowserUI,{capture:true});
+document.addEventListener('selectionchange',clearGameSelection,{capture:true});
 if(MOBILE_GPU_MODE){
+  // Cancel the native touch selection gesture before WebKit creates a loupe.
+  // Pointer events continue to own the joystick, look and action fingers.
+  document.addEventListener('touchstart',suppressGameBrowserLongPress,{capture:true,passive:false});
+  document.addEventListener('touchend',suppressGameBrowserLongPress,{capture:true,passive:false});
   for(const eventName of ['touchmove','gesturestart','gesturechange','gestureend','dblclick'])
     document.addEventListener(eventName,suppressGameBrowserGesture,{capture:true,passive:false});
 }
@@ -12581,11 +12608,18 @@ flashlightButton.addEventListener('pointerdown',event=>{
   event.preventDefault();if(!mobileWorldInputReady())return;
   if(redCarSeat()===0)requestRedCarAccessory('headlights');else toggleFlashlight();
 });
-document.getElementById('mobile-interact').addEventListener('pointerdown',event=>{
+function beginHeldMobileAction(button,event,action){
+  const source='touch:'+event.pointerId;
+  if(!actionHolds.press(source,action,performance.now()))return false;
+  captureMobilePointer(button,event.pointerId);return true;
+}
+function releaseHeldMobileAction(event){actionHolds.release('touch:'+event.pointerId);}
+const mobileUseButton=document.getElementById('mobile-interact');
+mobileUseButton.addEventListener('pointerdown',event=>{
   event.preventDefault();
   if(!mobileWorldInputReady()||flight||localEmergencyDown())return;
   const target=mobileContextAction();
-  if(isTouchDevice()){if(target?.run)target.run();return;}
+  if(isTouchDevice()){if(target?.run)target.run();if(repeatableInteraction(target?.label))beginHeldMobileAction(mobileUseButton,event,'use');return;}
   if(redCarSeat()>=0){tryRedCarInteraction();return;}
   if(firstPersonHands.inventoryAction&&nearestShelf()&&!nearestTrashPoint(2.4)){
     firstPersonHands.queuedE=Math.min(12,firstPersonHands.queuedE+1);return;
@@ -12596,6 +12630,7 @@ document.getElementById('mobile-interact').addEventListener('pointerdown',event=
   }
   tryInteract();
 });
+for(const type of ['pointerup','pointercancel','lostpointercapture'])mobileUseButton.addEventListener(type,releaseHeldMobileAction);
 function openMobileQuickActions(){
   if(!mobileWorldInputReady()||flight||localEmergencyDown())return;
   const actions=[];
@@ -12616,11 +12651,14 @@ function openMobileQuickActions(){
   showShiftPanel('quick','HIZLI İŞLEMLER','KULLAN ile kapıyı aç, ürünü okut veya yakındaki kişiyle etkileşime geç.',actions,
     'Feneri açınca VUR düğmesi ŞOK olur. İkinci şoku yerdeyken ver.');
 }
-document.getElementById('mobile-punch').addEventListener('pointerdown',event=>{
+const mobileStrikeButton=document.getElementById('mobile-punch');
+mobileStrikeButton.addEventListener('pointerdown',event=>{
   event.preventDefault();
   if(!mobileWorldInputReady())return;
-  if(redCarSeat()===0)requestRedCarAccessory('horn');else if(!comicGas.active)startPunch();
+  if(redCarSeat()===0){requestRedCarAccessory('horn');return;}
+  if(!comicGas.active&&beginHeldMobileAction(mobileStrikeButton,event,'strike'))startPunch();
 });
+for(const type of ['pointerup','pointercancel','lostpointercapture'])mobileStrikeButton.addEventListener(type,releaseHeldMobileAction);
 const gasButton=document.getElementById('mobile-gas');
 gasButton.addEventListener('pointerdown',event=>{
   event.preventDefault();if(!mobileWorldInputReady()||gasPointer!==null)return;
@@ -17444,6 +17482,7 @@ controls.addEventListener('lock', () => {
 });
 
 controls.addEventListener('unlock', () => {
+  actionHolds.clear();
   if(shiftState.panelMode){gameActive=true;return;}
   if(pauseMenuRequested){
     pauseMenuRequested=false;gameActive=false;
@@ -17804,7 +17843,7 @@ document.addEventListener('keydown', event => {
   if(event.code==='KeyZ'){event.preventDefault();if(!event.repeat)startGas();return;}
   if(event.code==='KeyX'){event.preventDefault();if(!event.repeat)startPoop();return;}
   if(comicGas.active){event.preventDefault();return;}
-  if(event.code==='KeyV'){event.preventDefault();if(!event.repeat)startPunch();return;}
+  if(event.code==='KeyV'){event.preventDefault();if(!event.repeat&&actionHolds.press('key:KeyV','strike',performance.now()))startPunch();return;}
   keys[event.code]=true;
   if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight'].includes(event.code))event.preventDefault();
   if(event.code==='KeyF' && !event.repeat)toggleFlashlight();
@@ -17831,15 +17870,17 @@ document.addEventListener('keydown', event => {
 });
 document.addEventListener('keyup', event => {
   if(event.code==='KeyZ')stopGas();
+  if(event.code==='KeyV')actionHolds.release('key:KeyV');
   keys[event.code] = false;
 });
 window.addEventListener('blur', () => {
+  actionHolds.clear();
   stopGas();
   for (const key in keys) keys[key] = false;
   if(isTouchDevice())resetMobileInput();
 });
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){stopGas();if(isTouchDevice())resetMobileInput();}
+  if(document.hidden){actionHolds.clear();for(const key in keys)keys[key]=false;stopGas();if(isTouchDevice())resetMobileInput();}
 });
 
 const clock=new THREE.Clock();
@@ -18488,6 +18529,17 @@ function advanceGameFrame(timestamp){
   }
   if(localBoarding)setRedCarBoardCamera(localBoarding);
   updatePunch(now);
+  // Repeats follow the existing animation/host cooldown, not OS repeat speed.
+  if(!gameActive||shiftState.panelMode||npcTalkPanel.isOpen()||roomChat.isOpen()||
+     worldMinimap.isExpanded()||staffMonitorZoomActive||posZoomActive||vehicleDealership?.isOpen()||
+     forecourt?.driving||localEmergencyDown(now)||redCarSeat()>=0)actionHolds.clear();
+  else{
+    if(actionHolds.active('strike')&&!comicGas.active&&!flight&&now>=nextPunchAt&&!localPunch&&canUsePunch())startPunch();
+    if(actionHolds.due('use',now,340,230)&&mobileWorldInputReady()&&!firstPersonHands.inventoryAction){
+      const target=mobileContextAction(now);
+      if(repeatableInteraction(target?.label))target.run();
+    }
+  }
   restoreLocalMonitorTouch();
   updateFirstPersonInventoryAnimation(delta,gait);
   renderLocalMonitorTouch(now);
