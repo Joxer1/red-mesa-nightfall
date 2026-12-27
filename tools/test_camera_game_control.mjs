@@ -56,3 +56,13 @@ test('face-only signal is rate bounded, validated, bound to peer and never modif
  assert.match(source,/message.id===connection.peer&&acceptCameraExpressionFrame\(connection.peer/);
  assert.match(source,/online.connections.get\(connection.peer\)!==connection/);
 });
+
+test('external tracker stop reconciles capture state and avoids manual stop recursion',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const src=await readFile(new URL('../son-cikis/camera-game-control.mjs',import.meta.url),'utf8');
+ assert.ok(src.includes("if(generation!==id)return;trackerMessage=s?.message||'';"));
+
+/* Terminal status is handled before updating any active-session metrics. */
+ assert.match(src,/if\(s\?\.state==='stopped'\)\{stop\(trackerMessage\|\|'Kamera kapalı\.'\);return;\}/);
+ assert.match(src,/generation\+\+;const old=tracker;tracker=null;old\?\.stop\(\)/);
+});

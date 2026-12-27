@@ -1,0 +1,74 @@
+/* Red Mesa's compact copper-and-graphite in-game surfaces. Landing art stays intact. */
+#shift-panel>header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#shift-panel-close[hidden]{display:none!important}
+#shift-panel[data-mode=quick]{
+  --quick-line:#d8ab7440;position:fixed;z-index:13;left:auto;right:max(12px,env(safe-area-inset-right));
+  top:calc(max(8px,env(safe-area-inset-top)) + 50px);bottom:auto;width:min(252px,calc(100vw - 24px));
+  transform:none;max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - 58px - env(safe-area-inset-bottom));
+  padding:10px 10px 9px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;
+  background:linear-gradient(150deg,#262422fa,#151819fa 55%);border:1px solid var(--quick-line);border-radius:13px;
+  box-shadow:0 7px 24px #0008;color:#f2e2cd;font:600 12px system-ui,sans-serif;
+}
+#shift-panel[data-mode=quick]>header{padding:0 1px 7px;border-bottom:1px solid var(--quick-line)}
+#shift-panel[data-mode=quick] h2{font:760 12px/1.4 system-ui,sans-serif;letter-spacing:.09em;color:#f2c58c;margin:0}
+#shift-panel[data-mode=quick] #shift-panel-close{width:34px;height:34px;padding:0;margin:0;border-radius:50%;background:#211e1b;border:1px solid var(--quick-line);font:400 22px/1 system-ui;color:#e6c49b}
+#shift-panel[data-mode=quick] #shift-panel-copy:empty,#shift-panel[data-mode=quick] #shift-panel-hint{display:none}
+#shift-panel[data-mode=quick] #shift-panel-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:7px 0 0}
+#shift-panel[data-mode=quick] #shift-panel-actions button{
+  margin:0;min-width:0;min-height:42px;padding:5px 7px;display:flex;align-items:center;justify-content:flex-start;gap:6px;
+  font:650 10px/1.15 system-ui,sans-serif;letter-spacing:.04em;text-align:left;white-space:normal;
+  border:1px solid var(--quick-line);border-radius:7px;background:#302a25;color:#f7dfbd;touch-action:manipulation;
+}
+#shift-panel[data-mode=quick] #shift-panel-actions button::before{
+  content:"";width:16px;height:16px;flex:0 0 16px;background:#e2b47b;mask:var(--quick-icon) center/contain no-repeat;-webkit-mask:var(--quick-icon) center/contain no-repeat
+}
+#shift-panel[data-mode=quick] #shift-panel-actions button:hover,#shift-panel[data-mode=quick] #shift-panel-actions button:active{background:#49382d;border-color:#e0aa64a8}
+#shift-panel[data-mode=quick] #shift-panel-actions button:focus-visible,#shift-panel-close:focus-visible{outline:2px solid #f9cc8d;outline-offset:2px}
+#shift-panel[data-mode=quick] #shift-panel-actions button[data-quick-action="OYUNA DÖN"]{
+  grid-column:1/-1;background:#c68d4b;color:#18110b;border-color:#f5bb75;justify-content:center;font-weight:780;min-height:40px
+}
+#shift-panel[data-mode=quick] #shift-panel-actions button[data-quick-action="OYUNA DÖN"]::before{background:currentColor}
+#shift-panel [data-quick-action="AYARLAR"]{--quick-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' stroke-linecap='round' fill='none'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3'/%3E%3C/svg%3E")}
+#shift-panel [data-quick-action="SOHBET"],#shift-panel [data-quick-action="KONUŞ"]{--quick-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' stroke-linejoin='round' fill='none'%3E%3Cpath d='M4 4h16v13H9l-5 4zM8 9h8m-8 4h5'/%3E%3C/svg%3E")}
+#shift-panel [data-quick-action="GÖREVLER"]{--quick-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' stroke-linecap='round' fill='none'%3E%3Crect x='5' y='4' width='14' height='17' rx='2'/%3E%3Cpath d='m8 10 1.5 1.5 3-3m-4 7 1.5 1.5 3-3M15 10h1m-1 6h1'/%3E%3C/svg%3E")}
+#shift-panel [data-quick-action="ODA"]{--quick-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' fill='none'%3E%3Ccircle cx='9' cy='7' r='3'/%3E%3Cpath d='M3 19v-3a6 6 0 0 1 12 0v3M17 5a3 3 0 0 1 0 6m1 2a5 5 0 0 1 3 4v2'/%3E%3C/svg%3E")}
+#shift-panel [data-quick-action="ETKİLEŞİM"]{--quick-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' stroke-linejoin='round' fill='none'%3E%3Cpath d='M7 3h10v18H7zM14 12h.1'/%3E%3C/svg%3E")}
+#shift-panel [data-quick-action="KOLİYİ BIRAK"]{--quick-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' fill='none'%3E%3Cpath d='m4 6 8-3 8 3v12l-8 3-8-3zM4 6l8 4 8-4m-8 4v11'/%3E%3C/svg%3E")}
+#shift-panel [data-quick-action="KAYITLAR"]{--quick-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' fill='none'%3E%3Cpath d='M4 3h13l3 3v15H4zM8 3v7h8V3M7 21v-7h10v7'/%3E%3C/svg%3E")}
+#shift-panel [data-quick-action="ANA MENÜ"]{--quick-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' stroke-linejoin='round' fill='none'%3E%3Cpath d='m3 11 9-8 9 8M5 9v12h5v-7h4v7h5V9'/%3E%3C/svg%3E")}
+#shift-panel [data-quick-action="OYUNA DÖN"]{--quick-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Cpath d='M7 4v16l13-8z'/%3E%3C/svg%3E")}
+.mobile-game #mobile-menu[aria-expanded=true]{background:#8b6338db;border-color:#f4c78d}
+/* Paused menu: keep the game and all four tabs, but use a compact floating console. */
+#start[data-menu-session=paused]{z-index:15;background:#0a0d11b9}
+#start[data-menu-session=paused]::before{background:radial-gradient(ellipse,#0b0e1120,#0b0e11a8)}
+#start[data-menu-session=paused] .menu-landscape,#start[data-menu-session=paused] .menu-brand{display:none}
+#start[data-menu-session=paused] #panel{display:block;width:min(530px,calc(100vw - 24px));max-height:calc(100dvh - max(10px,env(safe-area-inset-top)) - max(10px,env(safe-area-inset-bottom)));padding:0;overflow:auto;border-radius:13px}
+#start[data-menu-session=paused] .menu-console{overflow:visible;border-radius:13px;border-color:#cfab7755;box-shadow:0 12px 45px #0009}
+#start .menu-pause-heading{position:sticky;top:0;z-index:3;border-radius:12px 12px 0 0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:#282521;border-bottom:1px solid var(--menu-line)}
+#start .menu-pause-heading>span{color:#ffe7cf;font:900 15px/1.2 system-ui,sans-serif;letter-spacing:.04em;white-space:nowrap}
+#start .menu-pause-heading>span b{color:#e3af72}
+#start .menu-pause-heading>span small{display:block;color:#ad9b86;margin-top:1px;font:600 9px/1.2 system-ui,sans-serif;letter-spacing:.15em}
+#start #settings-resume{display:inline-flex;align-items:center;justify-content:center;gap:6px;letter-spacing:0;margin:0;padding:8px 12px;min-height:38px;font:730 12px system-ui,sans-serif;color:#17100b;background:#e5af70;border:1px solid #edc18b;border-radius:7px;white-space:nowrap}
+#start[data-menu-session=paused] .menu-view{padding:12px 14px}
+#start[data-menu-session=paused] .menu-view h2{font-size:21px}
+#start[data-menu-session=paused] .menu-help{font-size:12px;margin:4px 0 9px}
+#start[data-menu-session=paused] .menu-graphics-performance{margin-bottom:7px;padding:7px 9px}
+#start[data-menu-session=paused] .menu-nav{position:sticky;top:55px;z-index:2}
+#start[data-menu-session=paused] .menu-nav button{min-height:39px}
+#start[data-menu-session=paused] #menu-world-map{margin-top:6px}
+@media(max-height:360px) and (orientation:landscape){
+  #shift-panel[data-mode=quick]{width:min(266px,calc(100vw - 24px));padding:7px}
+  #shift-panel[data-mode=quick]>header{padding:0 0 4px}
+  #shift-panel[data-mode=quick] #shift-panel-actions{gap:4px;margin-top:4px}
+  #shift-panel[data-mode=quick] #shift-panel-actions button{min-height:40px}
+  #start[data-menu-session=paused] .menu-view{padding:9px 12px}
+}
+
+@media(min-width:460px){
+ #start[data-menu-session=paused] #menu-view-settings:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px}
+ #start[data-menu-session=paused] #menu-view-settings>*{grid-column:1/-1;min-width:0;margin-block:0}
+ #start[data-menu-session=paused] #menu-view-settings>.menu-graphics-performance:not(.camera-control-settings){grid-column:auto;margin:0}
+ #start[data-menu-session=paused] #menu-view-settings>.menu-graphics-performance>span{font:500 11px/1.3 system-ui,sans-serif;display:block;margin-top:4px}
+}
+@media(orientation:landscape) and (max-height:560px){.mobile-game #start[data-menu-session=paused] #panel{width:min(470px,calc(100vw - 24px))}}
+.mobile-game #shift-panel[data-mode=quick] #shift-panel-close{width:40px;height:40px}

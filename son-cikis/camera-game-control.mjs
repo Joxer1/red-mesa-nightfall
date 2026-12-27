@@ -52,7 +52,7 @@ export function mountCameraGameControl({mobile=false,settings,gameplay,quickTogg
   try{
    const instance=createCameraTracker({mobile,maxFps:30,hands:false,pose:false,face:true,
     onFrame(f){if(generation===id&&running)bridge.feed(f,Number.isFinite(f.arrivalTime)?f.arrivalTime:performance.now());},
-    onStatus(s){if(generation!==id)return;trackerMessage=s?.message||'';fps=Number.isFinite(s?.rates?.face)?s.rates.face:Number.isFinite(s?.fps)?s.fps:0;latency=s?.latencies?.face||0;cameraFps=s?.cameraFps||0;cameraConfiguredFps=s?.cameraConfiguredFps||0;backend=s?.delegate?String(s.delegate)+(s.worker?' · arka plan':' · hafif mod'):backend;if(!running){lastStatus=trackerMessage;show();}else show();},
+    onStatus(s){if(generation!==id)return;trackerMessage=s?.message||'';if(s?.state==='stopped'){stop(trackerMessage||'Kamera kapalı.');return;}fps=Number.isFinite(s?.rates?.face)?s.rates.face:Number.isFinite(s?.fps)?s.fps:0;latency=s?.latencies?.face||0;cameraFps=s?.cameraFps||0;cameraConfiguredFps=s?.cameraConfiguredFps||0;backend=s?.delegate?String(s.delegate)+(s.worker?' · arka plan':' · hafif mod'):backend;if(!running){lastStatus=trackerMessage;show();}else show();},
     onError(error){if(generation===id)stop(error?.message||'Kamera açılamadı. Normal kontroller çalışır.');}});
    tracker=instance;
    if(!await instance.start({video})){if(generation===id)stop(trackerMessage||'Kamera açılamadı.');return;}

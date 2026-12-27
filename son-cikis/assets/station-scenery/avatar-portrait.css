@@ -1,0 +1,16 @@
+/* A compact, non-interactive self portrait, independent of the map/actions. */
+.avatar-portrait[hidden]{display:none!important}
+.avatar-portrait{position:fixed;left:max(22px,env(safe-area-inset-left));top:max(60px,calc(env(safe-area-inset-top) + 48px));width:76px;height:76px;border:2px solid #b89b73df;border-radius:50%;overflow:hidden;box-sizing:border-box;background:radial-gradient(circle at 50% 32%,#6c5b46,#211e1b 68%);box-shadow:0 2px 7px #0006;z-index:8;pointer-events:none;user-select:none;-webkit-user-select:none}
+.avatar-portrait #character-preview{width:100%!important;height:100%!important;display:block;border:0;border-radius:50%;background:none;pointer-events:none}
+.avatar-portrait[data-tracked=true]{border-color:#9bd0a0}
+.avatar-portrait-dot{display:none;position:absolute;right:12%;bottom:6%;width:8px;height:8px;background:#a8dcaa;border:1px solid #274437;border-radius:50%}
+.avatar-portrait[data-tracked=true] .avatar-portrait-dot{display:block}
+#start .avatar-portrait-setting{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 10px;border:1px solid #77664d66;border-radius:8px;margin-bottom:12px;line-height:1.25}
+#start .avatar-portrait-setting input{width:20px;height:20px;accent-color:#bb966c;flex:0 0 auto}
+.mobile-game .avatar-portrait{width:62px;height:62px;left:calc(max(12px,env(safe-area-inset-left)) + 116px);top:calc(max(10px,env(safe-area-inset-top)) + 52px)}
+.mobile-game:has(.world-map[data-size=small]) .avatar-portrait{left:calc(max(12px,env(safe-area-inset-left)) + 104px)}
+.mobile-game:has(.world-map[data-size=wide]) .avatar-portrait{left:calc(max(12px,env(safe-area-inset-left)) + 134px)}
+@media(max-width:680px) and (orientation:landscape){.mobile-game .avatar-portrait{width:56px;height:56px}}
+
+/* Leave the room-chat launcher a full touch target on desktop. */
+html:not(.mobile-game) .avatar-portrait{left:max(68px,calc(68px + env(safe-area-inset-left)));top:max(53px,calc(env(safe-area-inset-top) + 48px))}

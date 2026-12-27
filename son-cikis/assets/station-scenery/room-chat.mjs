@@ -147,27 +147,40 @@ export function mountRoomChat({send,onOpen=()=>{},onClose=()=>{},onMicDisabled=(
     onPeerVoiceStream=()=>{},onLocalVoiceStream=()=>{},onVoiceOutputMuted=()=>{}}){
   const root=document.createElement('section');
   root.id='room-chat-widget';root.hidden=true;
-  root.innerHTML='<button type="button" class="rc-launch" aria-controls="room-chat-panel" aria-expanded="false" aria-keyshortcuts="T" title="Oda sohbeti (T)">SOHBET</button><section id="room-chat-panel" aria-label="Oyun odası sohbeti" hidden><header><strong>ODA SOHBETİ</strong><button type="button" class="rc-close" aria-label="Sohbeti kapat">Kapat</button></header><div class="rc-voice"><button class="rc-mic" type="button" aria-pressed="false">Mikrofonu aç</button><button class="rc-sound" type="button" aria-pressed="true">Sesi kapat</button><button class="rc-play" type="button" hidden>Sesi başlat</button></div><div class="rc-status" role="status">Mikrofon kapalı</div><div class="rc-log" role="log" aria-label="Oda mesajları"></div><form><input aria-label="Odaya mesaj yaz" maxlength="480" autocomplete="off" placeholder="Odaya mesaj yaz…" enterkeyhint="send"><button type="submit">Gönder</button></form></section>';
+  const icon=(shape)=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+({
+    chat:'<path d="M4 4h16v13H9l-5 4zM8 9h8m-8 4h5"/>',
+    mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-3 0h6"/>',
+    sound:'<path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/>',
+    play:'<path d="m8 5 11 7-11 7z"/>',
+    close:'<path d="m6 6 12 12m0-12L6 18"/>',
+    send:'<path d="m3 4 18 8-18 8 4-8zM7 12h14"/>'
+  }[shape]||'')+'</svg>';
+  root.innerHTML='<button type="button" class="rc-launch" aria-controls="room-chat-panel" aria-expanded="false" aria-keyshortcuts="T" aria-label="Oda sohbeti (T)" title="Oda sohbeti (T)">'+icon('chat')+'<span class="rc-launch-title">SOHBET</span><span class="rc-unread" hidden></span><i class="rc-mic-indicator" aria-hidden="true"></i></button><section id="room-chat-panel" aria-label="Oyun odası sohbeti" hidden><header><span class="rc-heading">'+icon('chat')+'<strong>Oda sohbeti</strong></span><button type="button" class="rc-close" aria-label="Sohbeti kapat" title="Sohbeti kapat">'+icon('close')+'</button></header><div class="rc-voice"><button class="rc-mic" type="button" aria-pressed="false" aria-label="Mikrofonu aç">'+icon('mic')+'<span>Mikrofon</span></button><button class="rc-sound" type="button" aria-pressed="true" aria-label="Sesi kapat">'+icon('sound')+'<span>Ses</span></button><button class="rc-play" type="button" hidden>'+icon('play')+'<span>Sesi başlat</span></button></div><div class="rc-status" role="status" aria-live="polite">Mikrofon kapalı</div><div class="rc-log" role="log" aria-label="Oda mesajları" tabindex="0"></div><form><input aria-label="Odaya mesaj yaz" maxlength="480" autocomplete="off" placeholder="Mesaj yaz…" enterkeyhint="send"><button type="submit" aria-label="Gönder" title="Gönder">'+icon('send')+'</button></form></section>';
   document.body.append(root);
   const get=s=>root.querySelector(s);
-  const panel=get('#room-chat-panel'),input=get('input'),launcher=get('.rc-launch'),log=get('.rc-log'),mic=get('.rc-mic'),sound=get('.rc-sound'),play=get('.rc-play'),status=get('.rc-status');
+  const panel=get('#room-chat-panel'),input=get('input'),launcher=get('.rc-launch'),badge=get('.rc-unread'),log=get('.rc-log'),mic=get('.rc-mic'),sound=get('.rc-sound'),play=get('.rc-play'),status=get('.rc-status');
   let ready=false,unread=0,muted=false,wasMicEnabled=false,localVoiceStatus='Mikrofon kapalı';
   const audio=new Map();
   const attempt=element=>{const p=element.play?.();p?.catch?.(()=>{if(element.srcObject&&!muted)play.hidden=false;});};
   const resumeAudio=()=>{play.hidden=true;for(const element of audio.values())if(!muted)attempt(element);};
-  const label=()=>{launcher.textContent=unread?'SOHBET · '+Math.min(unread,99):'SOHBET';};
+  const label=()=>{
+    badge.hidden=!unread;badge.textContent=unread>99?'99+':String(unread);
+    const description='Oda sohbeti'+(unread?' · '+unread+' yeni mesaj':'')+(launcher.dataset.mic==='on'?' · Mikrofon açık':'');
+    launcher.setAttribute('aria-label',description);launcher.title=description+' (T)';
+  };
   function open(focus=true){
     if(!ready||!panel.hidden||!canOpen())return;
     panel.hidden=false;launcher.setAttribute('aria-expanded','true');unread=0;label();onOpen();
     if(focus)input.focus({preventScroll:true});
+    log.scrollTop=log.scrollHeight;
     resumeAudio();
   }
   function close(returnGame=true){
     if(panel.hidden)return;
     input.blur();panel.hidden=true;launcher.setAttribute('aria-expanded','false');
-    if(returnGame)onClose();
+    if(returnGame){launcher.focus({preventScroll:true});onClose();}
   }
-  launcher.addEventListener('click',()=>panel.hidden?open(!matchMedia('(pointer:coarse)').matches):close());
+  launcher.addEventListener('click',event=>panel.hidden?open(event.detail===0||!matchMedia('(pointer:coarse)').matches):close());
   get('.rc-close').addEventListener('click',()=>close());
   play.addEventListener('click',resumeAudio);
   const voice=createRoomVoice({
@@ -188,8 +201,11 @@ export function mountRoomChat({send,onOpen=()=>{},onClose=()=>{},onMicDisabled=(
       for(const a of audio.values())a.muted=muted;
       launcher.dataset.mic=v.enabled?'on':'off';
       mic.setAttribute('aria-pressed',String(v.enabled));sound.setAttribute('aria-pressed',String(!muted));
-      mic.textContent=v.starting?'İptal et':v.enabled?'Mikrofonu kapat':'Mikrofonu aç';
-      sound.textContent=muted?'Sesi aç':'Sesi kapat';
+      mic.querySelector('span').textContent=v.starting?'İptal':v.enabled?'Mik. açık':'Mikrofon';
+      mic.setAttribute('aria-label',v.starting?'Mikrofon açmayı iptal et':v.enabled?'Mikrofonu kapat':'Mikrofonu aç');
+      mic.title=mic.getAttribute('aria-label');
+      sound.querySelector('span').textContent=muted?'Ses kapalı':'Ses açık';
+      sound.setAttribute('aria-label',muted?'Sesi aç':'Sesi kapat');sound.title=sound.getAttribute('aria-label');label();
       localVoiceStatus=v.error||(v.starting?'Mikrofon izni bekleniyor…':v.enabled?'Mikrofon açık · odadakiler seni duyabilir':'Mikrofon kapalı');
       status.textContent=localVoiceStatus;
     }
@@ -210,11 +226,14 @@ export function mountRoomChat({send,onOpen=()=>{},onClose=()=>{},onMicDisabled=(
   function add(name,message){
     if(!ready)return;
     const clean=roomChatText(message);if(!clean)return;
-    const line=document.createElement('div'),author=document.createElement('b'),content=document.createElement('span');
-    author.textContent=roomChatText(name).slice(0,24)||'Gezgin';
-    content.textContent=clean;line.append(author,content);log.append(line);
+    const stick=panel.hidden||log.scrollHeight-log.scrollTop-log.clientHeight<32;
+    const line=document.createElement('article'),monogram=document.createElement('span'),bubble=document.createElement('div'),meta=document.createElement('div'),author=document.createElement('b'),stamp=document.createElement('time'),content=document.createElement('p');
+    line.className='rc-message';monogram.className='rc-avatar';monogram.setAttribute('aria-hidden','true');bubble.className='rc-bubble';meta.className='rc-meta';
+    author.textContent=roomChatText(name).slice(0,24)||'Gezgin';monogram.textContent=[...author.textContent][0].toLocaleUpperCase('tr');
+    const receipt=new Date();stamp.dateTime=receipt.toISOString();stamp.textContent=receipt.toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});stamp.title='Alınma zamanı';
+    content.textContent=clean;meta.append(author,stamp);bubble.append(meta,content);line.append(monogram,bubble);log.append(line);
     while(log.childElementCount>ROOM_CHAT_HISTORY)log.firstElementChild.remove();
-    log.scrollTop=log.scrollHeight;
+    if(stick)log.scrollTop=log.scrollHeight;
     if(panel.hidden){unread++;label();}
   }
   function reset(){

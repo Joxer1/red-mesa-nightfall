@@ -1,5 +1,5 @@
 import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
-import {angryDriverFrame,ANGER,driverAngerFace} from './driver-anger.mjs?v=seatlane1';
+import {angryDriverFrame,ANGER,driverAngerFace} from './driver-anger.mjs?v=rage-recovery1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=npc-speech1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {queueEffect} from './effect-audio.mjs?v=1';
@@ -117,6 +117,44 @@ export function trafficBypassFrame(p,age){
   return {x,z,yaw};
 }
 
+// An intentionally impossible cartoon spark wand (just a decorative game
+// mesh). Rounded toy silhouette, luminous magic orb and punchy comic icon.
+export function makeCartoonShockProp(THREE){
+  const root=new THREE.Group();root.name='Cartoon spark wand';
+  const teal=new THREE.MeshStandardMaterial({color:0x1ac8c4,metalness:.18,roughness:.47});
+  const navy=new THREE.MeshStandardMaterial({color:0x182b48,roughness:.82});
+  const gold=new THREE.MeshStandardMaterial({color:0xffcb6d,metalness:.45,roughness:.34});
+  const glow=new THREE.MeshStandardMaterial({color:0xaffcff,emissive:0x28e3ff,emissiveIntensity:.82,roughness:.23});
+  const lite=new THREE.MeshBasicMaterial({color:0xffec8d});
+  function add(name,geo,mat,x,y,z){
+    const mesh=new THREE.Mesh(geo,mat);mesh.name=name;mesh.position.set(x,y,z);root.add(mesh);return mesh;
+  }
+  add('Soft rounded handle',new THREE.CapsuleGeometry(.052,.11,4,10),navy,0,-.014,0);
+  const shell=add('Curved teal fantasy shell',new THREE.SphereGeometry(.14,14,10),teal,0,.17,0);
+  shell.scale.set(.78,1.42,.8);
+  for(const y of [.018,.071,.295]){
+    const band=add('Golden trim',new THREE.TorusGeometry(y>.2?.09:.055,.012,5,12),gold,0,y,0);
+    band.rotation.x=Math.PI/2;
+  }
+  add('Floating fantasy orb',new THREE.IcosahedronGeometry(.108,1),glow,0,.39,0);
+  const ring=add('Orbit halo',new THREE.TorusGeometry(.151,.012,5,16),gold,0,.39,0);
+  ring.rotation.set(.5,.34,.22);
+  // Flat decorative comic bolt on the shell, no functional components.
+  const bolt=new THREE.Shape();
+  bolt.moveTo(-.012,.063);bolt.lineTo(.044,.063);bolt.lineTo(.012,.005);bolt.lineTo(.05,.005);
+  bolt.lineTo(-.04,-.075);bolt.lineTo(-.012,-.01);bolt.lineTo(-.049,-.01);bolt.closePath();
+  add('Lightning emblem',new THREE.ShapeGeometry(bolt),lite,0,.185,.112);
+  const pop=new THREE.Group();pop.name='Short comic spark';pop.visible=false;pop.position.y=.39;
+  for(let i=0;i<4;i++){
+    const angle=i*Math.PI/2+.35;
+    const spark=new THREE.Mesh(new THREE.OctahedronGeometry(.05),lite);
+    spark.scale.set(.44,1.8,.44);
+    spark.position.set(.15*Math.cos(angle),.16,.15*Math.sin(angle));
+    spark.rotation.z=angle;pop.add(spark);
+  }
+  root.add(pop);root.userData.pop=pop;return root;
+}
+
 const CRASH_CAPTIONS=Object.freeze({
   escape:'Eyvah, araba yanıyor! Yardım edin, uzak durun!',
   'bat-m':'Senin ananı avradını sikeyim! Çekil lan!',
@@ -231,7 +269,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     if(!event||!Number.isSafeInteger(event.id)||event.id<=lastSkid||![event.x,event.z].every(Number.isFinite))return;
     lastSkid=event.id;playCue(getAudioContext(),getListener(),event.x,event.z,'skid',effectsAudio,()=>false);
   }
-  let timber,grip,paint,knobGeo,knobMat,blasterGeo,blasterMat;
+  let timber,grip,paint,knobGeo,knobMat;
   function makeBat(kind='bat'){
     const bat=new THREE.Group();bat.name='Mahalle Ligi';
     const lathe=(profile,color)=>{
@@ -242,11 +280,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     grip??=lathe([[.024,-.087],[.026,.145]],0x312133);
     paint??=lathe([[.074,.51],[.076,.545],[.077,.58],[.079,.602]],0xc42730);
     if(kind==='blaster'){
-      // Stylized fictional toy-like prop, not a real firearm model.
-      blasterGeo??=new THREE.BoxGeometry(.16,.44,.19);blasterMat??=new THREE.MeshStandardMaterial({color:0x5340ab,roughness:.75});
-      const body=new THREE.Mesh(blasterGeo,blasterMat);body.position.y=.16;bat.add(body);
-      const tip=new THREE.Mesh(new THREE.SphereGeometry(.13,8,6),new THREE.MeshBasicMaterial({color:0xffad40}));tip.position.y=.4;bat.add(tip);
-      const pop=new THREE.Mesh(new THREE.OctahedronGeometry(.22),new THREE.MeshBasicMaterial({color:0xffff8d}));pop.position.y=.57;pop.visible=false;bat.add(pop);bat.userData.pop=pop;
+      const spark=makeCartoonShockProp(THREE);bat.add(spark);bat.name=spark.name;bat.userData.pop=spark.userData.pop;
     }else{
       if(batSource){bat.add(batSource.clone(true));bat.userData.authored=true;}
       else bat.add(timber.clone(),grip.clone(),paint.clone());

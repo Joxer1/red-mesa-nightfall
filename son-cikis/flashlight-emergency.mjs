@@ -42,7 +42,7 @@ export function createFlashlightEmergency({random=Math.random,makeRescue=()=>nul
       const rescue=makeRescue(current);if(rescue)current.rescue=rescue;
       return true;
     },
-    tick(now,hits,victimAt){
+    tick(now,hits,victimAt,alreadyQualified=()=>false){
       if(current&&now-current.at>=sceneEnd(current))current=null;
       for(const [key,lock] of encounters)if(now-lock.last>T.breakGrace)encounters.delete(key);
       for(const [key,hit] of hits){
@@ -53,7 +53,7 @@ export function createFlashlightEmergency({random=Math.random,makeRescue=()=>nul
         lock.last=now;
         if(lock.rolled)continue;
         if(lock.target!==hit.target){lock.target=hit.target;lock.first=now;}
-        if(now-lock.first<T.qualify)continue;
+        if(now-lock.first<T.qualify&&!alreadyQualified(key))continue;
         const driver=position(hit.driver),victim=position(hit.victim);
         if(!driver||!victim)continue;
         lock.rolled=true;

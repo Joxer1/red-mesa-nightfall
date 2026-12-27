@@ -124,3 +124,53 @@ test('all grouped followers exit independently, cheer around one fighter, then j
   assert.ok(timeline.slice(1).every((cue,i)=>cue.at-timeline[i].at>=4.29),'spaced voice cues');
  }
 });
+
+test('every cartoon prop must make close game contact; running away before impact avoids it',()=>{
+ for(const weapon of ['blaster','spiked','bat','fist']){
+  const c=make(6,0),actor={id:'host',x:3,z:c.z};beginAnger(c,actor,road,true);
+  const p=c.punch;
+  // Player is no longer nearby when the animation reaches contact.
+  Object.assign(p,{weapon,stage:'strike',atX:0,atZ:actor.z,time:ANGER.impact-.02,hit:false});
+  assert.equal(stepAngryDriver(c,.05,[actor]),null,weapon);
+  actor.x=1.30;Object.assign(p,{stage:'strike',atX:0,time:ANGER.impact-.02,hit:false});
+  assert.equal(stepAngryDriver(c,.05,[actor])?.target,actor.id,weapon);
+  actor.x=2.5;Object.assign(p,{stage:'chase',atX:0,time:0,hit:false});
+  stepAngryDriver(c,.02,[actor]);
+  assert.equal(p.stage,'chase',weapon);
+ }
+});
+
+test('host records at most one bounded impact per player per recovery window, all players sync independently',()=>{
+ const state=newHighwayState();state.nextEast=state.nextWest=Infinity;
+ const host={id:'host',x:12,z:road.far},guest={id:'guest',x:-20,z:road.near};
+ const actors=[host,guest];
+ const cars=[make(10,9),make(11,9),make(12,-17,-1),make(13,-17,-1)];
+ state.cars=cars;
+ for(const [i,car] of cars.entries()){
+  const target=i<2?host:guest;beginAnger(car,target,road,true);
+  Object.assign(car.punch,{stage:'strike',atX:target.x+.8,atZ:target.z,time:ANGER.impact-.01});
+ }
+ const histories=new Map(actors.map(a=>[a.id,[]])),ids=new Set();
+ let seenBoth=false;
+ for(let i=0;i<760;i++){
+  // Force persistent incoming fictional attacks to exercise worst-case
+  // host arbitration even while all four actors are clustered in contact.
+  for(const [j,car] of cars.entries()){
+   const target=j<2?host:guest;
+   Object.assign(car.punch,{stage:'strike',atX:target.x+.8,atZ:target.z,time:ANGER.impact-.01,hit:false});
+  }
+  stepHighway(state,road,.05,()=>.5,()=>false,actors,null,1,{observers:[]});
+  const snap=JSON.parse(JSON.stringify(highwaySnapshot(state)));
+  assert.deepEqual(new Set(snap.rageHits.map(h=>h.target)).size,snap.rageHits.length);
+  if(snap.rageHits.length===2)seenBoth=true;
+  for(const h of snap.rageHits){
+   assert.ok(h.remaining<=5000&&h.remaining>0);
+   if(!ids.has(h.id)){ids.add(h.id);histories.get(h.target).push(state.clock);}
+  }
+ }
+ assert.ok(seenBoth,'host and guest impacts coexist on the network packet');
+ for(const [id,times] of histories){
+  assert.ok(times.length>=3,id);
+  assert.ok(times.slice(1).every((t,i)=>t-times[i]>=9.49),JSON.stringify(times));
+ }
+});

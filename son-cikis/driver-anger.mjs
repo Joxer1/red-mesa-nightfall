@@ -99,14 +99,14 @@ export function stepAngryDriver(car,dt,actors,blocked=()=>false,neighbors=[],are
     return null;
   }
   if(p.stage==='chase'){
-    if(dist(here,a)<(p.weapon==='blaster'?2.9:1.48)){p.stage='strike';p.time=0;p.hit=false;}
+    if(dist(here,a)<1.48){p.stage='strike';p.time=0;p.hit=false;}
     else toward(p,a.x,a.z,dt,ANGER.run,blocked,neighbors);
     return null;
   }
   if(p.stage==='strike'){
     const dx=a.x-p.atX,dz=a.z-p.atZ;if(Math.hypot(dx,dz)>.05)p.yaw=Math.atan2(dx,dz);
     let event=null;
-    if(!p.hit&&p.time>=ANGER.impact){p.hit=true;if(dist(here,a)<(p.weapon==='blaster'?3.2:1.85)&&!blocked((a.x+p.atX)/2,(a.z+p.atZ)/2))event={target:a.id,yaw:p.yaw};}
+    if(!p.hit&&p.time>=ANGER.impact){p.hit=true;if(dist(here,a)<1.85&&!blocked((a.x+p.atX)/2,(a.z+p.atZ)/2))event={target:a.id,yaw:p.yaw};}
     if(p.time>=ANGER.cycle){p.stage='chase';p.time=0;}
     return event;
   }

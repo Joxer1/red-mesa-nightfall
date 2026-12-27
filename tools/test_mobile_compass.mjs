@@ -56,7 +56,7 @@ test('joystick and movement buttons share a safe-area-aware nonoverlapping layou
  assert.doesNotMatch(html,/id="mobile-more"/);
  assert.match(html,/add\('ANA MENÜ',pauseMobileGame\)/);
  assert.match(html,/add\('OYUNA DÖN'/);
- assert.match(html,/openMobileQuickActions\(\);\s*\}\);/);
+ assert.match(html,/openMobileQuickActions\(\);\s*\}/);
 });
 
 test('foot sprint and crouch stay latched after release, driving brake stays momentary',()=>{
@@ -85,4 +85,29 @@ test('settings can open directly from quick actions and game can resume from set
  assert.match(html,/id="settings-resume"/);
  assert.match(html,/id="mobile-face-camera" type="button"/);
  assert.match(css,/#mobile-face-camera\{position:fixed;left:calc/);
+});
+
+test('compact quick menu preserves labeled actions, focus and a nonmodal top corner footprint',()=>{
+ const html=read('son-cikis/index.html'),css=read('son-cikis/assets/station-scenery/compact-ui.css');
+ assert.match(html,/aria-controls="shift-panel" aria-expanded="false"/);
+ assert.match(html,/shiftPanelElement\.dataset\.mode=mode/);
+ assert.match(html,/button\.dataset\.quickAction=action\.label/);
+ assert.match(html,/shiftPanelClose\.addEventListener\('click',\(\)=>closeShiftPanel\(\)\)/);
+ for(const label of ['AYARLAR','SOHBET','ODA','GÖREVLER','ETKİLEŞİM','KAYITLAR','ANA MENÜ','OYUNA DÖN']){
+   assert.ok(html.includes("add('"+label+"'"),label);
+   assert.ok(css.includes('data-quick-action="'+label+'"'),label);
+ }
+ assert.match(css,/#shift-panel\[data-mode=quick\]\{[\s\S]*?width:min\(252px/);
+ assert.match(css,/#start\[data-menu-session=paused\] #panel\{[^}]*width:min\(530px/);
+});
+test('room chat keeps a direct icon, screen reader states, safe message rendering and original bounded history',()=>{
+ const css=read('son-cikis/assets/station-scenery/room-chat.css'),js=read('son-cikis/assets/station-scenery/room-chat.mjs');
+ assert.match(css,/\.mobile-game #room-chat-widget\{[\s\S]*?left:auto;right:max/);
+ assert.match(css,/\.rc-launch\{[\s\S]*?width:44px;height:44px/);
+ assert.match(js,/aria-controls="room-chat-panel" aria-expanded="false"/);
+ assert.match(js,/badge\.hidden=!unread/);
+ assert.match(js,/content\.textContent=clean/);
+ assert.match(js,/while\(log\.childElementCount>ROOM_CHAT_HISTORY\)/);
+ assert.match(js,/aria-label="Gönder"/);
+ assert.match(js,/onLocalStream\(id,stream\)\{onLocalVoiceStream\(id,stream\);\}/);
 });
