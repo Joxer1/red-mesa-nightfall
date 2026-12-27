@@ -61,7 +61,7 @@ test('authoritative game handler boards and exits both host and guest away from 
  const globals={forecourt:{redCar:car},redCarId:()=> 'host',playBounds:{minX:-60,maxX:60,minZ:-60,maxZ:60},
   PLAYER_RADIUS:.29,isBlockedAt:(x,z)=>!!redCarPlayerCollision(car.pose,{x,z}),playerBody:{position:host},online,
   redCarBoardFrame:id=>moves.get(id),redCarBoardSerial:0,redCarBoardMoves:moves,performance:{now:()=>100},
-  getViewYaw:()=>0,pitchPivot:{rotation:{x:0}},redCarCockpitView:true,resetFlashlight(){},
+  getViewYaw:()=>0,pitchPivot:{rotation:{x:0}},redCarCockpitView:true,footExteriorPreferred:true,resetFlashlight(){},
   redCarExitPosition,makeRedCarExit,selectRedCarBoarding,redCarDoorPathClear,
   redCarSharedSnapshot:()=>car.snapshot(),sendConnection:(c,m)=>messages.push([c,m]),sendToAllGuests:m=>messages.push(['guests',m]),
   placeOutsideRedCar:p=>placed.push(p),showRedCarStatus:s=>statuses.push(s),settleObservedRedCarExit:(i,p)=>placed.push({i,...p})};
@@ -69,7 +69,7 @@ test('authoritative game handler boards and exits both host and guest away from 
  '\n;({use:handleRedCarUse,complete:completeRedCarExit})';
  const {use,complete}=runInNewContext(source,globals);
  use('host',host,true);
- assert.equal(car.seatOf('host'),0);assert.ok(moves.get('host'));moves.delete('host');
+ assert.equal(car.seatOf('host'),0);assert.equal(globals.redCarCockpitView,false);assert.ok(moves.get('host'));moves.delete('host');
  use('guest',guest,true,conn);
  assert.equal(car.seatOf('guest'),1);assert.ok(moves.get('guest'));moves.delete('guest');
  car.pose.speed=.5;use('guest',guest,true,conn);

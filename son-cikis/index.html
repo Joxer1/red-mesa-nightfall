@@ -432,10 +432,10 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 </style>
 <link rel="stylesheet" href="./assets/station-scenery/mesa-cursor.css?v=1">
 <link rel="stylesheet" href="./assets/station-scenery/market-stockout.css?v=1">
-<link rel="stylesheet" href="./assets/station-scenery/mobile-compass.css?v=external-view1">
+<link rel="stylesheet" href="./assets/station-scenery/mobile-compass.css?v=exterior-animation2">
 <link rel="stylesheet" href="./assets/station-scenery/avatar-portrait.css?v=1">
 <link rel="stylesheet" href="./assets/station-scenery/compact-ui.css?v=1">
-<link rel="stylesheet" href="./assets/station-scenery/hud-settings.css?v=external-view1">
+<link rel="stylesheet" href="./assets/station-scenery/hud-settings.css?v=exterior-animation2">
 <style>
 #phone-display{position:fixed;inset:0;z-index:13;background:#0c1513;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
   padding:max(3px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-right)) max(3px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left))}
@@ -813,7 +813,7 @@ import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware
 import {stockCartonFloorY} from './stock-carton-ground.mjs?v=1';
 import {createRenderPressure,createAdaptiveSceneScale,isSoftwareWebGL} from './render-pressure.mjs?v=range2';
 import {LOCAL_BODY_LAYER,mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView,blendLocalLocomotion} from './local-player-body.mjs?v=external-view1';
-import {footChasePose,carChasePose} from './external-camera.mjs?v=1';
+import {footChasePose,carChasePose,boardingChasePose} from './external-camera.mjs?v=2';
 import {createTurnSteps} from './player-turn-steps.mjs?v=1';
 import {bindCharacterPreviewRotation} from './character-preview-rotation.mjs';
 import {mountAvatarPortrait} from './avatar-portrait.mjs?v=1';
@@ -975,7 +975,8 @@ scene.fog = new THREE.Fog(scene.background,worldDistance.fogStart,worldDistance.
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, worldDistance.cameraFar);
 const footExteriorCamera=new THREE.PerspectiveCamera(72,camera.aspect,.10,worldDistance.cameraFar);
 const footExteriorEye=new THREE.Vector3();
-let footExteriorPreferred=false,footExteriorActive=false;
+let footExteriorPreferred=false,footExteriorActive=false,localExteriorActor=null,localExteriorReady=false;
+let footExteriorShoulder=0,priorExteriorView=null,boardingViewStart=null,boardingViewKey=0;
 const dealerShowCamera=new THREE.PerspectiveCamera(51,innerWidth/innerHeight,.1,worldDistance.cameraFar);
 const dealerShowLook=new THREE.Vector3();
 let dealerShowFrame=null,dealerShowInView=false,localDealerOffer=null,localDealerIncidentUntil=0;
@@ -1290,14 +1291,20 @@ function renderGameScene(view,now){
   sceneLightBudget?.update(view,now);
   const restoreImpact=roadRageFx?.camera(view,performance.now());
   try{
-    try{motors.draw(view,performance.now()*.001,gameActive?punchAudioContext:null,reduceViewMotion?.matches===true);}
+    // Vehicle body motion is part of the authored cartoon world, not a screen shake.
+    // Keep it independent of accessibility settings for camera movement.
+    try{motors.draw(view,performance.now()*.001,gameActive?punchAudioContext:null,false);}
     catch(error){motors.restore();motors.batch.count=0;reportViewError('motors',error);}
     const draw=()=>{
-      const outside=view===footExteriorCamera&&playerRig.model?.visible===true;
+      const outside=view===footExteriorCamera&&localExteriorReady&&localExteriorActor?.group;
       if(!outside)return withLocalBodyView(view,view===camera&&playerRig.model?.visible===true,()=>renderer.render(scene,view));
-      const hands=firstPersonHands.root,visible=hands.visible;hands.visible=false;
-      try{return withLocalBodyView(view,true,()=>playerRig.localBody.withExterior(()=>renderer.render(scene,view)));}
-      finally{hands.visible=visible;}
+      const hands=firstPersonHands.root,visible=hands.visible;
+      const model=playerRig.model,modelVisible=model?.visible;
+      const carton=playerRig.carriedCrate||(localExteriorActor.carryCrateVisual?.visible?localExteriorActor.physicalCarton:null),cartonVisible=carton?.visible;
+      hands.visible=false;if(model)model.visible=false;if(carton)carton.visible=false;
+      localExteriorActor.group.visible=localExteriorActor.renderVisible;
+      try{return withLocalBodyView(view,false,()=>renderer.render(scene,view));}
+      finally{localExteriorActor.group.visible=false;hands.visible=visible;if(model)model.visible=modelVisible;if(carton)carton.visible=cartonVisible;}
     };
     if(gameActive&&gasShakeEnabled(gasShakeMode,reduceViewMotion?.matches===true)){
       const f=gasShakeFrame(performance.now(),gasPacketAt,comicGas.phase,comicGas.held,gasPacket?.kind);
@@ -3222,11 +3229,12 @@ function useCustomerFuel(){
 }
 function pumpNozzleGrip(actor){
   const local=actor===pumpActor();
-  const remote=local?null:online.remotePlayers.get(actor);
-  const anchor=local?firstPersonHands.rightAnchor:remote?.bones?.rightHand;
+  const exterior=local&&footExteriorActive&&localExteriorReady?localExteriorActor:null;
+  const remote=local?exterior:online.remotePlayers.get(actor);
+  const anchor=local&&!exterior?firstPersonHands.rightAnchor:remote?.bones?.rightHand;
   if(anchor){
     const position=anchor.getWorldPosition(new THREE.Vector3());
-    const rotation=local?anchor.getWorldQuaternion(new THREE.Quaternion()):new THREE.Quaternion().setFromAxisAngle(
+    const rotation=local&&!exterior?anchor.getWorldQuaternion(new THREE.Quaternion()):new THREE.Quaternion().setFromAxisAngle(
       new THREE.Vector3(0,1,0),(remote?.group.rotation.y||0)+Math.PI);
     position.add(new THREE.Vector3(0,.07,-.135).applyQuaternion(rotation));
     return {position,rotation};
@@ -3402,6 +3410,7 @@ function makePlayerAvatar(characters,id,color){
   const gltf=characters?.get(id)||characters?.get('gas-attendant-f')||characters?.get('cashier')||characters?.values().next().value;
   if(!gltf)return;
   if(playerRig.mixer)playerRig.mixer.stopAllAction();
+  destroyLocalExterior();
   if(playerRig.model){roomAvatarVoice.dispose(playerRig.model);playerBody.remove(playerRig.model);}
   if(playerRig.carriedBox){playerRig.carriedBox.parent?.remove(playerRig.carriedBox);playerRig.carriedBox=null;}
   if(playerRig.carriedProduct){playerRig.carriedProduct.parent?.remove(playerRig.carriedProduct);playerRig.carriedProduct=null;playerRig.carriedProductKind=null;shiftState.carryingBox=false;}
@@ -7743,7 +7752,7 @@ async function loadPolyMollyScene() {
         },
         carrierPose:id=>{
           if(forecourt?.redCar.seatOf(id)>=0)return null;
-          const anchor=id===pumpActor()?firstPersonHands.rightAnchor:online.remotePlayers.get(id)?.bones?.rightHand;
+          const anchor=id===pumpActor()?(footExteriorActive&&localExteriorReady?localExteriorActor?.bones?.rightHand:firstPersonHands.rightAnchor):online.remotePlayers.get(id)?.bones?.rightHand;
           return anchor?.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,-.36,0));
         }});
     }
@@ -14111,6 +14120,7 @@ function disposeRemoteAvatar(remote){
     remote[key]=null;
   }
   if(remote.avatar){roomAvatarVoice.dispose(remote.avatar);remote.group.remove(remote.avatar);}
+  for(const material of remote.ownedExteriorMaterials||[])material.dispose();remote.ownedExteriorMaterials=null;
   remote.avatar=null;remote.mixer=null;remote.actions={};remote.currentAction=null;
   remote.turnSteps=null;remote.turnLook=0;
   remote.head=null;remote.neck=null;
@@ -14313,7 +14323,10 @@ function buildRemoteAvatar(remote,state){
     const avatar=cloneCharacter(gltf);
     avatar.rotation.y=Math.PI;
     avatar.visible=true;
+    const sourceMaterials=remote.localVisual?new Set():null;
+    if(sourceMaterials)avatar.traverse(node=>{if(node.isMesh)for(const mat of [].concat(node.material))sourceMaterials.add(mat);});
     applyOutfitTint(avatar,outfitColor);
+    if(sourceMaterials){remote.ownedExteriorMaterials=new Set();avatar.traverse(node=>{if(node.isMesh)for(const mat of [].concat(node.material))if(!sourceMaterials.has(mat))remote.ownedExteriorMaterials.add(mat);});}
     avatar.traverse(node=>{
       if(node.isMesh || node.isSkinnedMesh){node.castShadow=true;node.receiveShadow=true;}
       // Head/Neck are selected by exact normalized bone names below; do not
@@ -14514,7 +14527,7 @@ function syncRemoteHeldItems(remote){
   const scannerStationary=!remote.seated&&!remote.carryingCrate&&!remote.carryingProduct&&
     !['pos-terminal','interaction-panel','home-action'].includes(remote.activity);
   const register=shiftState.registerPoint;
-  const showScanner=scannerStationary&&canUseCheckoutScanner(remote.id)&&register&&
+  const showScanner=scannerStationary&&canUseCheckoutScanner(remote.localVisual?online.peer?.id:remote.id)&&register&&
     remote.group.position.distanceToSquared(register)<30.25&&
     (scanning||shiftState.order.scanned<shiftState.order.scanItems.length);
   if(showScanner&&!remote.scannerVisual){
@@ -15062,19 +15075,20 @@ function setRemotePlayerAnimation(remote,name){
   remote.currentActions=nextActions;
   remote.currentAction=nextActions[0]||null;
 }
-function createRemotePlayer(state) {
-  if(!state || !state.id || (online.peer && state.id===online.peer.id)) return null;
-  const existing=online.remotePlayers.get(state.id);
+function createRemotePlayer(state,localVisual=false) {
+  if(!state || !state.id || (!localVisual&&online.peer && state.id===online.peer.id)) return null;
+  const existing=localVisual?null:online.remotePlayers.get(state.id);
   if(existing)return existing;
   const group=new THREE.Group();
-  const nameSprite=makeNameSprite(state.name);
+  if(localVisual)group.visible=false;
+  const nameSprite=localVisual?new THREE.Object3D():makeNameSprite(state.name);
   const remoteLamp=new THREE.SpotLight(0xffe7c2,0,7,Math.PI/7,0.58,2);
   remoteLamp.position.set(0,1.48,-0.28);
   remoteLamp.target.position.set(0,1.35,-4);
   group.add(nameSprite,remoteLamp,remoteLamp.target);
   scene.add(group);
   const remote={
-    id:state.id,name:state.name||'Gezgin',group,nameSprite,head:null,neck:null,avatar:null,mixer:null,
+    id:state.id,name:state.name||'Gezgin',group,nameSprite,head:null,neck:null,avatar:null,mixer:null,localVisual,
     actions:{},currentAction:null,currentActions:[],compositeActions:{},fallbackVisual:null,characterId:null,outfitColor:null,sprinting:false,
     animation:'idle',activity:'standing',seated:false,seatBlend:0,seatPosition:null,seatYaw:null,
     targetCrouching:Boolean(state.crouching),crouchBlend:0,
@@ -15091,9 +15105,53 @@ function createRemotePlayer(state) {
   };
   buildRemoteAvatar(remote,state);
   group.position.copy(remote.target);
-  online.remotePlayers.set(state.id,remote);
-  updateRemoteCount();
+  if(!localVisual){online.remotePlayers.set(state.id,remote);updateRemoteCount();}
+  else{group.name='Local exterior presentation';group.visible=false;}
   return remote;
+}
+function destroyLocalExterior(){
+  if(!localExteriorActor)return;
+  const actor=localExteriorActor;
+  disposeRemoteAvatar(actor);disposeRemoteHeldItem(actor.carryCrateVisual);
+  actor.remoteLamp?.dispose?.();actor.group.removeFromParent();
+  localExteriorActor=null;localExteriorReady=false;
+}
+function syncLocalExterior(delta,now,travel){
+  if(!footExteriorActive){
+    if(localExteriorActor)localExteriorActor.group.visible=false;
+    localExteriorReady=false;return null;
+  }
+  const state=localPlayerState();
+  if(localExteriorActor&&localExteriorActor.id!==state.id)destroyLocalExterior();
+  const actor=localExteriorActor||=createRemotePlayer(state,true);
+  if(!actor)return null;
+  if(actor.characterId!==resolveActiveCharacterId(state.characterId,'gas-attendant-f')||actor.outfitColor!==state.outfitColor)buildRemoteAvatar(actor,state);
+  const packet=state.action,changed=packet?.token!==actor.actionToken;
+  // Capture the real local progress, not a delayed/dead-reckoned network
+  // packet. In particular never replay the trash toss event locally.
+  actor.actionToken=packet?.token||actor.actionToken;
+  actor.actionProgress=packet?.progress||0;
+  actor.action=packet&&packet.progress<1?{...packet,targetWorld:packet.targetWorld?
+    new THREE.Vector3(packet.targetWorld.x,packet.targetWorld.y,packet.targetWorld.z):null}:null;
+  if(changed&&actor.action?.type==='lift-crate')actor.stockCartonLift={
+    startedAt:now-actor.actionProgress*actor.action.duration*1000,duration:actor.action.duration,
+    origin:actor.action.targetWorld?.clone()||null};
+  actor.activity=state.activity;actor.animation=state.animation;
+  actor.seated=state.seated;actor.sprinting=state.sprinting;
+  actor.targetCrouching=state.crouching;actor.crouchBlend=crouchBlend;
+  actor.target.set(state.x,state.y,state.z);actor.targetYaw=state.yaw;
+  actor.targetHeadYaw=actor.currentHeadYaw=state.headYaw;actor.targetPitch=actor.currentHeadPitch=state.pitch;
+  actor.flashlightOn=state.flashlight;actor.torchReady=state.torchReady;
+  actor.carryingCrate=state.carryingCrate;actor.carriedCrateId=state.carriedCrateId;actor.shiftCrate=state.shiftCrate;
+  if(playerRig.carriedCrate)actor.physicalCarton=playerRig.carriedCrate;
+  else if(actor.action?.type!=='drop-crate')actor.physicalCarton=null;
+  actor.carryingProduct=state.carryingProduct;actor.carriedProductKind=state.carriedProductKind;
+  actor.cameraExpression=state.cameraExpression||null;actor.cameraExpressionAt=actor.cameraExpression?now:0;
+  actor.homeActivity=state.homeActivity?{...state.homeActivity,started:now-state.homeActivity.elapsed*1000,seen:now}:null;
+  actor.monitorTouch=localMonitorTouch;actor.localTravel=travel;
+  actor.gasPhase='idle';
+  actor.lastSeen=now;
+  return actor;
 }
 function acceptRemoteAction(remote,packet,now=performance.now()){
   if(!packet)return;
@@ -15659,7 +15717,8 @@ function handleGuestMessage(message) {
   } else if(message.type==='red-car-result'){
     syncRedCarShared(message.car);
     redCarRequestUntil=0;
-    if(redCarBoardFrame(redCarId())){redCarCockpitView=true;resetFlashlight();}
+    const boarding=redCarBoardFrame(redCarId());
+    if(boarding&&!boarding.exit){redCarCockpitView=!footExteriorPreferred;resetFlashlight();}
     if(message.position){redCarBoardMoves.delete(redCarId());placeOutsideRedCar(message.position);}
     if(message.status!=='ok')showRedCarStatus(message.status);
   } else if(message.type==='red-car-fuel-result'){
@@ -16285,7 +16344,7 @@ function handleRedCarUse(id,position,freeHands,connection=null){
     if(status==='ok'){
       redCarBoardSerial++;
       redCarBoardMoves.set(id,move);
-      if(!connection){redCarCockpitView=true;resetFlashlight();}
+      if(!connection){redCarCockpitView=!footExteriorPreferred;resetFlashlight();}
     }
     result={status};
   }
@@ -16393,7 +16452,7 @@ function cameraToggleAllowed(){
 function togglePlayerViewCamera(){
   if(!cameraToggleAllowed())return;
   if(redCarSeat()>=0)toggleRedCarCamera();
-  else{footExteriorPreferred=!footExteriorPreferred;footExteriorActive=false;}
+  else{footExteriorPreferred=!footExteriorPreferred;footExteriorActive=false;priorExteriorView=null;}
   syncViewCameraControls();
 }
 function syncViewCameraControls(){
@@ -16413,20 +16472,32 @@ function syncViewCameraControls(){
     button.setAttribute('aria-label',exterior?'İç kameraya geç':'Dış kameraya geç');
   }
 }
-function setFootExteriorCamera(){
+function setFootExteriorCamera(boarding=null,homeAction=false,delta=0){
   camera.getWorldPosition(footExteriorEye);
-  const pose=footChasePose(playerBody.position,getViewYaw(),pitchPivot.rotation.x,footExteriorEye,collisionBoxes);
+  if(homeAction)footExteriorEye.copy(playerBody.position).add(new THREE.Vector3(0,1.66,0));
+  const move=boarding&&redCarBoardMoves.get(redCarId());
+  if(move&&move.id!==boardingViewKey){boardingViewKey=move.id;boardingViewStart=priorExteriorView;}
+  if(!move){boardingViewKey=0;boardingViewStart=null;}
+  const handAction=manualDoorForActor(manualDoorActor(),performance.now())||localPunch||shiftState.carryingCrate||shiftState.carryingBox||
+    forecourt?.holdsNozzle(pumpActor())||marketDelivery?.state?.carrier===pumpActor();
+  const shoulder=handAction ? .56 : torchEquipped() ? -.42 : 0;
+  footExteriorShoulder=THREE.MathUtils.damp(footExteriorShoulder,shoulder,12,delta);
+  const pose=boarding&&move?boardingChasePose(forecourt.redCar.shown,boarding,move,{yaw:0,pitch:0},collisionBoxes,boardingViewStart):
+    footChasePose(playerBody.position,getViewYaw(),homeAction?0:pitchPivot.rotation.x,footExteriorEye,collisionBoxes,footExteriorShoulder);
   if(!pose.usable)return false;
   footExteriorCamera.position.set(pose.position.x,pose.position.y,pose.position.z);
   footExteriorCamera.lookAt(pose.target.x,pose.target.y,pose.target.z);
   if(footExteriorCamera.aspect!==camera.aspect){footExteriorCamera.aspect=camera.aspect;footExteriorCamera.updateProjectionMatrix();}
   footExteriorCamera.updateMatrixWorld(true);
+  priorExteriorView={position:{...pose.position},target:{...pose.target}};
   return true;
 }
-function normalWalkRenderView(){return footExteriorActive?footExteriorCamera:camera;}
+function normalWalkRenderView(){return footExteriorActive&&localExteriorReady?footExteriorCamera:camera;}
 function toggleRedCarCamera(){
   if(!gameActive||redCarSeat()<0)return;
   redCarCockpitView=!redCarCockpitView;
+  footExteriorPreferred=!redCarCockpitView;
+  priorExteriorView=null;
   redCarLook.reset();
   syncViewCameraControls();
 }
@@ -16678,6 +16749,7 @@ function updateRedCarCamera(){
     setLockedSeatCameraPose(position,orientation);
     return;
   }
+  priorExteriorView={position:{...chase.position},target:{...chase.target}};
   const position=new THREE.Vector3(chase.position.x,chase.position.y,chase.position.z);
   const target=new THREE.Vector3(chase.target.x,chase.target.y,chase.target.z);
   const orientation=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(position,target,camera.up));
@@ -17235,10 +17307,13 @@ function applyRemoteRunActing(remote){
   b.rightArm?.rotateX(-p.rightPump);
   b.rightForeArm?.rotateY(p.elbowOut);
 }
-function smoothRemotePlayers(delta) {
+function smoothRemotePlayers(delta,localTravel=0) {
   const blend=1-Math.exp(-delta*14),now=performance.now();
   let sharedHomeFixture=null,guestMealTaken=false,guestCupTaken=false;
-  for(const remote of online.remotePlayers.values()){
+  const localVisual=syncLocalExterior(delta,now,localTravel);
+  const actors=localVisual?[...online.remotePlayers.values(),localVisual]:online.remotePlayers.values();
+  for(const remote of actors){
+    try{
     restoreRemoteMonitorTouch(remote.avatar);
     remote.turnSteps?.restore();
     if(remote.turnLook&&remote.avatar){remote.avatar.rotation.y-=remote.turnLook;remote.turnLook=0;}
@@ -17247,7 +17322,8 @@ function smoothRemotePlayers(delta) {
     const activeRescue=flashlightEmergencyView.state(remote.id,now);
     const boarding=activeRescue?null:redCarBoardFrame(remote.id,now);
     remote.group.visible=activeRescue?true:boarding?boarding.shown:(forecourt?.redCar.seatOf(remote.id)??-1)<0;
-    if(!remote.group.visible){remote.turnSteps?.reset();continue;}
+    if(remote.localVisual)remote.renderVisible=remote.group.visible;
+    if(!remote.group.visible){remote.turnSteps?.reset();if(remote.localVisual)localExteriorReady=true;continue;}
     // Undo procedural pose and look overlays without overwriting tracks
     // the mixer may leave unchanged this frame.
     homeBedRig.restore(remote.avatar);
@@ -17261,15 +17337,20 @@ function smoothRemotePlayers(delta) {
     // seat, not from a delayed stream of points following the bus.
     const busSeat=activeRescue?null:stationHome?.passengerPose(remote.id);
     const homeFrame=!activeRescue&&!busSeat&&!remote.seated?remoteHomeActivityFrame(remote.homeActivity,now):null;
-    if((homeFrame?.key==='toilet'||homeFrame?.key==='wash')&&
-        (!sharedHomeFixture||homeFrame.key==='toilet'))sharedHomeFixture=homeFrame;
-    if(homeFrame?.key==='eat'&&homeFrame.t>=.217)guestMealTaken=true;
-    if(homeFrame?.key==='drink'&&homeFrame.t>.19&&homeFrame.t<.84)guestCupTaken=true;
+    if(!remote.localVisual){
+      if((homeFrame?.key==='toilet'||homeFrame?.key==='wash')&&
+          (!sharedHomeFixture||homeFrame.key==='toilet'))sharedHomeFixture=homeFrame;
+      if(homeFrame?.key==='eat'&&homeFrame.t>=.217)guestMealTaken=true;
+      if(homeFrame?.key==='drink'&&homeFrame.t>.19&&homeFrame.t<.84)guestCupTaken=true;
+    }
     const usingToilet=homeFrame?.key==='toilet'&&homeFrame.seat>.35;
     const seatedVisual=!activeRescue&&(remote.seated||Boolean(busSeat)||usingToilet||Boolean(boarding&&boarding.seated>.41));
-    remote.nameSprite.visible=!busSeat&&!boarding&&!(homeFrame?.key==='sleep'&&homeFrame.lying>.75);
+    remote.nameSprite.visible=!remote.localVisual&&!busSeat&&!boarding&&!(homeFrame?.key==='sleep'&&homeFrame.lying>.75);
     const cleaning=marketCleanupAction(remote.id,now/1000),dogPet=guardDogPetFrame(remote.id);
     const doorPull=manualDoorForActor(remote.id,now);
+    // Seed the observer stance from the real local collision-resolved
+    // player, so the same handle and foot solver starts at the right place.
+    if(remote.localVisual){remote.group.position.copy(remote.target);remote.group.rotation.y=remote.targetYaw;}
     const doorStance=!activeRescue&&!busSeat&&applyRemoteDoorStance(remote,doorPull,now,delta);
     const oldX=remote.group.position.x,oldZ=remote.group.position.z;
     if(boarding){
@@ -17278,13 +17359,13 @@ function smoothRemotePlayers(delta) {
     }else if(busSeat){
       remote.group.position.copy(busSeat.floor);
       remote.group.rotation.y=busSeat.yaw;
-    }else if(!doorStance){
+    }else if(!doorStance&&!remote.localVisual){
       remote.group.position.lerp(remote.target,blend);
       const yawDelta=Math.atan2(Math.sin(remote.targetYaw-remote.group.rotation.y),Math.cos(remote.targetYaw-remote.group.rotation.y));
       remote.group.rotation.y+=yawDelta*blend;
     }
     if(!activeRescue&&remote.gasPhase==='fall')remote.group.rotation.z=Math.sin(now*.012)*.48;
-    const travel=!seatedVisual&&!doorStance?Math.hypot(remote.group.position.x-oldX,remote.group.position.z-oldZ):0;
+    const travel=!seatedVisual&&!doorStance?(remote.localVisual?remote.localTravel:Math.hypot(remote.group.position.x-oldX,remote.group.position.z-oldZ)):0;
     remote.gaitSpeed=gaitActivityRate(remote.gaitSpeed,delta,travel);
     const desiredSeatBlend=seatedVisual?1:0;
     remote.seatBlend+=(desiredSeatBlend-remote.seatBlend)*(1-Math.exp(-delta*5.5));
@@ -17297,7 +17378,7 @@ function smoothRemotePlayers(delta) {
     remote.currentHeadPitch=THREE.MathUtils.lerp(
       remote.currentHeadPitch??remote.targetPitch,remote.targetPitch,lookBlend
     );
-    updateRemoteActionProgress(remote);
+    if(!remote.localVisual)updateRemoteActionProgress(remote);
     const shelfTarget=remote.action?.type==='place-product'?remote.action.targetWorld:null;
     const lowShelf=shelfTarget&&!remote.seated
       ?easeContact((1.23-(shelfTarget.y-remote.group.position.y))/.92)*
@@ -17403,6 +17484,9 @@ function smoothRemotePlayers(delta) {
       applyRemoteStockContact(remote,delta);
       updateRemoteHeldPropTransforms(remote);
       applyRemoteCheckoutScannerPose(remote);
+      if(remote.localVisual&&!busSeat&&(forecourt?.holdsNozzle(remote.id)||marketDelivery?.state?.carrier===remote.id)){
+        setRemoteContactArm(remote,'right',remote.group.localToWorld(new THREE.Vector3(.31,1.13,-.43)),1,.2);
+      }
       if(!busSeat)applyRemoteManualDoorPose(remote,now);
       if(busSeat)plantBusPassenger(remote,busSeat);
       if(!busSeat&&dogPet)poseGuardDogPetHand(dogPet,remote);
@@ -17439,7 +17523,7 @@ function smoothRemotePlayers(delta) {
       remote.remoteLamp.position.set(0,1.48,-0.28);
       remote.remoteLamp.target.position.set(0,1.35,-4);
     }
-    remote.remoteLamp.intensity=remote.flashlightOn?2.2:0;
+    remote.remoteLamp.intensity=!remote.localVisual&&remote.flashlightOn?2.2:0;
     const emergency=activeRescue;
     if(emergency){
       const patient=emergency.position||emergency.victim;
@@ -17465,6 +17549,8 @@ function smoothRemotePlayers(delta) {
       remote.nameSprite.visible=false;
       remote.remoteLamp.intensity=0;
     }
+    if(remote.localVisual)localExteriorReady=true;
+    }finally{if(remote.localVisual)remote.group.visible=false;}
   }
   stationHome?.updateRemoteActivityEffects(sharedHomeFixture);
   stationHome?.syncRemoteCounterProps(guestMealTaken,guestCupTaken);
@@ -18717,7 +18803,8 @@ function reportViewError(stage,error){
   console.error('Son Çıkış',stage,error);
 }
 function advanceGameFrame(timestamp){
-  footExteriorActive=false;
+  footExteriorActive=false;localExteriorReady=false;
+  if(localExteriorActor)localExteriorActor.group.visible=false;
   syncGameSession();
   syncViewCameraControls();
   cameraInput?.tick(performance.now(),{exited:!shiftSaveRole&&!online.peer});
@@ -18944,8 +19031,9 @@ function advanceGameFrame(timestamp){
     }
   }
   if(localBoarding)setRedCarBoardCamera(localBoarding);
-  footExteriorActive=Boolean(footExteriorPreferred&&gameActive&&viewMode==='walk'&&!localBoarding&&!emergency&&
-    !posZoomActive&&!staffMonitorZoomActive&&!vehicleDealership?.isOpen()&&playerRig.localBody&&setFootExteriorCamera());
+  footExteriorActive=Boolean(footExteriorPreferred&&gameActive&&(viewMode==='walk'||viewMode==='home-action'||localBoarding)&&
+    !emergency&&!comicGas.active&&!posZoomActive&&!staffMonitorZoomActive&&!vehicleDealership?.isOpen()&&playerRig.model&&
+    (!localBoarding||!redCarCockpitView)&&setFootExteriorCamera(localBoarding,viewMode==='home-action',delta));
   syncViewCameraControls();
   updatePunch(now);
   // Repeats follow the existing animation/host cooldown, not OS repeat speed.
@@ -18965,7 +19053,6 @@ function advanceGameFrame(timestamp){
   const nativeMeal=applyLocalHomeMeal();
   if(!nativeMeal)drawLocalFirstPersonBody(gait,{now,delta,moving:frameTravel>.0005,visible:gameActive&&viewMode==='walk'&&
     !localBoarding&&!emergency&&!forecourt?.driving&&!posZoomActive&&!staffMonitorZoomActive&&!vehicleDealership?.isOpen()});
-  if(footExteriorActive&&playerRig.model)roomAvatarVoice.pose(online.peer?.id||'local',playerRig.model,now,cameraInput?.expression(now));
   if(gameActive){
     stationHome?.updateActivityVisual(nativeMeal);
     applyLocalManualDoorPose(now);
@@ -18997,7 +19084,7 @@ function advanceGameFrame(timestamp){
     if(entry.advanceSharedWalk)entry.advanceSharedWalk(delta);else entry.mixer.update(delta);
   }
   applyThiefContactRigs(now);
-  if(gameActive&&forecourt?.parked)marketDelivery?.draw(playerBody.position,pumpActor(),!document.hidden,delta,isOnlineGuest(),stationProgress.deliveryService===true);
+  if(!footExteriorActive&&gameActive&&forecourt?.parked)marketDelivery?.draw(playerBody.position,pumpActor(),!document.hidden,delta,isOnlineGuest(),stationProgress.deliveryService===true);
   updateCrowdView();
   stationHome?.lateBusPose(now,delta,playerBody.position);
   try{desertRoutine?.applyPoses();}
@@ -19017,7 +19104,8 @@ function advanceGameFrame(timestamp){
   sendOnlineState(performance.now());
   tickMarketCleanup();
   tickMarketShelfPreview(now);
-  smoothRemotePlayers(delta);
+  smoothRemotePlayers(delta,frameTravel);
+  if(footExteriorActive&&gameActive&&forecourt?.parked)marketDelivery?.draw(playerBody.position,pumpActor(),!document.hidden,delta,isOnlineGuest(),stationProgress.deliveryService===true);
   forecourt?.updateServiceVisual(now);
   // Guest interpolation clears the preceding pose; apply held props and facial acting only after it.
   forecourt?.lateTrafficPose?.();

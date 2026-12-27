@@ -81,3 +81,13 @@
    glyph remains on the button and never overlaps the swipe surface. */
 .mobile-game #mobile-actions #mobile-car-camera,.mobile-game.red-car-riding #mobile-actions :is(#mobile-car-camera,#mobile-car-windows){display:grid}
 .mobile-game #mobile-actions #mobile-car-camera:disabled{opacity:.45}
+
+/* Labels stay inside the circular touch target even in narrow landscape.
+   Keep the pictogram intact and permit a short two-line status instead of
+   overflowing into the adjacent control. */
+.mobile-game #mobile-actions>button:not(#mobile-interact){text-align:center;white-space:normal;overflow-wrap:anywhere;line-height:1.05;justify-items:center}
+.mobile-game #mobile-actions>button:not(#mobile-interact)::before{flex:none;min-width:18px;min-height:18px}
+.mobile-game #mobile-actions #mobile-car-camera{font-size:7.5px}
+/* Long contextual hints must not run behind the circular action buttons. */
+.mobile-game #prompt{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 110px);max-width:min(330px,64vw)}
+@media(max-width:600px){.mobile-game #red-car-instruments{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 110px);max-width:64vw;white-space:normal}}

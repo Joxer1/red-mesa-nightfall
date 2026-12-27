@@ -102,21 +102,30 @@ export function createToonMotors(T,scene,{mobile=false,output}={}){
   const changed=[],changedFollowers=[],followerCache=new WeakMap();
   const oldBodyWorld=new T.Matrix4(),bodyDelta=new T.Matrix4(),parentInverse=new T.Matrix4();
   function followBody(car){
-    for(const actor of car.followers?.()||[]){
-      if(!actor?.visible||!actor.parent)continue;
-      // Actors already under the car inherit the rocking without assistance.
+    // Passenger IK is optional. A stale actor must never cancel the original
+    // vehicle squash, sway, facial expression or exhaust animation.
+    let actors;
+    try{actors=car.followers?.()||[];}catch{return;}
+    if(!Array.isArray(actors))return;
+    for(const actor of actors){
+      if(!actor?.isObject3D||!actor.visible||!actor.parent)continue;
       let ancestor=actor.parent;while(ancestor&&ancestor!==car.root)ancestor=ancestor.parent;
       if(ancestor===car.root)continue;
-      actor.updateWorldMatrix(true,false);
-      let saved=followerCache.get(actor);
-      if(!saved){saved={actor,matrix:new T.Matrix4()};followerCache.set(actor,saved);}
-      saved.matrix.copy(actor.matrix);saved.auto=actor.matrixAutoUpdate;changedFollowers.push(saved);
-      actor.matrixAutoUpdate=false;
-      // Apply the very same render-only body transform in the actor parent’s
-      // coordinate frame. Hand IK, seat, bones and steering contact now move
-      // together; authoritative transforms/packets remain untouched.
-      actor.matrix.copy(parentInverse.copy(actor.parent.matrixWorld).invert()).multiply(bodyDelta).multiply(actor.matrixWorld);
-      actor.matrixWorldNeedsUpdate=true;actor.updateWorldMatrix(false,true);
+      let saved;
+      try{
+        actor.updateWorldMatrix(true,false);
+        saved=followerCache.get(actor);
+        if(!saved){saved={actor,matrix:new T.Matrix4()};followerCache.set(actor,saved);}
+        saved.matrix.copy(actor.matrix);saved.auto=actor.matrixAutoUpdate;
+        actor.matrixAutoUpdate=false;
+        actor.matrix.copy(parentInverse.copy(actor.parent.matrixWorld).invert()).multiply(bodyDelta).multiply(actor.matrixWorld);
+        actor.matrixWorldNeedsUpdate=true;actor.updateWorldMatrix(false,true);
+        changedFollowers.push(saved);
+      }catch{
+        // Restore only this actor; the same original cartoon pose continues
+        // to be rendered for every vehicle regardless of an avatar failure.
+        if(saved){actor.matrix.copy(saved.matrix);actor.matrixAutoUpdate=saved.auto;actor.matrixWorldNeedsUpdate=true;}
+      }
     }
   }
   const clouds=Array.from({length:mobile?28:54},()=>({at:-10,where:new T.Vector3(),dir:new T.Vector3()}));
@@ -176,7 +185,7 @@ export function createToonMotors(T,scene,{mobile=false,output}={}){
       car.beat=b.id;
       const [nose,rear,spacing]=car.shape,k=spacing/.59;
       toEye.copy(eye).applyMatrix4(pose.copy(r.matrixWorld).invert());
-      const inside=car.inside?.()||(Math.abs(toEye.x)<spacing*1.55&&Math.abs(toEye.z)<nose*.8&&toEye.y<2.15*k);
+      const inside=car.inside?Boolean(car.inside()):(Math.abs(toEye.x)<spacing*1.55&&Math.abs(toEye.z)<nose*.8&&toEye.y<2.15*k);
       sphere.center.copy(point);sphere.radius=4.6;
       const seen=frustum.intersectsSphere(sphere);
       if(!seen&&!emit)continue;
@@ -233,7 +242,8 @@ export function createToonMotors(T,scene,{mobile=false,output}={}){
   function restore(){
     for(const saved of changedFollowers){
       const {actor,matrix,auto}=saved;actor.matrix.copy(matrix);actor.matrixAutoUpdate=auto;
-      actor.matrixWorldNeedsUpdate=true;actor.updateWorldMatrix(false,true);
+      actor.matrixWorldNeedsUpdate=true;
+      try{actor.updateWorldMatrix(false,true);}catch{/* actor may have been retired; vehicle pose must still restore */}
     }
     changedFollowers.length=0;
     for(const car of changed){

@@ -168,3 +168,32 @@ test('route-driven wheels steer left and right, roll backwards and reset after s
   s=move.sample(40,30,2,.05);assert.equal(s.steer,0);assert.equal(s.meters,0);
   rig.apply(s);assert.ok(car.children.every(hub=>hub.quaternion.angleTo(new T.Quaternion())<1e-8));
 });
+
+
+test('original parked body waveform is exact even if optional driver pose fails',()=>{
+  const scene=new T.Scene(),car=new T.Group(),view=new T.PerspectiveCamera(54,1.6,.02,110);
+  view.position.set(1.5,1.6,6);view.lookAt(0,.7,0);scene.add(car);
+  const failing=new T.Group();scene.add(failing);
+  failing.updateWorldMatrix=()=>{throw new Error('stale optional driver');};
+  const motors=createToonMotors(T,scene);
+  registerMotor(car,'sedan',{inside:()=>false,followers:()=>[failing]});
+  const seed=(car.id*.61803398875)%1,tau=Math.PI*2;
+  for(let i=0;i<180;i++){
+    const t=i/30, rhythm=t*(2.7+seed*.94)+seed*tau,b=motorBeat(t,seed);
+    const bounce=.032*Math.sin(rhythm*2)+.012*Math.sin(rhythm)+b.pulse*.042;
+    const expected=new T.Matrix4().makeRotationZ(.018*Math.sin(rhythm));
+    expected.elements[5]*=1+bounce;expected.elements[0]*=1-.38*bounce;
+    motors.draw(view,t,null,false);
+    assert.ok(car.matrix.elements.every((v,j)=>Math.abs(v-expected.elements[j])<1e-12));
+    assert.ok(motors.batch.count>0,'vehicle face/exhaust survives a stale driver');
+    motors.restore();assert.ok(car.matrix.equals(new T.Matrix4()));
+  }
+});
+
+test('explicit outside viewer does not lose cartoon motion when close to the car door',()=>{
+  const scene=new T.Scene(),car=new T.Group(),view=new T.PerspectiveCamera(72,1.6,.02,110);scene.add(car);
+  const motors=createToonMotors(T,scene);let inside=false;
+  registerMotor(car,'sedan',{inside:()=>inside});view.position.set(.86,1.45,1.2);view.lookAt(0,.7,0);
+  const base=car.matrix.clone();motors.draw(view,1.1,null);assert.notDeepEqual(car.matrix.elements,base.elements);motors.restore();
+  inside=true;motors.draw(view,1.1,null);assert.deepEqual(car.matrix.elements,base.elements);motors.restore();
+});

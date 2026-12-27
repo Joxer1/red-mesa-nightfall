@@ -122,3 +122,6 @@ html:not(.mobile-game) #start .settings-category .menu-control-help{margin:0;bac
 #game-hud-dock #desktop-view-camera{flex:0 0 44px;pointer-events:auto}
 #game-hud-dock #desktop-view-camera[hidden],.mobile-game #game-hud-dock #desktop-view-camera{display:none!important}
 #game-hud-dock #desktop-view-camera[aria-pressed=true]{background:#78512edf;border-color:#f4c78d}
+
+#game-hud-dock .hud-dock-toggle>span{max-width:39px;white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.05}
+#game-hud-dock #desktop-view-camera>span{font-size:7.5px}
