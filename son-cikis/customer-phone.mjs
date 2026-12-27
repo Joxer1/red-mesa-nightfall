@@ -1,3 +1,4 @@
+import {setGameMediaVolume} from './game-master-audio.mjs?v=1';
 import {CUSTOMER_PHONE_LINES as raw} from './customer-phone-lines.mjs?v=1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
@@ -123,11 +124,11 @@ export function createCustomerPhoneView(THREE,{root,getPhone,bonesOf,solveArm,vo
     const vol=.72*clamp(1-distance/12);
     if(frame.elapsed<frame.line.duration&&distance<11&&voiceEnabled()&&!voice&&now-voiceAt>900){
       voiceAt=now;
-      try{voice=createAudio(frame.line.url);voice.preload='auto';voice.volume=vol;started=false;}
+      try{voice=createAudio(frame.line.url);voice.preload='auto';setGameMediaVolume(voice,vol);started=false;}
       catch{voice=null;}
     }
     if(voice){
-      voice.volume=vol;
+      setGameMediaVolume(voice,vol);
       if(frame.speaking&&!started){
         const audio=voice;started=true;
         const sync=()=>{if(voice!==audio)return;

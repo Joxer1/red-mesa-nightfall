@@ -1,15 +1,16 @@
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 import {ANGER,angerMeter,tickAnger,queueAngerTarget,beginAnger,disableAngryDriver,stepAngryDriver,paintAngerMeter,driverAngerFace} from './driver-anger.mjs?v=rage-recovery1';
 import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
 import {COMIC_DRIVER_CLIPS} from './comic-driver-clips.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {normalizeTrafficCheckpoint,trafficDayProfile} from './traffic-day.mjs?v=1';
 import {recordedDriverFace,trafficSpeechDuration} from './station-speech.mjs?v=road3';
-import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=zebra1';
+import {npcVoiceEnabled} from './assets/station-scenery/npc-dialogue.mjs?v=masteraudio1';
 import {recordedNpcSpeechFrame} from './npc-speech-face.mjs?v=1';
 import {planStationCrossing,newCrossingSignal,stepCrossingSignal,crossingFrame,crossingRoadOccupied,
   crossingVehicleOccupies,crossingVehicleNose,crossingStopGap,createStationCrossingView} from './station-crossing.mjs?v=zebra1';
 // Lane geometry follows the authored road tiles and two sample lane offsets.
-import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=rage-recovery1";
+import {TRAFFIC_BRAKE,TRAFFIC_CRASH,TRAFFIC_PUNCH,trafficPunchFrame,trafficPunchTrajectory,trafficBypassFrame,createTrafficIncidentView,trafficBrakeMotion,trafficCrashFrame,trafficCrashTrajectory,trafficFrontBuffer,trafficSensingRange} from "./traffic-skid-crash.mjs?v=masteraudio1";
 const STATION_ROAD_TILES=18,OPEN_ROAD_TILES=43,ROAD_END_RUNOUT=30;
 const OUTER_VIEW=130,OUTER_APPROACH=24,OUTER_TURNOUT=35;
 export function stationRoadPlan(layout) {
@@ -801,7 +802,7 @@ function playMeltdown(audio,start,volume){
   thump.frequency.exponentialRampToValueAtTime(56,start+.104);
   thumpGain.gain.setValueAtTime(volume*.52,start);
   thumpGain.gain.exponentialRampToValueAtTime(.0001,start+.13);
-  thump.connect(thumpGain);thumpGain.connect(audio.destination);
+  thump.connect(thumpGain);thumpGain.connect(gameAudioDestination(audio));
   thump.start(start);thump.stop(start+.14);
   thump.onended=()=>{thump.disconnect();thumpGain.disconnect();};
 }
@@ -821,7 +822,7 @@ function playHorn(audio,listener,event){
       gain.gain.linearRampToValueAtTime(volume,start+.035);
       gain.gain.setValueAtTime(volume,start+.18);
       gain.gain.exponentialRampToValueAtTime(.0001,start+.29);
-      osc.connect(gain);gain.connect(audio.destination);
+      osc.connect(gain);gain.connect(gameAudioDestination(audio));
       osc.start(start);osc.stop(start+(meltdown?.18:.30));
       osc.onended=()=>{osc.disconnect();gain.disconnect();};
     }
@@ -861,7 +862,7 @@ function playRant(audio,listener,event,activeVoices,offset=0){
     const player=audio.createBufferSource(),gain=audio.createGain();
     player.buffer=buffer;
     gain.gain.value=.46/(1+(distance/10)**2);
-    player.connect(gain);gain.connect(audio.destination);
+    player.connect(gain);gain.connect(gameAudioDestination(audio));
     const elapsed=Math.max(0,Math.min(2.75,offset))+Math.max(0,audio.currentTime-start);
     const duration=clip?.duration??buffer.duration,clipAt=clip?.at??0;
     const left=Math.min(duration-elapsed,buffer.duration-clipAt-elapsed);

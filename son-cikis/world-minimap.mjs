@@ -1,6 +1,6 @@
 import {paintWorldMapTerrain,paintWorldMapVegetation} from './world-map-terrain.mjs?v=1';
 import {planWorldMapRoute,worldMapRouteProgress,worldMapDirections,worldMapDistanceText} from './world-map-routing.mjs?v=1';
-import {createWorldMapVoice} from './world-map-voice.mjs?v=1';
+import {createWorldMapVoice} from './world-map-voice.mjs?v=masteraudio1';
 const css=new URL('./assets/station-scenery/world-minimap.css?v=terrain-nav1',import.meta.url);
 const clips=Object.fromEntries(['start','forward','left','right','left-ahead','right-ahead','u-turn','off-route','arrive']
   .map(cue=>[cue,'./assets/station-scenery/map-navigation/'+cue+'.mp3']));

@@ -611,8 +611,19 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
           <select id="camera-sway-mode" aria-describedby="camera-sway-note"><option value="auto">Otomatik</option><option value="normal">Normal</option><option value="light">Hafif</option><option value="off">Kapalı</option></select>
           <span id="camera-sway-note">Otomatik, cihazın hareketi azaltma tercihini kullanır.</span>
         </div>
+        <div class="menu-graphics-performance">
+          <label class="menu-field" for="gas-shake-mode">Komik efektlerde kamera sarsıntısı</label>
+          <select id="gas-shake-mode" aria-describedby="gas-shake-note"><option value="on">Açık</option><option value="auto">Cihaz tercihi</option><option value="off">Kapalı</option></select>
+          <span id="gas-shake-note">Osurma, sıçma ve gaz roketi sarsıntısını PC ve mobilde aynı yapar. Hassasiyet varsa kapatabilirsin.</span>
+        </div>
         </section>
         <section class="settings-category" aria-labelledby="settings-audio-heading"><header class="settings-category-heading"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/></svg><span><strong id="settings-audio-heading">Ses ve atmosfer</strong><small>Karakterler · Müzik</small></span></header>
+        <div class="menu-graphics-performance">
+          <label class="menu-field" for="game-master-volume">Genel ses</label>
+          <input id="game-master-volume" type="range" min="0" max="100" step="1" aria-describedby="game-master-value game-master-note" style="width:100%;accent-color:#d6ab79">
+          <output id="game-master-value" for="game-master-volume"></output>
+          <span id="game-master-note">Oyundaki efektleri, karakterleri ve müziği birlikte ayarlar. Canlı oda sohbeti ayrıdır.</span>
+        </div>
         <div class="menu-graphics-performance">
           <label class="menu-field" for="npc-voice-enabled">NPC konuşma sesi</label>
           <select id="npc-voice-enabled" aria-describedby="npc-voice-note"><option value="on">Açık</option><option value="off">Kapalı</option></select>
@@ -785,11 +796,11 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 <script type="module" id="red-mesa-main">
 import {advanceThiefEscape,easeThiefEscapeGuest,planThiefEscape} from './thief-escape.mjs?v=1';
 import * as THREE from 'three';
-import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight} from './comic-impact.mjs?v=torch2';
+import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight} from './comic-impact.mjs?v=masteraudio1';
 import {createTrafficImpactFeedback} from './traffic-hit-feedback.mjs?v=1';
-import {createZebraView} from './zebra-incident.mjs?v=1';
-import {createMarketFight,createQueueDisputes} from './market-fight.mjs?v=1';
-import {createWitnessPlanner,createShockWitnessView} from './shock-witnesses.mjs?v=steady3';
+import {createZebraView} from './zebra-incident.mjs?v=masteraudio1';
+import {createMarketFight,createQueueDisputes} from './market-fight.mjs?v=masteraudio1';
+import {createWitnessPlanner,createShockWitnessView} from './shock-witnesses.mjs?v=masteraudio1';
 import {improveStoreTrashBin,storeTrashCollider,STORE_TRASH_MOUTH_Y} from './store-trash-bin.mjs?v=1';
 import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware,makeBusinessEgress,
   holdBusinessEgress,marketDoorManualAllowed,placardAim,stepBusinessEgress} from './business-entrance.mjs?v=1';
@@ -812,23 +823,23 @@ import {SHOP_PICK_BONES,SHOP_PICK_CONTACT,SHOP_PICK_DURATION,shelfPickupApproach
 import {CASHIER_COST,NPC_CASHIER,cashierStatus,cashierAction,cashierJob,cashierDialogueLines,shopperFarewellVariant,shopperFarewellLine,PREMIUM_PRODUCTS,SUPPLIER_IDS,
   MAX_SUPPLY_CARTONS,SUPPLIER_SHIPPING,supplierMayOrderStock,supplierStockReserve,supplierOrderStatus,supplierQuantity,DRINK_PRODUCTS,specialtyProduct,specialtyLabelKind,specialtyCart,storeProductDetails,baseProductKind,isStoreProduct,premiumProduct,premiumLabelKind} from './store-economy.mjs?v=typed1';
 import {PANIC_RUN_MS,PANIC_RETURN_LIMIT_MS,PANIC_SPEED,panicWithinStore,panicSegmentClear,pickPanicTarget,panicPoseFrame} from './customer-panic.mjs?v=1';
-import {createCustomerPhoneSchedule,createCustomerPhoneView,customerPhonePacket,readCustomerPhone,phoneCallFrame} from './customer-phone.mjs?v=1';
+import {createCustomerPhoneSchedule,createCustomerPhoneView,customerPhonePacket,readCustomerPhone,phoneCallFrame} from './customer-phone.mjs?v=masteraudio1';
 import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from './vehicle-garage.mjs?v=durability1';
-import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,nearVehicleDealerTour,DEALER_LINES} from './vehicle-dealership.mjs?v=catalogue-rework1';
+import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,nearVehicleDealerTour,DEALER_LINES} from './vehicle-dealership.mjs?v=masteraudio1';
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
-import {createWorldMinimap} from './world-minimap.mjs?v=compass1';
+import {createWorldMinimap} from './world-minimap.mjs?v=masteraudio1';
 import {createGameInputHolds,repeatableInteraction} from './game-input-holds.mjs?v=1';
-import {createStinkState,createStinkView,readStinkPacket,planStinkEscape,STINK} from './stink-comedy.mjs?v=3';
-import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio,gasShakeFrame,withGasCameraShake} from './gas-comedy.mjs?v=shake6';
+import {createStinkState,createStinkView,readStinkPacket,planStinkEscape,STINK} from './stink-comedy.mjs?v=masteraudio1';
+import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio,gasShakeFrame,withGasCameraShake,gasShakeEnabled,gasShakePreference} from './gas-comedy.mjs?v=shake7-masteraudio1';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
-import {createForecourt} from './forecourt.js?v=polished1';
+import {createForecourt} from './forecourt.js?v=masteraudio1';
 import {RED_CAR_BOARD_MS,RED_CAR_EXIT_MS,makeRedCarExit,selectRedCarBoarding,redCarDoorPathClear,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=door-access5';
 import {poseRedCarExitStance} from './assets/station-scenery/red-car-exit-stance.mjs?v=1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {planNeighborhoodHomes,createNeighborhoodHomes} from './neighborhood-homes.mjs?v=handoff3';
 import {CAMP_READY_NAMES,createCampWalkClip,stepSharedCampWalk} from './camp-ready-motion.mjs?v=shared-walk1';
 import {createParkingView} from './parking-view.mjs?v=stink1';
-import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=stink1';
+import {planFootLink,createShopperFootRoutes,createNeighborhoodShoppers} from './neighborhood-shoppers.mjs?v=masteraudio1';
 import {createFlashlightReactions,faceBeamScore,flashlightGesture,FLASHLIGHT_REACH,FLASHLIGHT_STUN_MS} from './assets/police-open/flashlight-reaction.mjs?v=driver2';
 import {RED_CAR_SEATS,PLAYER_VEHICLES,RED_CAR_BEAM_NAMES,createRedCarLook,normalizeRedCarHeadLook,redCarOffset,redCarPlayerCollision,redCarSeatPosition,redCarCockpitEye,redCarViewDirection,redCarExitPosition} from './player-car.mjs?v=easy-steering4';
 import {truckBedCanUnload,truckCargoSlot,truckRearCanReach,removeTruckBedId} from './truck-cargo.mjs?v=courier1';
@@ -840,7 +851,7 @@ import {contactTriangle,contactWindow,easeContact,STOCK_TAKE_CONTACT,STOCK_PLACE
   remoteStockPose,stockInventoryPhase,MANUAL_DOORS,manualDoorDuration,manualDoorFrame,manualDoorRetreat,manualDoorRetreatFrame,manualDoorSweepClear,readManualDoorMoves,makeManualDoorStance,manualDoorStanceFrame,manualDoorFootFrame,manualDoorGripStrength}
   from './rig-contact.mjs?v=right-pull1';
 import {hingedDoorCoordinates,hingedDoorWrist,hingedDoorReach,hingedDoorArmRoute,hingedDoorPushesAway,hingedDoorPushWrist,createDoorEyeFollower,doorRetreatFit,planHingedDoorApproach,manualDoorLeanForGrip} from './hinged-door-pose.mjs?v=right-pull1';
-import {createPoliceDispatch,primePoliceDispatchRoute,createPoliceResponseVisual,warmPoliceSiren,policeTransition,POLICE_TIMING} from './police-response.mjs?v=ride2';
+import {createPoliceDispatch,primePoliceDispatchRoute,createPoliceResponseVisual,warmPoliceSiren,policeTransition,POLICE_TIMING} from './police-response.mjs?v=masteraudio1';
 import {createArrivalWarmup,createArrivalDrawPrimer} from './vehicle-arrival.mjs?v=idle-budget2';
 import {patrolSeatFrame,patrolLocalToWorld,patrolWorldToLocal,readPatrolSeatMotion} from './patrol-seating.mjs?v=1';
 import {createThiefFloorContact} from './thief-floor-contact.mjs?v=2';
@@ -868,16 +879,16 @@ import {paintDepotMonitor,depotMonitorButtonAt} from './depot-monitor-ui.mjs?v=p
 import {createPhoneDisplay,paintPhonePos} from './mobile-monitor.mjs?v=phone2';
 import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,MARKET_DELIVERY_UNLOCK_PRICE,STATION_PARKING_PRICE,normalizeStationProgression,restoreStationProgression,stationProgressionAction} from './station-progression.mjs?v=parking1';
 import {createGameScreen} from './game-screen.mjs?v=1';
-import {createGameAudioGate,playEffect,queueEffect,warmEffects} from './effect-audio.mjs?v=1';
-import {createSurfaceMap,createSurfaceFootsteps} from './surface-audio.mjs?v=sound1';
-import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=mobile-static1';
+import {createGameAudioGate,playEffect,queueEffect,warmEffects} from './effect-audio.mjs?v=masteraudio1';
+import {createSurfaceMap,createSurfaceFootsteps} from './surface-audio.mjs?v=masteraudio1';
+import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=masteraudio1';
 import {worldDistanceProfile} from './world-distance.mjs?v=1';
-import {stationRoadPlan,stationDriveBounds,RAGE_RECOVERY_SECONDS} from './station-traffic.mjs?v=polished1';
+import {stationRoadPlan,stationDriveBounds,RAGE_RECOVERY_SECONDS} from './station-traffic.mjs?v=masteraudio1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=expedition1';
-import {createDesertRoutineView} from './desert-routines-view.mjs?v=range2';
+import {createDesertRoutineView} from './desert-routines-view.mjs?v=masteraudio1';
 import {createStoryRigPerformance} from './living-story-view.mjs?v=1';
-import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING,DEALER_RESCUE_TIMING,CHASE} from './flashlight-emergency.mjs?v=aimed-queue3';
+import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING,DEALER_RESCUE_TIMING,CHASE} from './flashlight-emergency.mjs?v=masteraudio1';
 import {createRescueRiseRig,rescuePatientTransform,rescuePlayerNetworkPose} from './rescue-rise.mjs?v=guest-rescue1';
 import {createRescuePatientPose} from './rescue-stretcher-view.mjs?v=patient-first1';
 import {makeRescueTransportPlan,rescueTimings,rescueMarketCamera} from './rescue-transport.mjs?v=patient-first1';
@@ -888,7 +899,7 @@ import {batchMobileScenery,createMobileLightBudget,mobilePerformanceMode,mobileF
   stepMobileBudget,desktopGraphicsRatio,graphicsPointBudget} from './assets/station-scenery/mobile-budget.mjs?v=stable-lights1';
 import {createCampFacialActing as createDeliveryFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES as DELIVERY_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
-import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=delivery2';
+import {createMarketDelivery,MARKET_COURIER_PRICE,MARKET_DELIVERY_PAY,marketDeliveryAction,releaseMarketDelivery,tickMarketDelivery} from './market-delivery.mjs?v=masteraudio1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {BUS_CIGARETTE,busSmokeHandTarget} from './bus-smoke-gesture.mjs?v=1';
 import {createStationHome,receiveHomeActivity,remoteHomeActivityFrame,homeActivityFrame,homeCupSipPose,HOME_SLEEP,prepareBusActorCulling} from './station-home.mjs?v=compass1';
@@ -902,9 +913,16 @@ var cameraInput=null;
 import {mountRoomChat,roomChatText,createRoomChatThrottle,ROOM_MAX_PLAYERS} from './assets/station-scenery/room-chat.mjs?v=dock3';
 import {mountNpcTalk,npcTalkRequest,npcTalkLine,npcReactionFrame} from './assets/station-scenery/npc-interact.mjs?v=role-lines2';
 import {createNpcSpeechFace} from './npc-speech-face.mjs?v=1';
-import {currentNpcSpeechFace,playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=zebra1';
+import {currentNpcSpeechFace,playNpcDialogue,selectNpcClip,syncNpcTimeline,stopNpcTimeline,configureNpcDialogue,resetNpcDialogue,npcVoiceEnabled,setNpcVoiceEnabled,npcDialogueSpeaking,warmNpcTimeline} from './assets/station-scenery/npc-dialogue.mjs?v=masteraudio1';
 import {newMarketQueue,marketWaitAdvance,marketCanAdmit,marketScheduleAdmission,marketQueueDue,marketFrontDue,marketCreateCue,marketQueuePacket,readMarketQueuePacket,marketComplaintPose,planMarketQueue,marketStep,MARKET_QUEUE_CAST,marketQueueVoice,marketQueueStaging,marketCountsForLane,marketWaitAngry,marketNextQuiet,marketCanQueue,marketQueueAdvanceRow,marketQueueSafeTravel,marketQueueWalkPace,MARKET_QUEUE_SPEED,MARKET_QUEUE_READY_DELAY,STOCKOUT_DWELL,marketStockoutKind,marketRetryShelf,marketStockoutPose} from './market-queue.mjs?v=sok1';
-import {createGameMusic} from './cozy-music.mjs?v=1';
+import {gameMasterAudio,gameAudioDestination,registerGameAudioContext,setGameMediaVolume} from './game-master-audio.mjs?v=1';
+import {createGameMusic} from './cozy-music.mjs?v=masteraudio1';
+const gameMasterVolume=document.getElementById('game-master-volume'),gameMasterValue=document.getElementById('game-master-value');
+function reflectMasterLevel(value){
+  gameMasterVolume.value=value;gameMasterValue.textContent=value?'%'+value:'Kapalı';
+}
+reflectMasterLevel(gameMasterAudio.level());
+gameMasterVolume.addEventListener('input',()=>reflectMasterLevel(gameMasterAudio.setLevel(Number(gameMasterVolume.value))));
 const gameMusic=createGameMusic({getAudio:()=>punchAudioContext,
   storage:(()=>{try{return window.localStorage;}catch{return null;}})()});
 const gameMusicVolume=document.getElementById('game-music-volume');
@@ -1262,7 +1280,7 @@ function renderGameScene(view,now){
   const restoreImpact=roadRageFx?.camera(view,performance.now());
   try{
     const draw=()=>withLocalBodyView(view,view===camera&&playerRig.model?.visible===true,()=>renderer.render(scene,view));
-    if(gameActive&&!reduceViewMotion?.matches){
+    if(gameActive&&gasShakeEnabled(gasShakeMode,reduceViewMotion?.matches===true)){
       const f=gasShakeFrame(performance.now(),gasPacketAt,comicGas.phase,comicGas.held,gasPacket?.kind);
       withGasCameraShake(view,f,draw);
     }else draw();
@@ -2076,7 +2094,7 @@ const animatedMixers=[];
 const ACTIVE_SCENE_PARTS=new Set(['ground-tile','ground-marking','road-tile','kerb','fuel-canopy','pump-island','fuel-pump','safety-bollard','convenience-store','shelf-unit','checkout-counter','product-box','product-bottle','product-bag','fridge-cooler','shopping-basket','potted-plant','oil-display-rack','waste-bin','trash-station','price-pylon','coffee-station','ice-chest','propane-cage']);
 const shelfInteractionPoints=[];
 const shopShelfSlots=new Map();
-import {createShelfFeedback,shelfFeedbackEvent} from './shelf-feedback.mjs?v=1';
+import {createShelfFeedback,shelfFeedbackEvent} from './shelf-feedback.mjs?v=masteraudio1';
 let shopShelfLayout={installed:[],available:0,poses:{}};
 let marketShelfType='food';
 const marketShelfIds=[...Array.from({length:MAX_MARKET_SHELVES},(_,i)=>'shelf-'+i),...DRINK_SHELF_IDS];
@@ -5265,8 +5283,8 @@ function playGuardDogRecognitionAt(point){
     if(pan){
       const yaw=getViewYaw();
       pan.pan.value=THREE.MathUtils.clamp(((point.x-playerBody.position.x)*Math.cos(yaw)-(point.z-playerBody.position.z)*Math.sin(yaw))/10,-.69,.69);
-      source.connect(gain);gain.connect(pan);pan.connect(ctx.destination);
-    }else{source.connect(gain);gain.connect(ctx.destination);}
+      source.connect(gain);gain.connect(pan);pan.connect(gameAudioDestination(ctx));
+    }else{source.connect(gain);gain.connect(gameAudioDestination(ctx));}
     source.onended=()=>{source.disconnect();gain.disconnect();pan?.disconnect();};
     source.start();
   });
@@ -7846,7 +7864,7 @@ function setShiftHudCollapsed(collapsed,remember=true){
   shiftHudToggle.setAttribute('aria-expanded',String(!collapsed));
   const label=collapsed?'Görevleri göster':'Görev kutusunu küçült';
   shiftHudToggle.setAttribute('aria-label',label);
-  if(remember&&!collapsed)setNetHudCollapsed(true);
+  if(remember&&!collapsed){setNetHudCollapsed(true);if(MOBILE_GPU_MODE)resetMobileInput(false);}
   if(remember){
     try{localStorage.setItem(shiftHudStorageKey,collapsed?'collapsed':'expanded');}catch{}
   }
@@ -7913,6 +7931,7 @@ function updateShiftHud(){
   setShiftHudText('fuel-status',forecourt?.status||'');
 }
 function closeShiftPanel(relock=true){
+  if(shiftState.panelMode&&MOBILE_GPU_MODE)resetMobileInput();
   if(shiftState.panelMode)markPlayerNetworkAction('interact',0.26);
   shiftState.panelMode='';
   shiftPanelElement.style.display='none';
@@ -10216,7 +10235,7 @@ function playComicCuffClick(actor){
     const p=actor.getWorldPosition(new THREE.Vector3()),eye=camera.getWorldPosition(new THREE.Vector3());
     level.gain.value=THREE.MathUtils.clamp(.50-p.distanceTo(eye)*.025,.06,.45);
     source.buffer=openCuffClickBuffer;
-    source.connect(level);level.connect(audio.destination);
+    source.connect(level);level.connect(gameAudioDestination(audio));
     source.onended=()=>{source.disconnect();level.disconnect();};
     source.start();
   }catch{/* The sound is optional on restricted browsers. */}
@@ -12355,19 +12374,29 @@ const mobileLookTracker=createMobileLookTracker();
 let sprintPointerId=null;
 let crouchPointerId=null;
 const TOUCH_LOOK_SENSITIVITY = 0.005;
+const mobileCapturedPointers=new Map();
 
-function resetMobileInput() {
-  actionHolds.clear();
-  stopGas();
+// Clear ownership before releasing captures: a late lostpointercapture must
+// not resurrect a held direction when a menu replaces the touch surface.
+// clearModes=false is used for physical touch release/nonmodal dock actions;
+// running and crouching remain toggles, while the driving brake is momentary.
+function resetMobileInput(clearModes=true) {
+  const captures=[...mobileCapturedPointers];mobileCapturedPointers.clear();
+  if(clearModes)actionHolds.clear();
+  else for(const [id] of captures)actionHolds.release('touch:'+id);
+  if(clearModes||gasPointer!==null)stopGas();
   mobileMove.set(0,0);
-  mobileSprint = false;
-  mobileCrouch = false;
-  setMobileToggleVisual(document.getElementById('mobile-crouch'),false);
+  if(clearModes||redCarSeat()===0)mobileSprint=false;
+  if(clearModes)mobileCrouch=false;
   joystickPointerId=null;mobileLookTracker.clear();
   sprintPointerId=null;crouchPointerId=null;
   joystickRect=null;
   joystickThumb.style.transform = 'translate(-50%,-50%)';
-  setMobileToggleVisual(document.getElementById('mobile-sprint'),false);
+  setMobileToggleVisual(document.getElementById('mobile-crouch'),mobileCrouch);
+  setMobileToggleVisual(document.getElementById('mobile-sprint'),mobileSprint);
+  for(const [id,element] of captures){
+    try{if(element.hasPointerCapture?.(id))element.releasePointerCapture(id);}catch{}
+  }
 }
 function showMobileControls(show) {
   if (!isTouchDevice()) return;
@@ -12534,7 +12563,7 @@ function updateMobileMonitorUI(){
   resetMobileInput();
 }
 function mobileWorldInputReady(){
-  return gameActive&&!npcTalkPanel.isOpen()&&!roomChat.isOpen()&&!forecourt?.driving&&!shiftState.panelMode&&innerWidth>=innerHeight;
+  return gameActive&&!document.hidden&&!npcTalkPanel.isOpen()&&!roomChat.isOpen()&&!worldMinimap.isExpanded()&&!forecourt?.driving&&!shiftState.panelMode&&innerWidth>=innerHeight;
 }
 let mobileActionProbeAt=-Infinity;
 const mobileContextButton=document.getElementById('mobile-interact');
@@ -12761,6 +12790,7 @@ function updateJoystick(event) {
   mobileMove.set(length?((event.clientX-cx)/length)*magnitude:0,length?((event.clientY-cy)/length)*magnitude:0);
 }
 function captureMobilePointer(element,id){
+  mobileCapturedPointers.set(id,element);
   try{element.setPointerCapture?.(id);}catch(error){
     // Touch may already be released (or have implicit capture in WebKit).
     if(error?.name!=='NotFoundError'&&error?.name!=='InvalidStateError')throw error;
@@ -12774,6 +12804,7 @@ joystickElement.addEventListener('pointerdown',event=>{
 });
 joystickElement.addEventListener('pointermove',event=>{
   if(event.pointerId!==joystickPointerId)return;
+  if(!mobileWorldInputReady()||staffMonitorZoomActive||posZoomActive){resetMobileInput(false);return;}
   event.preventDefault();updateJoystick(event);
 },{passive:false});
 function releaseJoystick(event) {
@@ -12922,6 +12953,7 @@ function pauseMobileGame(tab='play'){
   startScreen.style.display='grid';
 }
 function handleMobileMenu(event){
+  if(MOBILE_GPU_MODE)resetMobileInput();
   if(npcTalkPanel.isOpen()){npcTalkPanel.close(false);event.preventDefault();return;}
   event.preventDefault();
   if(roomChat.isOpen()){roomChat.close(false);return;}
@@ -12933,6 +12965,61 @@ function handleMobileMenu(event){
 }
 document.getElementById('mobile-menu').addEventListener('pointerdown',handleMobileMenu);
 document.getElementById('mobile-menu').addEventListener('click',event=>{if(event.detail===0)handleMobileMenu(event);});
+
+// Pointer capture can be unsupported, cancelled or retargeted to a new UI
+// layer. A document-level terminal fallback always clears just that owner.
+// Leave normal world tap raycasts to their own pointerup listener.
+function releaseMobilePointerOnDocument(event){
+  const id=event.pointerId;
+  if(event.type==='lostpointercapture'&&mobileCapturedPointers.has(id)&&mobileCapturedPointers.get(id)!==event.target)return;
+  releaseJoystick(event);releaseSprint(event);releaseCrouch(event);
+  if(gasPointer===id)stopGas();
+  actionHolds.release('touch:'+id);
+  if(event.type!=='pointerup'||!touchLookArea.contains(event.target))
+    mobileLookTracker.end({pointerId:id,type:'pointercancel'},performance.now());
+  const captured=mobileCapturedPointers.get(id);mobileCapturedPointers.delete(id);
+  // Native terminal events release capture automatically. Also release it on
+  // retargeted/cancelled paths so stale overlay ownership cannot survive.
+  try{if(captured?.hasPointerCapture?.(id))captured.releasePointerCapture(id);}catch{}
+}
+let mobileTouchSerial=0;
+function recoverLastTouchRelease(event){
+  if(!event.touches)return;
+  const serial=++mobileTouchSerial;
+  if(event.type==='touchstart'||event.touches.length!==0)return;
+  // WebKit can emit touchend without a matching pointerup. Let ordinary taps
+  // finish first; a new touchstart invalidates this queued cleanup.
+  setTimeout(()=>{if(serial===mobileTouchSerial)resetMobileInput(false);},0);
+}
+const mobileOverlayClickSuppression=new WeakMap();
+function activateMobileOverlayFromSecondFinger(event){
+  if(!gameActive||event.pointerType!=='touch'||!mobileCapturedPointers.size)return;
+  const button=event.target?.closest?.('#game-hud-dock .hud-dock-toggle,#room-chat-widget .rc-launch,.world-map-toggle');
+  if(!button||button.disabled||button.hidden)return;
+  // Browsers may suppress the native click for multi-finger gestures. Use the
+  // same button action once, on the second finger; never restart old motion.
+  event.preventDefault();event.stopPropagation();resetMobileInput(false);
+  mobileOverlayClickSuppression.set(button,performance.now()+1200);
+  button.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
+}
+function suppressDuplicateMobileOverlayClick(event){
+  if(!event.isTrusted||event.detail===0)return;
+  const button=event.target?.closest?.('#game-hud-dock .hud-dock-toggle,#room-chat-widget .rc-launch,.world-map-toggle');
+  if(button&&(mobileOverlayClickSuppression.get(button)||0)>=performance.now()){
+    mobileOverlayClickSuppression.delete(button);event.preventDefault();event.stopImmediatePropagation();
+  }
+}
+if(MOBILE_GPU_MODE){
+  for(const name of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(name,releaseMobilePointerOnDocument,true);
+  for(const name of ['touchstart','touchend','touchcancel'])document.addEventListener(name,recoverLastTouchRelease,{capture:true,passive:true});
+  document.addEventListener('pointerdown',event=>{
+    // A fresh ordinary tap must not be suppressed by a previous gesture.
+    const button=event.target?.closest?.('#game-hud-dock .hud-dock-toggle,#room-chat-widget .rc-launch,.world-map-toggle');
+    if(button)mobileOverlayClickSuppression.delete(button);
+    activateMobileOverlayFromSecondFinger(event);
+  },true);
+  document.addEventListener('click',suppressDuplicateMobileOverlayClick,true);
+}
 
 // ---------------- RED MESA ONLINE MULTIPLAYER ----------------
 // PeerJS uses a shared signaling service to establish WebRTC data channels.
@@ -13258,7 +13345,7 @@ function setNetHudCollapsed(collapsed,remember=true){
   netHudToggle.setAttribute('aria-expanded',String(!collapsed));
   const label=collapsed?'Odayı göster':'Oda kutusunu küçült';
   netHudToggle.setAttribute('aria-label',label);
-  if(remember&&!collapsed)setShiftHudCollapsed(true);
+  if(remember&&!collapsed){setShiftHudCollapsed(true);if(MOBILE_GPU_MODE)resetMobileInput(false);}
   if(remember){
     try{localStorage.setItem(netHudStorageKey,collapsed?'collapsed':'expanded');}catch{}
   }
@@ -16293,11 +16380,11 @@ function updateRedCarAccessoryUI(seat,mode,windowsOpen){
   horn.setAttribute('aria-label',value<0?(flashlightOn?'Elektroşok ver':'Yumruk at'):'Korna çal');
 }
 function readRedCarControls(){
-  if(!gameActive||document.hidden)return {gas:0,steer:0,brake:true};
+  if(!gameActive||document.hidden||(MOBILE_GPU_MODE&&!mobileWorldInputReady()))return {gas:0,steer:0,brake:true};
   // Walking uses a circular stick; a car needs independent pedal and rack
   // demand. Map the circle to a square so a full diagonal really means
   // full throttle + full turn, without removing analogue precision.
-  const mx=mobileMove.x,my=mobileMove.y,axis=Math.max(Math.abs(mx),Math.abs(my));
+  const mx=joystickPointerId!==null?mobileMove.x:0,my=joystickPointerId!==null?mobileMove.y:0,axis=Math.max(Math.abs(mx),Math.abs(my));
   const gain=axis>0?Math.min(1,Math.hypot(mx,my))/axis:0;
   const gas=Number(Boolean(keys.KeyW||keys.ArrowUp))-Number(Boolean(keys.KeyS||keys.ArrowDown))-my*gain;
   const steer=Number(Boolean(keys.KeyA||keys.ArrowLeft))-Number(Boolean(keys.KeyD||keys.ArrowRight))-mx*gain;
@@ -17856,7 +17943,7 @@ let dealerHoodTap=null;
 function playDealerHoodTap(){
   try{
     dealerHoodTap??=new Audio('./assets/station-scenery/voices/desert-stories-wall-knock.mp3');
-    dealerHoodTap.volume=.24;dealerHoodTap.currentTime=0;dealerHoodTap.play()?.catch(()=>{});
+    setGameMediaVolume(dealerHoodTap,.24);dealerHoodTap.currentTime=0;dealerHoodTap.play()?.catch(()=>{});
   }catch{}
 }
 function ensureRescueAvatar(){
@@ -18205,6 +18292,11 @@ function renderCharacterPreview(delta){
 // Supplied by resolved player displacement, not the incoming key state.
 const localViewGait=makeViewGait();
 const reduceViewMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const GAS_SHAKE_KEY='red-mesa.gas-shake.v1',gasShakeControl=document.getElementById('gas-shake-mode');
+let gasShakeMode='on';
+try{gasShakeMode=gasShakePreference(localStorage.getItem(GAS_SHAKE_KEY));}catch{}
+gasShakeControl.value=gasShakeMode;
+gasShakeControl.addEventListener('change',()=>{gasShakeMode=gasShakePreference(gasShakeControl.value);try{localStorage.setItem(GAS_SHAKE_KEY,gasShakeMode);}catch{}});
 const CAMERA_SWAY_KEY='red-mesa.camera-sway.v1',cameraSwayControl=document.getElementById('camera-sway-mode');
 let cameraSwayMode='auto';
 try{cameraSwayMode=viewSwayMode(localStorage.getItem(CAMERA_SWAY_KEY));}catch{}
@@ -18250,7 +18342,7 @@ function gameSound(event,index){
   const relative=name.includes('/')?name:'kenney-rpg-audio/'+name+'.ogg';
   const audio=new Audio();
   audio.preload='none';
-  audio.volume=GAME_SOUND_VOLUME[event]||.35;
+  setGameMediaVolume(audio,GAME_SOUND_VOLUME[event]||.35);
   audio.src=new URL('./assets/sfx/'+relative,window.location.href).href;
   return pool[index]=audio;
 }
@@ -18261,7 +18353,9 @@ const audioGate=createGameAudioGate({mobile:MOBILE_GPU_MODE,session:navigator.au
     const Context=window.AudioContext||window.webkitAudioContext;
     if(!Context)return null;
     punchAudioWarmup=false;punchSoundBuffers=null;
-    return punchAudioContext=new Context();
+    punchAudioContext=new Context();
+    registerGameAudioContext(punchAudioContext);
+    return punchAudioContext;
   }});
 const gameScreen=createGameScreen({doc:document,win:window,keyboard:navigator.keyboard,
   mobile:MOBILE_GPU_MODE,playing:()=>gameActive});
@@ -18373,8 +18467,8 @@ function playCustomerStunSound(actor,age){
     if(pan){
       const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
       pan.pan.value=THREE.MathUtils.clamp(offset.dot(right)/Math.max(3,distance),-.82,.82);
-      gain.connect(pan);pan.connect(context.destination);
-    }else gain.connect(context.destination);
+      gain.connect(pan);pan.connect(gameAudioDestination(context));
+    }else gain.connect(gameAudioDestination(context));
     preparePunchSoundBuffers(context);
     const now=context.currentTime;
     let playing=0;
@@ -18420,7 +18514,7 @@ function playGameSound(name){
     const audio=gameSound(name,clip.index);
     if(!audio)return;
     try{
-      audio.pause();audio.currentTime=0;audio.volume=level;
+      audio.pause();audio.currentTime=0;setGameMediaVolume(audio,level);
       void audio.play()?.catch(()=>{});
     }catch{}
   }});
@@ -18640,7 +18734,7 @@ function advanceGameFrame(timestamp){
     const cleanup=marketCleanupAction(marketActorId(),now/1000);
     if(emergency)flight=null;else moveFlight(now);
     const pooping=now<poopPoseUntil;
-    const interfaceLocked=!!flight||comicGas.active||pooping||worldMinimap.isExpanded()||vehicleDealership?.isOpen()||Boolean(emergency)||npcTalkPanel.isOpen()||roomChat.isOpen()||posZoomActive||staffMonitorZoomActive||riding||homeSleeping||
+    const interfaceLocked=!!flight||comicGas.active||pooping||Boolean(shiftState.panelMode)||worldMinimap.isExpanded()||vehicleDealership?.isOpen()||Boolean(emergency)||npcTalkPanel.isOpen()||roomChat.isOpen()||posZoomActive||staffMonitorZoomActive||riding||homeSleeping||
       Boolean(manualDoorForActor(manualDoorActor(),now))||Boolean(cleanup&&cleanup.phase!=='carry')||Boolean(localPet);
     allowWalkSway=gameActive&&viewMode==='walk'&&!interfaceLocked&&!shiftState.panelMode&&mobileLandscape;
     const wantsCrouch=!interfaceLocked && Boolean(keys.KeyC||keys.ControlLeft||keys.ControlRight||mobileCrouch);
@@ -18648,7 +18742,8 @@ function advanceGameFrame(timestamp){
     crouchBlend+=(crouchTarget-crouchBlend)*(1-Math.exp(-delta*10));
     if(!interfaceLocked||localPet||pooping)
       pitchPivot.position.y=THREE.MathUtils.lerp(1.66,1.08,crouchBlend);
-    const manualX=(keys.KeyD?1:0)-(keys.KeyA?1:0)+mobileMove.x,manualY=(keys.KeyW?1:0)-(keys.KeyS?1:0)-mobileMove.y;
+    const stickActive=joystickPointerId!==null&&mobileLandscape;
+    const manualX=(keys.KeyD?1:0)-(keys.KeyA?1:0)+(stickActive?mobileMove.x:0),manualY=(keys.KeyW?1:0)-(keys.KeyS?1:0)-(stickActive?mobileMove.y:0);
     const sprinting=!wantsCrouch && !posZoomActive && Boolean(keys.ShiftLeft||keys.ShiftRight||mobileSprint);
     const speed=(wantsCrouch?2.1:(sprinting?8:4.2))*(flashlightStunned(now)?.13:1);
     const strafe=interfaceLocked?0:manualX;

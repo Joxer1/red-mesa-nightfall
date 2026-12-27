@@ -1,3 +1,4 @@
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 import {createFuelCustomerCar} from './fuel-customer-car.mjs';
 
 export const MARKET_COURIER_PRICE=3700;
@@ -99,8 +100,8 @@ function sound(ctx,kind,respond,{offset=0,volume=1,pan=0}={}){
   filter.type='bandpass';filter.frequency.value=call?910:knock?350:1240;filter.Q.value=knock?.65:1.05;
   filter.connect(level);
   level.gain.value=volume;
-  if(stereo){stereo.pan.value=pan;level.connect(stereo);stereo.connect(ctx.destination);}
-  else level.connect(ctx.destination);
+  if(stereo){stereo.pan.value=pan;level.connect(stereo);stereo.connect(gameAudioDestination(ctx));}
+  else level.connect(gameAudioDestination(ctx));
   const voices=[];
   let ended=0,stopped=false,volumeTarget=volume,panTarget=pan;
   for(const {i,delay} of remaining){

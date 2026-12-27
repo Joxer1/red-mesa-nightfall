@@ -27,3 +27,16 @@ test('actual page cancels native gameplay long press, keeps pointer ownership an
  assert.match(page,/if\(event.code==='KeyV'\)actionHolds.release\('key:KeyV'\)/);
  assert.match(page,/keys\[event.code\] = false/);
 });
+
+test('mobile document termination, overlay resets and last-touch release cannot retain stale movement',()=>{
+ assert.match(page,/\['pointerup','pointercancel','lostpointercapture'\]\)document\.addEventListener\(name,releaseMobilePointerOnDocument,true\)/);
+ assert.match(page,/function releaseMobilePointerOnDocument\(event\)\{[\s\S]*?releaseJoystick\(event\);releaseSprint\(event\);releaseCrouch\(event\)/);
+ assert.match(page,/mobileCapturedPointers\.clear\(\)/);
+ assert.match(page,/if\(element\.hasPointerCapture\?\.\(id\)\)element\.releasePointerCapture\(id\)/);
+ assert.match(page,/if\(serial===mobileTouchSerial\)resetMobileInput\(false\)/);
+ assert.match(page,/stickActive=joystickPointerId!==null&&mobileLandscape/);
+ assert.match(page,/Boolean\(shiftState\.panelMode\)\|\|worldMinimap\.isExpanded\(\)/);
+ assert.match(page,/activateMobileOverlayFromSecondFinger\(event\)/);
+ assert.match(page,/if\(clearModes\|\|redCarSeat\(\)===0\)mobileSprint=false/);
+ assert.match(page,/if\(clearModes\)mobileCrouch=false/);
+});

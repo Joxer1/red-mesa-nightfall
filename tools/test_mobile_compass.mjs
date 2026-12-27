@@ -116,8 +116,8 @@ test('room and task dock use compact separate icon controls and one expanded pan
  const html=read('son-cikis/index.html'),css=read('son-cikis/assets/station-scenery/hud-settings.css');
  assert.match(css,/#game-hud-dock\{[\s\S]*?flex-direction:row/);
  assert.match(css,/\.hud-dock-toggle\{[\s\S]*?width:44px;height:44px/);
- assert.match(html,/if\(remember&&!collapsed\)setNetHudCollapsed\(true\)/);
- assert.match(html,/if\(remember&&!collapsed\)setShiftHudCollapsed\(true\)/);
+ assert.match(html,/if\(remember&&!collapsed\)\{setNetHudCollapsed\(true\)/);
+ assert.match(html,/if\(remember&&!collapsed\)\{setShiftHudCollapsed\(true\)/);
  for(const id of ['net-hud-line','room-code-display','copy-room-code','room-listing-toggle','leave-online','shift-task','shift-cash','shift-day','shift-time','shift-stock','shift-boxes','shift-served','fuel-status'])assert.equal(html.split('id="'+id+'"').length-1,1,id);
 });
 test('desktop settings have four logical groups, one resume and no duplicate controls',()=>{

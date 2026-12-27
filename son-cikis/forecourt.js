@@ -1,23 +1,24 @@
+import {gameAudioDestination,registerGameAudioContext,setGameMediaVolume} from './game-master-audio.mjs?v=1';
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=durability1';
 import {createTowTruckView} from './tow-truck-view.mjs?v=fuel-tow1';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=polished1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=masteraudio1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
 import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,redCarStationBay,DEFAULT_PLAYER_VEHICLE} from './player-car.mjs?v=easy-steering4';
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
 import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=1';
-import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=terrain-tires1';
+import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=masteraudio1';
 import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=facehead1';
-import {createRedCarHornCue,createRedCarDoorCues,createRedCarDoorAudio,RED_CAR_HORN_RELEASE} from './assets/station-scenery/red-car-controls-cues.mjs?v=sound1';
+import {createRedCarHornCue,createRedCarDoorCues,createRedCarDoorAudio,RED_CAR_HORN_RELEASE} from './assets/station-scenery/red-car-controls-cues.mjs?v=masteraudio1';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
 import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=seatlane1';
 
-import {selectNpcClip} from './assets/station-scenery/npc-dialogue.mjs?v=camp-spatial-comedy1';
+import {selectNpcClip} from './assets/station-scenery/npc-dialogue.mjs?v=masteraudio1';
 import {compileFuelSpeech} from './station-speech.mjs?v=road3';
 
 const point = (x, z) => new THREE.Vector3(x, 0, z);
@@ -219,7 +220,7 @@ const RADIO_NOTES = [[196,247,294,247,220,262,330,262],[440,330,0,0],[247,0,247,
 const RADIO_BEAT_SECONDS = 0.45;
 const MOBILE_RADIO_SEGMENT_SECONDS = 32.4;
 
-function radio() {
+function radio(output=context=>context.destination) {
   let context, bus, pendingNote;
   function note(channel, beat) {
     if (!context) return;
@@ -262,7 +263,7 @@ function radio() {
         context = new AudioContext();
         bus = context.createGain();
         bus.gain.value = .07;
-        bus.connect(context.destination);
+        bus.connect(output(context));
         resume();
       } catch { context = null; bus = null; }
     },
@@ -366,6 +367,7 @@ function createMobileRadioMedia(){
     const media=new Audio();
     if(typeof media.canPlayType==='function'&&!media.canPlayType('audio/mpeg'))return null;
     media.preload='auto';
+    setGameMediaVolume(media,1);
     media.src=new URL('./assets/sfx/mobile-intro-radio.mp3?v=media1',import.meta.url).href;
     return media;
   }catch{return null;}
@@ -502,8 +504,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     if(pan&&listener){
       const yaw=trafficListenerYaw()||0,dx=event.x-listener.x,dz=event.z-listener.z;
       pan.pan.value=Math.max(-1,Math.min(1,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/Math.max(3,d)));
-      gain.connect(pan);pan.connect(context.destination);
-    }else gain.connect(context.destination);
+      gain.connect(pan);pan.connect(gameAudioDestination(context));
+    }else gain.connect(gameAudioDestination(context));
     const voices=[352,470].map(hz=>{
       const osc=context.createOscillator();
       osc.type='triangle';osc.frequency.value=hz;
@@ -646,9 +648,9 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   const shot = new THREE.PerspectiveCamera(57,1,.1,220);
   const eye = new THREE.Vector3(), aim = new THREE.Vector3();
   const radioButton=document.getElementById('drive-radio');
-  const audio=mobile?mobileIntroRadio(createMobileRadioMedia(),radio(),navigator.audioSession,blocked=>{
+  const audio=mobile?mobileIntroRadio(createMobileRadioMedia(),radio(registerGameAudioContext),navigator.audioSession,blocked=>{
     if(radioButton)radioButton.textContent=blocked?'RADYO SESİNİ AÇ':'RADYO';
-  }):radio();
+  }):radio(registerGameAudioContext);
   const caption = document.getElementById('drive-caption'), dial = document.getElementById('drive-dial');
   let intro = 'new', elapsed = 0, channel = 0, beat = -1, cue = 0;
   const tune = n => {

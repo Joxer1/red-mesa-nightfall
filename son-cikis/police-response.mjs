@@ -1,3 +1,4 @@
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 import {PATROL_BODY_SIZE, PATROL_SEAT_MARKS, PATROL_ENTER_MS, PATROL_EXIT_MS, patrolSeatFrame, splitPatrolGlass} from './patrol-seating.mjs?v=1';
 import {createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
 // Staged, host-owned police arrival. Forward is +Z in the vehicle group.
@@ -265,7 +266,7 @@ export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mo
         if(!buffer)return;
         const source=context.createBufferSource(),gain=context.createGain(),pan=context.createStereoPanner?.();
         source.buffer=buffer;source.loop=true;source.connect(gain);
-        if(pan){gain.connect(pan);pan.connect(context.destination);}else gain.connect(context.destination);
+        if(pan){gain.connect(pan);pan.connect(gameAudioDestination(context));}else gain.connect(gameAudioDestination(context));
         gain.gain.value=0;source.start(0,(age*.001)%buffer.duration);siren={source,gain,pan};
       }
       const volume=.16*(1-clamp((distance-3)/66))**1.5;

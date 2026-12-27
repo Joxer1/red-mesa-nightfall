@@ -1,6 +1,7 @@
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 // Cartoon witness reactions: the host selects existing adult NPCs; clients
 // animate the same bounded event without changing movement, inventory or saves.
-import {shockVoice,capturePose} from './comic-impact.mjs?v=steady3';
+import {shockVoice,capturePose} from './comic-impact.mjs?v=masteraudio1';
 import {recordedNpcSpeechFrame} from './npc-speech-face.mjs?v=1';
 export const WITNESS_LIFETIME=6200;
 const MAX=3,RANGE=9.0,COOLDOWN=8500;
@@ -87,7 +88,7 @@ export function createShockWitnessView(T,{scene,phoneModel,bonesOf,solve,hold,li
     load(name)?.then(buffer=>{
       if(!buffer||speaker||!voiceEnabled()||active.get(e.key)!==e)return;
       const src=audio.createBufferSource(),gain=audio.createGain();src.buffer=buffer;
-      gain.gain.value=.62*clamp(1-distance/16,.15,1);src.connect(gain);gain.connect(audio.destination);
+      gain.gain.value=.62*clamp(1-distance/16,.15,1);src.connect(gain);gain.connect(gameAudioDestination(audio));
       e.speech={buffer,ctx:audio,start:audio.currentTime};speaker=src;src.onended=()=>{if(speaker===src)speaker=null;e.speech=null;src.disconnect();gain.disconnect();};src.start();
     });
   }
@@ -97,7 +98,7 @@ export function createShockWitnessView(T,{scene,phoneModel,bonesOf,solve,hold,li
     const n=Math.ceil(audio.sampleRate*.054),buf=audio.createBuffer(1,n,audio.sampleRate),data=buf.getChannelData(0);
     let low=0;for(let i=0;i<n;i++){low=.64*low+.36*(Math.random()*2-1);data[i]=low*Math.exp(-i/(n*.13))*(i<n*.46?1:.28);}
     const src=audio.createBufferSource(),gain=audio.createGain();src.buffer=buf;
-    gain.gain.value=.18*clamp(1-distance/13);src.connect(gain);gain.connect(audio.destination);
+    gain.gain.value=.18*clamp(1-distance/13);src.connect(gain);gain.connect(gameAudioDestination(audio));
     src.onended=()=>{src.disconnect();gain.disconnect();};src.start();
   }
   function remove(e){

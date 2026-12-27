@@ -1,3 +1,4 @@
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 const RANGE=12, MAX_EFFECTS=4, MAX_SEEN=64;
 const themes=Object.freeze({
   install:{color:0xffe3a5,ring:.75,life:.54,tones:[[.00,.115,106,42,'triangle',.45],[.028,.073,220,126,'sine',.19]]},
@@ -33,8 +34,8 @@ function playSound(ctx,event,listener,yaw,level){
     const t=ctx.currentTime+0.008;
     mix.gain.value=.32*level;
     const pan=clamp(((event.x-listener.x)*Math.cos(yaw)-(event.z-listener.z)*Math.sin(yaw))/7,-.67,.67);
-    if(panner){panner.pan.value=pan;mix.connect(panner);panner.connect(ctx.destination);}
-    else mix.connect(ctx.destination);
+    if(panner){panner.pan.value=pan;mix.connect(panner);panner.connect(gameAudioDestination(ctx));}
+    else mix.connect(gameAudioDestination(ctx));
     const tones=themes[event.kind].tones;
     let remaining=tones.length;
     for(const [delay,length,from,to,type,vol] of tones){

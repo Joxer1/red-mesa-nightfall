@@ -1,3 +1,4 @@
+import {setGameMediaVolume} from './game-master-audio.mjs?v=1';
 import {rescueTimings,readRescueTransportPlan,sharedRescueFrame} from './rescue-transport.mjs?v=patient-first1';
 import {CHASE,createRoadEmergencyCinematic,emergencyChaseFrame} from './road-emergency-cinematic.mjs?v=1';
 import {installRescueStretcherView,createRescueCarrierGrip} from './rescue-stretcher-view.mjs?v=patient-first1';
@@ -323,7 +324,7 @@ export function createFlashlightEmergencyView({
     if(typeof Audio!=='function')return;
     let sound=sounds.get(soundKey);
     if(!sound||sound.src!==url){sound=new Audio(url);sounds.set(soundKey,sound);}
-    sound.volume=volume;try{sound.currentTime=0;}catch{}
+    setGameMediaVolume(sound,volume);try{sound.currentTime=0;}catch{}
     void sound.play().catch(()=>{});
   }
   function mountAsset(file,apply){

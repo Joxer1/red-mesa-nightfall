@@ -7,7 +7,7 @@ import {createRedCar,PLAYER_VEHICLES,redCarCollides,redCarWheelAngles} from '../
 const origin={x:0,z:0,yaw:0},bounds={minX:-220,maxX:220,minZ:-220,maxZ:220};
 const page=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
 const controlsSrc=page.slice(page.indexOf('function readRedCarControls('),page.indexOf('function settleObservedRedCarExit('));
-const inputs=(keys={},mobileMove={x:0,y:0},active=true,hidden=false,mobileSprint=false)=>runInNewContext('('+controlsSrc.trim()+')',{keys,mobileMove,gameActive:active,document:{hidden},mobileSprint})();
+const inputs=(keys={},mobileMove={x:0,y:0},active=true,hidden=false,mobileSprint=false,owned=true,ready=true)=>runInNewContext('('+controlsSrc.trim()+')',{keys,mobileMove,gameActive:active,document:{hidden},mobileSprint,MOBILE_GPU_MODE:Boolean(mobileMove.x||mobileMove.y||mobileSprint),mobileWorldInputReady:()=>ready,joystickPointerId:owned?1:null})();
 const radius=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z)/(2*Math.sin(Math.abs(b.yaw-a.yaw)/2));
 function rig(speed=0,gear='D1',profile=Object.keys(PLAYER_VEHICLES)[0],heading=0){
  const parked={...origin,yaw:heading};
@@ -128,4 +128,11 @@ test('parked steering turns the wheels only; reverse and coasting still have usa
    const coast=rig(12,'D3').drive(1,{gas:0,steer:dir});
    assert.ok(dir*coast.yaw>.95&&coast.speed>9);
  }
+});
+
+test('released mobile stick cannot drive with stale axes; modal input brakes immediately',()=>{
+ const stale=inputs({}, {x:-.7,y:-.7},true,false,false,false);
+ assert.equal(stale.gas,0);assert.equal(stale.steer,0);
+ const blocked=inputs({}, {x:-.7,y:-.7},true,false,false,true,false);
+ assert.equal(blocked.gas,0);assert.equal(blocked.steer,0);assert.equal(blocked.brake,true);
 });

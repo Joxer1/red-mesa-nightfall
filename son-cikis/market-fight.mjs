@@ -1,4 +1,4 @@
-import {capturePose,shockVoice,foley} from './comic-impact.mjs?v=steady3';
+import {capturePose,shockVoice,foley} from './comic-impact.mjs?v=masteraudio1';
 
 const duration=11.65,firstHit=7.77,interval=.46,hits=7;
 const clamp=t=>Math.max(0,Math.min(1,t));

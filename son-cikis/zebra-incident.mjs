@@ -1,5 +1,5 @@
 import {crossingVehicleNose,CROSSING_TIMING} from './station-crossing.mjs?v=1';
-import {shockVoice,foley,flightFrame,poseShock,shockBeat} from './comic-impact.mjs?v=zebra1';
+import {shockVoice,foley,flightFrame,poseShock,shockBeat} from './comic-impact.mjs?v=masteraudio1';
 
 const runSpeed=3.65, riseAt=5.62, end=riseAt+1.52;
 const gap=(p,c)=>(p.x-c.x)*c.direction-crossingVehicleNose(c);

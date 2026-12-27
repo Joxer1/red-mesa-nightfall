@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {createGasFlight,createGasVisuals,GAS,acceptGasEvent,gasEffectAlive,gasShakeFrame,withGasCameraShake} from '../son-cikis/gas-comedy.mjs';
+import {createGasFlight,createGasVisuals,GAS,acceptGasEvent,gasEffectAlive,gasShakeFrame,withGasCameraShake,gasShakePreference,gasShakeEnabled} from '../son-cikis/gas-comedy.mjs';
 test('tap farts without taking flight, sustained hold rises vertically, release hovers then explodes and lands',()=>{
   const g=createGasFlight();assert.equal(g.press(),true);g.step(.1);g.release();assert.equal(g.active,false);
   assert.equal(g.press(),true);const events=[];for(let i=0;i<50;i++)events.push(...g.step(.05).events);
@@ -90,4 +90,8 @@ test('render camera local axes visibly move projected landmarks; pose and matric
  assert.ok(max>7,'visible pixel displacement '+max);
  assert.throws(()=>withGasCameraShake(cam,gasShakeFrame(1000,1000,'rise'),()=>{throw Error('draw failure');}));
  assert.ok(cam.position.equals(basePos)&&cam.quaternion.equals(baseQ)&&cam.matrixWorld.equals(baseM));
+});
+
+test('explicit comic shake defaults on for both platforms, but auto honors reduced motion and off disables',()=>{
+  for(const reduced of [false,true]){assert.equal(gasShakePreference(null),'on');assert.equal(gasShakeEnabled('on',reduced),true);assert.equal(gasShakeEnabled('off',reduced),false);assert.equal(gasShakeEnabled('auto',reduced),!reduced);}
 });

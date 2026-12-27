@@ -1,3 +1,4 @@
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 // Local MP3 sprites made from the game's own SFX. Each marker names the
 // original recording and gives its start and duration in seconds.
 export const actions={
@@ -96,8 +97,8 @@ export function playEffect(ctx,file,level,{rate=1,pan=0,active}={}){
     src.buffer=buffer;src.playbackRate.value=rate;gain.gain.value=level;
     src.connect(gain);
     if(pan&&ctx.createStereoPanner){
-      stereo=ctx.createStereoPanner();stereo.pan.value=pan;gain.connect(stereo);stereo.connect(ctx.destination);
-    }else gain.connect(ctx.destination);
+      stereo=ctx.createStereoPanner();stereo.pan.value=pan;gain.connect(stereo);stereo.connect(gameAudioDestination(ctx));
+    }else gain.connect(gameAudioDestination(ctx));
     src.onended=clean;active?.add(src);
     src.start(0,at,length);
     return src;
@@ -138,7 +139,7 @@ export function createGameAudioGate({getContext,createContext,mobile,session}){
       if(gesture&&mobile&&(!primed||resume)){
         const source=ctx.createBufferSource();
         source.buffer=ctx.createBuffer(1,1,ctx.sampleRate);
-        source.connect(ctx.destination);source.onended=()=>source.disconnect();
+        source.connect(gameAudioDestination(ctx));source.onended=()=>source.disconnect();
         source.start(0);primed=true;
       }
       return ctx;

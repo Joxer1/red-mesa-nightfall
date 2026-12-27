@@ -1,4 +1,4 @@
-import {createZebraGag,readImpact} from './zebra-incident.mjs?v=1';
+import {createZebraGag,readImpact} from './zebra-incident.mjs?v=masteraudio1';
 const finitePoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z);
 const norm=p=>({x:p.x,z:p.z});
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);

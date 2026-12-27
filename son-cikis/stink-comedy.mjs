@@ -1,4 +1,5 @@
-import {foley} from './comic-impact.mjs';
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
+import {foley} from './comic-impact.mjs?v=masteraudio1';
 import {COLLAPSE_TIMING,collapseMotionFrame,applyStinkCollapseMotion} from './stink-collapse-motion.mjs?v=1';
 // Fictional cartoon odor reactions. Bounded host state; no real gas behavior.
 const collapseDuration=COLLAPSE_TIMING.fall+COLLAPSE_TIMING.rest+COLLAPSE_TIMING.bridge+COLLAPSE_TIMING.rise+COLLAPSE_TIMING.finish;
@@ -189,7 +190,7 @@ export function createStinkView(T,{scene,listener,context,voiceEnabled=()=>true,
     load(clip)?.then(b=>{
       if(!b||active.get(e.key)!==e||speaking.size>=1||!voiceEnabled())return;
       const src=a.createBufferSource(),gain=a.createGain();src.buffer=b;gain.gain.value=.7/(1+(d/9)**2);
-      src.connect(gain);gain.connect(a.destination);e.source=src;speaking.add(src);src.onended=()=>{speaking.delete(src);src.disconnect();gain.disconnect();};src.start();
+      src.connect(gain);gain.connect(gameAudioDestination(a));e.source=src;speaking.add(src);src.onended=()=>{speaking.delete(src);src.disconnect();gain.disconnect();};src.start();
     });
   }
   function draw(now){

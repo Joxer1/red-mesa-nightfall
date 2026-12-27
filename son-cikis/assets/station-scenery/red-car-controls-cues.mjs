@@ -1,4 +1,5 @@
-import {warmEffects,playEffect} from '../../effect-audio.mjs?v=1';
+import {gameAudioDestination} from '../../game-master-audio.mjs?v=1';
+import {warmEffects,playEffect} from '../../effect-audio.mjs?v=masteraudio1';
 const clamp=x=>Math.max(0,Math.min(1,x));
 const beat=(t,a,b)=>{const n=clamp((t-a)/(b-a));return n*n*(3-2*n);};
 export const RED_CAR_HORN_CONTACT=118,RED_CAR_HORN_RELEASE=465,RED_CAR_HORN_END=630;
@@ -60,8 +61,8 @@ export function createRedCarDoorAudio(getContext,getListener,getYaw){
     if(playEffect(ac,file,gain,{rate:kind==='close'?.85:.91,pan}))return;
     warm();
     const now=ac.currentTime,volume=ac.createGain(),stereo=ac.createStereoPanner?.();
-    volume.connect(stereo||ac.destination);
-    if(stereo){stereo.pan.value=pan;stereo.connect(ac.destination);}
+    volume.connect(stereo||gameAudioDestination(ac));
+    if(stereo){stereo.pan.value=pan;stereo.connect(gameAudioDestination(ac));}
     const disconnect=source=>{source.disconnect();volume.disconnect();stereo?.disconnect();};
     // A short mechanical click keeps the first interaction audible even
     // before decoding (or on a build missing optional downloaded assets).

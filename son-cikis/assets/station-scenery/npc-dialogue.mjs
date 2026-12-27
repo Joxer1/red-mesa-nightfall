@@ -1,3 +1,4 @@
+import {gameAudioDestination} from '../../game-master-audio.mjs?v=1';
 import {NPC_CLIP_BANK} from './voices/clip-bank.mjs?v=zebra1';
 import {recordedNpcSpeechFrame} from '../../npc-speech-face.mjs?v=1';
 const MAX_RANGE=13, MAX_QUEUE=3, MAX_SEEN=240;
@@ -153,8 +154,8 @@ function audioLine(ctx,buffer,line,volume,event,offset=0,immediate=false){
     gain.gain.value=volume;source.buffer=buffer;
     const panner=ctx.createStereoPanner?.();
     if(panner){
-      panner.pan.value=spatialPan(event);source.connect(gain);gain.connect(panner);panner.connect(ctx.destination);
-    }else{source.connect(gain);gain.connect(ctx.destination);}
+      panner.pan.value=spatialPan(event);source.connect(gain);gain.connect(panner);panner.connect(gameAudioDestination(ctx));
+    }else{source.connect(gain);gain.connect(gameAudioDestination(ctx));}
     const start=ctx.currentTime+(immediate?0:.016);
     try{source.start(start,clip.at+offset,Math.min(clip.duration-offset,buffer.duration-clip.at-offset));}
     catch{source.disconnect();gain.disconnect();panner?.disconnect();return null;}

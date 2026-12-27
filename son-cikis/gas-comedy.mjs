@@ -1,3 +1,4 @@
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 // Cartoon-only mechanic. Flight is a local vertical visual offset: the real
 // walk position remains grounded, which also keeps save/room recovery safe.
 export const GAS={liftAfter:.9,puffEvery:.44,riseSpeed:9,maxHeight:2048,hover:.65,gravity:28,poopLife:26};
@@ -51,7 +52,7 @@ export function gasSound(ctx,kind,gain=1){
   filter.type='lowpass';filter.frequency.value=kind==='boom'?1050:580;
   amp.gain.setValueAtTime(.0001,t);amp.gain.linearRampToValueAtTime(.16*gain,t+.018);
   amp.gain.exponentialRampToValueAtTime(.0001,t+d);
-  osc.connect(filter);filter.connect(amp);amp.connect(ctx.destination);
+  osc.connect(filter);filter.connect(amp);amp.connect(gameAudioDestination(ctx));
   osc.onended=()=>{osc.disconnect();filter.disconnect();amp.disconnect();mod.disconnect();depth.disconnect();};
   osc.start(t);mod.start(t);osc.stop(t+d+.01);mod.stop(t+d+.01);
 }
@@ -82,12 +83,18 @@ export function playGasAudio(ctx,kind,level){
       const buffer=bank?.buffers.get(name);if(!buffer)continue;
       const source=ctx.createBufferSource(),gain=ctx.createGain();
       source.buffer=buffer;gain.gain.value=level*volume*.72;
-      source.connect(gain);gain.connect(ctx.destination);
+      source.connect(gain);gain.connect(gameAudioDestination(ctx));
       source.onended=()=>{source.disconnect();gain.disconnect();};
       source.start(ctx.currentTime+delay);played=true;
     }
     if(!played)gasSound(ctx,kind,level);
   }catch{/* Sound must never cancel the visible render frame. */}
+}
+// The explicit gameplay effect preference is independent of walking sway.
+export function gasShakePreference(mode){return ['on','auto','off'].includes(mode)?mode:'on';}
+export function gasShakeEnabled(mode,deviceReducesMotion=false){
+  const preference=gasShakePreference(mode);
+  return preference==='on'||(preference==='auto'&&!deviceReducesMotion);
 }
 // Render-only, camera-local rumble: use real elapsed time and a long enough
 // envelope for lower refresh-rate devices. Angles are in radians.

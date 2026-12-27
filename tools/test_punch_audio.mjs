@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {runInNewContext} from 'node:vm';
+import {gameAudioDestination} from '../son-cikis/game-master-audio.mjs';
 const html=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
 function source(name){
   const match=html.match(new RegExp('^function '+name+'\\([\\s\\S]*?^}', 'm'));
@@ -54,7 +55,7 @@ test('active visible clients get a thud followed by the reaction, not duplicate 
     ${source('consumeCustomerStunSound')}
     ${source('playCustomerStunSound')}
     ({playCustomerStunSound,consumeCustomerStunSound})
-  `,{punchAudioContext:context,gameActive:true,document:{hidden:false},THREE:{Vector3:Vec},camera:actor});
+  `,{punchAudioContext:context,gameAudioDestination,gameActive:true,document:{hidden:false},THREE:{Vector3:Vec},camera:actor});
   assert.equal(state.consumeCustomerStunSound({stunId:0},0),false);
   state.playCustomerStunSound(actor,0);
   assert.equal(nodes.length,2);

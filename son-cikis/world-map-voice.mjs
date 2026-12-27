@@ -1,3 +1,4 @@
+import {setGameMediaVolume,gameMasterAudio} from './game-master-audio.mjs?v=1';
 // Optional audio for the in-game map. Never sends a route, text, voice,
 // or other player data to a service. Recorded phrases must be local assets;
 // SpeechSynthesis is allowed only with an explicitly installed Turkish voice.
@@ -78,8 +79,14 @@ export function createWorldMapVoice({
   function arm(job,fail){
     job.timer=setTimer(()=>{if(active===job)fail();},MAX_PLAY_MS);
   }
+  const unsubscribeMaster=gameMasterAudio.subscribe(level=>{
+    if(!active?.utterance)return;
+    if(level===0)settle(active,{cancel:true});
+    else try{active.utterance.volume=gameMasterAudio.scaled(.92);}catch{}
+  });
   function speak(job){
     if(active!==job||disposed||!enabled)return;
+    if(gameMasterAudio.level()===0){settle(job);return;}
     const installed=voice();
     if(!installed){settle(job);return;}
     try{
@@ -90,7 +97,7 @@ export function createWorldMapVoice({
       utterance.lang=installed.lang;
       utterance.rate=.97;
       utterance.pitch=1;
-      utterance.volume=.92;
+      utterance.volume=gameMasterAudio.scaled(.92);
       job.utterance=utterance;
       utterance.onend=()=>settle(job);
       utterance.onerror=()=>settle(job);
@@ -116,7 +123,7 @@ export function createWorldMapVoice({
       if(!audio?.play)throw new Error('Audio element unavailable');
       job.audio=audio;
       audio.preload='auto';
-      audio.volume=.80;
+      setGameMediaVolume(audio,.80);
       audio.onended=()=>settle(job);
       audio.onerror=()=>failed();
       audio.src=asset;
@@ -169,7 +176,7 @@ export function createWorldMapVoice({
   }
   function dispose(){
     if(disposed)return;
-    disposed=true;
+    disposed=true;unsubscribeMaster();
     stop();
     try{speechSynthesis?.removeEventListener?.('voiceschanged',updateAvailability);}catch{}
     updateAvailability();

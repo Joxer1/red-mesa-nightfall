@@ -1,3 +1,4 @@
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 // All scene time is in seconds. The host decides contact, never the visual effect.
 const unit=x=>Math.min(1,Math.max(0,x));
 const ease=x=>{x=unit(x);return x*x*(3-2*x);};
@@ -137,7 +138,7 @@ export function foley(ctx,kind,level=1){
     osc.type=wave;osc.frequency.setValueAtTime(from,t);osc.frequency.exponentialRampToValueAtTime(to,t+duration);
     gain.gain.setValueAtTime(.0001,t);gain.gain.linearRampToValueAtTime(vol*level,t+.007);
     gain.gain.exponentialRampToValueAtTime(.0001,t+duration);
-    osc.connect(gain);gain.connect(ctx.destination);osc.onended=()=>{osc.disconnect();gain.disconnect();};
+    osc.connect(gain);gain.connect(gameAudioDestination(ctx));osc.onended=()=>{osc.disconnect();gain.disconnect();};
     osc.start(t);osc.stop(t+duration+.01);
   };
   if(kind==='zap'){
@@ -174,7 +175,7 @@ export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,l
     load((e.short?'brr-':'zap-')+shockVoice(e.model))?.then(buffer=>{
       if(owners.get(e.rig)!==e||!buffer||audio.currentTime-when>.85||!voiceEnabled())return;
       const clip=audio.createBufferSource(),gain=audio.createGain();gain.gain.value=volume*.87;
-      clip.buffer=buffer;clip.connect(gain);gain.connect(audio.destination);
+      clip.buffer=buffer;clip.connect(gain);gain.connect(gameAudioDestination(audio));
       e.clip=clip;speakers.add(clip);clip.onended=()=>{speakers.delete(clip);clip.disconnect();gain.disconnect();};clip.start();
     });
   }

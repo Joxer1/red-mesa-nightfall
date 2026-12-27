@@ -1,9 +1,10 @@
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
 import {angryDriverFrame,ANGER,driverAngerFace} from './driver-anger.mjs?v=rage-recovery1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=npc-speech1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
-import {queueEffect} from './effect-audio.mjs?v=1';
-import {foley} from './comic-impact.mjs';
+import {queueEffect} from './effect-audio.mjs?v=masteraudio1';
+import {foley} from './comic-impact.mjs?v=masteraudio1';
 /* Host-only traffic controls and deterministic mirrored game scenes. */
 export const TRAFFIC_BRAKE=Object.freeze({normal:9.2,emergency:27,recover:24,coin:1/30,fast:10.8,clear:.75});
 export const TRAFFIC_CRASH=Object.freeze({roll:1.48,fire:.92,exit:1.92,run:2.58,shout:2.29,driverGone:6.45,gone:8.65});
@@ -197,7 +198,7 @@ function playCue(audio,listener,x,z,key,active,muted){
     if(!buffer||audio.state!=='running'||muted()||audio.currentTime-queued>1)return;
     const cue=audio.createBufferSource(),level=audio.createGain();
     cue.buffer=buffer;level.gain.value=(key==='skid'?.38:.6)/(1+(d/12)**2);
-    cue.connect(level);level.connect(audio.destination);active.add(cue);
+    cue.connect(level);level.connect(gameAudioDestination(audio));active.add(cue);
     cue.onended=()=>{active.delete(cue);cue.disconnect();level.disconnect();};cue.start();
   });
 }

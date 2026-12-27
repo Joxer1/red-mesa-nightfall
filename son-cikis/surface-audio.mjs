@@ -1,3 +1,4 @@
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 // Sound surface selection follows authored tile footprints and the same road
 // extents as traffic; never raycast the rendered terrain in the audio path.
 const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n));
@@ -130,7 +131,7 @@ export function createSurfaceFootsteps(getContext){
     const source=context.createBufferSource(),volume=context.createGain();
     source.buffer=buffer;source.playbackRate.value=.92+variant*.036+(sprint?.10:0);
     volume.gain.value=(sprint?.24:.18)*(1-.58*clamp(crouch))*clamp(boost,0,2);
-    source.connect(volume);volume.connect(context.destination);
+    source.connect(volume);volume.connect(gameAudioDestination(context));
     source.onended=()=>{source.disconnect();volume.disconnect();};
     source.start();
     return true;

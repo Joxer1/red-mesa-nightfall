@@ -1,3 +1,4 @@
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 import {CAMP_DOUSE_WATER_AT,CAMP_DOUSE_HISS_AT} from './camp-douse.mjs?v=1';
 // Small original diegetic sounds. Units are seconds on the same room clock
 // as the actor; each client plays at most once and applies its own distance.
@@ -57,8 +58,8 @@ export function createCampFoley({getAudio,viewYaw}={}){
         level.gain.value=(type==='hare'?.12:.23)*(1-distance/12)**1.6;
         const pan=audio.createStereoPanner?.(),yaw=Number(viewYaw?.())||0;
         voice.connect(level);
-        if(pan){pan.pan.value=Math.max(-.70,Math.min(.70,(Math.cos(yaw)*dx-Math.sin(yaw)*dz)/8));level.connect(pan);pan.connect(audio.destination);}
-        else level.connect(audio.destination);
+        if(pan){pan.pan.value=Math.max(-.70,Math.min(.70,(Math.cos(yaw)*dx-Math.sin(yaw)*dz)/8));level.connect(pan);pan.connect(gameAudioDestination(audio));}
+        else level.connect(gameAudioDestination(audio));
         voice.onended=()=>{voice.disconnect();level.disconnect();pan?.disconnect();};
         voice.start();return true;
       }catch{return false;}

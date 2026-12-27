@@ -1,3 +1,4 @@
+import {setGameMediaVolume} from './game-master-audio.mjs?v=1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {DEALER_VOICE_CLIPS,dealerVoiceLevel} from './dealer-voice.mjs?v=showcase2';
@@ -220,7 +221,7 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     talkSpan=Math.min(7,Math.max(2.2,line.length/15));
     if(audioAvailable(voiceClips[key],voiceEnabled)){
       try{
-        const audio=new Audio(voiceClips[key]);speaker=audio;audio.volume=clamp(volume,0,1);
+        const audio=new Audio(voiceClips[key]);speaker=audio;setGameMediaVolume(audio,clamp(volume,0,1));
         audio.addEventListener('loadedmetadata',()=>{if(speaker===audio&&finite(audio.duration))talkSpan=clamp(audio.duration,.2,12);},{once:true});
         audio.play().catch(()=>{if(speaker===audio)speaker=null;});
       }catch{speaker=null;}

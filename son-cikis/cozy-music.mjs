@@ -1,3 +1,4 @@
+import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 // Original acoustic-style score mixed independently from gameplay and voice.
 const PREF='son-cikis.music-level.v1';
 const DEFAULT_LEVEL=28;
@@ -54,7 +55,7 @@ export function createGameMusic({getAudio,storage,load=async ctx=>{
       try{
         const source=ctx.createBufferSource(),gain=ctx.createGain();
         source.buffer=buffer;source.loop=true;
-        gain.gain.value=0;source.connect(gain);gain.connect(ctx.destination);
+        gain.gain.value=0;source.connect(gain);gain.connect(gameAudioDestination(ctx));
         source.start(0,offset);
         voice={source,gain,ctx,started:ctx.currentTime,target:-1,silentAt:null};
       }catch{return;}

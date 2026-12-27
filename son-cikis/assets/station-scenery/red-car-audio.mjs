@@ -1,4 +1,5 @@
-import {surfaceBuffer,tireContactMix,tireSurfaceLevels} from '../../surface-audio.mjs?v=1';
+import {gameAudioDestination} from '../../game-master-audio.mjs?v=1';
+import {surfaceBuffer,tireContactMix,tireSurfaceLevels} from '../../surface-audio.mjs?v=masteraudio1';
 const clamp=(v,lo=0,hi=1)=>Math.max(lo,Math.min(hi,v));
 const num=v=>Number.isFinite(v)?v:0;
 const smooth=v=>{const t=clamp(v);return t*t*(3-2*t);};
@@ -54,8 +55,8 @@ export function createRedCarSound({getContext,getListener,getYaw=()=>0,surfaceAt
     engineTone=context.createBiquadFilter?.();
     if(engineTone){engineTone.type='lowpass';engineTone.frequency.value=22000;engineTone.Q.value=.48;engineTone.connect(master);}
     pan=context.createStereoPanner?.();
-    if(pan){master.connect(pan);pan.connect(context.destination);}
-    else master.connect(context.destination);
+    if(pan){master.connect(pan);pan.connect(gameAudioDestination(context));}
+    else master.connect(gameAudioDestination(context));
   }
   function warm(){
     if(buffers)return;
