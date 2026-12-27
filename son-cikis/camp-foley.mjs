@@ -2,6 +2,9 @@ import {CAMP_DOUSE_WATER_AT,CAMP_DOUSE_HISS_AT} from './camp-douse.mjs?v=1';
 // Small original diegetic sounds. Units are seconds on the same room clock
 // as the actor; each client plays at most once and applies its own distance.
 export function campFoleyCues(phase,frame){
+  // A distant observer may see only the scenery and the hare. The host
+  // still advances the same phase, but no actor poses exist on that client.
+  if(phase.activity!=='chase'&&!frame?.actors?.[0])return [];
   switch(phase.activity){
     case 'trip':return [{id:'shoe-rock',at:phase.duration*.39,actor:0},{id:'catch-step',at:phase.duration*.59,actor:0}];
     case 'gather':case 'search':return phase.found?[{id:'object-grip',at:1.34,actor:0}]:[];

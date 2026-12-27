@@ -8,11 +8,11 @@ export function createRenderPressure(gl,{maxPending=2,clock=()=>performance.now(
     for(const f of fences)gl.deleteSync(f);
     fences.length=0;blockedAt=null;
   }
-  function ready(){
+  function check(visible){
     if(!enabled)return true;
     // A lost context has no valid sync objects. A restored renderer can
     // continue normally without this optional hardware optimization.
-    if(gl.isContextLost?.()){fences.length=0;return true;}
+    if(gl.isContextLost?.()){fences.length=0;blockedAt=null;return true;}
     while(fences.length){
       const result=gl.clientWaitSync(fences[0],0,0);
       if(result===gl.TIMEOUT_EXPIRED)break;
@@ -24,14 +24,25 @@ export function createRenderPressure(gl,{maxPending=2,clock=()=>performance.now(
     blockedAt??=now;
     // Some drivers report TIMEOUT forever after tab suspension. Drop stale
     // markers and allow one fresh submission without a synchronous GPU wait.
-    if(now-blockedAt>450){reset();return true;}
+    // A background mesh primer must not spend the recovery draw.
+    if(visible&&now-blockedAt>=120){reset();return true;}
     return false;
   }
-  function submitted(){
+  function disable(){
+    enabled=false;
+    try{reset();}catch{fences.length=0;blockedAt=null;}
+  }
+  function ready(visible=true){
+    try{return check(visible);}catch{disable();return true;}
+  }
+  function submit(){
     if(!enabled||gl.isContextLost?.())return;
     const sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
     if(!sync){reset();enabled=false;return;}
     fences.push(sync);gl.flush();
+  }
+  function submitted(){
+    try{submit();}catch{disable();}
   }
   return {ready,submitted,reset};
 }

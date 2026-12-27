@@ -704,7 +704,7 @@ import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware
   holdBusinessEgress,marketDoorManualAllowed,placardAim,stepBusinessEgress} from './business-entrance.mjs?v=1';
 
 import {stockCartonFloorY} from './stock-carton-ground.mjs?v=1';
-import {createRenderPressure,createAdaptiveSceneScale,isSoftwareWebGL} from './render-pressure.mjs?v=sok1';
+import {createRenderPressure,createAdaptiveSceneScale,isSoftwareWebGL} from './render-pressure.mjs?v=range2';
 import {LOCAL_BODY_LAYER,mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView,blendLocalLocomotion} from './local-player-body.mjs?v=grounded-gait1';
 import {createTurnSteps} from './player-turn-steps.mjs?v=1';
 import {bindCharacterPreviewRotation} from './character-preview-rotation.mjs';
@@ -780,7 +780,7 @@ import {worldDistanceProfile} from './world-distance.mjs?v=1';
 import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=sound1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=expedition1';
-import {createDesertRoutineView} from './desert-routines-view.mjs?v=camp-spatial1';
+import {createDesertRoutineView} from './desert-routines-view.mjs?v=range2';
 import {createStoryRigPerformance} from './living-story-view.mjs?v=1';
 import {createFlashlightEmergency,createFlashlightEmergencyView,emergencyDriverKey,EMERGENCY_TIMING,DEALER_RESCUE_TIMING,CHASE} from './flashlight-emergency.mjs?v=patient-first1';
 import {createRescueRiseRig,rescuePatientTransform,rescuePlayerNetworkPose} from './rescue-rise.mjs?v=guest-rescue1';
@@ -1117,7 +1117,7 @@ function scheduleMeshWarmup(run){
   // Recheck later without spinning; gameplay never waits for this warmup.
   const step=deadline=>{
     if(document.hidden){document.addEventListener('visibilitychange',()=>scheduleMeshWarmup(run),{once:true});return;}
-    if(gameActive&&!renderPressure.ready()){setTimeout(()=>scheduleMeshWarmup(run),160);return;}
+    if(gameActive&&!renderPressure.ready(false)){setTimeout(()=>scheduleMeshWarmup(run),160);return;}
     run(gameActive?undefined:deadline);
   };
   if(window.requestIdleCallback)window.requestIdleCallback(step,{timeout:gameActive?280:100});
@@ -1139,7 +1139,11 @@ function prepareWarmLights(){
 }
 const warmVehicleVisual=createArrivalWarmup({renderer,scene:warmScene,camera,schedule:scheduleMeshWarmup,
   prepare:prepareWarmLights,primeDraw:createArrivalDrawPrimer(THREE,renderer)});
+let sceneDrawPending=false;
 function renderGameScene(view,now){
+  // A deliberate skip (hidden monitor view or full GPU queue) also counts.
+  // Never draw twice or retry a failed WebGL call in the same callback.
+  sceneDrawPending=false;
   // The 2D display completely covers the WebGL view. Keep simulation and
   // online events running without spending the phone's GPU on hidden scenery.
   if(MOBILE_GPU_MODE&&phoneDisplay?.visible())return;
@@ -18120,8 +18124,25 @@ function tickDesertRoutine(delta,enabled,render=enabled){
 }
 const desktopIdleFrameState={next:NaN};
 function animate(timestamp=performance.now()) {
-  syncGameSession();
   requestAnimationFrame(animate);
+  sceneDrawPending=false;
+  try{
+    advanceGameFrame(timestamp);
+  }finally{
+    // Keep the live camera moving if a late interaction/pose failed after
+    // movement. No second simulation tick and no override of overlay cameras.
+    if(sceneDrawPending)renderGameScene(camera,timestamp);
+  }
+}
+const viewErrorTimes=new Map();
+function reportViewError(stage,error){
+  const now=performance.now();
+  if(now-(viewErrorTimes.get(stage)??-Infinity)<5000)return;
+  viewErrorTimes.set(stage,now);
+  console.error('Son Çıkış',stage,error);
+}
+function advanceGameFrame(timestamp){
+  syncGameSession();
   gameMusic.tick(timestamp,{
     playing:gameActive&&!forecourt?.driving&&redCarSeat()<0&&(!MOBILE_GPU_MODE||innerWidth>=innerHeight),
     dialogue:npcDialogueSpeaking(),
@@ -18159,6 +18180,7 @@ function animate(timestamp=performance.now()) {
       return;
     }
   }
+  sceneDrawPending=!MOBILE_GPU_MODE||(gameActive&&mobileLandscape);
   const now=performance.now();
   updateCrowdView();
   rescueRiseRig.restore();
@@ -18188,7 +18210,9 @@ function animate(timestamp=performance.now()) {
   if(online.isHost&&!gameActive)broadcastSharedHomeBus();
   updateManualDoors(now);
   if(gameActive&&mobileLandscape)stationHome?.tick(delta,playerBody.position);
-  tickDesertRoutine(Math.min(frameTime,.50),gameActive,gameActive&&mobileLandscape);
+  // Ambient dialogue/foley must not cancel local input, physics or drawing.
+  try{tickDesertRoutine(Math.min(frameTime,.50),gameActive,gameActive&&mobileLandscape);}
+  catch(error){reportViewError('ambient',error);}
   const viewMode=gameActive&&stationHome?.actionCamera?'home-action':
     stationViewMode({sleeping:gameActive&&stationHome?.sleeping,bus:gameActive&&stationHome?.riding,redCar:redCarSeat()>=0});
   const localBoarding=redCarBoardFrame(redCarId(),now);
@@ -18379,7 +18403,8 @@ function animate(timestamp=performance.now()) {
   updateCrowdView();
   stationHome?.lateBusPose(now,delta,playerBody.position);
   forecourt?.lateTrafficPose?.();
-  desertRoutine?.applyPoses();
+  try{desertRoutine?.applyPoses();}
+  catch(error){reportViewError('camp-pose',error);}
   drawStoreCashier(now);
   marketOfficer?.openOfficer?.finish();
   renderCustomerCitation(now);
@@ -18416,6 +18441,9 @@ function animate(timestamp=performance.now()) {
     comic.draw(now,camera);
     if(gameActive&&shockWitnesses.active.size)shockWitnesses.draw(now,shockEntries());
     if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!renderDealerShow(delta,timestamp))renderGameScene(camera,timestamp);}
+  }catch(error){
+    if(!sceneDrawPending)throw error;
+    reportViewError('overlay',error);
   }finally{
     // Input, replicated snapshots and other cameras must see the base rig.
     shockWitnesses.hide();comic.restore();

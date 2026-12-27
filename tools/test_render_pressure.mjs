@@ -74,3 +74,25 @@ test('stale timeout markers cannot stop every subsequent draw',()=>{
   assert.deepEqual(gl.deleted,[1,2]);
   gate.submitted();gate.submitted();assert.equal(gate.ready(),false);
 });
+
+test('a stale driver marker releases the game view within 120 ms, not an offscreen warmup',()=>{
+  let now=0;
+  const gl=gpu(),gate=createRenderPressure(gl,{clock:()=>now});
+  gate.submitted();gate.submitted();
+  assert.equal(gate.ready(),false);
+  now=119;assert.equal(gate.ready(),false);
+  now=120;assert.equal(gate.ready(false),false);
+  assert.deepEqual(gl.deleted,[]);
+  assert.equal(gate.ready(),true);
+  assert.deepEqual(gl.deleted,[1,2]);
+  assert.ok(gl.checks.every(check=>check.timeout===0));
+});
+test('throwing GL sync APIs fail open and leave gameplay rendering available',()=>{
+  for(const name of ['clientWaitSync','fenceSync','flush','deleteSync']){
+    const gl=gpu(),gate=createRenderPressure(gl);
+    gl[name]=()=>{throw Error(name);};
+    gate.submitted();gl.done.add(1);
+    assert.ok(gate.ready());
+    for(let i=0;i<8;i++){gate.submitted();assert.ok(gate.ready());}
+  }
+});
