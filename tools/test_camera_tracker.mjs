@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createCameraTracker,cameraWorkerGroups,cameraHardwareGPU,createTrackingFrameMerger} from '../son-cikis/camera-tracker.mjs';
-import {createTrackingEngine,readTrackingFrame} from '../son-cikis/camera-tracker-engine.mjs';
+import {compactFaceLandmarks,createTrackingEngine,readTrackingFrame} from '../son-cikis/camera-tracker-engine.mjs';
 
 const flush=ms=>new Promise(r=>setTimeout(r,ms));
 class FakeTrack extends EventTarget{
@@ -178,4 +178,12 @@ test('one stalled worker only disables its own detector and keeps the other came
   assert.ok(frames.at(-1).updated.includes('hands'));assert.equal(statuses.at(-1).rates.face,0);
  }finally{clearInterval(clock);tracker.stop();}
  assert.equal(stream.track.readyState,'ended');
+});
+
+test('face-only worker sends only the 24 landmarks actually used by expression reduction',()=>{
+ const face=Array.from({length:478},(_,i)=>({x:i,y:i,z:i}));
+ const reduced=compactFaceLandmarks(face);
+ assert.equal(reduced.length,478);assert.equal(Object.keys(reduced).length,24);
+ for(const i of [10,13,14,33,61,133,145,152,159,263,291,362,374,386,468,469,470,471,472,473,474,475,476,477])assert.equal(reduced[i],face[i]);
+ assert.equal(reduced[100],undefined);assert.deepEqual(compactFaceLandmarks([]),[]);
 });

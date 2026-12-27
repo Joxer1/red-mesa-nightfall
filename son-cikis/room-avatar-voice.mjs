@@ -1,5 +1,5 @@
-import {createCampFacialActing} from './camp-facial-acting.mjs?v=room-face2';
-import {readCameraExpression} from './camera-face-control.mjs?v=2';
+import {createCampFacialActing} from './camp-facial-acting.mjs?v=room-face3';
+import {readCameraExpression} from './camera-face-control.mjs?v=4';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 
 const MAX_PEERS=3;
@@ -101,12 +101,33 @@ export function createRoomVoiceMeters(getAudio=()=>null){
   function reset(){for(const entry of players.values())detach(entry);players.clear();muted=false;}
   return {voiceStream,setMuted,read,reset};
 }
+// Apply a visual-only head/neck pose after the normal animation mixer.
+ // The caller restores the sampled mixer pose before each frame.
+ // Cached target quaternions/Euler avoid adding per-frame allocations.
+export function applyAvatarHeadLook(THREE,rig,look,blend){
+  if(!rig?.head)return false;
+  const yaw=clamp(look?.yaw||0,-74*Math.PI/180,74*Math.PI/180),pitch=-clamp(look?.pitch||0,-54*Math.PI/180,54*Math.PI/180),roll=clamp(look?.roll||0,-.70,.70);
+  const alpha=clamp(blend);
+  rig.visualHeadEuler??=new THREE.Euler(0,0,0,'YXZ');
+  rig.visualHeadTarget??=new THREE.Quaternion();
+  function pose(bone,key,share){
+    if(!bone)return;
+    const offset=rig[key]??=new THREE.Quaternion();
+    rig.visualHeadEuler.set(pitch*share,yaw*share,roll*share,'YXZ');
+    rig.visualHeadTarget.setFromEuler(rig.visualHeadEuler);
+    offset.slerp(rig.visualHeadTarget,alpha);
+    bone.quaternion.multiply(offset);
+  }
+  pose(rig.neck,'neckLookOffset',.30);
+  pose(rig.head,'headLookOffset',rig.neck?.parent ? .70 : 1);
+  return true;
+}
 const speakerRole=id=>{let h=0;for(let i=0;i<id.length;i++)h=(31*h+id.charCodeAt(i))|0;return (h>>>0)%731;};
 export function createRoomAvatarVoice({THREE,getAudio,getDistance,faceController}={}){
   const meters=createRoomVoiceMeters(getAudio);
   const renderer=faceController??createCampFacialActing(THREE,{profiles:ROOM_AVATAR_FACE_PROFILES});
   const visuals=new WeakMap();
-  // cameraPacket is the optional seven bounded integers from the peer state.
+  // cameraPacket is the optional bounded expression integers from the peer state.
   // All raw face/camera data stays in the participant's browser.
   function pose(id,avatar,now,cameraPacket=null){
     if(!avatar?.visible||!validId(id)||!Number.isFinite(now))return false;
@@ -127,7 +148,8 @@ export function createRoomAvatarVoice({THREE,getAudio,getDistance,faceController
       renderer.dispose(avatar);visuals.delete(avatar);return false;
     }
     if(level<=0&&!cameraFace&&!detail.on&&detail.weight===0)return false;
-    if(now-detail.now<STEP_MS&&(level>0||cameraFace||detail.weight>0))return false;
+    const visualStep=cameraFace||detail.weight>0?1000/30:STEP_MS;
+    if(now-detail.now<visualStep-.35&&(level>0||cameraFace||detail.weight>0))return false;
     const dt=Number.isFinite(detail.now)?clamp((now-detail.now)/1000,.002,.3):STEP_MS/1000;
     detail.now=now;detail.on=level>0;
     if(cameraFace){

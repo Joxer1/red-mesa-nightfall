@@ -3,11 +3,13 @@
 const clamp=(v,lo=0,hi=1)=>Math.max(lo,Math.min(hi,v));
 const num=(v,d=0)=>Number.isFinite(v)?v:d;
 const rad=d=>d*Math.PI/180;
-const HEAD_YAW=rad(65),HEAD_PITCH=rad(48),EYE_YAW=rad(5.5),EYE_PITCH=rad(4.5);
+const HEAD_YAW=rad(65),HEAD_PITCH=rad(48),HEAD_ROLL=rad(40),EYE_YAW=rad(5.5),EYE_PITCH=rad(4.5);
 const WINDOW_MS=620,SAMPLES=4,LOST_MS=1100,BLINK_HOLD_MS=520;
 const LOOK_EYE_YAW=rad(18),LOOK_EYE_PITCH=rad(14),LOOK_HEAD_YAW=rad(75),LOOK_HEAD_PITCH=rad(52);
-const FIELDS=['headYaw','headPitch','eyeYaw','eyePitch','jawOpen','smile','blink','browRaise','mouthRound','lookEyeYaw','lookEyePitch'];
-const BASE=['headYaw','headPitch','jawOpen','smile','browRaise','mouthRound'];
+const FIELDS=['headYaw','headPitch','headRoll','eyeYaw','eyePitch','jawOpen','smile','blink','browRaise','mouthRound','lookEyeYaw','lookEyePitch'];
+const DETAIL=['blinkLeft','blinkRight','smileLeft','smileRight','browLeft','browRight','browDownLeft','browDownRight','mouthPress','mouthStretch','noseSneer','eyeWideLeft','eyeWideRight'];
+FIELDS.push(...DETAIL);
+const BASE=['headYaw','headPitch','headRoll','jawOpen','smile','browRaise','mouthRound',...DETAIL.filter(k=>!k.startsWith('blink'))];
 const zero=()=>Object.fromEntries(FIELDS.map(k=>[k,0]));
 const med=a=>{const s=[...a].sort((x,y)=>x-y);return s.length%2?s[(s.length-1)/2]:(s[s.length/2]+s[s.length/2-1])*.5;};
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -32,16 +34,25 @@ function angleFromMatrix(matrix){
   if(length<.2||length>3||z/length<.24)return null;
   // Metric +Z points forward from the face toward the camera. Three looks
   // toward -Z, so yaw + turns left for the player and pitch + looks up.
-  return {yaw:Math.atan2(x,z),pitch:Math.atan2(y,Math.hypot(x,z))};
+  const yaw=Math.atan2(x,z),pitch=Math.atan2(y,Math.hypot(x,z));
+  // Right vector projected on the no-roll head basis. This isolates axial
+  // tilt even while yaw and pitch change, using the existing matrix only.
+  // For column-major the first column is indices 0,1,2.
+  const right=transpose?[a[0],a[4],a[8]]:[a[0],a[1],a[2]];
+  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  const along=right[0]*cy-right[2]*sy;
+  const up=-right[0]*sy*sp+right[1]*cp-right[2]*cy*sp;
+  if(Math.hypot(along,up)<.2)return null;
+  return {yaw,pitch,roll:Math.atan2(up,along)};
 }
-function poseFromLandmarks(landmarks){
+function poseFromLandmarks(landmarks,aspect=1){
   const l=landmarks[33],r=landmarks[263],top=landmarks[10],bot=landmarks[152];
   if(![l,r,top,bot].every(point)||![l,r,top,bot].every(p=>Number.isFinite(p.z)))return null;
   const w=dist(l,r),h=dist(top,bot);
   if(w<.045||h<.07||w>.8||h>1.5)return null;
   // Weak-perspective fallback. Remove neutral depth asymmetry during
   // calibration; not a pixel-accurate replacement for matrix geometry.
-  return {yaw:Math.atan2(r.z-l.z,w),pitch:-Math.atan2(bot.z-top.z,h)};
+  return {yaw:Math.atan2(r.z-l.z,w),pitch:-Math.atan2(bot.z-top.z,h),roll:Math.atan2(l.y-r.y,(r.x-l.x)*aspect)};
 }
 function localEyes(landmarks,shapes,aspect=1){
   // Eye-local projected iris displacement, independent of image dimensions
@@ -92,11 +103,11 @@ function reduce(frame,mirror){
   // or blendshape packet alone must not move the game.
   const face=frame?.face;
   if(!Array.isArray(face)||!point(face[33])||!point(face[263])||dist(face[33],face[263])<.045)return null;
-  const matrixPose=angleFromMatrix(frame.faceMatrix);
-  const pose=matrixPose??poseFromLandmarks(face);
-  if(!pose||Math.abs(pose.yaw)>rad(78)||Math.abs(pose.pitch)>rad(75))return null;
-  const s=frame.blendshapes??{};
   const aspect=Number.isFinite(frame.width)&&Number.isFinite(frame.height)&&frame.height>0?clamp(frame.width/frame.height,.5,3):1;
+  const matrixPose=angleFromMatrix(frame.faceMatrix);
+  const pose=matrixPose??poseFromLandmarks(face,aspect);
+  if(!pose||Math.abs(pose.yaw)>rad(78)||Math.abs(pose.pitch)>rad(75)||Math.abs(pose.roll)>rad(75))return null;
+  const s=frame.blendshapes??{};
   const eyes=localEyes(face,s,aspect);
   const mouthTop=face[13],mouthBottom=face[14],mouthLeft=face[61],mouthRight=face[291];
   const mouthValid=[mouthTop,mouthBottom,mouthLeft,mouthRight].every(point)&&dist(mouthLeft,mouthRight)>.008;
@@ -105,8 +116,17 @@ function reduce(frame,mirror){
   const blink=hasAny(s,['eyeBlinkLeft','eyeBlinkRight'])?(coeff(s,'eyeBlinkLeft')+coeff(s,'eyeBlinkRight'))*.5:clamp((.20-eyes.opening)/.15);
   const browRaise=(coeff(s,'browInnerUp')+coeff(s,'browOuterUpLeft')+coeff(s,'browOuterUpRight'))/3;
   const mouthRound=Math.max(coeff(s,'mouthFunnel'),coeff(s,'mouthPucker'));
+  const side=(left,right,average)=>[has(s,left)?coeff(s,left):average,has(s,right)?coeff(s,right):average];
+  const [blinkLeft,blinkRight]=side('eyeBlinkLeft','eyeBlinkRight',blink);
+  const [smileLeft,smileRight]=[hasAny(s,['mouthSmileLeft','mouthFrownLeft'])?coeff(s,'mouthSmileLeft')-coeff(s,'mouthFrownLeft'):smile,hasAny(s,['mouthSmileRight','mouthFrownRight'])?coeff(s,'mouthSmileRight')-coeff(s,'mouthFrownRight'):smile];
+  const browLeft=hasAny(s,['browInnerUp','browOuterUpLeft'])?(coeff(s,'browInnerUp')+coeff(s,'browOuterUpLeft'))*.5:browRaise;
+  const browRight=hasAny(s,['browInnerUp','browOuterUpRight'])?(coeff(s,'browInnerUp')+coeff(s,'browOuterUpRight'))*.5:browRaise;
+  const detail={blinkLeft,blinkRight,smileLeft,smileRight,browLeft,browRight,browDownLeft:coeff(s,'browDownLeft'),browDownRight:coeff(s,'browDownRight'),
+    mouthPress:(coeff(s,'mouthPressLeft')+coeff(s,'mouthPressRight'))*.5,mouthStretch:(coeff(s,'mouthStretchLeft')+coeff(s,'mouthStretchRight'))*.5,
+    noseSneer:Math.max(coeff(s,'noseSneerLeft'),coeff(s,'noseSneerRight')),eyeWideLeft:coeff(s,'eyeWideLeft'),eyeWideRight:coeff(s,'eyeWideRight')};
+  if(mirror)for(const key of ['blink','smile','brow','browDown','eyeWide']){const a=key+'Left',b=key+'Right';[detail[a],detail[b]]=[detail[b],detail[a]];}
   const sign=mirror?-1:1;
-  return {headYaw:pose.yaw*sign,headPitch:pose.pitch,irisX:eyes.iris?eyes.iris.x*sign:null,irisY:eyes.iris?.y??null,blendX:eyes.blendX===null?null:eyes.blendX*sign,blendY:eyes.blendY,eyesClosed:blink>.55||eyes.closedBoth,jawOpen:jaw,smile,blink,browRaise,mouthRound,mode:matrixPose?'matrix':'landmarks'};
+  return {...detail,headYaw:pose.yaw*sign,headPitch:pose.pitch,headRoll:pose.roll*sign,irisX:eyes.iris?eyes.iris.x*sign:null,irisY:eyes.iris?.y??null,blendX:eyes.blendX===null?null:eyes.blendX*sign,blendY:eyes.blendY,eyesClosed:blink>.55||eyes.closedBoth,jawOpen:jaw,smile,blink,browRaise,mouthRound,mode:matrixPose?'matrix':'landmarks'};
 }
 // The face is disabled pending a short neutral pose. Motion data is reduced
 // into bounded game controls; the calibration consists only of 9 scalars.
@@ -160,8 +180,8 @@ export function createCameraFaceControl(){
       // A normal blink is skipped, not a reset. At 4 fps a single blink
       // previously reset the entire slow calibration and made it unusable.
       const prior=samples.at(-1),firstSample=samples[0];
-      if(prior&&(Math.abs(wrap(raw.headYaw-prior.headYaw))>rad(9)||Math.abs(raw.headPitch-prior.headPitch)>rad(9))||
-         firstSample&&(Math.abs(wrap(raw.headYaw-firstSample.headYaw))>rad(8)||Math.abs(raw.headPitch-firstSample.headPitch)>rad(8))){
+      if(prior&&(Math.abs(wrap(raw.headYaw-prior.headYaw))>rad(9)||Math.abs(raw.headPitch-prior.headPitch)>rad(9)||Math.abs(wrap(raw.headRoll-prior.headRoll))>rad(9))||
+         firstSample&&(Math.abs(wrap(raw.headYaw-firstSample.headYaw))>rad(8)||Math.abs(raw.headPitch-firstSample.headPitch)>rad(8)||Math.abs(wrap(raw.headRoll-firstSample.headRoll))>rad(8))){
         samples=[];began=null;
       }
       if(raw.eyesClosed||raw.jawOpen>.40)return snapshot(false,began===null?0:Math.min(.95,(t-began)/WINDOW_MS),raw.mode);
@@ -189,6 +209,7 @@ export function createCameraFaceControl(){
     const target={
       headYaw:clamp(dead(wrap(raw.headYaw-baseline.headYaw),rad(1.5)),-HEAD_YAW,HEAD_YAW),
       headPitch:clamp(dead(raw.headPitch-baseline.headPitch,rad(1.35)),-HEAD_PITCH,HEAD_PITCH),
+      headRoll:clamp(dead(wrap(raw.headRoll-baseline.headRoll),rad(.8)),-HEAD_ROLL,HEAD_ROLL),
       eyeYaw:gaze(x,'eyeYaw',.72,EYE_YAW,.018),
       eyePitch:gaze(y,'eyePitch',.44,EYE_PITCH,.045),
       lookEyeYaw:gaze(x,'lookEyeYaw',1.70,LOOK_EYE_YAW,.018),
@@ -199,12 +220,16 @@ export function createCameraFaceControl(){
       browRaise:clamp((raw.browRaise-baseline.browRaise)*1.45),
       mouthRound:clamp((raw.mouthRound-baseline.mouthRound)*1.25)
     };
+    for(const k of DETAIL){
+      if(k.startsWith('blink'))target[k]=clamp(raw[k]);
+      else target[k]=clamp((raw[k]-baseline[k])*(k.startsWith('brow')?1.45:1.25),k.startsWith('smile')?-1:0,1);
+    }
     // Time-correct rather than frame-count smoothing; at 4–9 FPS the actual
     // 111–250 ms observation gap is used, not an arbitrary 130 ms ceiling.
     for(const k of FIELDS){
       const head=k.startsWith('head'),eye=k.startsWith('eye')||k.startsWith('lookEye');
       const speed=head?rad(220):eye?rad(120):Infinity;
-      const tau=head?82:eye?68:52;
+      const tau=head?82:k.startsWith('blink')?20:eye?42:35;
       const a=1-Math.exp(-dt/tau);
       const desired=(target[k]-filtered[k])*a;
       filtered[k]+=clamp(desired,-speed*dt/1000,speed*dt/1000);
@@ -220,12 +245,29 @@ const signed=(n,limit)=>Math.round(clamp(num(n)/limit,-1,1)*63);
 const unsigned=n=>Math.round(clamp(num(n))*63);
 export function cameraExpressionPacket(result){
   if(!result?.valid||!result.calibrated)return null;
-  return [unsigned(result.jawOpen),signed(result.smile,1),unsigned(result.blink),unsigned(result.browRaise),unsigned(result.mouthRound),signed(result.eyeYaw,EYE_YAW),signed(result.eyePitch,EYE_PITCH)];
+  const legacy=[unsigned(result.jawOpen),signed(result.smile,1),unsigned(result.blink),unsigned(result.browRaise),unsigned(result.mouthRound),signed(result.eyeYaw,EYE_YAW),signed(result.eyePitch,EYE_PITCH)];
+  // Preserve old fields first; use only coarse expression coefficients.
+  if(!DETAIL.every(k=>Number.isFinite(result[k])))return legacy;
+  const detailed=[...legacy,...DETAIL.map(k=>k.startsWith('smile')?signed(result[k],1):unsigned(result[k]))];
+  if(![result.headYaw,result.headPitch,result.headRoll].every(Number.isFinite))return detailed;
+  return [...detailed,signed(result.headYaw,HEAD_YAW),signed(result.headPitch,HEAD_PITCH),signed(result.headRoll,HEAD_ROLL)];
 }
 export function readCameraExpression(packet){
-  if(!Array.isArray(packet)||packet.length!==7||!packet.every(Number.isInteger))return null;
+  if(!Array.isArray(packet)||(![7,7+DETAIL.length,10+DETAIL.length].includes(packet.length))||!packet.every(Number.isInteger))return null;
   const [jaw,smile,blink,brow,round,x,y]=packet;
   if([jaw,blink,brow,round].some(v=>v<0||v>63)||[smile,x,y].some(v=>v<-63||v>63))return null;
-  return {jawOpen:jaw/63,smile:smile/63,blink:blink/63,browRaise:brow/63,mouthRound:round/63,eyeYaw:x/63*EYE_YAW,eyePitch:y/63*EYE_PITCH};
+  const result={jawOpen:jaw/63,smile:smile/63,blink:blink/63,browRaise:brow/63,mouthRound:round/63,eyeYaw:x/63*EYE_YAW,eyePitch:y/63*EYE_PITCH};
+  if(packet.length>7)for(let i=0;i<DETAIL.length;i++){const k=DETAIL[i],v=packet[i+7];if(v>63||v<(k.startsWith('smile')?-63:0))return null;result[k]=v/63;}
+  if(packet.length===10+DETAIL.length){
+    const [yaw,pitch,roll]=packet.slice(7+DETAIL.length);
+    if([yaw,pitch,roll].some(v=>v<-63||v>63))return null;
+    result.headYaw=yaw/63*HEAD_YAW;result.headPitch=pitch/63*HEAD_PITCH;result.headRoll=roll/63*HEAD_ROLL;
+  }
+  return result;
 }
-export const CAMERA_FACE_LIMITS=Object.freeze({headYaw:HEAD_YAW,headPitch:HEAD_PITCH,eyeYaw:EYE_YAW,eyePitch:EYE_PITCH,lookEyeYaw:LOOK_EYE_YAW,lookEyePitch:LOOK_EYE_PITCH,lookHeadYaw:LOOK_HEAD_YAW,lookHeadPitch:LOOK_HEAD_PITCH});
+// Visible avatar head only: no camera, aim, body movement, or input command.
+export function cameraAvatarLook(packet){
+ const f=readCameraExpression(packet);
+ return f&&[f.headYaw,f.headPitch,f.headRoll].every(Number.isFinite)?{yaw:f.headYaw,pitch:f.headPitch,roll:f.headRoll}:null;
+}
+export const CAMERA_FACE_LIMITS=Object.freeze({headYaw:HEAD_YAW,headPitch:HEAD_PITCH,headRoll:HEAD_ROLL,eyeYaw:EYE_YAW,eyePitch:EYE_PITCH,lookEyeYaw:LOOK_EYE_YAW,lookEyePitch:LOOK_EYE_PITCH,lookHeadYaw:LOOK_HEAD_YAW,lookHeadPitch:LOOK_HEAD_PITCH});

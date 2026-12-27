@@ -48,9 +48,9 @@ const rimContact=(side,steering)=>{const v=redCarRimGrip(side,steering);return r
 let steering=.47;
 for(const name of ['camper','camper-f','gas-attendant-f','detective','yard-worker']){
   const asset=await load(join(characterPath,name+'.glb'));
-  const update=(time,turnGrip=0,driver=name)=>{
+  const update=(time,turnGrip=0,driver=name,look=null)=>{
     const state={gear:time>=.383?'D2':'D1',steering,turnGrip,shift:time>=0?{from:'D1',to:'D2',age:time}:null};
-    view.update(1/60,state,[driver,'passenger',null,null],passenger(asset,driver));
+    view.update(1/60,state,[driver,'passenger',null,null],id=>({model:asset,look:id==='passenger'?look:null}));
     scene.updateMatrixWorld(true);
   };
   let maxKnob=0,maxRim=0,reachCenter=0;
@@ -69,5 +69,15 @@ for(const name of ['camper','camper-f','gas-attendant-f','detective','yard-worke
   assert.ok(gripContact(owner,'R',knob.getWorldPosition(pick()).add(pick(0,.020,0))).nearest<.058);
   update(-1,0);
   assert.ok(gripContact(owner,'R',rimContact(-1,steering)).nearest<.050);
-  console.log(name+': right palm/knob '+maxKnob.toFixed(3)+' m, left palm/wheel '+maxRim.toFixed(3)+' m');
+  const seat=owner.getObjectByName('Seated red car player 2');let head=null;
+  seat.traverse(o=>{if(o.isBone&&/^mixamorig[:_]?head$/i.test(o.name))head=o;});
+  assert(head,'passenger head rig missing '+name);
+  const getQ=()=>head.getWorldQuaternion(new THREE.Quaternion());
+  for(let i=0;i<36;i++)update(-1,0,name,{yaw:0,pitch:0,roll:0});const neutral=getQ();
+  for(let i=0;i<36;i++)update(-1,0,name,{yaw:0,pitch:0,roll:.45});const left=getQ();
+  for(let i=0;i<36;i++)update(-1,0,name,{yaw:0,pitch:0,roll:-.45});const right=getQ();
+  assert(neutral.angleTo(left)>.36&&neutral.angleTo(right)>.36&&right.angleTo(left)>.75,'cabin roll lost '+name);
+  for(let i=0;i<36;i++)update(-1,0,name,{yaw:0,pitch:0,roll:0});
+  assert(neutral.angleTo(getQ())<.003,'cabin tilt did not release '+name);
+    console.log(name+': right palm/knob '+maxKnob.toFixed(3)+' m, left palm/wheel '+maxRim.toFixed(3)+' m');
 }

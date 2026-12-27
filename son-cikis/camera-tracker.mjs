@@ -1,7 +1,7 @@
 // Optional local camera control. Nothing is downloaded or opened before opt-in.
 // Independent camera detectors use honest capture times. No raw images leave
 // this client, and no detector blocks the game render when Worker is available.
-import {CAMERA_ASSETS,createTrackingEngine} from './camera-tracker-engine.mjs?v=2';
+import {CAMERA_ASSETS,createTrackingEngine} from './camera-tracker-engine.mjs?v=3';
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
 const labels={hands:'El',pose:'Vücut',face:'Yüz'},kinds=['hands','face','pose'];
 const stamps={hands:'handTime',pose:'poseTime',face:'faceTime'};
@@ -80,6 +80,7 @@ export function createCameraTracker({
   const enabled={hands:!!hands,pose:!!pose,face:!!face},selected=kinds.filter(k=>enabled[k]),docs=env.document;
   const limit=clamp(Number(maxFps)||15,4,30),now=()=>env.performance?.now?.()??Date.now();
   let generation=0,state='idle',startPromise=null,video=null,ownsVideo=false,stream=null;
+  let cameraFps=0,cameraRateAt=0,cameraConfiguredFps=0,videoFrameId=null,lastVideoMeta=null;
   let slots=[],delegate=null,inWorker=false,metricsAt=-Infinity,listeners=[],fps=0,eventLag=0,disabledKinds=[];
   let preflightCanvas=null,bitmapDirect=true,firstFrame=false,lastCapture=-Infinity,lastMediaTime=-1;
   const merger=createTrackingFrameMerger();
@@ -92,7 +93,7 @@ export function createCameraTracker({
     const round=v=>Math.round(v*10)/10,rates=Object.fromEntries(selected.map(k=>[k,now()-measures[k].last>1200?0:round(measures[k].rate)])),
       latencies=Object.fromEntries(selected.map(k=>[k,Math.round(measures[k].latency)]));
     fps=selected.length?Math.min(...selected.map(k=>rates[k])):0;
-    safe(onStatus,{state:s,message,camera:!!stream,delegate,fps,rates,latencies,worker:inWorker});
+    safe(onStatus,{state:s,message,camera:!!stream,delegate,fps,rates,latencies,cameraFps:now()-cameraRateAt<1200?Math.round(cameraFps*10)/10:0,cameraConfiguredFps,worker:inWorker});
   }
   function listen(target,type,fn,opts){
     target?.addEventListener?.(type,fn,opts);
@@ -109,8 +110,29 @@ export function createCameraTracker({
     slot.worker=null;slot.engine=null;slot.bitmapCanvas=null;
   }
   function stopSlots(){for(const slot of slots)stopSlot(slot);slots=[];}
+  function observeCameraRate(epoch){
+    if(typeof video?.requestVideoFrameCallback!=='function')return;
+    const loop=(t,meta)=>{
+      if(!alive(epoch)||!video)return;
+      if(lastVideoMeta&&meta.mediaTime>lastVideoMeta.mediaTime&&meta.presentedFrames>lastVideoMeta.presentedFrames){
+        const fps=(meta.presentedFrames-lastVideoMeta.presentedFrames)/(meta.mediaTime-lastVideoMeta.mediaTime);
+        if(Number.isFinite(fps)&&fps>0&&fps<=120){cameraFps=cameraFps?cameraFps*.85+fps*.15:fps;cameraRateAt=now();}
+      }
+      lastVideoMeta=meta;
+      // The single facial Worker can take the next decoded frame immediately.
+      // No queued frames and no duplicate inference while busy.
+      if(state==='active'&&selected.length===1&&selected[0]==='face'&&inWorker){
+        const slot=slots[0];
+        if(slot?.ready&&!slot.closed&&!slot.busy&&now()>=slot.due.face)void capture(slot,epoch);
+      }
+      videoFrameId=video.requestVideoFrameCallback(loop);
+    };
+    videoFrameId=video.requestVideoFrameCallback(loop);
+  }
   function dispose(){
     generation++;stopSlots();
+    if(videoFrameId!==null)video?.cancelVideoFrameCallback?.(videoFrameId);
+    videoFrameId=null;lastVideoMeta=null;cameraConfiguredFps=cameraFps=cameraRateAt=0;
     for(const remove of listeners.splice(0)){try{remove();}catch{}}
     closeStream(stream);
     if(video){
@@ -170,7 +192,7 @@ export function createCameraTracker({
     // Parallel Workers already provide backpressure; avoid the old extra 45%
     // delay per combined frame. Keep spare processing time, particularly on
     // main-thread fallback. The latest decoded camera frame always wins.
-    let cap=Math.max(3,(inWorker?limit:Math.min(limit,mobile?7:10))*weights[kind]);
+    let cap=Math.max(3,(inWorker?limit:Math.min(limit,mobile?7:10))*(selected.length===1?1:weights[kind]));
     const handLatency=measures.hands?.latency||0;
     // Do not flood independent CPU Workers on a loaded phone/desktop. When
     // real hand latency rises, keep the gesture detector responsive and give
@@ -181,7 +203,7 @@ export function createCameraTracker({
       if(moderate)cap=Math.min(cap,kind==='face'?7:6);
       if(severe)cap=Math.min(cap,kind==='face'?5:4.5);
     }
-    const factor=inWorker?(mobile?1.12:1.07):2.7;
+    const factor=inWorker?(selected.length===1?1.01:mobile?1.12:1.07):2.7;
     slot.due[kind]=Math.max(t+2,captureAt+Math.max(1000/cap,slot.cost[kind]*factor));
     const merged=merger.ingest(frame,t);
     for(const k of merged?.updated||[]){
@@ -257,7 +279,7 @@ export function createCameraTracker({
   function createWorker(slot,epoch,preferred){
     return new Promise((resolve,reject)=>{
       let settled=false;
-      const url=new URL('./camera-tracker-worker.js?v=2',import.meta.url),w=workerFactory(url);
+      const url=new URL('./camera-tracker-worker.js?v=3',import.meta.url),w=workerFactory(url);
       slot.worker=w;
       const finishError=error=>{
         if(settled){if(alive(epoch)&&!slot.closed)disableSlot(slot,epoch,error);return;}
@@ -284,7 +306,7 @@ export function createCameraTracker({
     slots=groups.map(slotFor);
     // On a split plan each worker owns independent CPU inference. Avoid
     // competing three GPU contexts with Three.js. GPU remains a fallback.
-    const hardware=!mobile&&cameraHardwareGPU(env);
+    const hardware=(!mobile||(selected.length===1&&selected[0]==='face'))&&cameraHardwareGPU(env);
     for(const slot of slots){
       if(!alive(epoch))throw Object.assign(Error('Kamera durduruldu.'),{name:'AbortError'});
       // Let only the latency-critical hands (or a sole enabled model) use
@@ -305,7 +327,7 @@ export function createCameraTracker({
       if(!selected.length)throw Error('Takip türü seçilmedi.');
       if(!media?.getUserMedia)throw Object.assign(Error('Kamera API yok'),{name:'SecurityError'});
       if(docs?.hidden)throw Object.assign(Error('Sayfa arka planda'),{name:'AbortError'});
-      const constraints={audio:false,video:{facingMode:{ideal:'user'},width:{ideal:640,max:960},height:{ideal:480,max:720},frameRate:{ideal:24,max:30}}};
+      const constraints={audio:false,video:{facingMode:{ideal:'user'},width:{ideal:640,max:960},height:{ideal:480,max:720},frameRate:{ideal:selected.length===1&&face?30:24,max:30}}};
       let acquired;
       try{acquired=await media.getUserMedia(constraints);}
       catch(error){
@@ -327,6 +349,8 @@ export function createCameraTracker({
       video.muted=true;video.autoplay=true;video.playsInline=true;
       video.setAttribute?.('playsinline','');video.srcObject=stream;
       await timeout(video.play(),12000,'Kamera görüntüsü başlatılamadı.');
+      cameraConfiguredFps=Number(stream?.getVideoTracks?.()[0]?.getSettings?.()?.frameRate)||0;
+      observeCameraRate(epoch);
       if(!alive(epoch))return false;
       report('loading','Yerel kamera modelleri yükleniyor…');
       if(preferWorker&&typeof env.Worker==='function'&&typeof env.createImageBitmap==='function'){

@@ -112,6 +112,17 @@ export function sampleCampFace({time=0,role=0,action='',speaking=false,lineElaps
     mix('brow',clamp(finite(cameraFace.browRaise)));
     mix('anger',0);
     mix('balance',0);
+    mix('browTilt',0);
+    if(Number.isFinite(cameraFace.mouthPress))mix('press',clamp(cameraFace.mouthPress));
+    if(Number.isFinite(cameraFace.mouthStretch))sampled.stretch=clamp(cameraFace.mouthStretch)*w;
+    if(Number.isFinite(cameraFace.noseSneer)){mix('nose',.0025*clamp(cameraFace.noseSneer));mix('noseLift',.002*clamp(cameraFace.noseSneer));}
+    for(const side of ['Left','Right']){
+      if(Number.isFinite(cameraFace['blink'+side]))sampled['shut'+side]=sampled.shut+(clamp(cameraFace['blink'+side],0,.994)-sampled.shut)*w;
+      if(Number.isFinite(cameraFace['smile'+side]))sampled['smile'+side]=sampled.smile+(clamp(cameraFace['smile'+side],-1,1)-sampled.smile)*w;
+      if(Number.isFinite(cameraFace['brow'+side]))sampled['brow'+side]=sampled.brow+(clamp(cameraFace['brow'+side])-sampled.brow)*w;
+      if(Number.isFinite(cameraFace['browDown'+side]))sampled['browDown'+side]=clamp(cameraFace['browDown'+side])*w;
+      if(Number.isFinite(cameraFace['eyeWide'+side]))sampled['wide'+side]=clamp(cameraFace['eyeWide'+side])*w;
+    }
   }
   return sampled;
 }
@@ -197,27 +208,30 @@ export function createCampFacialActing(THREE,{profiles=HEADS}={}){
       lookY=clamp(Math.atan2(look.y,Math.hypot(look.x,f)),-.72,.72);
     }
     const a=sampleCampFace({...frame,lookX,lookY});
-    const remain=Math.max(.015,1-a.shut);
-    const eyeY=h.eyeY+.0017*a.gazeY-.0045*a.shut;
-    const gazeX=a.gazeX*.0056*(1-a.shut),gazeY=a.gazeY*.0047;
+    const eye=(side)=>{
+      const label=side>0?'Left':'Right',shut=a['shut'+label]??a.shut,wide=a['wide'+label]??0;
+      return {shut,remain:Math.max(.015,1-shut)*(1+.19*wide),eyeY:h.eyeY+.0017*a.gazeY-.0045*shut,gazeX:a.gazeX*.0056*(1-shut),gazeY:a.gazeY*.0047,label};
+    };
     for(const f of features){
       for(let i=f.band[0];i<f.band[1];i++){
         const x=origin.getX(i),y=origin.getY(i),z=origin.getZ(i),side=Math.sign(x);
         let ox=x,oy=y,oz=z+f.dz;
+        const {shut,remain,eyeY,gazeX,gazeY,label}=eye(side);
+        const brow=a['brow'+label]??a.brow,smile=a['smile'+label]??a.smile,browDown=a['browDown'+label]??0;
         if(f.name==='eye'){
-          ox=h.eyeX*side+(x-h.eyeX*side)*(1-.065*a.shut)+gazeX;
+          ox=h.eyeX*side+(x-h.eyeX*side)*(1-.065*shut)+gazeX;
           oy=eyeY+(y-h.eyeY)*remain+gazeY*remain*.36;
         }else if(f.name==='brow'){
           const lateral=clamp((Math.abs(x)-h.eyeX)/.022,-1,1);
-          ox=x-.0020*side*a.brow;
-          oy=y+.011*a.brow-.010*a.shut+.0076*a.browTilt*(-lateral)+side*a.balance*.0025
+          ox=x-.0020*side*brow;
+          oy=y+.011*brow-.010*shut-.012*browDown+.0076*a.browTilt*(-lateral)+side*a.balance*.0025
             -.013*a.anger*(1-lateral*.76);
         }else if(f.name==='lip'||f.name==='inner'){
           const outer=clamp(Math.abs(x)/h.mouthX);
           const lower=y<h.mouthY;
-          const corner=a.smile*.018*outer+side*a.balance*.0014*outer;
+          const corner=smile*.018*outer+side*a.balance*.0014*outer;
           const jaw=lower?-.031*a.open*(1-.58*outer):.007*a.open*(1-.51*outer);
-          const narrow=1-.24*a.round-.10*a.press+.055*a.smile;
+          const narrow=1-.24*a.round-.10*a.press+.055*smile+.10*(a.stretch??0);
           ox=x*narrow;
           oy=h.mouthY+(y-h.mouthY)*(.59+.48*a.open-.30*a.press)+jaw+corner;
           if(f.name==='inner'){
@@ -231,7 +245,8 @@ export function createCampFacialActing(THREE,{profiles=HEADS}={}){
     }
     for(let i=h.glint[0];i<h.glint[1];i++){
       const x=origin.getX(i),y=origin.getY(i),z=origin.getZ(i);
-      const hidden=a.shut>.72;
+      const {shut,remain,eyeY,gazeX,gazeY}=eye(Math.sign(x));
+      const hidden=shut>.72;
       pos.setXYZ(i,x+gazeX*.83+a.gazeX*.0021,
         hidden?eyeY:eyeY+(y-h.eyeY)*remain+gazeY*remain,
         hidden?h.plane-.006:z+.00036);

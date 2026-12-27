@@ -408,7 +408,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
       arms.push({side,upper,fore,palm,finger});
     }
     seatGroup.visible=false;
-    return {seatGroup,body,face,headTurn,lookYaw:0,lookPitch:0,shirt,arms,id:null,model:null,color:null,rig:null};
+    return {seatGroup,body,face,headTurn,lookYaw:0,lookPitch:0,lookRoll:0,shirt,arms,id:null,model:null,color:null,rig:null};
   }
   const riders=RED_CAR_CABIN_SEATS.map((anchor,i)=>createOccupant(i,anchor));
   const up=new T.Vector3(0,1,0),line=new T.Vector3(),contact=new T.Vector3(),point=new T.Vector3();
@@ -420,14 +420,16 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
     normalizeRedCarHeadLook(look,requestedLook);
     r.lookYaw+=(requestedLook.yaw-r.lookYaw)*weight;
     r.lookPitch+=(requestedLook.pitch-r.lookPitch)*weight;
+    const wantedRoll=Math.max(-.70,Math.min(.70,Number.isFinite(look?.roll)?look.roll:0));
+    r.lookRoll+=(wantedRoll-r.lookRoll)*weight;
     const rig=r.rig?.lookBones;
-    if(!rig){r.headTurn.rotation.set(-r.lookPitch,r.lookYaw,0,'YXZ');return;}
+    if(!rig){r.headTurn.rotation.set(-r.lookPitch,r.lookYaw,r.lookRoll,'YXZ');return;}
     r.seatGroup.getWorldQuaternion(seatWorldLook);
     seatFrameInverse.copy(seatWorldLook).invert();
     function rotate(bone,rest,share){
       if(!bone||!rest||!bone.parent)return;
       bone.parent.getWorldQuaternion(parentLook);
-      faceEuler.set(-r.lookPitch*share,r.lookYaw*share,0,'YXZ');
+      faceEuler.set(-r.lookPitch*share,r.lookYaw*share,r.lookRoll*share,'YXZ');
       worldAim.copy(seatWorldLook).multiply(localFace.setFromEuler(faceEuler)).multiply(seatFrameInverse);
       bone.quaternion.copy(parentLook).invert().multiply(worldAim).multiply(parentLook).multiply(rest);
       bone.updateWorldMatrix(false,true);
@@ -479,7 +481,7 @@ export function buildPlayerCarCabin(T,owner,hasModel,clonePlayerCarOccupant,{ext
           r.seatGroup.visible=false;r.id=null;r.model=null;r.lookYaw=r.lookPitch=0;r.rig?.dispose();r.rig=null;continue;
         }
         r.seatGroup.visible=true;
-        if(id!==r.id)r.lookYaw=r.lookPitch=0;
+        if(id!==r.id)r.lookYaw=r.lookPitch=r.lookRoll=0;
         const visual=visualFor(id), color=visual?.outfitColor;
         const model=visual?.model??null;
         if(id!==r.id||model!==r.model||color!==r.color){

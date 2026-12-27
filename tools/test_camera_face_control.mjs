@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createCameraFaceControl,cameraExpressionPacket,readCameraExpression,CAMERA_FACE_LIMITS} from '../son-cikis/camera-face-control.mjs';
+import {createCameraFaceControl,cameraExpressionPacket,readCameraExpression,cameraAvatarLook,CAMERA_FACE_LIMITS} from '../son-cikis/camera-face-control.mjs';
 import {createRoomAvatarVoice} from '../son-cikis/room-avatar-voice.mjs';
 import {sampleCampFace} from '../son-cikis/camp-facial-acting.mjs';
 
 const rad=d=>d*Math.PI/180;
-function matrix(yaw=0,pitch=0){
+function matrix(yaw=0,pitch=0,roll=0){
   const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
-  return [cy,0,-sy,0,-sy*sp,cp,-cy*sp,0,sy*cp,sp,cy*cp,0,0,0,-50,1];
+  const cr=Math.cos(roll),sr=Math.sin(roll);
+  return [cy*cr-sy*sp*sr,cp*sr,-sy*cr-cy*sp*sr,0,-cy*sr-sy*sp*cr,cp*cr,sy*sr-cy*sp*cr,0,sy*cp,sp,cy*cp,0,0,0,-50,1];
 }
 function face({irisX=0,irisY=0,leftDepth=0,rightDepth=0,tiltDepth=0}={}){
   const p=Array.from({length:478},()=>({x:.5,y:.5,z:0}));
@@ -20,7 +21,7 @@ function face({irisX=0,irisY=0,leftDepth=0,rightDepth=0,tiltDepth=0}={}){
   return p;
 }
 function frame(t,opts={}){
-  const {yaw=0,pitch=0,blendshapes={},rawMatrix=matrix(yaw,pitch),...rest}=opts;
+  const {yaw=0,pitch=0,roll=0,blendshapes={},rawMatrix=matrix(yaw,pitch,roll),...rest}=opts;
   return {time:t,face:face(rest),blendshapes,faceMatrix:rawMatrix};
 }
 function neutral(ctrl,opts={},mirror=false,offset=0){
@@ -156,7 +157,7 @@ test('lost/invalid/out-of-order input releases face and extended loss restarts c
 test('mouth/brow/eye expression preserves only strictly verified small fields',()=>{
  const c=createCameraFaceControl();neutral(c);
  const r=drive(c,{irisX:.02,blendshapes:{jawOpen:.78,mouthSmileLeft:.65,mouthSmileRight:.7,browInnerUp:.7,browOuterUpLeft:.6,browOuterUpRight:.6,mouthPucker:.5}});
- const p=cameraExpressionPacket(r);assert.equal(p.length,7);assert(p.every(Number.isInteger));
+ const p=cameraExpressionPacket(r);assert.equal(p.length,23);assert(p.every(Number.isInteger));
  const reduced=readCameraExpression(p);
  assert(reduced.jawOpen>.8&&reduced.smile>.6&&reduced.browRaise>.8&&reduced.mouthRound>.5);
  for(const bad of [null,{},[1],[63,0,0,0,0,0,0,1],[64,0,0,0,0,0,0],[1,0,0,0,0,0,1.3],[1,-64,0,0,0,0,0],[NaN,0,0,0,0,0,0]])assert.equal(readCameraExpression(bad),null);
@@ -186,4 +187,42 @@ test('facial geometry sampler preserves ordinary voice and applies bounded camer
  assert(normal.open>.6&&tracked.open===.9&&tracked.shut===.83&&tracked.smile===.7&&tracked.brow===.65);
  assert(tracked.gazeX>.7&&tracked.gazeY<-.7&&tracked.round===.39);
  assert.deepEqual(sampleCampFace({time:1.2,liveSpeech:true,speaking:true,speechLevel:.75,cameraFace:{weight:0}}),normal);
+});
+
+test('individual wink, smile, brows, eye widening and articulation are tracked and bounded',()=>{
+ const c=createCameraFaceControl();neutral(c);
+ const r=drive(c,{blendshapes:{eyeBlinkLeft:.97,eyeBlinkRight:.02,mouthSmileLeft:.81,mouthFrownRight:.64,browOuterUpLeft:.86,browDownRight:.79,mouthPressLeft:.72,mouthPressRight:.8,mouthStretchLeft:.65,mouthStretchRight:.62,noseSneerLeft:.8,eyeWideRight:.76}});
+ const packet=cameraExpressionPacket(r),v=readCameraExpression(packet);
+ assert.equal(packet.length,23);assert.ok(v.blinkLeft>.85&&v.blinkRight<.1);
+ assert(v.smileLeft>.8&&v.smileRight<-.6);assert(v.browLeft>v.browRight&&v.browDownRight>.7);
+ assert(v.mouthPress>.75&&v.mouthStretch>.6&&v.noseSneer>.8&&v.eyeWideRight>.7);
+ const a=sampleCampFace({time:1,cameraFace:{...v,weight:1},speaking:true,liveSpeech:true,speechLevel:1});
+ assert(a.shutLeft>.85&&a.shutRight<.1&&a.smileLeft>.8&&a.smileRight<-.6&&a.browDownRight>.7);
+ assert(a.press>.75&&a.stretch>.6&&a.wideRight>.7);
+ assert.equal(readCameraExpression([...packet.slice(0,-1),64]),null);
+ assert.equal(readCameraExpression([...packet.slice(0,8),-1,...packet.slice(9)]),null);
+ assert.ok(readCameraExpression(packet.slice(0,7)),'legacy peers supported');
+ assert.ok(readCameraExpression(packet.slice(0,20)),'face-only packets supported');
+ assert.equal(cameraAvatarLook(packet.slice(0,20)),null);
+});
+
+test('head matrix isolates all three axes including roll during simultaneous yaw and pitch',()=>{
+ const c=createCameraFaceControl();neutral(c,{yaw:rad(7),pitch:rad(-5),roll:rad(3)});
+ const r=drive(c,{yaw:rad(38),pitch:rad(20),roll:rad(25)});
+ const look=cameraAvatarLook(cameraExpressionPacket(r));
+ assert(look.yaw>rad(27)&&look.yaw<rad(33));
+ assert(look.pitch>rad(21)&&look.pitch<rad(26));
+ assert(look.roll>rad(18)&&look.roll<rad(24));
+ const neg=drive(c,{yaw:rad(-30),pitch:rad(-28),roll:rad(-26)},false,1540,2240);
+ const a=cameraAvatarLook(cameraExpressionPacket(neg));
+ assert(a.yaw<rad(-30)&&a.pitch<rad(-20)&&a.roll<rad(-24));
+ assert.equal(cameraAvatarLook([...cameraExpressionPacket(neg).slice(0,22),64]),null);
+ const lost=c.sample({time:2310,face:[]});
+ assert.equal(cameraAvatarLook(cameraExpressionPacket(lost)),null);
+});
+test('head roll is independent of the neutral camera orientation and mirror direction',()=>{
+ const c=createCameraFaceControl();neutral(c,{},true);
+ const r=drive(c,{yaw:rad(25),roll:rad(30)},true);
+ assert(r.headRoll<rad(-25)&&r.headYaw<rad(-21));
+ assert(Math.abs(r.headPitch)<.01);
 });

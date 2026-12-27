@@ -1,5 +1,14 @@
 // Client-side MediaPipe adapter. No network/video upload, no game dependency.
 export const CAMERA_ASSETS='./assets/camera-tracking/mp-0.10.21/';
+// Only these MediaPipe landmarks are consumed by the expression reducer.
+// Retain indices and length for iris rings; omit all unused points.
+const FACE_EXPRESSION_POINTS=Object.freeze([10,13,14,33,61,133,145,152,159,263,291,362,374,386,468,469,470,471,472,473,474,475,476,477]);
+export function compactFaceLandmarks(points){
+ if(!Array.isArray(points)||!points.length)return [];
+ const out=new Array(points.length);
+ for(const i of FACE_EXPRESSION_POINTS)if(points[i])out[i]=points[i];
+ return out;
+}
 const choices={
   hands:['HandLandmarker','hand_landmarker.task',{
     numHands:2,minHandDetectionConfidence:.55,minHandPresenceConfidence:.55,minTrackingConfidence:.55
