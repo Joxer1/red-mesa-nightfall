@@ -1,3 +1,5 @@
+import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
+import {angryDriverFrame,ANGER} from './driver-anger.mjs?v=1';
 import {queueEffect} from './effect-audio.mjs?v=1';
 import {foley} from './comic-impact.mjs';
 /* Host-only traffic controls and deterministic mirrored game scenes. */
@@ -100,22 +102,24 @@ export function trafficBypassFrame(p,age){
 const CRASH_CAPTIONS=Object.freeze({
   escape:'Eyvah, araba yanıyor! Yardım edin, uzak durun!',
   'bat-m':'Senin ananı avradını sikeyim! Çekil lan!',
-  'bat-f':'Çekilsene be! Yolun ortasında ne dikiliyorsun!'
+  'bat-f':'Çekilsene be! Yolun ortasında ne dikiliyorsun!',
+  'group-m':'Ulan senin yüzünden geç kaldık amına koyduğum! Derdin varsa bizimle gör lan it herif!',
+  'group-f':'Senin yüzünden geç kaldık be! Yeter lan! Şimdi belanı sikeceğim!'
 });
 const assetPath=new URL('./assets/station-scenery/traffic-crash/',import.meta.url);
 const audioAssets=new Map(),audioBuffers=new WeakMap();
 function loadAudio(key){
   if(!audioAssets.has(key)&&typeof fetch==='function')
-    audioAssets.set(key,fetch(new URL(key+(key.startsWith('bat-')?'.mp3':'.ogg'),assetPath)).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null));
+    audioAssets.set(key,fetch(new URL(key+(/^(bat|zap|group)-/.test(key)?'.mp3':'.ogg'),assetPath)).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null));
   return audioAssets.get(key);
 }
-const CRASH_KEYS=['bat-m','bat-f'];
+const CRASH_KEYS=['bat-m','bat-f','zap-m','zap-f','group-m','group-f'];
 function preloadAudio(){for(const key of CRASH_KEYS)loadAudio(key);}
 function playCue(audio,listener,x,z,key,active,muted){
   if(audio?.state!=='running'||muted())return;
   const d=listener?Math.hypot(x-listener.x,z-listener.z):0;
   if(d>34)return;
-  if(!key.startsWith('bat-')){
+  if(!/^(bat|zap|group)-/.test(key)){
     queueEffect(audio,key+'.ogg',(key==='skid'?.38:.6)/(1+(d/12)**2),{active,maxWait:950,allowed:()=>!muted()});
     return;
   }
@@ -172,9 +176,10 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     return sprites;
   }
   const cast=['gas-attendant-f','cashier','yard-worker','office-worker'];
-  const castFor=appearance=>{
+  const castFor=(appearance,style)=>{
     const index=Math.max(0,(Number(appearance)||1)-1)%cast.length;
-    return {characterId:cast[index],voice:index===0||index===3?'f':'m'};
+    const characterId=style==='visitor'?fuelDriverRoster[index]:fuelDriverForSale(appearance);
+    return {characterId,voice:['gas-attendant-f','office-worker'].includes(characterId)?'f':'m'};
   };
   function acknowledgeSkid(event,remote){
     if(!primed){primed=true;preloadAudio();}
@@ -183,8 +188,8 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     if(!event||!Number.isSafeInteger(event.id)||event.id<=lastSkid||![event.x,event.z].every(Number.isFinite))return;
     lastSkid=event.id;playCue(getAudioContext(),getListener(),event.x,event.z,'skid',effectsAudio,()=>false);
   }
-  let timber,grip,paint;
-  function makeBat(){
+  let timber,grip,paint,knobGeo,knobMat,blasterGeo,blasterMat;
+  function makeBat(kind='bat'){
     const bat=new THREE.Group();bat.name='Mahalle Ligi';
     const lathe=(profile,color)=>{
       const geometry=new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),12);
@@ -193,18 +198,31 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     timber??=lathe([[0,-.12],[.04,-.12],[.04,-.1],[.022,-.09],[.024,.18],[.069,.43],[.078,.64],[.062,.675],[0,.684]],0xffb55d);
     grip??=lathe([[.024,-.087],[.026,.145]],0x312133);
     paint??=lathe([[.074,.51],[.076,.545],[.077,.58],[.079,.602]],0xc42730);
-    bat.add(timber.clone(),grip.clone(),paint.clone());root.add(bat);return bat;
+    if(kind==='blaster'){
+      // Stylized fictional toy-like prop, not a real firearm model.
+      blasterGeo??=new THREE.BoxGeometry(.16,.44,.19);blasterMat??=new THREE.MeshStandardMaterial({color:0x5340ab,roughness:.75});
+      const body=new THREE.Mesh(blasterGeo,blasterMat);body.position.y=.16;bat.add(body);
+      const tip=new THREE.Mesh(new THREE.SphereGeometry(.13,8,6),new THREE.MeshBasicMaterial({color:0xffad40}));tip.position.y=.4;bat.add(tip);
+      const pop=new THREE.Mesh(new THREE.OctahedronGeometry(.22),new THREE.MeshBasicMaterial({color:0xffff8d}));pop.position.y=.57;pop.visible=false;bat.add(pop);bat.userData.pop=pop;
+    }else{
+      bat.add(timber.clone(),grip.clone(),paint.clone());
+      if(kind==='spiked'){
+        knobGeo??=new THREE.ConeGeometry(.034,.11,5);knobMat??=new THREE.MeshStandardMaterial({color:0x756f80,roughness:.55});
+        for(let i=0;i<8;i++){const a=i*Math.PI*.5,mesh=new THREE.Mesh(knobGeo,knobMat);mesh.position.set(Math.cos(a)*.09,.35+.23*Math.floor(i/4),Math.sin(a)*.09);mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(Math.cos(a),0,Math.sin(a)));bat.add(mesh);}
+      }
+    }
+    bat.userData.kind=kind;root.add(bat);return bat;
   }
   function resetVisual(entry){
     const v=entry.incident;
     if(!v)return;
     undoOverlay(v);
     if(v.actor){v.actor.visible=false;v.actorPose=null;}
-    if(v.bat)v.bat.visible=false;
+    if(v.bat)v.bat.visible=false;if(v.stars)v.stars.visible=false;
     v.group.visible=false;v.dustGroup.visible=false;
     if(v.caption)v.caption.visible=false;
     for(const [door,y] of v.doors||[])door.rotation.y=y;
-    v.epoch=null;v.lastAge=-1;v.lastSample=null;v.pendingPose=null;
+    v.epoch=null;v.lastStage=null;v.lastAge=-1;v.lastSample=null;v.pendingPose=null;
     entries.delete(v);
   }
   function fadeSprites(sprites,position,age,power,kind,seed){
@@ -247,8 +265,9 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     if(v.lastSample?.base!==base)v.lastSample={base,at:now};
     const age=base+(remote?Math.min(.19,Math.max(0,now-v.lastSample.at)):0);
     const crash=isCrash?trafficCrashFrame(target.crash,age):null;
-    const punch=isPunch?trafficPunchFrame(target.punch,age):null;
-    v.pendingPose=null;
+    const dynamic=Boolean(target.punch?.dynamic);
+    const punch=isPunch?(dynamic?angryDriverFrame(target.punch):trafficPunchFrame(target.punch,age)):null;
+    v.pendingPose=null;v.carId=target.id;v.dynamic=dynamic;v.attackStage=punch?.stage;
     if(v.bat)v.bat.visible=false;
     v.group.visible=Boolean(crash?.fire>.02);
     v.dustGroup.visible=Boolean(skid>.08||isCrash&&age<T.roll);
@@ -260,31 +279,49 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     if(v.dustGroup.visible)fadeSprites(v.dust,{x:crash?.x??target.x,y:floor,z:crash?.z??target.z},crash?age:target.brakeAge||0,crash?(1-clamp(age/T.roll))*.72:skid,'dust',target.id);
     const driver=crash?.driver??punch;
     if(driver?.visible&&(!v.actor||v.appearance!==appearance)){
-      const next=makeCrashDriver(castFor(appearance),target.style);
+      const next=makeCrashDriver(castFor(appearance,target.style),target.style);
       if(next){
         if(v.actor){v.actor.visible=false;root.remove(v.actor);}
-        v.actor=next;v.appearance=appearance;v.bones=boneMap(next);
+        v.actor=next;v.appearance=appearance;v.bones=boneMap(next);v.model=castFor(appearance,target.style).characterId;
         root.add(next);
       }
     }
     if(v.actor){
+      if(v.stars)v.stars.visible=false;
       v.actor.visible=Boolean(driver?.visible);
       if(driver?.visible){
         const floorY=Number(v.actor.userData?.characterGroundOffsetY)||0;
-        v.actor.position.set(driver.x,floor+floorY-(crash&&age<TRAFFIC_CRASH.run ? .14*Math.max(0,1-(age-TRAFFIC_CRASH.exit)/.66):0),driver.z);
-        v.actor.rotation.set(crash?(driver.lean||0):0,driver.yaw,0);
+        const smooth=dynamic&&remote&&v.actor.visible&&v.lastStage===driver.stage?Math.min(1,Math.max(.12,visualDt*14)):1;
+        v.actor.position.set(v.actor.position.x+(driver.x-v.actor.position.x)*smooth,floor+floorY-(crash&&age<TRAFFIC_CRASH.run ? .14*Math.max(0,1-(age-TRAFFIC_CRASH.exit)/.66):0),v.actor.position.z+(driver.z-v.actor.position.z)*smooth);
+        v.actor.rotation.set(crash?(driver.lean||0):0,driver.yaw,dynamic?(driver.fall||0)*1.53:0,'YXZ');
+        if(dynamic&&driver.fall){
+          v.actor.position.y+=.14*driver.fall;
+          if(!v.stars){
+            v.stars=new THREE.Group();const geo=new THREE.OctahedronGeometry(.075),mat=new THREE.MeshBasicMaterial({color:0xffe07a});
+            for(let i=0;i<3;i++)v.stars.add(new THREE.Mesh(geo,mat));
+            root.add(v.stars);
+          }
+          v.stars.visible=true;v.stars.position.set(driver.x,floor+.65,driver.z);
+          v.stars.children.forEach((star,i)=>{const a=age*4+i*Math.PI*2/3;star.position.set(Math.cos(a)*.35,.1*Math.sin(a*2),Math.sin(a)*.35);star.rotation.y=a;});
+        }
         if(v.actorPose!==driver.pose){
           setCrashDriverAnimation(v.actor,driver.pose==='punch'?'idle':driver.pose==='crawl'?'walk':driver.pose);
           v.actorPose=driver.pose;
         }
-        if(punch)v.pendingPose={age,pulse:punch.pulse};
+        if(punch&&(!dynamic||punch.stage==='strike'||punch.stage==='chase'&&punch.weapon!=='fist'))v.pendingPose={age:dynamic?R.hit+(punch.strike-ANGER.impact):age,pulse:punch.pulse,weapon:dynamic?punch.weapon:'bat',dynamic};
+        if(dynamic&&punch.stage==='down'&&v.lastStage!=='down'){
+          const a=getAudioContext(),listener=getListener(),gain=listener?1/(1+(Math.hypot(listener.x-driver.x,listener.z-driver.z)/10)**2):.6;
+          foley(a,punch.shock?'zap':'hit',gain);
+          if(punch.shock)playCue(a,listener,driver.x,driver.z,'zap-'+castFor(appearance,target.style).voice,activeSpeech,()=>!npcVoiceEnabled());
+        }
+        if(dynamic)v.lastStage=punch.stage;
       }
     }
     if(v.caption)v.caption.visible=false;
-    const speech=crash?'escape':punch?'bat':null;
-    const shoutAt=crash?T.shout:.06;
-    if(speech&&age>=shoutAt&&age<shoutAt+(punch?3.05:2.15)&&driver?.visible){
-      const material=captionMaterial(CRASH_CAPTIONS[punch?'bat-'+castFor(appearance).voice:speech]);
+    const speech=crash?'escape':punch?(target.punch?.group?'group':'bat'):null;
+    const shoutAt=crash?T.shout:dynamic?.62:.06;
+    if(speech&&age>=shoutAt&&age<shoutAt+(punch?(speech==='group'?5.6:3.05):2.15)&&driver?.visible){
+      const material=captionMaterial(CRASH_CAPTIONS[punch?speech+'-'+castFor(appearance,target.style).voice:speech]);
       if(material){
         if(!v.caption){v.caption=new THREE.Sprite(material);v.caption.position.set(0,2.05,0);v.caption.scale.set(3.8,.64,1);v.actor?.add(v.caption);}
         if(v.actor&&v.caption.parent!==v.actor)v.actor.add(v.caption);
@@ -296,8 +333,11 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     if(crash&&v.lastAge<.70&&age>=.70&&age-.70<.75)
       playCue(audio,listener,crash.x,crash.z,'impact',effectsAudio,()=>false);
     if(speech&&driver&&v.lastAge<shoutAt&&age>=shoutAt&&age-shoutAt<.65)
-      playCue(audio,listener,driver.x,driver.z,speech+'-'+castFor(appearance).voice,activeSpeech,()=>!npcVoiceEnabled());
-    if(punch&&listener){
+      playCue(audio,listener,driver.x,driver.z,speech+'-'+castFor(appearance,target.style).voice,activeSpeech,()=>!npcVoiceEnabled());
+    if(dynamic&&punch?.stage==='strike'&&punch.strike>=ANGER.impact-.16&&punch.strike<ANGER.impact&&v.lastStageStrike!==true){
+      v.lastStageStrike=true;foley(audio,punch.weapon==='blaster'?'zap':'swing',listener?1/(1+(Math.hypot(listener.x-driver.x,listener.z-driver.z)/9)**2):.4);
+    }else if(punch?.stage!=='strike')v.lastStageStrike=false;
+    if(punch&&listener&&!dynamic){
       const gain=1/(1+(Math.hypot(listener.x-driver.x,listener.z-driver.z)/9)**2);
       if(v.lastAge<R.hit-.23&&age>=R.hit-.23&&age<R.hit)foley(audio,'swing',gain);
     }
@@ -306,11 +346,13 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
   }
   return {
     update,acknowledgeSkid,hide:resetVisual,
+    angryActors(){return [...entries].filter(v=>v.dynamic&&v.actor?.visible&&['chase','strike'].includes(v.attackStage))
+      .map(v=>({key:'rage-driver:'+v.carId,rig:v.actor,model:v.model,carId:v.carId}));},
     beforePose(){for(const v of entries)undoOverlay(v);},
     latePose(){
       for(const e of entries){
         if(!e.pendingPose||!e.actor?.visible)continue;
-        const {age,pulse}=e.pendingPose,t=age-R.hit;
+        const {age,pulse,weapon}=e.pendingPose,t=age-R.hit;
         const wind=ease((t+.61)/.38)*(1-ease((t+.23)/.24));
         const follow=ease(t/.13)*(1-ease((t-.15)/.52));
         const apply=(key,axis,a)=>{
@@ -325,9 +367,10 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
         apply('leftarm','Z',.21+.35*pulse);
         apply('leftforearm','Y',-.48);
         const hand=e.bones.righthand;
-        if(!hand)continue;
-        const bat=e.bat??=makeBat();
-        bat.visible=true;
+        if(!hand||weapon==='fist')continue;
+        if(e.bat?.userData.kind!==weapon&&e.bat){e.bat.visible=false;root.remove(e.bat);e.bat=null;}
+        const bat=e.bat??=makeBat(weapon);
+        bat.visible=true;if(bat.userData.pop){bat.userData.pop.visible=pulse>.45;bat.userData.pop.scale.setScalar(1+pulse);}
         root.worldToLocal(hand.getWorldPosition(bat.position));
         const yaw=e.actor.rotation.y;
         const axis=new THREE.Vector3(-.44-.56*wind+.44*pulse+.96*follow,

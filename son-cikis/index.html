@@ -727,9 +727,9 @@ import {GARAGE_CATALOG,normalizeGarage,garagePurchase,garageFuelCheckpoint} from
 import {createVehicleDealership,planVehicleDealership,dealershipContains,nearVehicleDealer,nearVehicleDealerTour,DEALER_LINES} from './vehicle-dealership.mjs?v=catalogue-rework1';
 import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleHagglePurchasePrice,clearVehicleHaggle,normalizeVehicleHaggleStyle} from './vehicle-haggle.mjs?v=1';
 import {createWorldMinimap} from './world-minimap.mjs?v=compass1';
-import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio} from './gas-comedy.mjs?v=3';
+import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio,gasShakeFrame} from './gas-comedy.mjs?v=4';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
-import {createForecourt} from './forecourt.js?v=sound1';
+import {createForecourt} from './forecourt.js?v=rage1';
 import {RED_CAR_BOARD_MS,RED_CAR_EXIT_MS,makeRedCarExit,selectRedCarBoarding,redCarDoorPathClear,redCarBoardingFrame,readRedCarBoardings,snapshotRedCarBoardings} from './assets/station-scenery/red-car-boarding.mjs?v=door-access5';
 import {poseRedCarExitStance} from './assets/station-scenery/red-car-exit-stance.mjs?v=1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
@@ -780,7 +780,7 @@ import {createGameAudioGate,playEffect,queueEffect,warmEffects} from './effect-a
 import {createSurfaceMap,createSurfaceFootsteps} from './surface-audio.mjs?v=sound1';
 import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=mobile-static1';
 import {worldDistanceProfile} from './world-distance.mjs?v=1';
-import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=sound1';
+import {stationRoadPlan,stationDriveBounds} from './station-traffic.mjs?v=rage1';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
 import {campSceneryClear,planCampMap} from './desert-routines.mjs?v=expedition1';
 import {createDesertRoutineView} from './desert-routines-view.mjs?v=range2';
@@ -9060,14 +9060,23 @@ function tickGas(delta,now){
     if(kind==='lift'){localPunch=null;interactionToastText='GAZ ROKETİ!';interactionToastUntil=now+1400;}
     gasEmit(kind,now);
   }
+  gasVisuals.trail('local',gasPosition(),playerBody.rotation.y,now,comicGas.phase==='rise');
   gasVisuals.tick(now);
+}
+function renderGasShake(view,now){
+  if(!gameActive||reduceViewMotion?.matches)return renderGameScene(view,now);
+  const f=gasShakeFrame(now,gasPacketAt,comicGas.phase,comicGas.held);
+  if(f.power<.025)return renderGameScene(view,now);
+  const pos=view.position.clone(),rot=view.quaternion.clone();
+  try{view.position.add(new THREE.Vector3(f.x,f.y,f.z));view.rotateZ(f.roll);return renderGameScene(view,now);}
+  finally{view.position.copy(pos);view.quaternion.copy(rot);}
 }
 function poseGasActor(actor,phase,now){
   if(!actor)return;
   const bones=contactBones(actor),fall=phase==='fall';
   comic.hold(actor,bones);
   for(const [side,sign] of [['left',1],['right',-1]]){
-    const wag=Math.sin(now*.011+sign)*.18;
+    const wag=Math.sin(now*.041+sign)*(phase==='rise'?.34:phase==='hover'?.18:.14);
     bones[side+'arm']?.rotateZ(sign*((fall?.72:.39)+wag));
     bones[side+'forearm']?.rotateZ(sign*(fall?.23:.12));
     bones[side+'upleg']?.rotateX(sign*(fall?.27:.13)+wag*.35);
@@ -9087,13 +9096,14 @@ function showGasCamera(now,delta){
   rescueCam.lookAt(p.x,p.y+.85,p.z);
   if(rescueCam.aspect!==camera.aspect){rescueCam.aspect=camera.aspect;rescueCam.updateProjectionMatrix();}
   const hands=firstPersonHands.root,visible=hands.visible;hands.visible=false;
-  try{renderGameScene(rescueCam,now);}finally{hands.visible=visible;if(actor){actor.visible=false;actor.rotation.set(0,yaw,0,'YXZ');}}
+  try{renderGasShake(rescueCam,now);}finally{hands.visible=visible;if(actor){actor.visible=false;actor.rotation.set(0,yaw,0,'YXZ');}}
   return true;
 }
 const flyingPeers=new Map();
 function shockEntries(){
   collectFlashlightNpcEntries();
   const list=[...flashlightNpcEntries.values()].filter(e=>!e.vehicle);
+  list.push(...(forecourt?.angryDrivers()||[]));
   if(parkingView)list.push(...parkingView.pedestrians());
   for(const [id,rig] of neighborhoodActors)if(!rig.userData.busPassenger&&!rig.userData.zebraBusy)
     list.push({key:'street:'+id,rig,model:rig.userData.characterId});
@@ -9141,6 +9151,12 @@ function fireTorch(actor,now,local){
   if(!e){
     if(local){foley(punchAudioContext,'zap',.45);interactionToastText='ŞOK • Hedefe yaklaş ve nişan al';interactionToastUntil=now+960;}
     return;
+  }
+  if(e.key.startsWith('rage-driver:')){
+    if(!forecourt?.stopAngryDriver(e.carId,'shock'))return false;
+    if(local){interactionToastText='BZZZT! SÜRÜCÜ KAÇIYOR';interactionToastUntil=now+1400;}
+    if(online.isHost)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
+    return true;
   }
   const old=comic.forRig(e.rig);
   if(old&&(old.second||now-old.at<400))return;
@@ -9557,6 +9573,13 @@ function customerStunned(customer,now=performance.now()){
   return Boolean(customer&&(customer.stunUntil>now||customer.instance?.userData?.shockUntil>now||customer.instance?.userData?.fightUntil>now));
 }
 function tryHitCustomer(actor,now=performance.now()){
+  if(actor&&typeof forecourt!=='undefined'){
+    const driver=(forecourt?.angryDrivers()||[]).filter(e=>{
+      const p=e.rig.position;return inPunchArc(actor.x,actor.z,actor.yaw+(actor.headYaw||0),p.x,p.z)&&
+      !punchLineBlocked(actor.x,actor.z,p.x,p.z,collisionBoxes,e.collider);
+    }).sort((a,b)=>Math.hypot(a.rig.position.x-actor.x,a.rig.position.z-actor.z)-Math.hypot(b.rig.position.x-actor.x,b.rig.position.z-actor.z))[0];
+    if(driver&&forecourt.stopAngryDriver(driver.carId,'punch'))return true;
+  }
   if(tryHitThief(actor,now))return true;
   if(actor&&typeof forecourt!=='undefined'&&forecourt?.hitFuelDriver?.(actor,now,inPunchArc,punchLineBlocked)){
     recordAcceptedCustomerHit(actor,null,now);
@@ -14798,7 +14821,7 @@ function updateRemotePlayer(state) {
   const gasEvent=acceptGasEvent(remote.lastGasEvent,state.gasEvent,performance.now());
   if(gasEvent&&!rescue&&!remote.seated){
     remote.lastGasEvent=gasEvent;
-    if(gameActive&&Math.abs(posePosition.y)<2500)gasVisuals.emit(gasEvent.kind,posePosition,Number(state.yaw)||0,gasEvent.at);
+    if(gameActive&&Math.abs(posePosition.y)<2500){gasVisuals.emit(gasEvent.kind,posePosition,Number(state.yaw)||0,gasEvent.at);if(gasEvent.kind==='gas'||gasEvent.kind==='lift')remote.lastGasBurst=gasEvent.at;}
   }
   const homeNow=performance.now();
   const allowed=!remote.seated&&!state.carryingCrate&&!state.carryingProduct;
@@ -18538,13 +18561,18 @@ function advanceGameFrame(timestamp){
       if(!other.avatar||!other.group.parent||now-launch.at>=4050)flyingPeers.delete(other);
       else poseFlight(THREE,comic,other.group,contactBones(other.avatar),launch,now);
     }
-    for(const remote of online.remotePlayers.values())if(remote.gasPhase!=='idle'&&remote.gasPhase&&remote.group.visible&&!flashlightEmergencyView.state(remote.id,now))poseGasActor(remote.avatar,remote.gasPhase,now);
+    for(const remote of online.remotePlayers.values()){
+      const active=remote.group.visible&&!flashlightEmergencyView.state(remote.id,now);
+      gasVisuals.trail(remote.id,remote.group.position,remote.group.rotation.y,now,active&&remote.gasPhase==='rise');
+      if(active&&((remote.gasPhase&&remote.gasPhase!=='idle')||now-(remote.lastGasBurst||-Infinity)<360))
+        poseGasActor(remote.avatar,remote.gasPhase||'idle',now);
+    }
     updateTorchHint(now);
     zebraView.draw(camera);
     marketFight.draw(now);
     comic.draw(now,camera);
     if(gameActive&&shockWitnesses.active.size)shockWitnesses.draw(now,shockEntries());
-    if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!showGasCamera(timestamp,delta)&&!renderDealerShow(delta,timestamp))renderGameScene(camera,timestamp);}
+    if(!MOBILE_GPU_MODE||(gameActive&&mobileLandscape)){if(!renderRescueCamera(sharedRescue,emergency,delta,timestamp)&&!showGasCamera(timestamp,delta)&&!renderDealerShow(delta,timestamp))renderGasShake(camera,timestamp);}
   }catch(error){
     if(!sceneDrawPending)throw error;
     reportViewError('overlay',error);

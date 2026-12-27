@@ -4,7 +4,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=durability1';
 import {createTowTruckView} from './tow-truck-view.mjs?v=fuel-tow1';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=sound1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=rage1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
@@ -1219,6 +1219,8 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     trafficCheckpoint:()=>traffic.checkpoint(serviceList.filter(({sale})=>['arriving','waiting','filling'].includes(sale.phase)&&!sale.complete).length),
     restoreTraffic:(checkpoint,day,actors)=>traffic.restore(checkpoint,day,actors,enabledPumps().length),
     trafficRageHit:()=>traffic.rageHit(),
+    angryDrivers:()=>traffic.angryActors(),
+    stopAngryDriver:(id,kind)=>traffic.stopAnger(id,kind),
     lateTrafficPose:()=>traffic.latePose?.(),
     get status(){
       const unit=primary(),sale=unit.sale,currentStop=fuelStops.get(sale.pumpId);

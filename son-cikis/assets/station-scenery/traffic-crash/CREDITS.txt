@@ -30,3 +30,7 @@ CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
 Trimmed, filtered and re-timed into two short shivers.
 brr-f.mp3 — two edited nonverbal shivers from the existing adult female
 ElevenLabs performance zap-f.mp3. No new speech generation.
+
+Group rage Turkish dialogue (group-m.mp3 and group-f.mp3): original
+ElevenLabs adult performances, Orhan (Istanbul Actor) and Gamze (Cartoon Character),
+December 27, 2026. Trimmed/normalized mono game clips; no third-party music.
