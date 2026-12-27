@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from 'three';
+import {registerMotor,createToonMotors,motorBeat} from '../son-cikis/toon-motors.mjs?v=1';
+import {buildPlayerCarCabin} from '../son-cikis/assets/station-scenery/player-car-cabin.mjs?v=motors1';
+
+function rig(mobile=false){
+  const scene=new T.Scene(),car=new T.Group(),view=new T.PerspectiveCamera(54,1.6,.02,110);
+  scene.add(car);
+  view.position.set(1,1.4,6);view.lookAt(0,.7,0);
+  const motors=createToonMotors(T,scene,{mobile});
+  registerMotor(car);
+  return {scene,car,view,motors};
+}
+test('three spaced exhaust beats followed by a pause',()=>{
+  for(const seed of [0,.15,.95]){
+    const t=(5.6+seed*3.8)*(1-seed)+.001;
+    const ids=[0,.18,.41,.85,3].map(dt=>motorBeat(t+dt,seed).id);
+    assert.deepEqual(ids,[3,4,5,5,5]);
+  }
+});
+test('parked vehicles breathe without pose drift, remove cleanly and respect reduced motion',()=>{
+  const {car,view,motors}=rig(true);
+  car.updateMatrixWorld();const base=car.matrix.clone();
+  for(let i=0;i<150;i++){
+    motors.draw(view,i/30,null);
+    assert.ok(motors.batch.count>=8);
+    assert.ok(!car.matrix.equals(base));
+    motors.restore();
+    assert.ok(car.matrixWorld.equals(base));assert.ok(car.matrixAutoUpdate);
+  }
+  motors.draw(view,6,null,true);assert.ok(car.matrix.equals(base));motors.restore();
+  car.removeFromParent();motors.draw(view,10,null);assert.equal(motors.batch.count,0);
+});
+test('steering, moving hands and shifting stay in cockpit space in first and third person',()=>{
+  const {car,view,motors}=rig();
+  const cabin=buildPlayerCarCabin(T,car,false,null);
+  const wheel=car.getObjectByName('Red car turning steering wheel'),gear=car.getObjectByName('Moving automatic gear lever');
+  const palm=car.getObjectByName('Player hand');
+  const sample=()=>[wheel.rotation.z,gear.rotation.x,...palm.position.toArray()];
+  const update=age=>cabin.update(.016,{steering:age,gear:'N',shift:{age,from:'N',to:'D1'},windowsOpen:false,windowSerial:0},['driver'],()=>({}));
+  update(0);const start=sample();update(.48);const turn=sample();
+  assert.notEqual(start[0],turn[0]);assert.notEqual(start[1],turn[1]);assert.notDeepEqual(start.slice(2),turn.slice(2));
+  const base=car.matrix.clone();
+  motors.draw(view,1,null);assert.deepEqual(sample(),turn);motors.restore();
+  view.position.set(.4,1.25,.1);motors.draw(view,1.016,null);
+  assert.ok(car.matrix.equals(base));assert.deepEqual(sample(),turn);assert.equal(motors.batch.count,0);motors.restore();
+});
+test('nearby moving cars leave finite smoke puffs behind, with bounded draw cost',()=>{
+  const {car,view,motors}=rig(true);
+  view.position.set(1,1,-7);view.lookAt(0,.7,0);
+  let puffs=0;
+  for(let i=0;i<330;i++){
+    car.position.z+=.007;
+    motors.draw(view,i/30,null);
+    puffs=Math.max(puffs,motors.batch.count-3);
+    assert.ok(motors.batch.count<=640);
+    motors.restore();
+  }
+  assert.ok(puffs>=9);car.visible=false;motors.draw(view,13,null);assert.equal(motors.batch.count,0);
+});

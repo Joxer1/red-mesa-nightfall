@@ -1,6 +1,7 @@
+import {registerMotor} from './toon-motors.mjs?v=1';
 import {setGameMediaVolume} from './game-master-audio.mjs?v=1';
 import {rescueTimings,readRescueTransportPlan,sharedRescueFrame} from './rescue-transport.mjs?v=patient-first1';
-import {CHASE,createRoadEmergencyCinematic,emergencyChaseFrame} from './road-emergency-cinematic.mjs?v=1';
+import {CHASE,createRoadEmergencyCinematic,emergencyChaseFrame} from './road-emergency-cinematic.mjs?v=motors1';
 import {installRescueStretcherView,createRescueCarrierGrip} from './rescue-stretcher-view.mjs?v=patient-first1';
 export {CHASE};
 // A stylized, time-based game scene. The host owns the encounter and sends poses,
@@ -345,6 +346,7 @@ export function createFlashlightEmergencyView({
       van.updateWorldMatrix(true,true);
       const bounds=new THREE.Box3().setFromObject(van);
       van.userData.roadLift=bounds.isEmpty()?0:van.getWorldPosition(new THREE.Vector3()).y-bounds.min.y;
+      registerMotor(van,'ambulance');
       van.userData.wheelRadius=.30*EMERGENCY_AMBULANCE_SCALE;
       van.userData.wheels=[];van.userData.doors=[];
       van.traverse(node=>{

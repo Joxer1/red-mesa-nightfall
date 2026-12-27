@@ -1,3 +1,4 @@
+import {registerMotor} from './toon-motors.mjs?v=1';
 import {homeMealStage,homeMealContact} from './home-meal-motion.mjs?v=bites2';
 import {createHomeCupWater,homeDrinkFill} from './home-cup-water.mjs?v=1';
 import {homeBedMotion,homeBedEye} from './home-bed-motion.mjs?v=sok1';
@@ -711,6 +712,7 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       if(!sizes)continue;
       unit.cabin=unit.from==='station'?cabin:bindBusCabin(THREE,source);
       unit.scale=sizes.k;unit.halfWidth=sizes.halfX;unit.halfLength=sizes.halfZ;unit.ready=Boolean(unit.cabin);
+      registerMotor(unit.group,'bus');
       warmBusPrograms(unit.group);
     }
     busModel=fleet.every(unit=>unit.ready);

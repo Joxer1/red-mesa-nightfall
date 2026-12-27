@@ -1,11 +1,12 @@
+import {registerMotor} from './toon-motors.mjs?v=1';
 import {gameAudioDestination,registerGameAudioContext,setGameMediaVolume} from './game-master-audio.mjs?v=1';
 // Vehicles face local +Z in the station kit. Paths and bay markings use its layout coordinates.
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createRedCarRecovery,TOW_TRUCK_URL} from './red-car-recovery.mjs?v=durability1';
-import {createTowTruckView} from './tow-truck-view.mjs?v=fuel-tow1';
+import {createTowTruckView} from './tow-truck-view.mjs?v=motors1';
 import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
-import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=masteraudio1';
+import {buildRoadExtension,createStationTraffic,stationRoadPlan} from './station-traffic.mjs?v=motors1';
 import {crossingTrafficTravel} from './station-crossing.mjs?v=1';
 import {spatialBatches} from './frame-optimization.mjs?v=1';
 import {PUMP_WORKER_SLOTS,pumpWorkerActor,isPumpWorker,tickPumpWorker} from './pump-workers.mjs?v=1';
@@ -13,7 +14,7 @@ import {createRedCar,redCarExtent,redCarFuelPump,redCarOffset,redCarWheelAngles,
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
 import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=1';
 import {createRedCarSound} from './assets/station-scenery/red-car-audio.mjs?v=masteraudio1';
-import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=facehead1';
+import {buildPlayerCarCabin} from './assets/station-scenery/player-car-cabin.mjs?v=motors1';
 import {createRedCarHornCue,createRedCarDoorCues,createRedCarDoorAudio,RED_CAR_HORN_RELEASE} from './assets/station-scenery/red-car-controls-cues.mjs?v=masteraudio1';
 import {CUSTOMER_FUEL_PRICE,customerFuelSale,customerFuelAction,releaseCustomerPump,tickCustomerFuel,nextCustomerPump,startFuelConversation,fuelConversationLines} from './fuel-service.mjs?v=fuel-dialogue1';
 import {createFuelCustomerCar,createTrafficDriverRig,fuelWindowInteraction,fuelDriverRoster,fuelDriverForSale} from './fuel-customer-car.mjs?v=seatlane1';
@@ -524,6 +525,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   const vehicleLoader=new GLTFLoader(),ownedViews=new Map();
   const originalView={root:owner,cockpit,wheels:updateOwnerWheels};
   let drawnCar=originalView,viewerSeat=-1;
+  registerMotor(owner,'sedan',{inside:()=>viewerSeat>=0,front:authoredLamps?2.33:2.23,rear:authoredLamps?2.32:2.2});
   const pendingModels=new Map(),modelRetryAt=new Map();
   function prepareGarageVehicle(id){
     if(id===DEFAULT_PLAYER_VEHICLE)return Promise.resolve(originalView);
@@ -534,7 +536,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
       if(!adapted?.root){modelRetryAt.set(id,performance.now()+2500);return null;}
       const variant=adapted.root;
       variant.name='Purchased player car · '+id;variant.visible=false;
-      root.add(variant);
+      root.add(variant);registerMotor(variant,id,{inside:()=>viewerSeat>=0});
       const cab=buildPlayerCarCabin(THREE,variant,false,clonePlayerCarOccupant,
         {externalShell:true,sidePanes:adapted.sidePanes,automatic:true});
       const view={root:variant,cockpit:cab,wheels:buildRedCarWheelRig(variant)};
@@ -700,7 +702,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
   const voiceSession=(Math.random().toString(36).slice(2,11)||'station');
   function createBay(firstStop){
     const customerCar=createFuelCustomerCar(THREE,{getCharacters:getFuelCharacters}),visitor=customerCar.root;
-    root.add(visitor);visitor.visible=false;
+    root.add(visitor);visitor.visible=false;registerMotor(visitor,'visitor');
     const visitorBlock={x:firstStop.dock.x,z:firstStop.dock.z,halfX:2.35,halfZ:.96};
     const cap=new THREE.Vector3(),windowPoint=new THREE.Vector3(),nozzleToTank=new THREE.Vector3();
     let rack,monitor,cableBase,capYaw=0,currentStop;

@@ -1,7 +1,9 @@
+import {registerMotor,addInterior} from './toon-motors.mjs?v=1';
 import {setGameMediaVolume} from './game-master-audio.mjs?v=1';
 import {createCampFacialActing} from './camp-facial-acting.mjs?v=1';
 import {ROOM_AVATAR_FACE_PROFILES} from './room-avatar-face-profiles.mjs?v=1';
 import {DEALER_VOICE_CLIPS,dealerVoiceLevel} from './dealer-voice.mjs?v=showcase2';
+import {adaptDealershipCarAsync} from './assets/station-scenery/dealership-car-rig.mjs?v=1';
 import {loadDealershipAsset} from './dealership-assets.mjs?v=1';
 import {measureDealerCar,measureDealershipPlanters,dealerWalkRoute,dealerRouteLength,sampleDealerWalk,dealerViewerRoute,advanceDealerViewer,dealerActingFrame,dealerCameraFrame,DEALER_ACT_SPAN} from './dealership-performance.mjs?v=standing-brace1';
 export const DEALER_BARGAIN_STYLES=Object.freeze(['modest','firm','absurd']);
@@ -407,10 +409,24 @@ export function createVehicleDealership({THREE,scene,root=scene,road,plan=planVe
     addCollider(plan.x,plan.z-2.98,9.95,6.45,plan.y+7.0);
     criticalModel=true;warmVisual?.(shell);
   }
-  function attachPreview(response,i){
+  async function attachPreview(response,i){
     const source=response?.scene||response;
     if(!source?.isObject3D||disposed)return;
-    const p=parking[i],vehicle=source.clone(true);
+    const p=parking[i],id=offers[i].id;
+    let adapted;
+    if(source.getObjectByName&&source.isObject3D){
+      try{adapted=await adaptDealershipCarAsync(THREE,source,id);}catch{}
+    }
+    if(disposed)return;
+    const vehicle=adapted?.root?.children.some(c=>c.isMesh)?adapted.root:source.clone(true);
+    if(vehicle===adapted?.root){
+      for(const [index,side] of [[1,'fl'],[2,'fr']]){
+        const wheel=vehicle.getObjectByName('wheel_'+index);
+        if(wheel)wheel.name='display_wheel_'+side;
+      }
+      addInterior(THREE,vehicle,false);
+    }
+    registerMotor(vehicle,id);
     vehicle.position.set(p.x,plan.y+.12,p.z);vehicle.rotation.y=p.yaw;staticVisual(vehicle);
     group.add(vehicle);placed[i]=vehicle;stages[i]=measureDealerCar(THREE,vehicle,i===0?-1:1,showFloor);warmVisual?.(vehicle);
     const size=new THREE.Box3().setFromObject(vehicle).getSize(new THREE.Vector3());

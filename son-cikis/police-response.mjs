@@ -1,3 +1,4 @@
+import {registerMotor} from './toon-motors.mjs?v=1';
 import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 import {PATROL_BODY_SIZE, PATROL_SEAT_MARKS, PATROL_ENTER_MS, PATROL_EXIT_MS, patrolSeatFrame, splitPatrolGlass} from './patrol-seating.mjs?v=1';
 import {createVehicleLampRig} from './vehicle-arrival.mjs?v=1';
@@ -124,6 +125,7 @@ function policeLivery(THREE){
 }
 export function createPoliceResponseVisual(THREE,{root,camera,getAudioContext,mobile=false,warmVisual=()=>{}}){
   const group=new THREE.Group();group.name='Red Mesa police response – patrol car';root.add(group);group.visible=false;
+  registerMotor(group,'patrol');
   const placeholder=new THREE.Group();placeholder.name='Police patrol fallback';group.add(placeholder);
   const paint=new THREE.MeshStandardMaterial({color:0xe8ebed,roughness:.46,metalness:.20});
   const navy=new THREE.MeshStandardMaterial({color:0x131e35,roughness:.48,metalness:.23});

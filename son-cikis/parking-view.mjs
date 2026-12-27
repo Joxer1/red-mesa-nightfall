@@ -1,3 +1,4 @@
+import {registerMotor} from './toon-motors.mjs?v=1';
 import {parkingPlan,createParkingShoppers} from './parking-shoppers.mjs?v=stink1';
 export function createParkingView({THREE:T,root,store,road,homes,models,market,walkRoute,groundAt,
   createActor,poseActor,disposeActor,collisionBoxes,obstacles=()=>[],guest=()=>false}){
@@ -5,7 +6,7 @@ export function createParkingView({THREE:T,root,store,road,homes,models,market,w
   const site=new T.Group();site.name='Müşteri otoparkı';root.add(site);site.visible=false;
   const material=color=>new T.MeshStandardMaterial({color,roughness:.87,flatShading:true});
   const bodyPaints=[0x547c7a,0xa48245,0x6b7696].map(material),tailLight=material(0xad463e);
-  const asphalt=material(0x555959),paint=material(0xede4b8),curb=material(0x9b9b8e),rubber=material(0x22252a),glass=material(0x587985),metal=material(0xa7aca9),bagMat=material(0xb68b56);
+  const asphalt=material(0x555959),paint=material(0xede4b8),curb=material(0x9b9b8e),rubber=material(0x22252a),glass=new T.MeshBasicMaterial({color:0x9edbe7,opacity:.21,transparent:true,depthWrite:false}),metal=material(0xa7aca9),bagMat=material(0xb68b56);
   function box(parent,x,y,z,w,h,d,mat){const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),mat);mesh.position.set(x,y,z);parent.add(mesh);return mesh;}
   const floor=groundAt(plan.x,plan.z)+.035;
   box(site,plan.x,floor,plan.z+2,15,.035,15,asphalt);
@@ -32,7 +33,11 @@ export function createParkingView({THREE:T,root,store,road,homes,models,market,w
     box(car,0,.58,0,1.85,.45,4.25,body);box(car,0,.86,1.45,1.78,.18,1.3,body);
     box(car,0,1.5,-.1,1.65,.1,1.9,body);
     box(car,0,1.19,.84,1.55,.55,.04,glass);box(car,0,1.19,-1.03,1.55,.55,.04,glass);
-    box(car,.86,1.12,-.1,.08,.7,1.8,body);
+    box(car,.86,.925,-.1,.08,.28,1.8,body);
+    box(car,.86,1.265,-.1,.035,.4,1.8,glass);
+    box(car,-.86,1.265,-.75,.035,.4,.47,glass);
+    box(car,0,1.0,.62,1.53,.135,.29,rubber);
+    registerMotor(car,'parking');
     for(const x of [-.8,.8])for(const z of [-1,.84])box(car,x,1.16,z,.08,.65,.08,body);
     box(car,0,.82,-1.65,1.68,.09,1.05,rubber);
     for(const x of [-.4,.4])box(car,x,.99,-.3,.45,.45,.16,rubber);

@@ -1,3 +1,4 @@
+import {registerMotor} from './toon-motors.mjs?v=1';
 import {validatedTowVisual} from './red-car-recovery.mjs?v=fuel-tow1';
 
 // Artist-authored tow truck, small fixed scene cost. All moving parts are
@@ -17,6 +18,8 @@ export function createTowTruckView(THREE,root,{warmVisual=()=>{}}={}){
     model=gltf.scene;
     model.scale.setScalar(scale);
     carrier.add(model);
+    const bounds=new THREE.Box3().setFromObject(model);
+    registerMotor(carrier,'tow',{front:bounds.max.z,rear:-bounds.min.z});
     const pick=s=>model.getObjectByName(s);
     lift=pick('underlift');extension=pick('underlift_extension');boom=pick('boom');hook=pick('hook');
     for(const bone of [lift,extension,boom,hook])if(bone){bone.userData.basePosition=bone.position.clone();bone.userData.baseRotation=bone.rotation.clone();}

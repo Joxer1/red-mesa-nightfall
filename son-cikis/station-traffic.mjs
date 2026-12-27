@@ -1,3 +1,4 @@
+import {registerMotor,prepareRoadCabin} from './toon-motors.mjs?v=1';
 import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 import {ANGER,angerMeter,tickAnger,queueAngerTarget,beginAnger,disableAngryDriver,stepAngryDriver,paintAngerMeter,driverAngerFace} from './driver-anger.mjs?v=rage-recovery1';
 import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
@@ -973,7 +974,14 @@ export function createStationTraffic({THREE,root,models,plan,collisionBoxes,
         new THREE.MeshStandardMaterial({color:0x57786f,roughness:.74}));
       const wrapper=new THREE.Group();object.position.y=.61;wrapper.add(object);object=wrapper;
     }
-    if(!vis)addRoadLamps(object,style);
+    if(!vis){
+      const truck=style==='truck'&&!!models.get('pickup-truck');
+      prepareRoadCabin(THREE,object,truck);
+      addRoadLamps(object,style);
+      const front=object.children.find(o=>o.name==='Traffic headlamp')?.position.z;
+      const rear=-object.children.find(o=>o.name==='Traffic tail lamp')?.position.z;
+      registerMotor(object,truck?'truck':'sedan',{front,rear});
+    }else registerMotor(object,'visitor');
     object.name='Highway traffic '+style;
     root.add(object);
     return {object,vis,driver:null,caption:null,collider:{x:0,z:0,halfX:2.2,halfZ:.97},lastPhase:null};

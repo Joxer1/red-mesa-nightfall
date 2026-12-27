@@ -1,3 +1,4 @@
+import {registerMotor} from './toon-motors.mjs?v=1';
 // Storyboard-only scene. All beats, scenery paths and effects are sampled
 // from synchronized scene age; none are collision, input or damage rules.
 export const CHASE=Object.freeze({run:2140,follow:3110,swish:5250,burst:5580,gone:8950,
@@ -78,6 +79,7 @@ export function createRoadEmergencyCinematic({THREE,root,mount,groundAt,createDr
     node.updateWorldMatrix(true,true);
     const bounds=new THREE.Box3().setFromObject(node);
     node.userData.cinematicLift=bounds.isEmpty()?0:node.getWorldPosition(new THREE.Vector3()).y-bounds.min.y;
+    registerMotor(node,patrol?'storyPatrol':'story');
     node.userData.wheels=wheelNodes(node);
     if(patrol){
       node.userData.cinemaDoor=node.getObjectByName('PoliceDriverDoor');

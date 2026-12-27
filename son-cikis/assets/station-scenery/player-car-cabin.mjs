@@ -36,7 +36,7 @@ export function isCabinBodyCap(vertices){
   return vertices.every(v=>near(v.z,-.095)||near(v.z,-.093))&&vertices.some(v=>v.y>=.968-.0008);
 }
 
-function openPlayerBody(mesh){
+export function openPlayerBody(mesh){
   const g=mesh.geometry,uv=g?.attributes.uv,p=g?.attributes.position;
   if(!g?.index||!uv||!p)return;
   const keep=[];
@@ -50,7 +50,7 @@ function openPlayerBody(mesh){
 
 // Poly Molly paints its glazing into a shared palette texture. Split only
 // those triangles without changing the original chassis, roof or trim.
-function separateGlass(T,mesh,category,sides){
+export function separateGlass(T,mesh,category,sides){
   const g=mesh.geometry,uv=g?.attributes.uv,p=g?.attributes.position;
   if(!g?.index||!uv||!p)return false;
   const fixed=[],clear=[],roll=[];
