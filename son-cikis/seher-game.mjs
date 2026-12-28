@@ -1,6 +1,6 @@
 import {lines} from './seher-lines.mjs';
 import {portal} from './seher-world.mjs';
-import {createView,lengths} from './seher-view.mjs';
+import {createView,lengths} from './seher-view.mjs?v=party2';
 const order='arrival hey who walk trail fairy fairy2 plot plan approach hide search gap gate aye run stop escape camp sit story story2 sleep wake march escort prison king away end'.split(' ');
 const timed={arrival:2.6,sleep:2.39,prison:2.69,away:3.06};
 const actor={fairy:1,fairy2:2,gate:3,aye:4,stop:3,wake:3,march:4,king:5};
@@ -27,6 +27,8 @@ body.seher-active{cursor:auto!important;overflow:hidden}
 #seher-ui .stick{position:absolute;left:calc(var(--pad) + 12px);bottom:max(7%,env(safe-area-inset-bottom));width:clamp(84px,21vmin,128px);aspect-ratio:1;border-radius:50%;border:1px solid #ffdd8d;background:#1811296e;box-shadow:0 0 0 5px #2e173049}
 #seher-ui .stick i{position:absolute;inset:29%;border-radius:50%;background:#fff2be;box-shadow:0 2px 15px #4d204f}
 #seher-ui .fade{position:absolute;inset:0;pointer-events:none}
+#seher-ui .companion{position:absolute;transform:translate(-50%,-100%);font:600 12px/1.2 system-ui;background:#221431da;color:#ffedbc;border:1px solid #ffe2a8a6;border-radius:14px;padding:4px 9px;max-width:26vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#seher-ui .crew{display:block;color:#ffe2a5;font:600 11px/1.4 system-ui;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(44vw,310px)}
 #seher-ui .close{position:absolute;inset:0;background:#1d092c70;display:grid;place-items:center;text-align:center}
 #seher-ui .close div{padding:24px;max-width:80vw}
 #seher-ui .close button{margin:8px}
@@ -39,7 +41,7 @@ body.seher-active{cursor:auto!important;overflow:hidden}
 function interfaceRoot(){
   const el=document.createElement('div');el.id='seher-ui';el.hidden=true;el.lang='tr';
   el.innerHTML=`<style>${style}</style><div class="fade"></div>
-    <div class="scroll quest"><small>✦ Seher Kıyısı</small><span class="task"></span><span class="dist"></span></div>
+    <div class="scroll quest"><small>✦ Seher Kıyısı</small><span class="task"></span><span class="dist"></span><span class="crew"></span></div>
     <button class="back">↶ &nbsp; Geri dön</button>
     <div class="scroll caption" aria-live="polite"><b></b><span></span></div>
     <div class="scroll hint"></div><div class="stick"><i></i></div><button class="action"></button>
@@ -80,7 +82,26 @@ export function seherChapter(api){
   const caption=q('.caption'),task=q('.task'),action=q('.action'),hint=q('.hint'),stick=q('.stick'),knob=q('i'),shade=q('.fade'),dialog=q('.close');
   let world,active=false,phase=0,age=0,step=0,last=0,t=0,party=1,side=0,lookX=0,lookY=0,joyX=0,joyY=0;
   let plural=false,moving=false,lookId=null,stickId=null,px=0,py=0,netAt=0,cooldown=0,auto=false;
-  const held=new Set(),inputs=new Map();
+  const held=new Set(),inputs=new Map(),pending=new Set();
+  const badges=Array.from({length:3},()=>{
+    const tag=document.createElement('span');tag.className='companion';tag.hidden=true;ui.appendChild(tag);return tag;
+  });
+  let journey='',roster=[],waitSince=0,retryAt=0,awaiting=false,painted=false,ackAt=0,serial=0;
+  function adopt(members){
+    roster=members;party=members.length;
+    const other=members.filter(p=>p.id!==api.id()).map(p=>p.name);
+    const crew=q('.crew');
+    crew.hidden=!other.length;
+    const label=other.length?'Birlikte  ·  '+other.join(', '):'';
+    if(crew.textContent!==label)crew.textContent=label;
+  }
+  function packet(){
+    return {type:'seher',op:'state',journey,phase,step,age,t,party,plural,moving,roster,waiting:pending.size>0};
+  }
+  function invite(now){
+    for(const id of pending)api.sendEntry(id,packet());
+    retryAt=now+650;
+  }
   function reset(){held.clear();lookId=stickId=null;joyX=joyY=0;knob.style.transform='';auto=false;}
   function setPhase(i,elapsed=0,d=0){
     audio.stop();phase=i;age=elapsed;step=d;side=lookX=lookY=0;moving=false;netAt=0;
@@ -90,17 +111,21 @@ export function seherChapter(api){
     if(active)return;
     world??=createView();audio.preload();active=true;plural=pl;party=pl?2:1;
     api.enter();document.body.classList.add('seher-active');gate.root.visible=false;
+    caption.hidden=action.hidden=hint.hidden=stick.hidden=true;caption.querySelector('span').textContent='';
     ui.hidden=false;dialog.hidden=true;last=performance.now();t=0;setPhase(0);
+    painted=false;ackAt=0;waitSince=last;
+    for(const tag of badges)tag.hidden=true;
   }
   function exit(relock=true){
     if(!active)return;
     active=false;audio.hush();reset();inputs.clear();ui.hidden=true;
     document.body.classList.remove('seher-active');cooldown=performance.now()+3500;
-    if(!api.guest())api.send({type:'seher',op:'leave'});
+    if(!api.guest())api.send({type:'seher',op:'leave',journey});
+    pending.clear();awaiting=false;journey='';roster=[];
     api.exit(relock);
   }
   function goHome(){
-    if(api.guest())api.send({type:'seher',op:'home'});
+    if(api.guest())api.send({type:'seher',journey,op:'home'});
     else exit();
     dialog.hidden=true;
   }
@@ -114,7 +139,7 @@ export function seherChapter(api){
     if(k==='end'){back();return;}
     if(lengths[k]){if(k!=='escort')auto=!auto;return;}
     if(!actions[k]||(k==='search'&&age<1.46))return;
-    if(api.guest())api.send({type:'seher',op:'use',phase});
+    if(api.guest())api.send({type:'seher',journey,op:'use',phase});
     else setPhase(phase+1);
   }
   action.onclick=interact;
@@ -161,18 +186,32 @@ export function seherChapter(api){
     if(d>67||d< -9||Math.abs(z-r.z)>r.width+4||roll||recoveryBusy)return;
     audio.preload();gate.show(edge,r.y,r.z,now*.001,r.width);
     if(d<=2.2&&Math.abs(speed)>.075&&Math.abs(z-r.z)<=r.width*.59&&!api.guest()){
-      api.park(east);enter(api.count()>1);
+      // Snapshot actual seats before moving the car. All room members still
+      // share the adventure, but only riders hold the start barrier.
+      const members=api.members();
+      journey=api.id()+'-'+(++serial);
+      api.park(east);enter(members.length>1);adopt(members);
+      for(const p of members)if(p.rider&&p.id!==api.id())pending.add(p.id);
+      invite(now);
     }
   }
   function receive(m,id){
     if(api.guest()){
-      if(m.op==='leave'){exit(false);return;}
+      if(m.op==='leave'){if(!m.journey||m.journey===journey)exit(false);return;}
       if(m.op!=='state'||!Number.isInteger(m.phase)||!order[m.phase]||![m.age,m.step,m.t,m.party].every(Number.isFinite))return;
-      if(!active)enter(m.plural===true);
+      if(m.journey&&journey&&m.journey!==journey)return;
+      if(!active){journey=m.journey||'';enter(m.plural===true);}
+      if(Array.isArray(m.roster)&&m.roster.length<=8&&m.roster.every(p=>typeof p?.id==='string'&&typeof p.name==='string'))adopt(m.roster);
+      awaiting=m.waiting===true&&m.phase===0;
       if(phase!==m.phase)setPhase(m.phase,m.age,m.step);
       if(Math.abs(age-m.age)>.45){audio.stop();age=m.age;}
-      step=m.step;t=m.t;party=clamp(m.party,1,4);moving=!!m.moving;
+      step=m.step;t=m.t;party=clamp(m.party,1,8);moving=!!m.moving;
     }else if(active&&id){
+      if(m.journey&&m.journey!==journey)return;
+      if(m.op==='ready'){
+        if(m.journey===journey&&pending.delete(id))netAt=0;
+        return;
+      }
       if(m.op==='home'){exit(false);return;}
       if(m.phase!==phase)return;
       if(m.op==='move'&&Number.isFinite(m.forward))inputs.set(id,{v:clamp(m.forward,-1,1),at:performance.now()});
@@ -182,13 +221,21 @@ export function seherChapter(api){
   const set=(el,value)=>{if(el.textContent!==value)el.textContent=value;};
   function tick(now){
     const dt=clamp((now-last)/1000,0,.25);last=now;
-    if(document.hidden&&!api.guest()&&api.count()===1)return;
+    if(document.hidden&&!api.guest()&&party===1)return;
     const k=order[phase],line=lines[plural&&(k==='hey'||k==='who')?k+'s':k],speaker=line?actor[k]??0:-1;
     const path=lengths[k],walk=path&&k!=='escort',touch=api.touch(),guest=api.guest();
     const key=(...codes)=>codes.some(c=>held.has(c))?1:0;
     const forward=clamp((auto?1:joyY)+key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),-1,1);
     if(!guest){
-      party=api.count();
+      if(now>=netAt){
+        const members=api.members();
+        for(const id of pending)if(!members.some(p=>p.id===id))pending.delete(id);
+        if(members.length!==party||members.some((p,i)=>p.id!==roster[i]?.id))adopt(members);
+        if(pending.size&&now-waitSince>20000){
+          exit(false);api.notice('Yolcu portala bağlanamadı. İkiniz de oyunu yenileyip tekrar deneyin.');return;
+        }
+        if(pending.size&&now>=retryAt)invite(now);
+      }
       if(path){
         let v=walk?forward:1;
         for(const {v:n,at} of inputs.values())if(now-at<450&&Math.abs(n)>Math.abs(v)&&walk)v=n;
@@ -200,11 +247,16 @@ export function seherChapter(api){
     if(walk)side=clamp(side+dt*(joyX+key('KeyD','ArrowRight')-key('KeyA','ArrowLeft'))*2,-.79,.79);
     if(lookId===null){lookX*=Math.exp(-dt*3.85);lookY*=Math.exp(-dt*3.85);}
     if(now>=netAt){
-      if(guest){if(walk)api.send({type:'seher',op:'move',phase,forward});}
-      else if(party>1)api.send({type:'seher',op:'state',phase,step,age,t,party,plural,moving});
+      if(guest){if(walk)api.send({type:'seher',journey,op:'move',phase,forward});}
+      else if(party>1)api.send(packet());
       netAt=now+95;
     }
-    if(!(k==='arrival'&&age>2&&audio.waiting&&t<6))age+=dt;
+    const waiting=guest?awaiting:pending.size>0;
+    // A receipt alone is not enough. Acknowledge only after a rendered frame.
+    if(guest&&waiting&&painted&&!document.hidden&&now>=ackAt&&(!audio.waiting||now-waitSince>4000)){
+      api.send({type:'seher',op:'ready',journey});ackAt=now+440;
+    }
+    if(!waiting&&!(k==='arrival'&&age>2&&audio.waiting&&t<6))age+=dt;
     t+=dt;audio.tick(line,age,phase<=6,phase>=18&&phase<=23);
     if(line&&!guest)age=Math.max(age,audio.elapsed());
     const limit=line?line.duration+.28:timed[k];
@@ -213,8 +265,16 @@ export function seherChapter(api){
     const index=age*25,i=Math.floor(index),m=line?.mouth||'';
     const mouth=((parseInt(m[i]||'0',16)*(1-index+i)+parseInt(m[i+1]||'0',16)*(index-i))/15);
     const view=world.frame({k,t,age,step,side,lookX,lookY,mouth,speaker,party,moving,dt,reduced:api.reduced()});
-    shade.style.background=view.fx;shade.style.opacity=view.fade;
-    set(task,jobs[k]||(phase<4?'Işığın içinden':phase<9?'Peri köyü':phase<17?'Şatonun kapısı':phase<23?'Ormandaki sır':phase<26?'Şafak baskını':'Kralın huzurunda'));
+    shade.style.background=view.fx;shade.style.opacity=waiting?.34:view.fade;
+    const companions=roster.filter(p=>p.id!==api.id());
+    badges.forEach((tag,n)=>{
+      const a=view.labels[n],who=companions[n];
+      tag.hidden=!a||!who||waiting||view.fade>.55;
+      if(!tag.hidden){
+        set(tag,who.name);tag.style.left=a.x+'%';tag.style.top=a.y+'%';
+      }
+    });
+    set(task,waiting?'Yolcular bekleniyor…':jobs[k]||(phase<4?'Işığın içinden':phase<9?'Peri köyü':phase<17?'Şatonun kapısı':phase<23?'Ormandaki sır':phase<26?'Şafak baskını':'Kralın huzurunda'));
     set(q('.dist'),path?'↑ '+Math.ceil(path-step)+' m':'');
     caption.hidden=!line;
     if(line){set(q('.caption b'),'✦  '+names[speaker]+'  ✦');set(q('.caption span'),line.text);}
@@ -223,7 +283,7 @@ export function seherChapter(api){
     action.hidden=(!actions[k]&&!(walk&&touch))||(k==='search'&&age<1.46);
     action.style.left=walk?'69%':'50%';
     set(action,walk?(auto?'Dur':'Takip et'):(touch?'':'E  ·  ')+(actions[k]||''));
-    api.render(world.scene,world.camera);
+    api.render(world.scene,world.camera);painted=true;
   }
   return {road,receive,tick,exit,get active(){return active;}};
 }

@@ -1,3 +1,4 @@
+import {Vector3} from 'three';
 import {landscape} from './seher-world.mjs';
 const {sin,cos,PI}=Math,clamp=x=>Math.max(0,Math.min(1,x)),mix=(a,b,p)=>a+(b-a)*p;
 function ease(x){x=clamp(x);return x*x*(3-2*x);}
@@ -20,6 +21,7 @@ function sample(k,d){
 export function createView(){
   const world=landscape(),{camera}=world;
   let last='',oldAngle=0,wasMoving=false;
+  const anchor=new Vector3();
   function frame({k,t,age,step,side,lookX,lookY,mouth,speaker,party,moving,dt,reduced}){
     const poses=[],is=(...ids)=>ids.includes(k),route=path[k],cell=is('prison','king','away','end');
     let x=0,z=0,y=1.55,angle=0,pitch=-.026,night=0,doors=0,fade=0,fx='#fff2ce',fov=55;
@@ -107,10 +109,6 @@ export function createView(){
         if(!is('stop','escape')&&!(k==='run'&&age>1.56))put(4,.79,-66.35-4.44*a,{walk:a>0&&a<1?1:0,yaw:-.23+3.36*ease(a*4)});
       }
     }
-    for(let i=0;i<Math.min(3,party-1);i++){
-      const a=angle+(i%2?1:-1)*(cell?1.19:.96+i*.14),d=cell?.96:1.58+i*.34;
-      put(10+i,x+sin(a)*d,z-cos(a)*d,{yaw:PI-angle,walk:moving?1:0,sit});
-    }
     if(last!==k){
       if(!route||!wasMoving)oldAngle=angle;
       last=k;
@@ -120,8 +118,25 @@ export function createView(){
     camera.aspect=aspect;camera.fov=Math.min(96,fov+Math.max(0,1.18-aspect)*49);
     camera.updateProjectionMatrix();camera.position.set(x,y,z);
     camera.rotation.set(pitch+lookY,-oldAngle-lookX,0,'YXZ');
+    // Keep fellow travellers inside the horizontal field of view on phones
+    // and desktops. Looking around still moves the camera independently.
+    const labels=[],span=Math.tan(camera.fov*PI/360)*aspect;
+    camera.updateMatrixWorld();
+    for(let i=0;i<Math.min(3,party-1);i++){
+      const sign=(i%2?-1:1)*(is('fairy','fairy2','gate','aye')?-1:1);
+      const front=cell?.91:route?2.26+i*.34:1.88+i*.13;
+      const lateral=sign*Math.min(cell?1.5:1.72,front*span*(i===2?.48:.76));
+      const px=x+sin(angle)*front+cos(angle)*lateral,pz=z-cos(angle)*front+sin(angle)*lateral;
+      put(10+i,px,pz,{yaw:PI-angle+sign*(route?.05:.76),walk:moving?1:0,sit});
+      anchor.set(px,2.015-.419*sit,pz).project(camera);
+      // On short screens the quest and return button occupy the top corners.
+      if((1-anchor.y)*innerHeight/2<108)
+        anchor.set(px,1.39-.419*sit,pz).project(camera);
+      if((1-anchor.y)*innerHeight/2>102&&Math.abs(anchor.x)<.92&&anchor.y>-.58&&anchor.y<.88&&Math.abs(anchor.z)<1)
+        labels[i]={x:(1+anchor.x)*50,y:(1-anchor.y)*50};
+    }
     world.draw(t,night,.012+.159*ease(t/19),doors,cell,poses);
-    return {fade,fx,night,cell};
+    return {fade,fx,night,cell,labels};
   }
   return {...world,frame};
 }

@@ -802,7 +802,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 <script type="module" id="red-mesa-main">
 import {advanceThiefEscape,easeThiefEscapeGuest,planThiefEscape} from './thief-escape.mjs?v=1';
 import * as THREE from 'three';
-import {seherChapter} from './seher-game.mjs';
+import {seherChapter} from './seher-game.mjs?v=party2';
 import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight,flightKind,flightLandingEvents,FLIGHT_DONE,primeFlightRig} from './comic-impact.mjs?v=impact-reaction3';
 import {createTrafficImpactFeedback} from './traffic-hit-feedback.mjs?v=2';
 import {createZebraView} from './zebra-incident.mjs?v=masteraudio1';
@@ -15922,6 +15922,7 @@ function handleGuestMessage(message) {
     if(message.status!=='ok')showRedCarStatus(message.status);
   } else if(message.type==='red-car-state'){
     syncRedCarShared(message.car);
+    if(message.portal&&isOnlineGuest())seher.receive(message.portal);
   } else if(message.type==='monitor-touch-visual'){
     if(online.ready&&!online.isHost)acceptRemoteMonitorTouch(message.id,message.packet);
   } else if(message.type==='monitor-locks'){
@@ -15994,10 +15995,11 @@ function connectAsGuest(peer,code) {
     setOnlineStatus('Oda bulundu, oyuncular eşleştiriliyor...');
     sendConnection(connection,{type:'join',player:{...localPlayerState(),name:online.playerName}});
   });
-  connection.on('data',handleGuestMessage);
+  connection.on('data',message=>{if(online.hostConnection===connection)handleGuestMessage(message);});
   connection.on('close',()=>{
     if(online.peer===peer){
       if(failPublicRoomJoin('Oda sahibi artık çevrim içi değil. Başka bir oda seç.'))return;
+      seher.exit(false);
       resetRoomChat();
       clearRedCarRoom();
       stationHome?.resetBus();
@@ -19389,7 +19391,20 @@ const avatarPortrait=mountAvatarPortrait({THREE,mobile:MOBILE_GPU_MODE,settings:
   getPacket:now=>cameraInput?.expression(now),canDraw:()=>renderPressure.ready(false)});
 const seher=seherChapter({
   scene,context:()=>punchAudioContext,destination:gameAudioDestination,voices:npcVoiceEnabled,
-  guest:isOnlineGuest,count:()=>1+online.remotePlayers.size,touch:isTouchDevice,
+  guest:isOnlineGuest,id:redCarId,touch:isTouchDevice,
+  members(){
+    const me=redCarId(),seats=forecourt?.redCar?.occupants()||[];
+    const peers=[...online.connections.keys()].filter(id=>acceptedChatPeers.has(online.connections.get(id)));
+    const riders=seats.filter(id=>id&&(id===me||peers.includes(id)));
+    return [...new Set([...riders,me,...peers])].map(id=>({
+      id,rider:riders.includes(id),name:id===me?online.playerName||'Sen':online.remotePlayers.get(id)?.name||'Gezgin'
+    }));
+  },
+  sendEntry(id,portal){
+    const conn=online.connections.get(id);
+    if(conn&&acceptedChatPeers.has(conn))sendConnection(conn,{type:'red-car-state',car:redCarSharedSnapshot(),portal});
+  },
+  notice(text){interactionToastText=text;interactionToastUntil=performance.now()+8500;},
   send:m=>isOnlineGuest()?sendConnection(online.hostConnection,m):sendToAllGuests(m),
   reduced:()=>reduceViewMotion?.matches===true,ready:()=>renderPressure.ready(),
   render(s,c){renderer.render(s,c);renderPressure.submitted();},
