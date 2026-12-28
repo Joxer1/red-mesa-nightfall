@@ -802,6 +802,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 <script type="module" id="red-mesa-main">
 import {advanceThiefEscape,easeThiefEscapeGuest,planThiefEscape} from './thief-escape.mjs?v=1';
 import * as THREE from 'three';
+import {seherChapter} from './seher-game.mjs';
 import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight,flightKind,flightLandingEvents,FLIGHT_DONE,primeFlightRig} from './comic-impact.mjs?v=impact-reaction3';
 import {createTrafficImpactFeedback} from './traffic-hit-feedback.mjs?v=2';
 import {createZebraView} from './zebra-incident.mjs?v=masteraudio1';
@@ -15749,6 +15750,7 @@ function applySharedAction(action,payload={},peerId){
 function hostHandleMessage(connection,message) {
   if(!message||typeof message!=='object'||online.connections.get(connection.peer)!==connection)return;
   if(message.type!=='join'&&!acceptedChatPeers.has(connection))return;
+  if(message.type==='seher'){seher.receive(message,connection.peer);return;}
   if(message.type==='join') {
     if(acceptedChatPeers.has(connection))return;
     if(online.remotePlayers.size>=MAX_PLAYERS-1){
@@ -15856,6 +15858,7 @@ function attachHostConnection(connection) {
   connection.on('error',error=>console.warn('Oyuncu bağlantı hatası:',error));
 }
 function handleGuestMessage(message) {
+  if(message?.type==='seher'){seher.receive(message);return;}
   if(!message || typeof message!=='object') return;
   if(message.type==='welcome') {
     if(message.host) updateRemotePlayer(message.host);
@@ -16098,6 +16101,7 @@ function joinOnlineRoom({publicListing=false}={}) {
   peer.on('close',()=>{if(online.peer===peer&&!failPublicRoomJoin('Oda bağlantısı kapandı.')){resetRoomChat();setOnlineStatus('Bağlantı kapandı.');}});
 }
 function leaveOnline(unlock=true) {
+  seher.exit(false);
   stopPublicRoom();clearTimeout(publicJoinTimer);online.publicJoin=false;
   marketDelivery?.reset(online.isHost&&marketDelivery.state.hired);
   manualDoorMoves={};
@@ -19010,6 +19014,7 @@ function reportViewError(stage,error){
   console.error('Son Çıkış',stage,error);
 }
 function advanceGameFrame(timestamp){
+  if(seher.active){clock.getDelta();seher.tick(timestamp);return;}
   footExteriorActive=false;localExteriorReady=false;
   if(localExteriorActor)localExteriorActor.group.visible=false;
   syncGameSession();
@@ -19069,6 +19074,10 @@ function advanceGameFrame(timestamp){
   const dealerIncident=sharedRescue?.incident.source==='dealer'&&sharedRescue.age<6200?sharedRescue:null;
   vehicleDealership?.setIncidentActive?.(now<localDealerIncidentUntil,dealerIncident?.incident,dealerIncident?.age);
   if(forecourt?.parked)updateRedCarSession(delta,now);
+  if(gameActive&&forecourt?.parked){
+    seher.road(worldMapRoad,forecourt.redCar,now);
+    if(seher.active){sceneDrawPending=false;return;}
+  }
   if(gameActive&&forecourt?.parked)updateMarketDelivery(delta);
   updateQuietHud(now);
   updateMobileContextButton(now);
@@ -19378,6 +19387,36 @@ const avatarPortrait=mountAvatarPortrait({THREE,mobile:MOBILE_GPU_MODE,settings:
   getRenderer:()=>characterPreviewRenderer,cloneCharacter,
   getSource:()=>{const id=playerRig.characterId||selectedCharacterId,gltf=activeCharacters?.get(id);return gltf?{gltf,color:selectedOutfitColor,tag:id+':'+selectedOutfitColor}:null;},
   getPacket:now=>cameraInput?.expression(now),canDraw:()=>renderPressure.ready(false)});
+const seher=seherChapter({
+  scene,context:()=>punchAudioContext,destination:gameAudioDestination,voices:npcVoiceEnabled,
+  guest:isOnlineGuest,count:()=>1+online.remotePlayers.size,touch:isTouchDevice,
+  send:m=>isOnlineGuest()?sendConnection(online.hostConnection,m):sendToAllGuests(m),
+  reduced:()=>reduceViewMotion?.matches===true,ready:()=>renderPressure.ready(),
+  render(s,c){renderer.render(s,c);renderPressure.submitted();},
+  park(east){
+    const r=worldMapRoad,car=forecourt.redCar;
+    car.input(car.occupants()[0],{gas:0,steer:0,brake:true},performance.now());
+    car.sync({...car.snapshot(),x:east?r.east-10:r.west+10,z:r.z,yaw:east?-Math.PI/2:Math.PI/2,
+      engineOn:false,engineCueLeft:0,engineLoad:0,speed:0,gear:'N',shift:null,steering:0,parkSerial:car.pose.parkSerial+1});
+  },
+  enter(){
+    for(const key in keys)keys[key]=false;
+    actionHolds.clear();resetMobileInput();pauseMenuRequested=false;
+    if(controls.isLocked)controls.unlock();
+    ensureGameAudio();renderPressure.reset();
+    const car=forecourt?.redCar;
+    if(car){
+      if(isOnlineGuest())car.sync({...car.snapshot(),engineOn:false,engineLoad:0,engineCueLeft:0,speed:0});
+      for(let i=0;i<5;i++)forecourt.updateRedCar(.1,true,playBounds,performance.now(),[],[]);
+    }
+    gameMusic.tick(performance.now(),{playing:false,dialogue:false,hidden:true});
+  },
+  exit(relock){
+    for(const key in keys)keys[key]=false;
+    resetMobileInput();renderPressure.reset();clock.getDelta();
+    if(relock&&gameActive&&!isTouchDevice()&&!controls.isLocked)controls.lock();
+  }
+});
 animate();
 
 window.SonCikisUpdate?.setReloadGuard(()=>!gameActive&&!online.peer&&!shiftSaveRole&&!savedRoomConnecting);
