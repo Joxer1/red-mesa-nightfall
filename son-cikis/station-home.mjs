@@ -1,4 +1,3 @@
-import {applyModelSurfaceDetails} from './surface-detail.mjs';
 import {registerMotor} from './toon-motors.mjs?v=vehicle-rig2';
 import {homeMealStage,homeMealContact} from './home-meal-motion.mjs?v=bites2';
 import {createHomeCupWater,homeDrinkFill} from './home-cup-water.mjs?v=1';
@@ -733,7 +732,6 @@ export function createStationHome({THREE,root,loader,layout,collisionBoxes=[],mo
       gltf.scene.parent.position.x-=sizes.k*(ranch?.075:0);
       gltf.scene.parent.position.z+=FRONT_Z-sizes.k*(ranch?.269:.344);
       cutKenneyEntrance(THREE,outsideHouse,gltf.scene);
-      applyModelSurfaceDetails(THREE,gltf.scene,'village-house',{mobile});
     }catch(error){
       staging.removeFromParent();
       console.warn('Ev cephesi hazırlanamadı:',error);

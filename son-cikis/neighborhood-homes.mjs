@@ -1,4 +1,3 @@
-import {applyModelSurfaceDetails,addSurfacePatina} from './surface-detail.mjs';
 // Existing City Kit (Suburban) Type G by Kenney, CC0, credited in
 // assets/station-home/CREDITS.txt. Reuse one geometry and texture for all houses.
 const URL_HOUSE=new URL('./assets/station-home/kenney-ranch-house.glb',import.meta.url).href;
@@ -199,7 +198,6 @@ export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0
     const template=new T.Group();template.add(source);
     source.position.set(-.075,0,-.269);template.updateMatrixWorld(true);
     source.traverse(o=>{if(o.isMesh)trimEntrance(T,o,.184,.302,.064);});
-    applyModelSurfaceDetails(T,source,'village-house',{mobile});
     const darkFoundation=new T.MeshStandardMaterial({color:0x665449,roughness:1});
     const wood=new T.MeshStandardMaterial({color:0x52746b,roughness:.88});
     const brass=new T.MeshStandardMaterial({color:0xeaad62,roughness:.7});
@@ -212,7 +210,6 @@ export function createNeighborhoodHomes({THREE:T,root,loader,plan,groundAt=()=>0
       fitted.traverse(o=>{
         if(!o.isMesh)return;
         o.material=o.material.clone();o.material.color.multiply(new T.Color(h.palette));o.material.roughness=.98;
-        if(o.material.normalMap?.name==='Procedural plaster normal')addSurfacePatina(T,o.material,'plaster');
         o.receiveShadow=!mobile;o.castShadow=!mobile;
       });
       const floor=neighborhoodFloor(h,(x,z)=>Math.max(groundAt(x,z),surfaceAt(x,z))),interior=new T.Group();
