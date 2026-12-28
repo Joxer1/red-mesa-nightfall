@@ -1,3 +1,4 @@
+import {surfaceNormalTexture,periodicNoise} from './surface-detail.mjs';
 import {spatialBatches,terrainGridBatches,freezeStaticWorldBranch} from './frame-optimization.mjs?v=mobile-static1';
 import {planVehicleDealership,dealershipContains} from './vehicle-dealership.mjs?v=vehicle-rig2';
 const dealershipPlans=new WeakMap();
@@ -285,7 +286,8 @@ function sandTexture(THREE){
     const a=x/n*tau,b=z/n*tau;
     // Wide softly-painted ripples, not photographic pebbles or noisy grain.
     const wave=Math.sin(a*2+b*3+.55*Math.sin(b*2))*4.5+Math.sin(a-b*2)*3.2;
-    const c=Math.round(245+wave);
+    const grain=(periodicNoise(x/n,z/n,19,41)-.5)*6;
+    const c=Math.max(0,Math.min(255,Math.round(245+wave+grain)));
     pixels.set([c,c,c,255],(z*n+x)*4);
   }
   const map=new THREE.DataTexture(pixels,n,n,THREE.RGBAFormat);
@@ -326,7 +328,7 @@ export function createDesertHeightfield(bounds,road,home,{mobile=false}={}){
 function addSandyShoulders(THREE,root,road,map,home,mobile){
   const bands=[0,.56,1.30,2.30],steps=Math.ceil((road.east-road.west)/(mobile?5:3.6));
   const amber=new THREE.Color(0xd2a17b),light=new THREE.Color(0xe5b587),shade=new THREE.Color();
-  const material=new THREE.MeshStandardMaterial({map,vertexColors:true,roughness:1,flatShading:true});
+  const material=new THREE.MeshStandardMaterial({map,normalMap:surfaceNormalTexture(THREE,"sand"),normalScale:new THREE.Vector2(mobile?.35:.48,mobile?.35:.48),vertexColors:true,roughness:1,flatShading:true});
   // A long highway should not keep both full-length shoulders submitted
   // when only the segment near this camera can contribute.
   const span=mobile?12:16;
@@ -364,7 +366,7 @@ export function addDesertSurface({THREE,root,center,bounds,road,home,mobile=fals
   const fieldMesh=createDesertHeightfield(bounds,road,home,{mobile});
   const {minX,minZ,maxX,maxZ,nx,nz,dx,dz,heights,edgeHeight}=fieldMesh;
   const fallback=sandTexture(THREE);
-  const surfaceMat=new THREE.MeshStandardMaterial({map:fallback,vertexColors:true,roughness:1,flatShading:true});
+  const surfaceMat=new THREE.MeshStandardMaterial({map:fallback,normalMap:surfaceNormalTexture(THREE,"sand"),normalScale:new THREE.Vector2(mobile?.40:.54,mobile?.40:.54),vertexColors:true,roughness:1,flatShading:true});
   const horizonMat=new THREE.MeshStandardMaterial({map:fallback,color:0xdba67d,roughness:1,flatShading:true});
   const horizon=new THREE.Group();horizon.name='Continuous sand horizon';
   const edge=900,x0=center.x-edge,z0=center.z-edge,x1=center.x+edge,z1=center.z+edge;

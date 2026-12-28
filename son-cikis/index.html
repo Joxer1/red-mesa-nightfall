@@ -893,7 +893,8 @@ import {STATION_PUMP_UPGRADES,STATION_NEIGHBORHOOD_PRICE,MARKET_DELIVERY_UNLOCK_
 import {createGameScreen} from './game-screen.mjs?v=1';
 import {createGameAudioGate,playEffect,queueEffect,warmEffects} from './effect-audio.mjs?v=masteraudio1';
 import {createSurfaceMap,createSurfaceFootsteps} from './surface-audio.mjs?v=masteraudio1';
-import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=vehicle-rig2';
+import {addStationScenery,planDesertRidges,addDesertSurface} from './station-scenery.mjs?v=surface-detail1';
+import {applyModelSurfaceDetails} from './surface-detail.mjs';
 import {worldDistanceProfile} from './world-distance.mjs?v=1';
 import {stationRoadPlan,stationDriveBounds,RAGE_RECOVERY_SECONDS} from './station-traffic.mjs?v=vehicle-rig2';
 import {checkoutProductTopic,checkoutConversationForTopic,checkoutConversationDuration} from './checkout-scripted-dialogue.mjs?v=sale-farewell1';
@@ -7346,7 +7347,7 @@ async function loadPolyMollyScene() {
     const models=new Map(modelPairs.filter(x=>x[1]));
     if(!models.has('convenience-store'))throw new Error('Market modeli yüklenemedi.');
     if(garageDoorAsset)models.set('garage-rollup-door',garageDoorAsset);
-    for(const [part,gltf] of models)cartoonInk.styleModel(gltf.scene,part);
+    for(const [part,gltf] of models){applyModelSurfaceDetails(THREE,gltf.scene,part,{mobile:MOBILE_GPU_MODE});cartoonInk.styleModel(gltf.scene,part);}
     // The original textured asphalt GLB serves both the authored road and its extension.
     const roadPlan=stationRoadPlan(layout);worldMapRoad=roadPlan;
     groundSoundAt=createSurfaceMap(layout,roadPlan,{modelParts:manifest.parts});

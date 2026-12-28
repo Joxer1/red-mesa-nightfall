@@ -300,7 +300,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/medic-verify" --no-save --no-audit --no-fund --ignore-scripts three@0.160.0 peerjs@1.5.5
           THREE_MODULE_DIR="$RUNNER_TEMP/medic-verify/node_modules/three" node tools/test_medic_treatment.mjs web/son-cikis/assets/polymolly/characters
           ln -s "$RUNNER_TEMP/medic-verify/node_modules" node_modules
-          node --test tools/test_frame_optimization.mjs tools/test_vacuum_character.mjs
+          node --test tools/test_frame_optimization.mjs tools/test_vacuum_character.mjs tools/test_surface_detail.mjs
           THREE_MODULE_DIR="$RUNNER_TEMP/medic-verify/node_modules/three" node --test tools/test_comic_impact.mjs
           FLIGHT_RIG_ROOT=web/son-cikis/assets/polymolly/characters THREE_MODULE_DIR="$RUNNER_TEMP/medic-verify/node_modules/three" node --test tools/test_flight_pose_rigs.mjs
           GAS_HIP_RIG_ROOT=web/son-cikis/assets/polymolly/characters THREE_MODULE_DIR="$RUNNER_TEMP/medic-verify/node_modules/three" node --test tools/test_gas_hip_puff.mjs
