@@ -128,22 +128,41 @@ export function findShockTarget(actor,entries,blocked){
 export const FLIGHT_DONE=4.65;
 export function flightKind(kind){return kind==='fist'?'fist':kind==='blaster'?'blaster':'bat';}
 const FLIGHT_STYLES={fist:{air:.69,hop:.31,apex:.72,bounce:.14,distance:2.36,rolls:0},bat:{air:1.06,hop:.46,apex:1.88,bounce:.29,distance:4.5,rolls:1},blaster:{air:.88,hop:.38,apex:1.12,bounce:.20,distance:3.25,rolls:1}};
+const beat=(t,a,b)=>ease((t-a)/(b-a));
+const bump=(t,a,b,c,d)=>beat(t,a,b)*(1-beat(t,c,d));
 export function flightFrame(age,kind='bat'){
   kind=flightKind(kind);const p=FLIGHT_STYLES[kind],t=Math.max(0,Number.isFinite(age)?age:0),first=unit(t/p.air),hop=unit((t-p.air)/p.hop);
   const height=4*first*(1-first)*p.apex+4*hop*(1-hop)*p.bounce;
-  const recovering=ease((t-2.52)/2.13),rollOver=ease((t-2.52)/.47),rise=ease((t-2.86)/1.48),
-    brace=ease((t-2.78)/.30)*(1-ease((t-3.62)/.54)),squat=ease((t-3.17)/.43)*(1-ease((t-3.81)/.72));
-  const prone=ease(t/(kind==='fist'?.48:.49))*(1-rise),spin=2*Math.PI*p.rolls*ease(first);
-  // After the first floor contact, a tiny rebound rolls the shoulders, then
-  // the actor rests, rolls to one side, plants the hands and rises from a knee.
+  // Separate beats rather than a single rotation from lying to standing.
+  // A shoulder roll, a palm-supported press, knees under the pelvis, a
+  // staggered foot plant and a final weight transfer all fit in the same
+  // original authoritative reaction window.
+  const rollOver=beat(t,2.38,2.69),push=beat(t,2.68,3.30),kneel=beat(t,3.08,3.47),
+    stand=beat(t,3.43,4.49),weightTransfer=beat(t,3.13,3.68);
+  const prone=beat(t,0,kind==='fist'?.43:.49)*(1-(.34*push+.34*kneel+.32*stand));
+  const handLead=bump(t,2.47,2.74,3.02,3.40),handTrail=bump(t,2.58,2.84,3.10,3.49);
+  const brace=Math.max(handLead,handTrail),squat=beat(t,2.87,3.27)*(1-beat(t,3.66,4.47));
+  const leadPlant=bump(t,3.02,3.42,4.10,4.49),trailPlant=bump(t,3.34,3.71,4.20,4.52);
+  const kneeling=bump(t,2.80,3.20,3.48,3.93);
   const tumble=Math.sin(Math.PI*first),rebound=Math.sin(Math.PI*hop);
+  const spin=2*Math.PI*p.rolls*ease(first);
   const contact=age=>age>=0&&age<.14?Math.sin(Math.PI*age/.14):0;
   const squash=contact(t-p.air)+.45*contact(t-p.air-p.hop);
-  const roll=(kind==='fist'?.67:.36)*tumble+.16*rebound+.54*rollOver*(1-ease((t-3.34)/.69));
-  const pitch=spin+prone*1.48+.20*rebound;
+  const roll=(kind==='fist'?.67:.46)*tumble+.23*rebound+.46*rollOver*(1-beat(t,2.69,3.23));
+  const pitch=spin+prone*1.48+.16*rebound;
+  // Launch opens the limbs, folds them at the apex, then throws the arms
+  // out to catch the ground. Different left/right timings prevent a
+  // perfectly mirrored wooden silhouette without random per-frame motion.
+  const recoil=bump(t,0,.10,.20,.39),
+    spread=bump(first,0,.19,.35,.72),airTuck=bump(first,.19,.43,.66,.91),
+    landingReach=bump(t,p.air*.67,p.air*.94,p.air+.12,p.air+p.hop+.15);
+  const down=beat(t,p.air*.78,p.air+p.hop+.15)*(1-push);
   const travelTime=p.air+p.hop+.16;
   return {kind,distance:p.distance*(1-(1-unit(t/travelTime))**2),height,prone,spin,pitch,roll,
-    tuck:Math.max(.65*tumble,.82*prone*(1-recovering),squat),brace,squat,squash,airborne:t<p.air+p.hop&&height>.025,
+    tuck:Math.max(.86*airTuck,.55*down,kneeling*.69),brace,squat,squash,airborne:t<p.air+p.hop&&height>.025,
+    rollOver,push,kneel,kneeling,stand,weightTransfer,handLead,handTrail,leadPlant,trailPlant,
+    recoil,spread,airTuck,landingReach,
+    phase:t>=FLIGHT_DONE?'done':t<p.air?'launch':t<p.air+p.hop?'bounce':t<2.38?'down':t<2.81?'roll':t<3.22?'brace':t<3.76?'kneel':'stand',
     impactAge:p.air,bounceAge:p.air+p.hop,dazed:t>=p.air&&t<3.25,done:t>=FLIGHT_DONE};
 }
 // Impacts are derived from the timestamp, so late packets cannot replay both
@@ -422,55 +441,152 @@ function supportIndices(geometry){
   cached=[...new Set([...groups.values()].flatMap(g=>g.map(e=>e[1])))];flightSupportCache.set(geometry,cached);return cached;
 }
 export function primeFlightRig(body){body?.traverse(o=>{if(o.isMesh&&o.geometry?.attributes.position)supportIndices(o.geometry);});}
-function finishFlightSurface(T,body,ground){
+function finishFlightSurface(T,body,ground,settle=0){
   body.updateMatrixWorld(true);const v=new T.Vector3(),skeletons=new Set();let min=Infinity;
   body.traverseVisible(mesh=>{
     if(!mesh.isMesh||!mesh.geometry?.attributes.position||!mesh.getVertexPosition)return;
     if(mesh.isSkinnedMesh&&!skeletons.has(mesh.skeleton)){mesh.skeleton.update();skeletons.add(mesh.skeleton);}
     for(const i of supportIndices(mesh.geometry)){mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);min=Math.min(min,v.y);}
   });
-  if(min<ground+.004){body.position.y+=ground+.004-min;body.updateMatrixWorld(true);}
+  if(Number.isFinite(min)){
+    const gap=ground+.012-min;
+    // Grounded contacts settle down as well as lifting out of penetration.
+    // Bound downward adjustment: sampled extrema can omit small cloth
+    // edges; never let alignment sink an entire body into the floor.
+    const shift=gap>=0?gap:Math.max(-.20,gap)*settle;
+    if(Math.abs(shift)>.0005){body.position.y+=shift;body.updateMatrixWorld(true);}
+    return min+shift;
+  }
+  return ground;
 }
 export function poseFlight(T,fx,body,bones,flight,now,solve=null,remote=false){
   const t=Math.max(0,(now-flight.at)/1000),f=flightFrame(t,flight.kind);
   fx.hold(body,bones);
-  const ground=body.getWorldPosition(new T.Vector3()).y,restFloor=flightFloor(T,body,bones);
+  if(f.done)return f; // authored idle pose is the final animation frame
+  const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),q=()=>new T.Quaternion();
+  const root=body.getWorldPosition(v()),ground=root.y,restFloor=flightFloor(T,body,bones);
   const yaw=flight.yaw-(remote?Math.PI:0),sideSign=Math.sin(flight.yaw*3.7)>=0?1:-1;
-  // Rotate about the torso rather than the ankles, then lower the entire
-  // posed body until its lowest padded contact lies on the ballistic arc.
-  const center=body.position.clone().add(new T.Vector3(0,.88,0));
-  body.rotation.set((remote?-1:1)*f.pitch,yaw,sideSign*f.roll,'YXZ');
+  const yawCorrection=q().setFromAxisAngle(v(0,1,0),yaw).multiply(body.getWorldQuaternion(q()).invert());
+  const forward=v(Math.sin(flight.yaw),0,Math.cos(flight.yaw)),left=v(forward.z,0,-forward.x);
+  const baseFeet=['left','right'].map(side=>{
+    const foot=bones[side+'foot'];
+    return foot&&{p:foot.getWorldPosition(v()),q:foot.getWorldQuaternion(q())};
+  });
+  // Pivot the tumble around the torso, preserving the actor's original
+  // dimensions and authoritative world root. Recovery isn't a teleport:
+  // the low pelvis and chest gradually pivot over the planted limbs.
+  const center=body.position.clone().add(v(0,.88,0));
+  const turnBack=.12*f.kneeling*(1-f.stand);
+  body.rotation.set((remote?-1:1)*(f.pitch+.16*f.squat),yaw,sideSign*f.roll,'YXZ');
   if(f.squash>.001){body.scale.x*=1+.075*f.squash;body.scale.y*=1-.095*f.squash;body.scale.z*=1+.055*f.squash;}
-  body.position.copy(center).sub(new T.Vector3(0,.88,0).applyQuaternion(body.quaternion));
-  const wind=Math.sin(t*13)*.33*(1-unit((t-1.05)/.52)),flail=f.airborne?wind:0;
-  const down=f.prone*(1-f.brace),brace=f.brace;
+  body.position.copy(center).sub(v(0,.88,0).applyQuaternion(body.quaternion));
+  body.position.addScaledVector(forward,-turnBack);
+  const flail=f.airborne?Math.sin(t*16)*(.28*f.spread+.21*f.airTuck):0;
+  const down=f.prone*(1-f.push),brace=f.brace;
   for(const [side,sign] of [['left',1],['right',-1]]){
-    const asym=sign*sideSign;
-    bones[side+'arm']?.rotateZ(sign*(.66*down+.48*f.tuck+.23*flail));
-    bones[side+'arm']?.rotateX(-.65*brace+.27*flail*asym);
-    bones[side+'forearm']?.rotateZ(sign*(.31*f.tuck+.37*brace+.18*flail));
-    bones[side+'upleg']?.rotateX(-.68*f.tuck+.32*flail*sign+.24*f.squat*asym);
-    bones[side+'leg']?.rotateX(.93*f.tuck+.62*f.squat-.14*flail*sign);
-    bones[side+'foot']?.rotateX(-.24*f.squat);
+    const asym=sign*sideSign,delayed=asym>0?1:.76;
+    // Readable open/fold/open silhouette. The arm follows the actual
+    // landing and recovery beats; the feet no longer mirror each other.
+    bones[side+'arm']?.rotateZ(sign*(.55*down+.88*f.spread*delayed+.26*f.tuck+.15*flail));
+    bones[side+'arm']?.rotateX(-.72*brace*delayed-.52*f.landingReach+.40*f.recoil*asym+.30*flail*asym);
+    bones[side+'forearm']?.rotateZ(sign*(.56*f.airTuck+.30*f.tuck+.42*brace*delayed+.15*flail));
+    bones[side+'upleg']?.rotateX(-.82*f.tuck*delayed+.36*f.recoil*asym+.35*flail*sign-.44*f.squat);
+    bones[side+'leg']?.rotateX(1.05*f.tuck*delayed+.83*f.squat+.24*f.kneeling*(asym<0?1:.35)-.18*flail*sign);
+    bones[side+'foot']?.rotateX(-.24*f.squat+.17*f.airTuck*asym);
   }
-  bones.spine?.rotateX(-.31*f.squat-.14*brace);bones.head?.rotateX(.18*f.tuck-.10*brace);
+  bones.spine?.rotateX(-.28*f.squat-.18*brace+.11*f.recoil);
+  bones.spine1?.rotateZ(sideSign*.11*f.kneeling);bones.head?.rotateX(.17*f.tuck-.12*brace+.13*f.recoil);
+  // A lowered pelvis in the supported knee-and-foot phase. The following
+  // IK uses the real rig's leg lengths; never scales individual limbs.
+  if(bones.hips&&f.squat>.001)bones.hips.position.y-=.15*f.squat;
   const floor=ground+Math.max(0,restFloor-ground)+f.height;
-  // A floor-aligned knee/squat is posed before the arm contacts. The exact
-  // original rig returns at the end of the animation without a pose snap.
-  if(bones.hips&&f.squat>.001)bones.hips.position.y-=.13*f.squat;
   body.position.y+=floor-flightFloor(T,body,bones);
   body.updateWorldMatrix(true,true);
-  if(solve&&brace>.001){
-    const forward=new T.Vector3(Math.sin(flight.yaw),0,Math.cos(flight.yaw)),right=new T.Vector3(-forward.z,0,forward.x);
-    for(const [side,sign] of [['left',1],['right',-1]]){
-      const upper=bones[side+'arm'],lower=bones[side+'forearm'],hand=bones[side+'hand'];if(!upper||!lower||!hand)continue;
-      const target=upper.getWorldPosition(new T.Vector3()).addScaledVector(right,sign*.20).addScaledVector(forward,-.14);
-      target.y=ground+.075;
-      solve(body,upper,lower,hand,target,brace,sign,new T.Vector3(sign*.35,-.65,.25));
+  if(solve&&t>=2.37){
+    const anchor=flight.recoveryAnchor;
+    if(!anchor||Math.hypot(root.x-anchor.x,root.z-anchor.z)>.24)flight.recoveryAnchor={x:root.x,y:ground,z:root.z,palms:{}};
+    const base=flight.recoveryAnchor,leading=sideSign>0?'left':'right';
+    if(brace>.001){
+      // Hands can only plant if the shoulder has actually approached the
+      // floor. Lower the torso during the prone-to-crawl transfer, then let
+      // it rise only as the hands release. The knees fold under this weight.
+      const shoulderY=Math.max(...['left','right'].map(side=>bones[side+'arm']?.getWorldPosition(v()).y??ground));
+      body.position.y-=Math.max(0,shoulderY-ground-.445)*ease(brace);
+      body.updateWorldMatrix(true,true);
     }
-    body.position.y+=floor-flightFloor(T,body,bones);
-  }
-  if(f.height<.20&&!f.done&&t>.015)finishFlightSurface(T,body,ground);
+    const localPole=world=>world.applyQuaternion(body.getWorldQuaternion(q()).invert());
+    const applyContacts=()=>{
+      // Staggering the palms and planted legs gives a visible weight
+      // transfer from one supporting knee to two planted feet. Contact
+      // coordinates stay fixed in the world rather than following the
+      // moving shoulders/hips. They are visual-only and never move the
+      // collision capsule.
+      for(let i=0;i<2;i++){
+        const side=i===0?'left':'right',sign=i===0?1:-1,lead=side===leading;
+        const palmWeight=lead?f.handLead:f.handTrail;
+        const arm=bones[side+'arm'],elbow=bones[side+'forearm'],hand=bones[side+'hand'];
+        if(arm&&elbow&&hand&&palmWeight>.002){
+          const shoulder=arm.getWorldPosition(v());
+          const desired=shoulder.clone().addScaledVector(left,sign*.08).addScaledVector(forward,.055);desired.y=base.y+.076;
+          if(!base.palms[side]&&palmWeight>.72)base.palms[side]=desired.clone();
+          const palm=base.palms[side]||desired;
+          solve(body,arm,elbow,hand,palm,palmWeight,sign,localPole(left.clone().multiplyScalar(sign*.65).addScaledVector(forward,-.23).add(v(0,.28,0))));
+        }
+        const leg=bones[side+'upleg'],knee=bones[side+'leg'],foot=bones[side+'foot'];
+        const planted=lead?f.leadPlant:f.trailPlant;
+        if(leg&&knee&&foot&&baseFeet[i]){
+          const weight=Math.max(planted,f.kneeling*(lead?.72:.86),ease(Math.min(1,brace*1.18)));
+          if(weight>.002){
+            const soleHeight=Math.max(.065,Math.min(.17,baseFeet[i].p.y-ground));
+            const ankle=v(base.x,base.y+soleHeight,base.z).addScaledVector(left,sign*.123)
+              .addScaledVector(forward,lead?-.28*(1-f.kneel)+.24*f.kneel*(1-f.weightTransfer):
+                -.54*(1-f.kneel)-.29*f.kneel*(1-f.weightTransfer));
+            const kneePole=localPole(forward.clone().addScaledVector(left,sign*.21).add(v(0,.74,0)));
+            solve(body,leg,knee,foot,ankle,weight,sign,kneePole);
+            // Original idle foot facing, expressed in the final yaw of
+            // this actor, prevents shoe tips following a twisted knee.
+            const world=baseFeet[i].q.clone().premultiply(yawCorrection);
+            const current=foot.getWorldQuaternion(q());
+            const target=foot.parent.getWorldQuaternion(q()).invert().multiply(current.slerp(world,weight));
+            foot.quaternion.slerp(target,weight);
+          }
+        }
+      }
+      body.updateWorldMatrix(true,true);
+    };
+    applyContacts();
+    // Mesh extrema account for the real shoe soles and headgear rather
+    // than a fixed capsule. Re-solve the contacts after correcting the
+    // root so the palm/heel stays on the same ground patch.
+    const before=body.position.y;
+    finishFlightSurface(T,body,ground,1);
+    if(Math.abs(body.position.y-before)>.008){applyContacts();finishFlightSurface(T,body,ground,.45);}
+    // The authored glove extends well below its wrist joint. Refine the
+    // high-weight support using the actual mesh underside, so the planted
+    // palm (not just the virtual wrist) meets the pavement. Do not iterate
+    // during transition or airborne frames.
+    if(f.handLead>.92&&f.handTrail>.92){
+      for(let pass=0;pass<2;pass++)for(const [side,sign] of [['left',1],['right',-1]]){
+        const arm=bones[side+'arm'],elbow=bones[side+'forearm'],hand=bones[side+'hand'];
+        const mesh=body.getObjectByName(side==='left'?'hand_L':'hand_R');
+        if(!arm||!elbow||!hand||!mesh?.getVertexPosition||!mesh.geometry?.attributes.position)continue;
+        body.updateMatrixWorld(true);mesh.skeleton?.update();
+        let low=Infinity;const vertex=v();
+        for(const index of supportIndices(mesh.geometry)){mesh.getVertexPosition(index,vertex).applyMatrix4(mesh.matrixWorld);low=Math.min(low,vertex.y);}
+        if(!Number.isFinite(low)||Math.abs(low-ground-.012)<.005)continue;
+        const wrist=hand.getWorldPosition(v()),shoulder=arm.getWorldPosition(v()),joint=elbow.getWorldPosition(v());
+        const reach=shoulder.distanceTo(joint)+joint.distanceTo(wrist)-.009;
+        const target=wrist.clone();target.y+=Math.max(-.12,Math.min(.09,ground+.012-low));
+        const horizontal=target.clone().sub(shoulder).setY(0),vertical=target.y-shoulder.y;
+        const available=Math.sqrt(Math.max(0,reach*reach-vertical*vertical));
+        if(horizontal.length()>available&&horizontal.lengthSq()>1e-8){
+          horizontal.setLength(available);target.x=shoulder.x+horizontal.x;target.z=shoulder.z+horizontal.z;
+        }
+        solve(body,arm,elbow,hand,target,1,sign,localPole(left.clone().multiplyScalar(sign*.65).addScaledVector(forward,-.23).add(v(0,.28,0))));
+      }
+      finishFlightSurface(T,body,ground,.6);
+    }
+  }else if(f.height<.20&&t>.015)finishFlightSurface(T,body,ground+f.height,.8);
   body.updateWorldMatrix(true,true);
   return f;
 }

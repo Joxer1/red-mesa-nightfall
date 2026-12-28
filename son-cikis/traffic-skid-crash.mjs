@@ -303,7 +303,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     v.group.visible=false;v.dustGroup.visible=false;
     if(v.caption)v.caption.visible=false;
     for(const [door,y] of v.doors||[])door.rotation.y=y;
-    v.epoch=null;v.lastStage=null;v.lastAge=-1;v.lastSample=null;v.pendingPose=null;v.pendingCheer=null;v.driverSeated=true;v.lastArenaCue=0;
+    v.epoch=null;v.lastStage=null;v.lastAge=-1;v.lastSample=null;v.pendingPose=null;v.pendingCheer=null;v.pendingVacuum=null;v.driverSeated=true;v.lastArenaCue=0;
     entries.delete(v);
   }
   function fadeSprites(sprites,position,age,power,kind,seed){
@@ -350,7 +350,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     const dynamic=Boolean(target.punch?.dynamic);
     const punch=isPunch?(dynamic?angryDriverFrame(target.punch):trafficPunchFrame(target.punch,age)):null;
     v.driverSeated=trafficDriverSeated(target,age);
-    v.pendingPose=null;v.pendingCheer=null;v.carId=target.id;v.dynamic=dynamic;v.attackStage=punch?.stage;
+    v.pendingPose=null;v.pendingCheer=null;v.pendingVacuum=null;v.carId=target.id;v.dynamic=dynamic;v.attackStage=punch?.stage;
     if(v.bat)v.bat.visible=false;
     v.group.visible=Boolean(crash?.fire>.02);
     v.dustGroup.visible=Boolean(skid>.08||isCrash&&age<T.roll);
@@ -376,8 +376,8 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
         const floorY=Number(v.actor.userData?.characterGroundOffsetY)||0;
         const smooth=dynamic&&remote&&v.actor.visible&&v.lastStage===driver.stage?Math.min(1,Math.max(.12,visualDt*14)):1;
         v.actor.position.set(v.actor.position.x+(driver.x-v.actor.position.x)*smooth,floor+floorY-(crash&&age<TRAFFIC_CRASH.run ? .14*Math.max(0,1-(age-TRAFFIC_CRASH.exit)/.66):0),v.actor.position.z+(driver.z-v.actor.position.z)*smooth);
-        if(isVacuum){v.vacuumScale??=v.actor.scale.clone();v.actor.scale.copy(v.vacuumScale).multiplyScalar(driver.scale);v.actor.position.y+=driver.lift;}else if(v.vacuumScale){v.actor.scale.copy(v.vacuumScale);v.vacuumScale=null;}
-        v.actor.rotation.set(crash?(driver.lean||0):0,driver.yaw,dynamic?(driver.fall||0)*1.53:0,'YXZ');
+        if(isVacuum){v.vacuumScale??=v.actor.scale.clone();v.actor.scale.set(v.vacuumScale.x*driver.scale*driver.scaleX,v.vacuumScale.y*driver.scale*driver.scaleY,v.vacuumScale.z*driver.scale*driver.scaleZ);v.actor.position.y+=driver.lift;}else if(v.vacuumScale){v.actor.scale.copy(v.vacuumScale);v.vacuumScale=null;}
+        v.actor.rotation.set(isVacuum?driver.pitch:crash?(driver.lean||0):0,driver.yaw,isVacuum?driver.roll:dynamic?(driver.fall||0)*1.53:0,'YXZ');
         if(dynamic&&driver.fall){
           v.actor.position.y+=.14*driver.fall;
           if(!v.stars){
@@ -392,6 +392,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
           setCrashDriverAnimation(v.actor,driver.pose==='punch'?'idle':driver.pose==='crawl'?'walk':driver.pose);
           v.actorPose=driver.pose;
         }
+        if(isVacuum)v.pendingVacuum=age;
         if(dynamic&&Number.isFinite(punch?.cheer))v.pendingCheer={time:punch.cheer,baseY:v.actor.position.y};
         if(punch&&(!dynamic||punch.stage==='strike'||punch.stage==='chase'&&punch.weapon!=='fist'))v.pendingPose={age:dynamic?R.hit+(punch.strike-ANGER.impact):age,pulse:punch.pulse,weapon:dynamic?punch.weapon:'bat',dynamic};
         if(dynamic&&punch.stage==='down'&&v.lastStage!=='down'){
@@ -418,7 +419,14 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
       const observer=getListener();
       const near=driver?.visible&&(!observer||Math.hypot(driver.x-observer.x,driver.z-observer.z)<23);
       if(!near){if(v.faceBound){faces.dispose(v.actor);v.faceBound=false;v.faceTick=-1;}}
-      else if(punch){
+      else if(isVacuum){
+        const tick=Math.floor(age*15);
+        if(v.faceTick!==tick||v.faceStage!=='vacuum'){
+          v.faceTick=tick;v.faceStage='vacuum';
+          v.faceBound=faces.apply(v.actor,{time:age,role:appearance%2,expression:'startle',actionElapsed:age,
+            liveSpeech:true,speaking:true,speechLevel:.58+.28*Math.sin(age*18)**2});
+        }
+      }else if(punch){
         const tick=Math.floor((dynamic?now:age)*15);
         if(v.faceTick!==tick||v.faceStage!==driver.stage){
           v.faceTick=tick;v.faceStage=driver.stage;
@@ -468,6 +476,22 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     beforePose(){for(const v of entries)undoOverlay(v);},
     latePose(){
       for(const e of entries){
+        // The body is already lifted/curved by its shared vacuum frame;
+        // flailing elbows, knees and wrists sell the cartoon struggle without
+        // changing collision, capture state, or the normal animation mixer.
+        if(e.pendingVacuum!=null&&e.actor?.visible){
+          const time=e.pendingVacuum,t=clamp(time/.8),pulse=Math.sin(Math.PI*t),wave=Math.sin(time*28),curl=ease((t-.45)/.47);
+          const lift=(key,axis,amount)=>{
+            const b=e.bones[key];if(!b)return;
+            (e.overlay??=[]).push([b,b.quaternion.clone()]);b['rotate'+axis](amount);
+          };
+          lift('rightarm','Z',-pulse*(1.20+.36*wave));lift('leftarm','Z',pulse*(1.20-.36*wave));
+          lift('rightforearm','Y',.8*pulse+.48*curl);lift('leftforearm','Y',-.8*pulse-.48*curl);
+          lift('rightarm','X',.52*wave*pulse);lift('leftarm','X',-.52*wave*pulse);
+          lift('rightupleg','X',.52*wave*pulse+.72*curl);lift('leftupleg','X',-.52*wave*pulse+.72*curl);
+          lift('rightleg','X',-.56*curl);lift('leftleg','X',-.56*curl);
+          lift('spine','X',-.18*pulse+.30*curl);lift('head','Z',.25*wave*pulse);
+        }
         if(e.pendingCheer&&e.actor?.visible){
           const {time,baseY}=e.pendingCheer,beat=.5+.5*Math.sin(time*9+e.carId*.63);
           const lift=(key,axis,amount)=>{

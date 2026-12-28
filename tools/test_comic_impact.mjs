@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {findShockTarget,flightFrame,shockVoice,shockBeat,shockDuration,createComicEffects,electricTetherFrame} from '../son-cikis/comic-impact.mjs';
+import {findShockTarget,flightFrame,shockVoice,shockBeat,shockDuration,createComicEffects,electricTetherFrame,FLIGHT_DONE,flightLandingEvents} from '../son-cikis/comic-impact.mjs';
 test('short-range torch selects visible adult targets and respects barriers',()=>{
   const actor={x:0,y:0,z:0,yaw:0};
   const entry=(z,model='trucker')=>({model,rig:{parent:{},visible:true,position:{x:0,y:0,z}}});
@@ -105,4 +105,24 @@ test('driver visual-only overlay leaves authoritative pose and shock timer alone
   fx.draw(900,camera);fx.restore();
   assert.equal(fx.active.size,0);assert.equal(rig.userData.shockUntil,1234);assert(hips.position.equals(pose));
   assert.deepEqual(scene.children,[rig]);
+});
+
+test('cartoon hit holds original range, arcs and bounded recovery while staggering actual palm and foot beats',()=>{
+ for(const kind of ['fist','bat','blaster']){
+  const flight=Array.from({length:466},(_,i)=>flightFrame(i/100,kind));
+  assert.equal(flight.at(-1).phase,'done');assert.equal(flight.at(-1).distance,flight[210].distance);
+  assert.equal(flight.at(-1).height,0);assert(flight.some(f=>f.recoil>.9));
+  assert(flight.some(f=>f.spread>.9));assert(flight.some(f=>f.airTuck>.9));
+  assert(flight.some(f=>f.landingReach>.9));assert(flight.some(f=>f.phase==='roll'));
+  assert(flight.some(f=>f.handLead>.9&&f.handTrail<.9));
+  assert(flight.some(f=>f.leadPlant>.8&&f.trailPlant<.6));
+  assert(flight.some(f=>f.squat>.85&&f.kneeling>.85));
+  assert(flight.some(f=>f.stand>.9&&f.squat<.1));
+  assert(flight.every(f=>Object.values(f).filter(n=>typeof n==='number').every(Number.isFinite)));
+  assert(flight.filter(f=>f.done).length===1);
+  const f=flightFrame(.3,kind);
+  assert.equal(flightLandingEvents(f,f.impactAge+.01,0).length,1);
+  assert.equal(flightLandingEvents(f,f.bounceAge+.01,f.impactAge+.01).length,1);
+  assert.equal(flightLandingEvents(f,4.2,0).length,0);
+ }
 });

@@ -27,7 +27,7 @@ def bundle(out,modules,source,marker):
         rel=p.relative_to(out).as_posix()
         if rel in {'offline-manifest.json','offline-sw.js'}:continue
         # Source-only archives are never included in browser installation.
-        if p.suffix.lower() not in {'.html','.js','.mjs','.css','.json','.webmanifest','.glb','.gltf','.bin','.png','.jpg','.jpeg','.webp','.svg','.ogg','.mp3','.wav','.wasm','.task','.txt','.md','.woff','.woff2'}:continue
+        if p.suffix.lower() not in {'.html','.js','.mjs','.css','.json','.webmanifest','.glb','.gltf','.bin','.png','.jpg','.jpeg','.webp','.svg','.ogg','.mp3','.wav','.wasm','.task','.txt','.md','.woff','.woff2','.ttf'}:continue
         data=p.read_bytes()
         files.append({'path':rel,'size':len(data),'sha256':hashlib.sha256(data).hexdigest()})
     required=['index.html','offline-client.js','manifest.webmanifest','vendor/three@0.160.0/build/three.module.js','vendor/peerjs@1.5.5/dist/peerjs.min.js']

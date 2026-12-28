@@ -801,7 +801,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 <script type="module" id="red-mesa-main">
 import {advanceThiefEscape,easeThiefEscapeGuest,planThiefEscape} from './thief-escape.mjs?v=1';
 import * as THREE from 'three';
-import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight,flightKind,flightLandingEvents,FLIGHT_DONE,primeFlightRig} from './comic-impact.mjs?v=impact-reaction2';
+import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight,flightKind,flightLandingEvents,FLIGHT_DONE,primeFlightRig} from './comic-impact.mjs?v=impact-reaction3';
 import {createTrafficImpactFeedback} from './traffic-hit-feedback.mjs?v=2';
 import {createZebraView} from './zebra-incident.mjs?v=masteraudio1';
 import {createMarketFight,createQueueDisputes} from './market-fight.mjs?v=masteraudio1';
@@ -837,6 +837,10 @@ import {createWorldMinimap} from './world-minimap.mjs?v=masteraudio1';
 import {createGameInputHolds,repeatableInteraction} from './game-input-holds.mjs?v=1';
 import {createStinkState,createStinkView,readStinkPacket,planStinkEscape,STINK} from './stink-comedy.mjs?v=masteraudio1';
 import {createCartoonVacuum,createVacuumView} from './cartoon-vacuum.mjs';
+import {createFuelSlosh,FUEL_HUD_MARKUP,FUEL_HUD_CSS} from './vacuum-fuel-hud.mjs';
+import {createVacuumVoice} from './vacuum-voice.mjs?v=1';
+import {animateVacuumCharacter} from './vacuum-character.mjs';
+import {createGasHipPuff,gasHipPuffFrame,gasHipModelEligible} from './gas-hip-puff.mjs';
 import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio,gasShakeFrame,withGasCameraShake,gasShakeEnabled,gasShakePreference} from './gas-comedy.mjs?v=shake7-masteraudio1';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
 import {createToonMotors,registerMotor,prepareRoadCabin} from './toon-motors.mjs?v=vehicle-rig2';
@@ -1207,6 +1211,15 @@ document.addEventListener('mousemove', onMouseMove, { passive: true });
 renderer.domElement.addEventListener('pointerdown',event=>{
   handleCheckoutWorldPointerDown(event);
   if(controls.isLocked&&event.button===0&&event.pointerType!=='touch'){
+    // Vacuum is one use per physical press: never leave a mouse hold behind
+    // that could turn into a punch after stowing or spending the fifth ball.
+    // Scanner/monitor interaction has first refusal and an unlocked click
+    // only acquires pointer lock, rather than unexpectedly firing the toy.
+    if(vacuumEquipped()){
+      if(!checkoutPointerHandled&&!document.hidden&&!roomChat.isOpen()&&!npcTalkPanel.isOpen()&&
+         !worldMinimap.isExpanded()&&!vehicleDealership?.isOpen()&&!comicGas.active&&!flight&&canUsePunch())startPunch();
+      return;
+    }
     if(torchEquipped()&&!checkoutPointerHandled)actionHolds.press('mouse:primary','strike',performance.now());
     torchPointer();
   }
@@ -9203,30 +9216,26 @@ let shortReaction=Math.random()<.5;
 let flight=null;
 roadRageFx=createTrafficImpactFeedback(THREE,scene,{reduced:()=>matchMedia('(prefers-reduced-motion: reduce)').matches});
 const comicGas=createGasFlight();
+const gasHipPuff=createGasHipPuff(THREE);
 // Cartoon-only collectible: fuel is earned in genuine gas flight; room host owns all uses.
 const vacuumToy=createCartoonVacuum(),vacuumToyView=createVacuumView(THREE,worldMapRoot);
+const vacuumVoice=createVacuumVoice({context:()=>punchAudioContext,destination:gameAudioDestination,enabled:npcVoiceEnabled,visible:()=>gameActive&&!document.hidden});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)vacuumVoice.update(vacuumToy.player(flashlightActorId()),performance.now());});
 let vacuumToyModel=null,vacuumWasReady=false,vacuumUiKey='',vacuumSoundSeen=new Set();
 const vacuumHeld=new Map();
 const vacuumHud=document.createElement('div');vacuumHud.id='vacuum-hud';vacuumHud.hidden=true;
-vacuumHud.innerHTML='<div class="vacuum-tank"><i></i><span>💩</span></div><div class="vacuum-info"><strong>KAKA YAKITI</strong><div class="vacuum-track"><i></i></div><small>Uçarak doldur</small></div><button type="button" title="Vakum aç/kapat (Y)" aria-label="Vakum aç veya kaldır">Y</button>';
+vacuumHud.innerHTML=FUEL_HUD_MARKUP;
+const vacuumSlosh=createFuelSlosh(),vacuumFuelNodes={liquid:vacuumHud.querySelector('#vf-fluid'),mask:vacuumHud.querySelector('#vf-fluid-mask'),surface:vacuumHud.querySelector('#vf-surface'),pct:vacuumHud.querySelector('.vacuum-pct'),ammo:vacuumHud.querySelector('.vacuum-ammo')};
+let vacuumSurfaceKey='';
 document.body.append(vacuumHud);
-const vacuumStyle=document.createElement('style');vacuumStyle.textContent=`
-#vacuum-hud{position:fixed;z-index:35;left:50%;top:max(72px,12dvh);transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:7px 10px;background:linear-gradient(140deg,#182b27ef,#131e1de8);border:1px solid #83cd9790;border-radius:12px;color:#eaf5e9;font:600 11px/1.1 system-ui;box-shadow:0 4px 14px #0005;pointer-events:none}
-#vacuum-hud[hidden]{display:none!important}
-#vacuum-hud .vacuum-tank{width:29px;height:35px;position:relative;border:2px solid #8ee0c5;border-radius:8px;overflow:hidden;background:#203d3b;display:grid;place-items:center;}
-#vacuum-hud .vacuum-tank i{position:absolute;bottom:0;width:100%;height:var(--fuel,0%);background:linear-gradient(165deg,#b47236,#63361c);transition:height .14s;box-shadow:0 -2px 4px #ffb44c88}
-#vacuum-hud .vacuum-tank span{z-index:1;font-size:16px;animation:vacuum-bob .6s ease-in-out infinite alternate}@keyframes vacuum-bob{to{transform:translateY(-2px) rotate(-8deg)}}
-#vacuum-hud .vacuum-info{width:104px;display:grid;gap:3px;white-space:nowrap}#vacuum-hud strong{letter-spacing:1px;color:#d5efb4;font-size:10px}
-#vacuum-hud small{font-size:9px;color:#c0d2cf}.vacuum-track{height:4px;border-radius:4px;background:#53625a;overflow:hidden}.vacuum-track i{display:block;width:var(--fuel,0%);height:100%;background:#eaa254;transition:width .14s}
-#vacuum-hud button{pointer-events:auto;border:1px solid #ffbf6a;background:#4f3925;color:#fff3d4;font:800 12px system-ui;border-radius:7px;width:44px;height:44px;cursor:pointer;touch-action:manipulation}
+const vacuumStyle=document.createElement('style');vacuumStyle.textContent=FUEL_HUD_CSS+`
 #mobile-actions #mobile-punch[data-vacuum]{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%2010h5l3-3h7l3%203v5l-3%203h-7l-3-3H3z%22%2F%3E%3Cpath%20d%3D%22M12%2017l-1%204H8l1-5M3%209v7M16%209v7M19%208v9%22%2F%3E%3Ccircle%20cx%3D%2213%22%20cy%3D%2212.5%22%20r%3D%221.2%22%2F%3E%3C%2Fsvg%3E");background:#55402ae8;color:#ffe6ae;border-color:#f1b95d}
-#vacuum-hud button[hidden]{display:none}#vacuum-hud.is-ready{border-color:#ffc65b}
-@media(max-width:800px){#vacuum-hud{top:max(58px,12dvh);padding:4px 6px;gap:5px}#vacuum-hud .vacuum-info{width:90px}#vacuum-hud .vacuum-tank{width:24px;height:29px}}
 `;document.head.append(vacuumStyle);
 vacuumHud.querySelector('button').addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(gameActive)toggleVacuumToy();});
 function loadVacuumToyModel(){if(vacuumToyModel||vacuumHeld.has('loading'))return;vacuumHeld.set('loading',true);new GLTFLoader().loadAsync('./assets/station-scenery/cartoon-vacuum.glb').then(g=>{vacuumToyModel=g.scene;vacuumHeld.delete('loading');}).catch(()=>{vacuumHeld.set('loading',true);});}
 function vacuumEquipped(){return vacuumToy.player(flashlightActorId()).equipped;}
 function toggleVacuumToy(){if(!canUsePunch()||comicGas.active)return false;const id=flashlightActorId();if(!vacuumToy.player(id).ready)return false;
+ actionHolds.release('mouse:primary');
  if(isOnlineGuest()){sendOnlineState(performance.now(),true);sendSharedAction('vacuum-toggle',{});}else{vacuumToy.toggle(id);publishVacuum();}
  if(firstPersonHands.flashlightRequested)firstPersonHands.flashlightRequested=false;return true;}
 function publishVacuum(){if(online.isHost&&online.ready)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});}
@@ -9253,7 +9262,14 @@ function vacuumProp(key,anchor,visible,first=false,remote=null){
  o.scale.setScalar(first?1.05:1);
  if(first){o.position.set(0,.035,-.045);o.rotation.set(0,0,0);}
  else{const grip=parent.localToWorld(new THREE.Vector3(.31,1.23,-.40));setRemoteContactArm(remote,'right',grip,1);remote.avatar?.updateMatrixWorld(true);o.position.copy(parent.worldToLocal(anchor.getWorldPosition(new THREE.Vector3()))).add(new THREE.Vector3(0,.055,-.075));o.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),getRemoteFlashlightAimDirections(remote).groupDirection);}
-
+ const own=key==='localFP'||key==='local3D',clock=performance.now();
+ const actor=vacuumToy.player(own?flashlightActorId():key);
+ // Recorded owner speech owns local lip timing. Remote faces read their
+ // own visual expression from existing shared state, without new packets.
+ const speaking=own&&typeof vacuumVoice!=='undefined'?vacuumVoice.mouth(clock):0;
+ const mood=own&&typeof vacuumVoice!=='undefined'&&vacuumVoice.mood?
+   vacuumVoice.mood(clock):(actor.cooldown>.1?'excited':'idle');
+ animateVacuumCharacter(o,clock,{mouth:speaking,mood,contents:actor.captured-actor.fired});
 }
 const vacuumAudioFiles={capture:'suction.mp3',splat:'splat.mp3',launch:'suction.mp3'},vacuumAudioCache=new WeakMap();
 function playVacuumClip(ctx,path,level,rate=1){
@@ -9269,13 +9285,22 @@ function vacuumAudio(e){
 }
 function drawVacuumToy(now){
  const id=flashlightActorId(),a=vacuumToy.player(id),s=vacuumToy.snapshot();
- vacuumHud.hidden=!gameActive||!(a.fuel>0||a.ready);
- const n=Math.round(a.fuel*100),key=[n,a.ready,a.equipped,a.captured,a.fired].join(':');
- if(key!==vacuumUiKey){vacuumUiKey=key;vacuumHud.style.setProperty('--fuel',n+'%');vacuumHud.classList.toggle('is-ready',a.ready);
- vacuumHud.querySelector('strong').textContent=a.ready?'KAKA VAKUMU':'KAKA YAKITI · '+n+'%';
- vacuumHud.querySelector('small').textContent=a.ready?(a.captured-a.fired)+' top · '+(5-a.fired)+' hak':'Havada uç · '+n+'%';
- const b=vacuumHud.querySelector('button');b.hidden=!a.ready;b.textContent=a.equipped?'↓':'↑';b.setAttribute('aria-pressed',String(a.equipped));}
- if(a.ready&&!vacuumWasReady){firstPersonHands.flashlightRequested=false;interactionToastText='KAKA VAKUMU HAZIR! · V kullan · Y sakla';interactionToastUntil=now+3000;}
+ vacuumVoice.update(a,now);
+ const occupiedHud=(shiftHudElement.style.display==='block'&&!shiftHudElement.classList.contains('shift-hud-collapsed'))||(netHud.style.display==='block'&&!netHud.classList.contains('net-hud-collapsed'));
+ vacuumHud.hidden=!gameActive||!(a.fuel>0||a.ready)||occupiedHud||Boolean(shiftState.panelMode)||roomChat.isOpen()||worldMinimap.isExpanded();
+ const fill=a.ready?(5-a.fired)/5:a.fuel,n=Math.round(a.fuel*100),key=[n,a.ready,a.equipped,a.captured,a.fired].join(':');
+ if(key!==vacuumUiKey){vacuumUiKey=key;vacuumHud.classList.toggle('is-ready',a.ready);
+ vacuumHud.querySelector('strong').textContent=a.ready?'VAKUM':'KAKA YAKITI';
+ vacuumFuelNodes.pct.textContent=a.ready?(5-a.fired)+'/5':n+'%';
+ vacuumFuelNodes.ammo.hidden=!a.ready;
+ [...vacuumFuelNodes.ammo.children].forEach((el,i)=>el.classList.toggle('on',i<5-a.fired));
+ vacuumHud.querySelector('small').textContent=a.ready?(a.captured-a.fired)+' top · '+(5-a.fired)+' hak':'Uçarak doldur';
+ const b=vacuumHud.querySelector('button');b.hidden=!a.ready;b.textContent=a.equipped?'KALDIR':'AÇ';b.setAttribute('aria-pressed',String(a.equipped));}
+ if(!vacuumHud.hidden){
+ const f=vacuumSlosh.sample(now,{x:playerBody.position.x,z:playerBody.position.z,yaw:getViewYaw()},fill,matchMedia('(prefers-reduced-motion: reduce)').matches);
+ if(f.path!==vacuumSurfaceKey){vacuumSurfaceKey=f.path;vacuumFuelNodes.liquid.setAttribute('d',f.path);vacuumFuelNodes.mask.setAttribute('d',f.path);vacuumFuelNodes.surface.setAttribute('d',f.surface);}
+ }else vacuumSlosh.reset();
+ if(a.ready&&!vacuumWasReady){actionHolds.release('mouse:primary');firstPersonHands.flashlightRequested=false;interactionToastText='KAKA VAKUMU HAZIR! · '+(MOBILE_GPU_MODE?'VAKUM ile kullan':'Sol tık / V kullan · Y sakla');interactionToastUntil=now+3000;}
  vacuumWasReady=a.ready;
  const strike=document.getElementById('mobile-punch');if(strike&&redCarSeat()!==0){
  if(a.equipped){strike.textContent='VAKUM';strike.setAttribute('aria-label','Vakum kullan');strike.dataset.vacuum='1';}
@@ -9407,6 +9432,7 @@ function tickGas(delta,now){
   gasVisuals.tick(now);
   if(gameActive){tickStink(now);tickVacuumToy(delta);}
 }
+function localGasHipFrame(now){if(!gasHipModelEligible(playerRig.characterId||selectedCharacterId)||!comicGas.active&&now-gasPacketAt>=850)return null;return gasHipPuffFrame(now,comicGas.phase,gasPacket?{kind:gasPacket.kind,at:gasPacketAt}:null);}
 function poseGasActor(actor,phase,now){
   if(!actor)return;
   const bones=contactBones(actor),fall=phase==='fall';
@@ -9427,6 +9453,7 @@ function showGasCamera(now,delta){
     actor.rotation.set(0,yaw,comicGas.phase==='fall'?Math.sin(now*.012)*.48:.06*Math.sin(now*.008),'YXZ');
     actor.userData.rescueBaseMixer?.update(delta*.65);
     poseGasActor(actor,comicGas.phase,now);
+    gasHipPuff.apply(actor,localGasHipFrame(now));
   }
   rescueCam.position.set(p.x+Math.cos(yaw)*3.5-Math.sin(yaw)*2.4,p.y+2.25,p.z-Math.sin(yaw)*3.5-Math.cos(yaw)*2.4);
   rescueCam.lookAt(p.x,p.y+.85,p.z);
@@ -9549,18 +9576,27 @@ function showFlight(now){
   const aim=new THREE.Vector3(p.x,hips?Math.max(p.y+.38,hips.y+.18):p.y+.94+f.height-.45*f.prone,p.z);
   // Keep the side-on cartwheel readable. On a narrow road/doorway choose
   // the unobstructed opposite shoulder instead of putting the lens in a wall.
-  let clear=0,best=null;
-  for(const sign of [1,-1]){
-    const desired=new THREE.Vector3(p.x+sign*dz*3.9-dx*1.35,p.y+1.65+f.height*.7,p.z-sign*dx*3.9-dz*1.35);
-    const length=cameraClearFraction(aim,desired,collisionBoxes,{pad:.12,ignore:b=>(b.y1??3.5)<.22});
-    if(length>clear){clear=length;best=desired;}
+  const cast=eye=>cameraClearFraction(aim,eye,collisionBoxes,{pad:.12,ignore:b=>(b.y1??3.5)<.22});
+  let clear=0,best=null,chosen=flight.cameraSide||1;
+  for(const sign of [chosen,-chosen]){
+    // A modestly lower, wider side angle lets the arc read against the
+    // ground instead of riding upward with the entire airborne character.
+    const desired=new THREE.Vector3(p.x+sign*dz*4.15-dx*1.35,p.y+1.69+f.height*.40,p.z-sign*dx*4.15-dz*1.35);
+    const length=cast(desired);
+    if(length>clear+.12||!best){clear=length;best=desired;flight.cameraSide=sign;}
   }
-  if(best&&clear>.28)rescueCam.position.copy(aim).lerp(best,clear);
-  else rescueCam.position.set(p.x-dx*1.7,p.y+2.4+f.height,p.z-dz*1.7);
+  const desired=best&&clear>.28?aim.clone().lerp(best,clear):new THREE.Vector3(p.x-dx*1.7,p.y+2.4+f.height*.4,p.z-dz*1.7);
+  // Don't snap across the body on alternating wall tests. Blend the
+  // presentation only; validate the blended segment before using it.
+  const dt=Math.min(.12,Math.max(0,(now-(flight.cameraAt??now))/1000));flight.cameraAt=now;
+  const eye=(flight.cameraEye?.clone()||desired.clone()).lerp(desired,flight.cameraEye?1-Math.exp(-dt*13):1);
+  const safe=cast(eye);
+  rescueCam.position.copy(safe>.28?aim.clone().lerp(eye,safe):desired);flight.cameraEye=rescueCam.position.clone();
   rescueCam.lookAt(aim);
   if(rescueCam.aspect!==camera.aspect){rescueCam.aspect=camera.aspect;rescueCam.updateProjectionMatrix();}
-  const hands=firstPersonHands.root,visible=hands.visible;hands.visible=false;
-  try{renderGameScene(rescueCam,now);}finally{hands.visible=visible;actor.visible=false;}
+  const hands=firstPersonHands.root,visible=hands.visible,carton=playerRig.carriedCrate,cartonVisible=carton?.visible;
+  hands.visible=false;if(carton)carton.visible=false;
+  try{renderGameScene(rescueCam,now);}finally{hands.visible=visible;if(carton)carton.visible=cartonVisible;actor.visible=false;}
   return true;
 }
 function applyRoadRageHit(hit,now=performance.now()){
@@ -9596,7 +9632,7 @@ function applyRoadRageHits(hits,now=performance.now()){
 function flashlightStunned(now=performance.now()){return now<Math.max(flashlightStunUntil,roadRageStunUntil)||Boolean(localEmergencyDown(now));}
 function flashlightActorId(){return online.peer?.id||'local';}
 function resetFlashlightNpcRoom(){
-  vacuumToy.clear();vacuumSoundSeen.clear();vacuumWasReady=false;
+  vacuumToy.clear();vacuumVoice.clear();vacuumSlosh.reset();vacuumSoundSeen.clear();vacuumWasReady=false;
   marketFight.clear();mirrorDispute=null;comic.clear();shockWitnesses.reset();stinkView.clear();stinkHost.clear();seenStinkProps.clear();stinkMirror={zones:[],reactions:[]};stinkTickAt=-Infinity;witnessPlanner.reset();flight=null;flyingPeers.clear();roadRageFx.clear();comicGas.reset();stopGas();gasVisuals.clear();gasPacket=null;lastPoopAt=-Infinity;poopPoseUntil=0;
   pendingDealerRecovery=null;lastDealerRecoveryId=0;localDealerIncidentUntil=0;
   flashlightEmergency.reset();flashlightEmergencyView.reset();resetFlashlightSocial();queueFlashlightCharge.reset();forecourt?.setQueueFlashlightMeters(new Map());lastEmergencyId=lastSharedRescueSent=retiredEmergencyDriver=0;forecourt?.holdEmergencyDriver(null);emergencyCaption.hidden=true;
@@ -17453,7 +17489,8 @@ function smoothRemotePlayers(delta,localTravel=0) {
     resetRemoteHomeRoot(remote);
     remote.group.rotation.x=remote.group.rotation.z=0;
     const activeRescue=flashlightEmergencyView.state(remote.id,now);
-    const boarding=activeRescue?null:redCarBoardFrame(remote.id,now);
+    const activeFlight=!activeRescue&&flyingPeers.has(remote);
+    const boarding=activeRescue||activeFlight?null:redCarBoardFrame(remote.id,now);
     remote.group.visible=activeRescue?true:boarding?boarding.shown:(forecourt?.redCar.seatOf(remote.id)??-1)<0;
     if(remote.localVisual)remote.renderVisible=remote.group.visible;
     if(!remote.group.visible){remote.turnSteps?.reset();if(remote.localVisual)localExteriorReady=true;continue;}
@@ -17468,8 +17505,8 @@ function smoothRemotePlayers(delta,localTravel=0) {
     resetContactRoot(remote);
     // Every rider is rendered from the shared chassis and their allocated
     // seat, not from a delayed stream of points following the bus.
-    const busSeat=activeRescue?null:stationHome?.passengerPose(remote.id);
-    const homeFrame=!activeRescue&&!busSeat&&!remote.seated?remoteHomeActivityFrame(remote.homeActivity,now):null;
+    const busSeat=activeRescue||activeFlight?null:stationHome?.passengerPose(remote.id);
+    const homeFrame=!activeRescue&&!activeFlight&&!busSeat&&!remote.seated?remoteHomeActivityFrame(remote.homeActivity,now):null;
     if(!remote.localVisual){
       if((homeFrame?.key==='toilet'||homeFrame?.key==='wash')&&
           (!sharedHomeFixture||homeFrame.key==='toilet'))sharedHomeFixture=homeFrame;
@@ -17477,14 +17514,14 @@ function smoothRemotePlayers(delta,localTravel=0) {
       if(homeFrame?.key==='drink'&&homeFrame.t>.19&&homeFrame.t<.84)guestCupTaken=true;
     }
     const usingToilet=homeFrame?.key==='toilet'&&homeFrame.seat>.35;
-    const seatedVisual=!activeRescue&&(remote.seated||Boolean(busSeat)||usingToilet||Boolean(boarding&&boarding.seated>.41));
+    const seatedVisual=!activeRescue&&!activeFlight&&(remote.seated||Boolean(busSeat)||usingToilet||Boolean(boarding&&boarding.seated>.41));
     remote.nameSprite.visible=!remote.localVisual&&!busSeat&&!boarding&&!(homeFrame?.key==='sleep'&&homeFrame.lying>.75);
     const cleaning=marketCleanupAction(remote.id,now/1000),dogPet=guardDogPetFrame(remote.id);
     const doorPull=manualDoorForActor(remote.id,now);
     // Seed the observer stance from the real local collision-resolved
     // player, so the same handle and foot solver starts at the right place.
     if(remote.localVisual){remote.group.position.copy(remote.target);remote.group.rotation.y=remote.targetYaw;}
-    const doorStance=!activeRescue&&!busSeat&&applyRemoteDoorStance(remote,doorPull,now,delta);
+    const doorStance=!activeRescue&&!activeFlight&&!busSeat&&applyRemoteDoorStance(remote,doorPull,now,delta);
     const oldX=remote.group.position.x,oldZ=remote.group.position.z;
     if(boarding){
       const q=boarding.pose;
@@ -17521,7 +17558,7 @@ function smoothRemotePlayers(delta,localTravel=0) {
     const dropping=remote.action && ['drop-crate','trash-crate'].includes(remote.action.type) && remote.actionProgress<0.88;
     const carrying=remote.carryingCrate || remote.carryingProduct || dropping;
     const moving=remote.animation==='walk'||remote.animation==='run';
-    const canTurn=remote.avatar&&!moving&&!seatedVisual&&!boarding&&!homeFrame&&!activeRescue&&!cleaning&&!dogPet&&!doorPull&&
+    const canTurn=remote.avatar&&!moving&&!seatedVisual&&!boarding&&!homeFrame&&!activeRescue&&!activeFlight&&!cleaning&&!dogPet&&!doorPull&&
       (remote.activity||'standing')==='standing'&&!remote.targetCrouching&&remote.renderCrouch<.025&&
       !carrying&&(!remote.action||remote.actionProgress>=1)&&!remote.monitorTouch&&!remote.flashlightOn&&
       !remote.scannerVisual?.visible&&remote.gaitSpeed<.15;
@@ -17536,9 +17573,10 @@ function smoothRemotePlayers(delta,localTravel=0) {
     // contains a walk cycle. Keep the lower body on Idle and only blend the
     // Carry upper-body tracks; use Carry-Walk only while actually moving.
     const earlyBedStep=homeFrame?.key==='sleep'&&(homeFrame.elapsed<.43||homeFrame.elapsed>HOME_SLEEP.duration-.46);
-    const desiredAnimation=activeRescue?'idle':boarding?((boarding.exit?boarding.walking:boarding.t>.02&&boarding.t<.25)?'walk':'idle'):homeFrame?(earlyBedStep?'walk':'idle'):carrying?(moving?'carry-walk':'carry-idle'):
+    const desiredAnimation=activeRescue?'idle':activeFlight?'idle':boarding?((boarding.exit?boarding.walking:boarding.t>.02&&boarding.t<.25)?'walk':'idle'):homeFrame?(earlyBedStep?'walk':'idle'):carrying?(moving?'carry-walk':'carry-idle'):
       (doorStance?(doorPull?.frame.preparing&&doorPull.frame.approachT<.86?'walk':'idle'):remote.animation||'idle');
 
+    if(!activeFlight&&remote.flightSampling){remote.flightSampling=false;remote.actions.idle?.setEffectiveTimeScale(1);}
     if(!boarding&&stopRedCarRiderClips(remote)){
       remote.activeAnimationName=null;remote.currentActions=[];
     }
@@ -17593,7 +17631,15 @@ function smoothRemotePlayers(delta,localTravel=0) {
       }
       const campWalk=!boarding&&!doorPull?.frame.preparing&&remote.walkClip?.name===CAMP_READY_NAMES.walk?
         (desiredAnimation==='walk'?native:desiredAnimation==='carry-walk'?remote.currentActions?.[0]:null):null;
-      if(remote.mixer)stepSharedCampWalk(remote.group,remote.mixer,campWalk,delta,travel);
+      if(remote.mixer&&activeFlight&&remote.actions.idle){
+        const idle=remote.actions.idle;
+        if(!remote.flightSampling){remote.flightSampling=true;remote.mixer.stopAllAction();idle.reset().play();remote.currentActions=[idle];remote.currentAction=idle;}
+        idle.stopFading();idle.time=idle.getClip().duration*.24;idle.setEffectiveWeight(1);idle.setEffectiveTimeScale(0);
+        remote.mixer.update(0);
+      }else if(remote.mixer){
+        if(remote.flightSampling){remote.flightSampling=false;remote.actions.idle?.setEffectiveTimeScale(1);}
+        stepSharedCampWalk(remote.group,remote.mixer,campWalk,delta,travel);
+      }
     }
 
     remote.animationClock=(remote.animationClock||0)+delta;
@@ -17605,6 +17651,9 @@ function smoothRemotePlayers(delta,localTravel=0) {
       remote.hiddenForRescue=[remote.carryCrateVisual,remote.heldProduct,remote.flashlightVisual,remote.scannerVisual,remote.homeProp]
         .filter(piece=>piece?.isObject3D).map(piece=>[piece,piece.visible]);
       for(const [piece] of remote.hiddenForRescue)piece.visible=false;
+    }else if(activeFlight){
+      // The hit choreography owns this whole pose; old walking, carrying
+      // and door-contact packets must not stir the limbs underneath it.
     }else if(cleaning)marketCleanupPose(cleaning,remote.group.position,remote.avatar,remote);
     else if(boarding)applyRemoteRedCarBoardPose(remote,boarding);
     else if(homeFrame)applyRemoteHomePose(remote,homeFrame);
@@ -17625,7 +17674,7 @@ function smoothRemotePlayers(delta,localTravel=0) {
       if(!busSeat&&dogPet)poseGuardDogPetHand(dogPet,remote);
     }
     // Apply look pitch after the animation mixer so the selected rig keeps it.
-    if(remote.head&&!homeFrame&&!activeRescue&&!boarding){
+    if(remote.head&&!homeFrame&&!activeRescue&&!activeFlight&&!boarding){
       // Smoothly apply replicated horizontal and vertical head look on top of
       // the current GLTF animation pose.
       // The camera coefficients drive only the visible neck/head rig.
@@ -17637,7 +17686,7 @@ function smoothRemotePlayers(delta,localTravel=0) {
       };
       applyAvatarHeadLook(THREE,remote,visualLook,lookBlend);
     }
-    if(remote.monitorTouch&&remote.avatar&&!flashlightEmergencyView.isDown(remote.id,now)){
+    if(!activeFlight&&remote.monitorTouch&&remote.avatar&&!flashlightEmergencyView.isDown(remote.id,now)){
       const {packet,at}=remote.monitorTouch,frame=monitorTouchFrame(now-at);
       if(!frame)remote.monitorTouch=null;
       else if(!homeFrame&&!busSeat){
@@ -19253,10 +19302,15 @@ function advanceGameFrame(timestamp){
   tickGameShiftSave(now);
   shelfFeedback.tick(now);
   drawVacuumToy(now);
+  const flightMasked=[];
   try{
     for(const [other,launch] of flyingPeers){
-      if(!other.avatar||!other.group.parent||now-launch.at>=FLIGHT_DONE*1000)flyingPeers.delete(other);
+      if(!other.avatar||!other.group.parent||now-launch.at>=FLIGHT_DONE*1000||flashlightEmergencyView.isDown(other.id,now))flyingPeers.delete(other);
       else{
+        for(const prop of [other.carryCrateVisual,other.heldProduct,other.flashlightVisual,other.scannerVisual,other.homeProp,other.nameSprite]){
+          if(prop){flightMasked.push([prop,prop.visible]);prop.visible=false;}
+        }
+        if(other.remoteLamp){const old=other.remoteLamp.intensity;flightMasked.push([other.remoteLamp,old,'intensity']);other.remoteLamp.intensity=0;}
         const age=(now-launch.at)/1000,ground=other.group.position;
         updateFlightLandings(launch,ground,age,now,false);
         const bones=contactBones(other.avatar),f=poseFlight(THREE,comic,other.group,bones,launch,now,solveContactArm,true);
@@ -19264,8 +19318,15 @@ function advanceGameFrame(timestamp){
         roadRageFx.flight(other.id,head,other.group.position,launch.yaw,f,age,now);
       }
     }
+    // The local exterior model shares the same clothed hips deformation as
+    // the remote avatars. First-person only sees it when looking at the body.
+    if(gameActive&&!comicGas.active&&!emergency){
+      const puff=localGasHipFrame(now);
+      gasHipPuff.apply(footExteriorActive&&localExteriorReady?localExteriorActor?.avatar:playerRig.model,puff);
+    }
     for(const remote of online.remotePlayers.values()){
       const active=remote.group.visible&&!flashlightEmergencyView.state(remote.id,now);
+      if(active&&gasHipModelEligible(remote.characterId))gasHipPuff.apply(remote.avatar,gasHipPuffFrame(now,remote.gasPhase||'idle',remote.lastGasEvent));
       gasVisuals.trail(remote.id,remote.group.position,remote.group.rotation.y,now,active&&remote.gasPhase==='rise');
       if(active&&((remote.gasPhase&&remote.gasPhase!=='idle')||now-(remote.lastGasBurst||-Infinity)<360))
         poseGasActor(remote.avatar,remote.gasPhase||'idle',now);
@@ -19283,7 +19344,8 @@ function advanceGameFrame(timestamp){
     reportViewError('overlay',error);
   }finally{
     // Input, replicated snapshots and other cameras must see the base rig.
-    stinkView.hidePose();shockWitnesses.hide();comic.restore();
+    try{gasHipPuff.restore();stinkView.hidePose();shockWitnesses.hide();comic.restore();}
+    finally{for(const [prop,value,key='visible'] of flightMasked)prop[key]=value;}
   }
 }
 cameraInput=mountCameraGameControl({THREE,mobile:MOBILE_GPU_MODE,settings:document.getElementById('settings-avatar-group'),

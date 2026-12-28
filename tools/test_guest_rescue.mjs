@@ -37,7 +37,7 @@ for(const source of ['traffic','dealer'])for(const casualty of [host,guest])test
 test('the actual client checks rescue before seat/boarding visibility and relay overrides stale guest pose',()=>{
   const page=readFileSync(new URL('../son-cikis/index.html',import.meta.url),'utf8');
   assert.match(page,/function getLocalOnlineActivity\(\)\{\s*const rescue=rescuePlayerNetworkPose\(localEmergencyDown\(\)\);/);
-  assert.match(page,/const activeRescue=flashlightEmergencyView.state\(remote.id,now\);\s*const boarding=activeRescue\?null:.*\s*remote.group.visible=activeRescue\?true:/);
+  assert.match(page,/const activeRescue=flashlightEmergencyView.state\(remote.id,now\);\s*const activeFlight=!activeRescue&&flyingPeers.has\(remote\);\s*const boarding=activeRescue\|\|activeFlight\?null:.*\s*remote.group.visible=activeRescue\?true:/);
   assert.match(page,/const patient=rescuePlayerNetworkPose\(flashlightEmergencyView.state\(connection.peer,performance.now\(\)\)\)/);
   assert.match(page,/remote.group.position.set\(pose.position.x,pose.position.y,pose.position.z\)/);
   assert.match(page,/const pose=rescuePatientTransform\(frame\)/);
