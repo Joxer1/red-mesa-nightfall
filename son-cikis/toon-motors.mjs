@@ -68,11 +68,41 @@ export function motorBeat(t,seed){
   const age=local-(step===0?0:step===1?.18:.41),power=step===2?1:.72;
   return {id:cycle*3+step,age,pulse:power*Math.sin(Math.PI*clamp((age+.04)/.20)),power};
 }
-// Short, unpitched thump with a rubbery falling transient. The game's
-// existing audio bus owns mute, output activation and master volume.
+// A compact, CC0 two-pop sprite; decoded once per audio context. Failed
+// requests are remembered, and a missing/offline asset retains the original
+// procedural thump. The existing game bus owns output and master volume.
+const exhaustSprites=new WeakMap();
+const exhaustURL=new URL('./assets/station-scenery/exhaust-pop.wav',import.meta.url);
+export function primeExhaustPop(ctx,loader=globalThis.fetch){
+  if(!ctx||ctx.state!=='running'||!ctx.decodeAudioData||!loader)return Promise.resolve(null);
+  let entry=exhaustSprites.get(ctx);
+  if(!entry){
+    entry={buffer:null,promise:null};exhaustSprites.set(ctx,entry);
+    entry.promise=Promise.resolve().then(()=>loader(exhaustURL))
+      .then(r=>{if(!r.ok)throw Error('Exhaust sample unavailable');return r.arrayBuffer();})
+      .then(bytes=>ctx.decodeAudioData(bytes))
+      .then(buffer=>{if(buffer.duration>=.36)entry.buffer=buffer;return entry.buffer;})
+      .catch(()=>null);
+  }
+  return entry.promise;
+}
 export function popSound(ctx,bus,level,pan,power){
   if(!ctx||ctx.state!=='running'||level<=0)return;
-  const t=ctx.currentTime,g=ctx.createGain(),osc=ctx.createOscillator(),p=ctx.createStereoPanner?.();
+  const t=ctx.currentTime,g=ctx.createGain(),p=ctx.createStereoPanner?.();
+  void primeExhaustPop(ctx);
+  const buffer=exhaustSprites.get(ctx)?.buffer;
+  if(buffer&&ctx.createBufferSource){
+    const source=ctx.createBufferSource(),strong=power>=.9;
+    source.buffer=buffer;
+    source.playbackRate.value=strong?.91:1.03;
+    g.gain.setValueAtTime(.125*level*power,t);
+    source.connect(g);
+    if(p){p.pan.value=pan;g.connect(p);p.connect(bus);}else g.connect(bus);
+    source.onended=()=>{source.disconnect();g.disconnect();p?.disconnect();};
+    source.start(t,strong?.17:0,strong?.19:.145);
+    return;
+  }
+  const osc=ctx.createOscillator();
   osc.type='triangle';osc.frequency.setValueAtTime(248-68*power,t);
   osc.frequency.exponentialRampToValueAtTime(57,t+.084);
   g.gain.setValueAtTime(.00001,t);g.gain.linearRampToValueAtTime(.058*level*power,t+.004);
@@ -167,6 +197,7 @@ export function createToonMotors(T,scene,{mobile=false,output}={}){
     drawn=0;batch.count=0;
     view.updateWorldMatrix(true,false);eye.setFromMatrixPosition(view.matrixWorld);
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse));
+    if(ctx?.state==='running')void primeExhaustPop(ctx);
     let loudest=0,pan=0,volume=0;
     for(const car of fleet.values()){
       const r=car.root;

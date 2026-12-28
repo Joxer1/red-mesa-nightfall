@@ -1231,6 +1231,7 @@ export function createForecourt({layout, models, root, collisionBoxes, credit, n
     trafficRageHits:()=>traffic.rageHits(),
     setQueueFlashlightMeters:(meters,holding)=>traffic.setQueueFlashlightMeters(meters,holding),
     angryDrivers:()=>traffic.angryActors(),
+    vacuumCapture:(id,dest)=>traffic.vacuumCapture(id,dest),vacuumVehicles:()=>traffic.vacuumVehicles(),vacuumHit:(id,shot)=>traffic.vacuumHit(id,shot),
     stopAngryDriver:(id,kind)=>traffic.stopAnger(id,kind),
     lateTrafficPose:()=>traffic.latePose?.(),
     get status(){

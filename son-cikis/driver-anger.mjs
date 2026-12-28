@@ -106,7 +106,7 @@ export function stepAngryDriver(car,dt,actors,blocked=()=>false,neighbors=[],are
   if(p.stage==='strike'){
     const dx=a.x-p.atX,dz=a.z-p.atZ;if(Math.hypot(dx,dz)>.05)p.yaw=Math.atan2(dx,dz);
     let event=null;
-    if(!p.hit&&p.time>=ANGER.impact){p.hit=true;if(dist(here,a)<1.85&&!blocked((a.x+p.atX)/2,(a.z+p.atZ)/2))event={target:a.id,yaw:p.yaw};}
+    if(!p.hit&&p.time>=ANGER.impact){p.hit=true;if(dist(here,a)<1.85&&!blocked((a.x+p.atX)/2,(a.z+p.atZ)/2))event={target:a.id,yaw:p.yaw,kind:p.weapon};}
     if(p.time>=ANGER.cycle){p.stage='chase';p.time=0;}
     return event;
   }

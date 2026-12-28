@@ -1,3 +1,4 @@
+import {vacuumDriverFrame} from './cartoon-vacuum.mjs';
 import {gameAudioDestination} from './game-master-audio.mjs?v=1';
 import {fuelDriverRoster,fuelDriverForSale} from './driver-cast.mjs';
 import {angryDriverFrame,ANGER,driverAngerFace} from './driver-anger.mjs?v=rage-recovery1';
@@ -95,6 +96,7 @@ export function trafficPunchFrame(p,age){
 
 // One visibility decision for both the seated clone and the actor outside.
 export function trafficDriverSeated(target,age=target.age){
+  if(target.phase.startsWith('vacuum-'))return false;
   if(target.phase==='crash')return age<TRAFFIC_CRASH.exit;
   if(target.phase!=='road-punch')return true;
   if(target.punch?.dynamic)return !angryDriverFrame(target.punch)?.visible;
@@ -296,7 +298,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
     const v=entry.incident;
     if(!v)return;
     undoOverlay(v);
-    if(v.actor){v.actor.visible=false;v.actorPose=null;faces.dispose(v.actor);v.faceTick=-1;v.faceBound=false;}
+    if(v.actor){if(v.vacuumScale)v.actor.scale.copy(v.vacuumScale);v.vacuumScale=null;v.actor.visible=false;v.actorPose=null;faces.dispose(v.actor);v.faceTick=-1;v.faceBound=false;}
     if(v.bat)v.bat.visible=false;if(v.stars)v.stars.visible=false;
     v.group.visible=false;v.dustGroup.visible=false;
     if(v.caption)v.caption.visible=false;
@@ -319,7 +321,8 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
   function update(entry,target,visualDt,remote){
     const phase=target.phase;
     const isCrash=phase==='crash',isPunch=phase==='road-punch',skid=Number(target.skid)||0;
-    const showing=skid>.08||isCrash||isPunch;
+    const isVacuum=phase==='vacuum-capture'&&target.vacuum;
+    const showing=skid>.08||isCrash||isPunch||isVacuum;
     if(!showing){resetVisual(entry);return null;}
     let v=entry.incident;
     if(!v){
@@ -357,7 +360,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
       fadeSprites(v.smoke,{x:crash.x,y:floor+.72,z:crash.z},age,crash.fire,'smoke',target.id);
     }
     if(v.dustGroup.visible)fadeSprites(v.dust,{x:crash?.x??target.x,y:floor,z:crash?.z??target.z},crash?age:target.brakeAge||0,crash?(1-clamp(age/T.roll))*.72:skid,'dust',target.id);
-    const driver=crash?.driver??punch;
+    const driver=isVacuum?vacuumDriverFrame(target.vacuum,age):crash?.driver??punch;
     if(driver?.visible&&(!v.actor||v.appearance!==appearance)){
       const next=makeCrashDriver(castFor(appearance,target.style),target.style);
       if(next){
@@ -373,6 +376,7 @@ export function createTrafficIncidentView({THREE,root,plan,getAudioContext,getLi
         const floorY=Number(v.actor.userData?.characterGroundOffsetY)||0;
         const smooth=dynamic&&remote&&v.actor.visible&&v.lastStage===driver.stage?Math.min(1,Math.max(.12,visualDt*14)):1;
         v.actor.position.set(v.actor.position.x+(driver.x-v.actor.position.x)*smooth,floor+floorY-(crash&&age<TRAFFIC_CRASH.run ? .14*Math.max(0,1-(age-TRAFFIC_CRASH.exit)/.66):0),v.actor.position.z+(driver.z-v.actor.position.z)*smooth);
+        if(isVacuum){v.vacuumScale??=v.actor.scale.clone();v.actor.scale.copy(v.vacuumScale).multiplyScalar(driver.scale);v.actor.position.y+=driver.lift;}else if(v.vacuumScale){v.actor.scale.copy(v.vacuumScale);v.vacuumScale=null;}
         v.actor.rotation.set(crash?(driver.lean||0):0,driver.yaw,dynamic?(driver.fall||0)*1.53:0,'YXZ');
         if(dynamic&&driver.fall){
           v.actor.position.y+=.14*driver.fall;

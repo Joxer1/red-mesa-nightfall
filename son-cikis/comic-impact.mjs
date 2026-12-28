@@ -123,12 +123,33 @@ export function findShockTarget(actor,entries,blocked){
   }
   return pick;
 }
-export function flightFrame(t){
-  const first=unit(t/1.06),hop=unit((t-1.06)/.46);
-  const ballistic=4*first*(1-first)*1.88+4*hop*(1-hop)*.29;
-  const prone=ease(t/.49)*(1-ease((t-2.91)/1.08));
-  return {distance:4.5*(1-(1-unit(t/1.68))**2),height:ballistic,prone,
-    spin:2*Math.PI*ease(t/1.06),done:t>=4.05};
+// A single five-second reaction window, with visible phases and a different
+// silhouette for a fist, a large slapstick prop, and fantasy spark contact.
+export const FLIGHT_DONE=4.65;
+export function flightKind(kind){return kind==='fist'?'fist':kind==='blaster'?'blaster':'bat';}
+const FLIGHT_STYLES={fist:{air:.69,hop:.31,apex:.72,bounce:.14,distance:2.36,rolls:0},bat:{air:1.06,hop:.46,apex:1.88,bounce:.29,distance:4.5,rolls:1},blaster:{air:.88,hop:.38,apex:1.12,bounce:.20,distance:3.25,rolls:1}};
+export function flightFrame(age,kind='bat'){
+  kind=flightKind(kind);const p=FLIGHT_STYLES[kind],t=Math.max(0,Number.isFinite(age)?age:0),first=unit(t/p.air),hop=unit((t-p.air)/p.hop);
+  const height=4*first*(1-first)*p.apex+4*hop*(1-hop)*p.bounce;
+  const recovering=ease((t-2.52)/2.13),rollOver=ease((t-2.52)/.47),rise=ease((t-2.86)/1.48),
+    brace=ease((t-2.78)/.30)*(1-ease((t-3.62)/.54)),squat=ease((t-3.17)/.43)*(1-ease((t-3.81)/.72));
+  const prone=ease(t/(kind==='fist'?.48:.49))*(1-rise),spin=2*Math.PI*p.rolls*ease(first);
+  // After the first floor contact, a tiny rebound rolls the shoulders, then
+  // the actor rests, rolls to one side, plants the hands and rises from a knee.
+  const tumble=Math.sin(Math.PI*first),rebound=Math.sin(Math.PI*hop);
+  const contact=age=>age>=0&&age<.14?Math.sin(Math.PI*age/.14):0;
+  const squash=contact(t-p.air)+.45*contact(t-p.air-p.hop);
+  const roll=(kind==='fist'?.67:.36)*tumble+.16*rebound+.54*rollOver*(1-ease((t-3.34)/.69));
+  const pitch=spin+prone*1.48+.20*rebound;
+  const travelTime=p.air+p.hop+.16;
+  return {kind,distance:p.distance*(1-(1-unit(t/travelTime))**2),height,prone,spin,pitch,roll,
+    tuck:Math.max(.65*tumble,.82*prone*(1-recovering),squat),brace,squat,squash,airborne:t<p.air+p.hop&&height>.025,
+    impactAge:p.air,bounceAge:p.air+p.hop,dazed:t>=p.air&&t<3.25,done:t>=FLIGHT_DONE};
+}
+// Impacts are derived from the timestamp, so late packets cannot replay both
+// landing events or extend the authoritative recovery window.
+export function flightLandingEvents(f,age,last=0){
+  return [f.impactAge,f.bounceAge].map((at,i)=>({at,i})).filter(e=>last<e.at&&age>=e.at&&age-e.at<=.34);
 }
 // Short, dry original Foley synthesized on the game's already unlocked bus.
 export function foley(ctx,kind,level=1){
@@ -144,6 +165,8 @@ export function foley(ctx,kind,level=1){
   if(kind==='zap'){
     for(let i=0;i<7;i++)tone('sawtooth',810+(i%3)*310,65+i*17,i*.053,.092,.065);
     tone('square',110,44,0,.39,.049);
+  }else if(kind==='land'){
+    tone('sine',115,28,0,.23,.40);tone('triangle',430,95,.018,.09,.15);
   }else if(kind==='swing')tone('triangle',160,1420,0,.24,.20);
   else if(kind==='launch'){
     tone('sine',760,1820,0,.32,.13);tone('sine',1820,158,.29,.83,.108);
@@ -365,30 +388,89 @@ export function createComicEffects(T,{scene,bonesOf,solve,context,voiceEnabled,l
     clear(){restore();for(const key of active.keys())stop(key);for(const s of speakers)s.stop();}};
 }
 
-// Damped angular springs. Integrate in short steps so contact impulses don't
-// depend on frame rate. The root's horizontal sweep is resolved by the world.
-export function poseFlight(T,fx,body,bones,flight,now){
-  const t=(now-flight.at)/1000,f=flightFrame(t);
+// Ground contact is solved against the real rig's visible extremities. No
+// physics ragdoll is needed, making the same choreography cheap and stable on
+// mobile and identical for a remote viewer regardless of render frame rate.
+const contactPads={head:.13,neck:.07,hips:.11,spine:.09,spine1:.08,spine2:.09,
+  lefthand:.052,righthand:.052,leftforearm:.044,rightforearm:.044,leftleg:.058,rightleg:.058,
+  leftfoot:.050,rightfoot:.050,lefttoebase:.035,righttoebase:.035};
+function flightFloor(T,body,bones){
+  body.updateWorldMatrix(true,true);let low=Infinity;
+  for(const [key,pad] of Object.entries(contactPads)){
+    const b=bones[key];if(!b)continue;
+    const y=b.matrixWorld.elements[13]-pad;low=Math.min(low,y);
+  }
+  return Number.isFinite(low)?low:body.getWorldPosition(new T.Vector3()).y;
+}
+// Cache a handful of extreme bind-space vertices per dominant skin joint.
+// They catch shoes, headgear and other protrusions that a joint-only floor
+// test misses, without CPU-skinning the whole character every frame.
+const flightSupportCache=new WeakMap();
+function supportIndices(geometry){
+  let cached=flightSupportCache.get(geometry);if(cached)return cached;
+  const pos=geometry.attributes.position,indices=geometry.attributes.skinIndex,weights=geometry.attributes.skinWeight;
+  if(!pos){return [];}
+  const axes=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1],
+    [1,1,1],[-1,-1,-1],[1,-1,1],[-1,1,-1],[1,1,-1],[-1,-1,1],[1,-1,-1],[-1,1,1]];
+  const groups=new Map(),get=(a,i,j)=>j===0?a.getX(i):j===1?a.getY(i):j===2?a.getZ(i):a.getW(i);
+  for(let i=0;i<pos.count;i++){
+    let dominant=0;if(indices&&weights){let j=0;for(let k=1;k<4;k++)if(get(weights,i,k)>get(weights,i,j))j=k;dominant=get(indices,i,j);}
+    let group=groups.get(dominant);if(!group){group=axes.map(()=>[-Infinity,0]);groups.set(dominant,group);}
+    const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+    for(let j=0;j<axes.length;j++){const a=axes[j],dot=x*a[0]+y*a[1]+z*a[2];if(dot>group[j][0])group[j]=[dot,i];}
+  }
+  cached=[...new Set([...groups.values()].flatMap(g=>g.map(e=>e[1])))];flightSupportCache.set(geometry,cached);return cached;
+}
+export function primeFlightRig(body){body?.traverse(o=>{if(o.isMesh&&o.geometry?.attributes.position)supportIndices(o.geometry);});}
+function finishFlightSurface(T,body,ground){
+  body.updateMatrixWorld(true);const v=new T.Vector3(),skeletons=new Set();let min=Infinity;
+  body.traverseVisible(mesh=>{
+    if(!mesh.isMesh||!mesh.geometry?.attributes.position||!mesh.getVertexPosition)return;
+    if(mesh.isSkinnedMesh&&!skeletons.has(mesh.skeleton)){mesh.skeleton.update();skeletons.add(mesh.skeleton);}
+    for(const i of supportIndices(mesh.geometry)){mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);min=Math.min(min,v.y);}
+  });
+  if(min<ground+.004){body.position.y+=ground+.004-min;body.updateMatrixWorld(true);}
+}
+export function poseFlight(T,fx,body,bones,flight,now,solve=null,remote=false){
+  const t=Math.max(0,(now-flight.at)/1000),f=flightFrame(t,flight.kind);
   fx.hold(body,bones);
-  body.rotation.set(f.spin+f.prone*1.48,flight.yaw,.32*f.height,'YXZ');
-  const pivot=new T.Vector3(0,.88,0);
-  body.position.y+=.88+f.height-.68*f.prone;
-  body.position.sub(pivot.applyQuaternion(body.quaternion));
-  const limbs=flight.limbs??=Object.entries(bones).filter(([n])=>/^(left|right)(arm|forearm|upleg|leg)$/.test(n))
-    .map(([n,b],i)=>({b,n,a:0,v:(i%2?-1:1)*(6+i*.65),side:n.startsWith('left')?1:-1}));
-  for(let u=flight.time??0;u<t;){
-    const dt=Math.min(1/90,t-u);
-    const hit=(u<1.06&&u+dt>=1.06)||(u<1.52&&u+dt>=1.52);
-    for(const l of limbs){
-      if(hit)l.v+=l.side*(u<1.06?7:2);
-      l.v+=dt*(Math.sin(7*u+l.side)*9*Math.max(0,1-u)-47*l.a-6*l.v);
-      l.a=Math.min(1,Math.max(-1,l.a+l.v*dt));
+  const ground=body.getWorldPosition(new T.Vector3()).y,restFloor=flightFloor(T,body,bones);
+  const yaw=flight.yaw-(remote?Math.PI:0),sideSign=Math.sin(flight.yaw*3.7)>=0?1:-1;
+  // Rotate about the torso rather than the ankles, then lower the entire
+  // posed body until its lowest padded contact lies on the ballistic arc.
+  const center=body.position.clone().add(new T.Vector3(0,.88,0));
+  body.rotation.set((remote?-1:1)*f.pitch,yaw,sideSign*f.roll,'YXZ');
+  if(f.squash>.001){body.scale.x*=1+.075*f.squash;body.scale.y*=1-.095*f.squash;body.scale.z*=1+.055*f.squash;}
+  body.position.copy(center).sub(new T.Vector3(0,.88,0).applyQuaternion(body.quaternion));
+  const wind=Math.sin(t*13)*.33*(1-unit((t-1.05)/.52)),flail=f.airborne?wind:0;
+  const down=f.prone*(1-f.brace),brace=f.brace;
+  for(const [side,sign] of [['left',1],['right',-1]]){
+    const asym=sign*sideSign;
+    bones[side+'arm']?.rotateZ(sign*(.66*down+.48*f.tuck+.23*flail));
+    bones[side+'arm']?.rotateX(-.65*brace+.27*flail*asym);
+    bones[side+'forearm']?.rotateZ(sign*(.31*f.tuck+.37*brace+.18*flail));
+    bones[side+'upleg']?.rotateX(-.68*f.tuck+.32*flail*sign+.24*f.squat*asym);
+    bones[side+'leg']?.rotateX(.93*f.tuck+.62*f.squat-.14*flail*sign);
+    bones[side+'foot']?.rotateX(-.24*f.squat);
+  }
+  bones.spine?.rotateX(-.31*f.squat-.14*brace);bones.head?.rotateX(.18*f.tuck-.10*brace);
+  const floor=ground+Math.max(0,restFloor-ground)+f.height;
+  // A floor-aligned knee/squat is posed before the arm contacts. The exact
+  // original rig returns at the end of the animation without a pose snap.
+  if(bones.hips&&f.squat>.001)bones.hips.position.y-=.13*f.squat;
+  body.position.y+=floor-flightFloor(T,body,bones);
+  body.updateWorldMatrix(true,true);
+  if(solve&&brace>.001){
+    const forward=new T.Vector3(Math.sin(flight.yaw),0,Math.cos(flight.yaw)),right=new T.Vector3(-forward.z,0,forward.x);
+    for(const [side,sign] of [['left',1],['right',-1]]){
+      const upper=bones[side+'arm'],lower=bones[side+'forearm'],hand=bones[side+'hand'];if(!upper||!lower||!hand)continue;
+      const target=upper.getWorldPosition(new T.Vector3()).addScaledVector(right,sign*.20).addScaledVector(forward,-.14);
+      target.y=ground+.075;
+      solve(body,upper,lower,hand,target,brace,sign,new T.Vector3(sign*.35,-.65,.25));
     }
-    u+=dt;
+    body.position.y+=floor-flightFloor(T,body,bones);
   }
-  flight.time=t;
-  for(const {b,n,a,side} of limbs){
-    if(n.endsWith('arm'))b.rotateZ(side*((n.endsWith('forearm')?.14:.62)*f.prone+a));
-    else b.rotateX(a+(n.endsWith('upleg')?.18*side:-.15)*f.prone);
-  }
+  if(f.height<.20&&!f.done&&t>.015)finishFlightSurface(T,body,ground);
+  body.updateWorldMatrix(true,true);
+  return f;
 }

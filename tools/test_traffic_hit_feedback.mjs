@@ -31,7 +31,7 @@ test('late traffic pose is applied after guest interpolation, so remote held pro
 import {runInNewContext} from 'node:vm';
 import * as THREE from 'three';
 import {makeCartoonShockProp} from '../son-cikis/traffic-skid-crash.mjs';
-import {flightFrame} from '../son-cikis/comic-impact.mjs';
+import {flightFrame,flightKind,flightLandingEvents,FLIGHT_DONE,poseFlight} from '../son-cikis/comic-impact.mjs';
 import {RAGE_RECOVERY_SECONDS} from '../son-cikis/station-traffic.mjs';
 test('fantasy spark mesh has rounded silhouette, palette, comic emblem and short bounded effect',()=>{
  const model=makeCartoonShockProp(THREE);assert.equal(model.name,'Cartoon spark wand');
@@ -55,7 +55,7 @@ test('receiver rejects duplicate, overlapping, stale impacts and regains full mo
   let roadRageLastStun=0,roadRageStunUntil=0,roadRageRecoveryUntil=0,flashlightStunUntil=0,flight=null,localPunch=null;
   ${src.slice(start,end)}
   ({applyRoadRageHits,flashlightStunned,state:()=>({roadRageLastStun,roadRageStunUntil,roadRageRecoveryUntil,flight})})
- `,{RAGE_RECOVERY_SECONDS,performance:{now:()=>now},online:{remotePlayers:peers},roadRageFx:{pulse:(...x)=>fx.push(x)},flyingPeers,playerBody:{position:{}},punchAudioContext:null,foley(){},flashlightActorId:()=> 'host',redCarSeat:()=>-1,stationHome:null,localEmergencyDown:()=>false,navigator:{},matchMedia:()=>({matches:false})});
+ `,{RAGE_RECOVERY_SECONDS,flightKind,performance:{now:()=>now},online:{remotePlayers:peers},roadRageFx:{pulse:(...x)=>fx.push(x)},flyingPeers,playerBody:{position:{}},punchAudioContext:null,foley(){},flashlightActorId:()=> 'host',redCarSeat:()=>-1,stationHome:null,localEmergencyDown:()=>false,navigator:{},matchMedia:()=>({matches:false})});
  const hit=(id,target='host',remaining=5000)=>({id,target,yaw:0,remaining});
  vm.applyRoadRageHits([hit(1),hit(2,'guest')],now);
  const first=vm.state();assert.equal(first.roadRageStunUntil,5000);assert.equal(first.roadRageRecoveryUntil,9500);
@@ -71,4 +71,41 @@ test('receiver rejects duplicate, overlapping, stale impacts and regains full mo
  vm.applyRoadRageHits([hit(6)],now);assert.equal(vm.flashlightStunned(now),true);
  assert.equal(vm.state().roadRageStunUntil,14501);
  assert.equal(fx.length,3,'exactly two local and one remote visual pulse');
+});
+
+test('different fictional impacts have separate readable flight arcs, two contacts and finite recovery',()=>{
+ const fist=flightFrame(.53,'fist'),bat=flightFrame(.53,'bat');
+ assert(fist.height<bat.height&&fist.distance<bat.distance);assert.equal(fist.spin,0);assert(bat.spin>3);
+ for(const kind of ['fist','bat','blaster']){
+  const first=flightFrame(0,kind);assert.equal(first.distance,0);assert.equal(first.height,0);
+  const land=flightFrame(first.impactAge,kind);assert.equal(land.height,0);
+  assert.equal(flightLandingEvents(land,first.impactAge,0).length,1);
+  assert.equal(flightLandingEvents(land,first.bounceAge+.45,0).length,0);
+  let previous=0,events=[];for(let i=1;i<=300;i++){
+   const t=i/60,f=flightFrame(t,kind);events.push(...flightLandingEvents(f,t,previous));previous=t;
+  }
+  assert.deepEqual(events.map(e=>e.i),[0,1]);
+  assert(flightFrame(3.23,kind).brace>.5);assert(flightFrame(3.65,kind).squat>.5);
+  assert.equal(flightFrame(FLIGHT_DONE,kind).done,true);assert.equal(flightFrame(FLIGHT_DONE,kind).prone,0);
+  assert(FLIGHT_DONE<5);
+ }
+ assert.equal(flightKind('unexpected'),'bat');
+});
+
+test('visual bursts, dazed stars and speed lines are pooled, released, and do not alter camera settings',async()=>{
+ const {createTrafficImpactFeedback}=await import('../son-cikis/traffic-hit-feedback.mjs');
+ const scene=new THREE.Scene(),view=new THREE.PerspectiveCamera(),p=new THREE.Vector3();
+ const fx=createTrafficImpactFeedback(THREE,scene,{reduced:()=>true,documentRef:null});
+ for(let n=0;n<25;n++)fx.pulse(p,0,n,true,n%2?'contact':'land','bat');
+ assert.equal(fx.count,4);assert.equal(fx.camera(view,25),null);
+ for(let i=0;i<20;i++)fx.flight('p'+i,p,p,0,flightFrame(2,'bat'),2,2000);
+ assert(scene.children.length<=9);assert(scene.children.some(x=>x.visible&&x.name.includes('stars')));
+ fx.tick(2500);assert.equal(fx.count,0);fx.clear();assert(scene.children.every(x=>!x.visible));
+});
+
+test('strike style is cosmetic metadata in the host snapshot; duplicate hit timing is unchanged',async()=>{
+ const {issueTrafficRageHit,newHighwayState,highwaySnapshot}=await import('../son-cikis/station-traffic.mjs');const state=newHighwayState();
+ assert(issueTrafficRageHit(state,'a',0,'fist'));assert(!issueTrafficRageHit(state,'a',0,'bat'));
+ assert(issueTrafficRageHit(state,'b',0,'spiked'));
+ assert.deepEqual(highwaySnapshot(state).rageHits.map(h=>[h.kind,h.remaining]),[['fist',5000],['bat',5000]]);
 });

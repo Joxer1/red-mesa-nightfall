@@ -801,8 +801,8 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
 <script type="module" id="red-mesa-main">
 import {advanceThiefEscape,easeThiefEscapeGuest,planThiefEscape} from './thief-escape.mjs?v=1';
 import * as THREE from 'three';
-import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight} from './comic-impact.mjs?v=masteraudio1';
-import {createTrafficImpactFeedback} from './traffic-hit-feedback.mjs?v=1';
+import {createComicEffects,findShockTarget,foley,flightFrame,poseFlight,flightKind,flightLandingEvents,FLIGHT_DONE,primeFlightRig} from './comic-impact.mjs?v=impact-reaction2';
+import {createTrafficImpactFeedback} from './traffic-hit-feedback.mjs?v=2';
 import {createZebraView} from './zebra-incident.mjs?v=masteraudio1';
 import {createMarketFight,createQueueDisputes} from './market-fight.mjs?v=masteraudio1';
 import {createWitnessPlanner,createShockWitnessView} from './shock-witnesses.mjs?v=masteraudio1';
@@ -813,7 +813,7 @@ import {BUSINESS_PLACARD_RANGE,MARKET_OPEN_PASSABLE,createMarketEntranceHardware
 import {stockCartonFloorY} from './stock-carton-ground.mjs?v=1';
 import {createRenderPressure,createAdaptiveSceneScale,isSoftwareWebGL} from './render-pressure.mjs?v=range2';
 import {LOCAL_BODY_LAYER,mountFirstPersonBody,sampleLocalCampWalk,withLocalBodyView,blendLocalLocomotion} from './local-player-body.mjs?v=external-view1';
-import {footChasePose,carChasePose,boardingChasePose} from './external-camera.mjs?v=2';
+import {footChasePose,carChasePose,boardingChasePose,cameraClearFraction} from './external-camera.mjs?v=2';
 import {createTurnSteps} from './player-turn-steps.mjs?v=1';
 import {bindCharacterPreviewRotation} from './character-preview-rotation.mjs';
 import {mountAvatarPortrait} from './avatar-portrait.mjs?v=1';
@@ -836,6 +836,7 @@ import {makeVehicleHaggleSessions,beginVehicleHaggle,offerVehicleHaggle,vehicleH
 import {createWorldMinimap} from './world-minimap.mjs?v=masteraudio1';
 import {createGameInputHolds,repeatableInteraction} from './game-input-holds.mjs?v=1';
 import {createStinkState,createStinkView,readStinkPacket,planStinkEscape,STINK} from './stink-comedy.mjs?v=masteraudio1';
+import {createCartoonVacuum,createVacuumView} from './cartoon-vacuum.mjs';
 import {createGasFlight,createGasVisuals,acceptGasEvent,warmGasAudio,gasShakeFrame,withGasCameraShake,gasShakeEnabled,gasShakePreference} from './gas-comedy.mjs?v=shake7-masteraudio1';
 import {mobileAimHorizontal,mobileActionText,marketDoorAim} from './mobile-context.mjs?v=door-dog2';
 import {createToonMotors,registerMotor,prepareRoadCabin} from './toon-motors.mjs?v=vehicle-rig2';
@@ -9202,6 +9203,92 @@ let shortReaction=Math.random()<.5;
 let flight=null;
 roadRageFx=createTrafficImpactFeedback(THREE,scene,{reduced:()=>matchMedia('(prefers-reduced-motion: reduce)').matches});
 const comicGas=createGasFlight();
+// Cartoon-only collectible: fuel is earned in genuine gas flight; room host owns all uses.
+const vacuumToy=createCartoonVacuum(),vacuumToyView=createVacuumView(THREE,worldMapRoot);
+let vacuumToyModel=null,vacuumWasReady=false,vacuumUiKey='',vacuumSoundSeen=new Set();
+const vacuumHeld=new Map();
+const vacuumHud=document.createElement('div');vacuumHud.id='vacuum-hud';vacuumHud.hidden=true;
+vacuumHud.innerHTML='<div class="vacuum-tank"><i></i><span>💩</span></div><div class="vacuum-info"><strong>KAKA YAKITI</strong><div class="vacuum-track"><i></i></div><small>Uçarak doldur</small></div><button type="button" title="Vakum aç/kapat (Y)" aria-label="Vakum aç veya kaldır">Y</button>';
+document.body.append(vacuumHud);
+const vacuumStyle=document.createElement('style');vacuumStyle.textContent=`
+#vacuum-hud{position:fixed;z-index:35;left:50%;top:max(72px,12dvh);transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:7px 10px;background:linear-gradient(140deg,#182b27ef,#131e1de8);border:1px solid #83cd9790;border-radius:12px;color:#eaf5e9;font:600 11px/1.1 system-ui;box-shadow:0 4px 14px #0005;pointer-events:none}
+#vacuum-hud[hidden]{display:none!important}
+#vacuum-hud .vacuum-tank{width:29px;height:35px;position:relative;border:2px solid #8ee0c5;border-radius:8px;overflow:hidden;background:#203d3b;display:grid;place-items:center;}
+#vacuum-hud .vacuum-tank i{position:absolute;bottom:0;width:100%;height:var(--fuel,0%);background:linear-gradient(165deg,#b47236,#63361c);transition:height .14s;box-shadow:0 -2px 4px #ffb44c88}
+#vacuum-hud .vacuum-tank span{z-index:1;font-size:16px;animation:vacuum-bob .6s ease-in-out infinite alternate}@keyframes vacuum-bob{to{transform:translateY(-2px) rotate(-8deg)}}
+#vacuum-hud .vacuum-info{width:104px;display:grid;gap:3px;white-space:nowrap}#vacuum-hud strong{letter-spacing:1px;color:#d5efb4;font-size:10px}
+#vacuum-hud small{font-size:9px;color:#c0d2cf}.vacuum-track{height:4px;border-radius:4px;background:#53625a;overflow:hidden}.vacuum-track i{display:block;width:var(--fuel,0%);height:100%;background:#eaa254;transition:width .14s}
+#vacuum-hud button{pointer-events:auto;border:1px solid #ffbf6a;background:#4f3925;color:#fff3d4;font:800 12px system-ui;border-radius:7px;width:44px;height:44px;cursor:pointer;touch-action:manipulation}
+#mobile-actions #mobile-punch[data-vacuum]{--glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%2010h5l3-3h7l3%203v5l-3%203h-7l-3-3H3z%22%2F%3E%3Cpath%20d%3D%22M12%2017l-1%204H8l1-5M3%209v7M16%209v7M19%208v9%22%2F%3E%3Ccircle%20cx%3D%2213%22%20cy%3D%2212.5%22%20r%3D%221.2%22%2F%3E%3C%2Fsvg%3E");background:#55402ae8;color:#ffe6ae;border-color:#f1b95d}
+#vacuum-hud button[hidden]{display:none}#vacuum-hud.is-ready{border-color:#ffc65b}
+@media(max-width:800px){#vacuum-hud{top:max(58px,12dvh);padding:4px 6px;gap:5px}#vacuum-hud .vacuum-info{width:90px}#vacuum-hud .vacuum-tank{width:24px;height:29px}}
+`;document.head.append(vacuumStyle);
+vacuumHud.querySelector('button').addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(gameActive)toggleVacuumToy();});
+function loadVacuumToyModel(){if(vacuumToyModel||vacuumHeld.has('loading'))return;vacuumHeld.set('loading',true);new GLTFLoader().loadAsync('./assets/station-scenery/cartoon-vacuum.glb').then(g=>{vacuumToyModel=g.scene;vacuumHeld.delete('loading');}).catch(()=>{vacuumHeld.set('loading',true);});}
+function vacuumEquipped(){return vacuumToy.player(flashlightActorId()).equipped;}
+function toggleVacuumToy(){if(!canUsePunch()||comicGas.active)return false;const id=flashlightActorId();if(!vacuumToy.player(id).ready)return false;
+ if(isOnlineGuest()){sendOnlineState(performance.now(),true);sendSharedAction('vacuum-toggle',{});}else{vacuumToy.toggle(id);publishVacuum();}
+ if(firstPersonHands.flashlightRequested)firstPersonHands.flashlightRequested=false;return true;}
+function publishVacuum(){if(online.isHost&&online.ready)sendToAllGuests({type:'world',world:snapshotSharedWorldState()});}
+function vacuumBlocked(a,b){return punchLineBlocked(a.x,a.z,b.x,b.z,collisionBoxes,b.collider,true);}
+function useVacuumToy(id,actor){if(!actor)return;
+ const cars=forecourt?.vacuumVehicles?.()||[],targets=(forecourt?.angryDrivers?.()||[]).map(e=>({id:e.carId,...pointForVacuum(e.rig.position),voice:/(?:-f|receptionist|grandma|schoolgirl)$/.test(e.model)?'f':'m',collider:cars.find(c=>c.id===e.carId)?.collider}));
+ const result=vacuumToy.use(id,actor,targets,(t,d)=>forecourt?.vacuumCapture(t.id,d),vacuumBlocked);
+ if(result)publishVacuum();return result;}
+function pointForVacuum(p){return{x:p.x,y:p.y,z:p.z};}
+function tickVacuumToy(delta){if(isOnlineGuest())return;
+ if(vacuumToy.charge(flashlightActorId(),delta,comicGas.height>.25&&['rise','hover'].includes(comicGas.phase))){firstPersonHands.flashlightRequested=false;publishVacuum();}
+ if(online.isHost)for(const r of online.remotePlayers.values()){
+ const air=r.activity==='gas-flight'&&['rise','hover'].includes(r.gasPhase)&&performance.now()-r.lastSeen<500&&r.target.y>(desertSurface?.walkHeightAt(r.target.x,r.target.z)??0)+.25;
+ if(vacuumToy.charge(r.id,delta,air))publishVacuum();
+ }
+ vacuumToy.tick(delta,forecourt?.vacuumVehicles?.()||[],(v,s)=>{const hit=forecourt?.vacuumHit(v.id,s);if(hit)publishVacuum();return hit;},vacuumBlocked);
+}
+function vacuumProp(key,anchor,visible,first=false,remote=null){
+ let o=vacuumHeld.get(key);if(!visible||!anchor){if(o)o.visible=false;return;}
+ if(!vacuumToyModel){loadVacuumToyModel();return;}
+ if(!o){o=vacuumToyModel.clone(true);vacuumHeld.set(key,o);}
+ const parent=first?anchor:remote?.group;if(!parent){o.visible=false;return;}
+ if(o.parent!==parent)parent.add(o);o.visible=true;
+ o.scale.setScalar(first?1.05:1);
+ if(first){o.position.set(0,.035,-.045);o.rotation.set(0,0,0);}
+ else{const grip=parent.localToWorld(new THREE.Vector3(.31,1.23,-.40));setRemoteContactArm(remote,'right',grip,1);remote.avatar?.updateMatrixWorld(true);o.position.copy(parent.worldToLocal(anchor.getWorldPosition(new THREE.Vector3()))).add(new THREE.Vector3(0,.055,-.075));o.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),getRemoteFlashlightAimDirections(remote).groupDirection);}
+
+}
+const vacuumAudioFiles={capture:'suction.mp3',splat:'splat.mp3',launch:'suction.mp3'},vacuumAudioCache=new WeakMap();
+function playVacuumClip(ctx,path,level,rate=1){
+ let cache=vacuumAudioCache.get(ctx);if(!cache){cache=new Map();vacuumAudioCache.set(ctx,cache);}
+ if(!cache.has(path))cache.set(path,fetch(path).then(r=>{if(!r.ok)throw Error('sound unavailable');return r.arrayBuffer();}).then(b=>new Promise((resolve,reject)=>{const t=ctx.decodeAudioData(b,resolve,reject);t?.then?.(resolve,reject);})).catch(()=>{cache.delete(path);return null;}));
+ const started=performance.now();void cache.get(path).then(b=>{if(!b||ctx.state!=='running'||document.hidden||performance.now()-started>1000)return;const src=ctx.createBufferSource(),gain=ctx.createGain();src.buffer=b;src.playbackRate.value=rate;gain.gain.value=level;src.connect(gain);gain.connect(gameAudioDestination(ctx));src.onended=()=>{src.disconnect();gain.disconnect();};src.start();});
+}
+function vacuumAudio(e){
+ const ctx=punchAudioContext;if(!ctx||ctx.state!=='running')return;
+ const level=.27/(1+(Math.hypot(e.x-playerBody.position.x,e.z-playerBody.position.z)/10)**2);
+ if(vacuumAudioFiles[e.kind])playVacuumClip(ctx,'./assets/station-scenery/cartoon-vacuum/'+vacuumAudioFiles[e.kind],level,e.kind==='launch'?1.4:1);
+ if(e.kind==='capture'&&npcVoiceEnabled()){const voice=e.voice==='f'?'yell-f.mp3':'yell-m.mp3';playVacuumClip(ctx,'./assets/station-scenery/cartoon-vacuum/'+voice,level*.8,1.14);}
+}
+function drawVacuumToy(now){
+ const id=flashlightActorId(),a=vacuumToy.player(id),s=vacuumToy.snapshot();
+ vacuumHud.hidden=!gameActive||!(a.fuel>0||a.ready);
+ const n=Math.round(a.fuel*100),key=[n,a.ready,a.equipped,a.captured,a.fired].join(':');
+ if(key!==vacuumUiKey){vacuumUiKey=key;vacuumHud.style.setProperty('--fuel',n+'%');vacuumHud.classList.toggle('is-ready',a.ready);
+ vacuumHud.querySelector('strong').textContent=a.ready?'KAKA VAKUMU':'KAKA YAKITI · '+n+'%';
+ vacuumHud.querySelector('small').textContent=a.ready?(a.captured-a.fired)+' top · '+(5-a.fired)+' hak':'Havada uç · '+n+'%';
+ const b=vacuumHud.querySelector('button');b.hidden=!a.ready;b.textContent=a.equipped?'↓':'↑';b.setAttribute('aria-pressed',String(a.equipped));}
+ if(a.ready&&!vacuumWasReady){firstPersonHands.flashlightRequested=false;interactionToastText='KAKA VAKUMU HAZIR! · V kullan · Y sakla';interactionToastUntil=now+3000;}
+ vacuumWasReady=a.ready;
+ const strike=document.getElementById('mobile-punch');if(strike&&redCarSeat()!==0){
+ if(a.equipped){strike.textContent='VAKUM';strike.setAttribute('aria-label','Vakum kullan');strike.dataset.vacuum='1';}
+ else if(strike.dataset.vacuum){delete strike.dataset.vacuum;strike.textContent=flashlightOn?'ŞOK':'VUR';strike.setAttribute('aria-label',flashlightOn?'Elektroşok ver':'Yumruk at');}}
+ const held=a.equipped&&canUsePunch()&&!comicGas.active&&!firstPersonHands.flashlightRequested&&firstPersonHands.flashlightProgress<.1&&!manualDoorForActor(manualDoorActor(),now);
+ vacuumProp('localFP',firstPersonHands.rightAnchor,held&&!footExteriorActive,true);
+ if(held&&!footExteriorActive&&firstPersonHands.rightGripHand){firstPersonHands.root.visible=true;firstPersonHands.rightGripHand.visible=true;if(firstPersonHands.rightFist)firstPersonHands.rightFist.visible=false;if(firstPersonHands.rightOpenHand)firstPersonHands.rightOpenHand.visible=false;}
+ vacuumProp('local3D',localExteriorActor?.bones?.rightHand,held&&footExteriorActive,false,localExteriorActor);
+ for(const r of online.remotePlayers.values())vacuumProp(r.id,r.bones?.rightHand,vacuumToy.player(r.id).equipped&&r.activity==='standing'&&!r.seated&&!r.carryingCrate&&!r.carryingProduct&&!flyingPeers.has(r)&&!flashlightEmergencyView.isDown(r.id,now),false,r);
+ for(const [k,obj] of vacuumHeld)if(k!=='loading'&&k!=='localFP'&&k!=='local3D'&&!online.remotePlayers.has(k)){obj.removeFromParent();vacuumHeld.delete(k);}
+ vacuumToyView.draw(s);for(const e of s.events)if(!vacuumSoundSeen.has(e.id)){vacuumSoundSeen.add(e.id);if(e.age<.6)vacuumAudio(e);}if(vacuumSoundSeen.size>256)vacuumSoundSeen=new Set(s.events.map(e=>e.id));
+}
+
 let gasSeq=0,gasPacket=null,gasPacketAt=-Infinity,gasPointer=null,lastPoopAt=-Infinity,poopPoseUntil=0;
 const gasPosition=()=>({x:playerBody.position.x,y:playerBody.position.y+comicGas.height,z:playerBody.position.z});
 const gasVisuals=createGasVisuals(THREE,scene,{audio:()=>punchAudioContext,listener:gasPosition});
@@ -9318,7 +9405,7 @@ function tickGas(delta,now){
   }
   gasVisuals.trail('local',gasPosition(),playerBody.rotation.y,now,comicGas.phase==='rise');
   gasVisuals.tick(now);
-  if(gameActive)tickStink(now);
+  if(gameActive){tickStink(now);tickVacuumToy(delta);}
 }
 function poseGasActor(actor,phase,now){
   if(!actor)return;
@@ -9429,7 +9516,7 @@ function fireTorch(actor,now,local){
 }
 function moveFlight(now){
   if(!flight)return;
-  const time=(now-flight.at)/1000,f=flightFrame(time);
+  const time=(now-flight.at)/1000,f=flightFrame(time,flight.kind);
   const p=playerBody.position;
   for(let d=f.distance-flight.distance;d>0;d-=.11){
     const {x,z}=p,step=Math.min(.11,d);
@@ -9439,17 +9526,38 @@ function moveFlight(now){
   }
   p.y=neighborhoodView?.floorAt(p.x,p.z)??desertSurface?.walkHeightAt(p.x,p.z)??p.y;
   flight.distance=f.distance;
-  if(!flight.landed&&time>=1.06){flight.landed=true;foley(punchAudioContext,'hit',.7);}
+  updateFlightLandings(flight,p,time,now,true);
   if(f.done)flight=null;
+}
+function updateFlightLandings(launch,p,time,now,local=false){
+  const f=flightFrame(time,launch.kind);
+  for(const event of flightLandingEvents(f,time,launch.lastImpactAge||0)){
+    const gain=local?1:1/(1+(Math.hypot(p.x-playerBody.position.x,p.z-playerBody.position.z)/9)**2);
+    foley(punchAudioContext,'land',gain*(event.i?.38:.81));
+    roadRageFx.pulse(p,launch.yaw,now,local,event.i?'bounce':'land',launch.kind);
+  }
+  launch.lastImpactAge=time;
 }
 function showFlight(now){
   const actor=ensureRescueAvatar();if(!actor)return false;
-  const p=playerBody.position,f=flightFrame((now-flight.at)/1000),a=flight.yaw;
-  actor.position.copy(p);actor.visible=true;
-  poseFlight(THREE,comic,actor,contactBones(actor),flight,now);
-  const dx=Math.sin(a),dz=Math.cos(a);
-  rescueCam.position.set(p.x+dz*3.9-dx*1.35,p.y+1.52+f.height*.57,p.z-dx*3.9-dz*1.35);
-  rescueCam.lookAt(p.x,p.y+.96+f.height-.5*f.prone,p.z);
+  const p=playerBody.position,f=flightFrame((now-flight.at)/1000,flight.kind),a=flight.yaw;
+  actor.position.copy(p);actor.rotation.set(0,a,0,'YXZ');actor.visible=true;
+  const bones=contactBones(actor);poseFlight(THREE,comic,actor,bones,flight,now,solveContactArm);
+  const head=bones.head?.getWorldPosition(new THREE.Vector3())||new THREE.Vector3(p.x,p.y+f.height+1.5,p.z);
+  roadRageFx.flight('self',head,actor.position,a,f,(now-flight.at)/1000,now);
+  const dx=Math.sin(a),dz=Math.cos(a),hips=bones.hips?.getWorldPosition(new THREE.Vector3());
+  const aim=new THREE.Vector3(p.x,hips?Math.max(p.y+.38,hips.y+.18):p.y+.94+f.height-.45*f.prone,p.z);
+  // Keep the side-on cartwheel readable. On a narrow road/doorway choose
+  // the unobstructed opposite shoulder instead of putting the lens in a wall.
+  let clear=0,best=null;
+  for(const sign of [1,-1]){
+    const desired=new THREE.Vector3(p.x+sign*dz*3.9-dx*1.35,p.y+1.65+f.height*.7,p.z-sign*dx*3.9-dz*1.35);
+    const length=cameraClearFraction(aim,desired,collisionBoxes,{pad:.12,ignore:b=>(b.y1??3.5)<.22});
+    if(length>clear){clear=length;best=desired;}
+  }
+  if(best&&clear>.28)rescueCam.position.copy(aim).lerp(best,clear);
+  else rescueCam.position.set(p.x-dx*1.7,p.y+2.4+f.height,p.z-dz*1.7);
+  rescueCam.lookAt(aim);
   if(rescueCam.aspect!==camera.aspect){rescueCam.aspect=camera.aspect;rescueCam.updateProjectionMatrix();}
   const hands=firstPersonHands.root,visible=hands.visible;hands.visible=false;
   try{renderGameScene(rescueCam,now);}finally{hands.visible=visible;actor.visible=false;}
@@ -9457,14 +9565,14 @@ function showFlight(now){
 }
 function applyRoadRageHit(hit,now=performance.now()){
   if(!hit||!Number.isSafeInteger(hit.id)||!(hit.remaining>0&&hit.remaining<=5000))return;
-  const yaw=Number.isFinite(hit.yaw)?hit.yaw:0,at=now-(5000-hit.remaining);
+  const yaw=Number.isFinite(hit.yaw)?hit.yaw:0,at=now-(5000-hit.remaining),kind=flightKind(hit.kind);
   if(hit.target!==flashlightActorId()){
     const other=online.remotePlayers.get(hit.target);
     if(other&&hit.id>(other.lastBat||0)){
       const gain=1/(1+(other.group.position.distanceTo(playerBody.position)/9)**2);
       foley(punchAudioContext,'hit',gain);foley(punchAudioContext,'launch',gain);
-      other.lastBat=hit.id;flyingPeers.set(other,{at,yaw});
-      if(now-at<520)roadRageFx.pulse(other.group.position,yaw,at);
+      other.lastBat=hit.id;flyingPeers.set(other,{at,yaw,kind,lastImpactAge:Math.max(0,(now-at)/1000)});
+      if(now-at<520)roadRageFx.pulse(other.group.position,yaw,at,false,'contact',kind);
     }
     return;
   }
@@ -9475,9 +9583,9 @@ function applyRoadRageHit(hit,now=performance.now()){
   if(now<roadRageRecoveryUntil)return;
   roadRageStunUntil=now+hit.remaining;roadRageRecoveryUntil=roadRageStunUntil+RAGE_RECOVERY_SECONDS*1000;
   foley(punchAudioContext,"hit");
-  if(now-at<520){roadRageFx.pulse(playerBody.position,yaw,at,true);if(navigator.vibrate&&!matchMedia("(prefers-reduced-motion: reduce)").matches)try{navigator.vibrate(45);}catch{}}
+  if(now-at<520){roadRageFx.pulse(playerBody.position,yaw,at,true,'contact',kind);if(navigator.vibrate&&!matchMedia("(prefers-reduced-motion: reduce)").matches)try{navigator.vibrate(45);}catch{}}
   if(redCarSeat()<0&&!stationHome?.riding&&!stationHome?.action&&!localEmergencyDown(now)){
-    flight={at,yaw,distance:0};localPunch=null;
+    flight={at,yaw,kind,distance:0,lastImpactAge:Math.max(0,(now-at)/1000)};localPunch=null;
     foley(punchAudioContext,'launch');
   }
 }
@@ -9488,6 +9596,7 @@ function applyRoadRageHits(hits,now=performance.now()){
 function flashlightStunned(now=performance.now()){return now<Math.max(flashlightStunUntil,roadRageStunUntil)||Boolean(localEmergencyDown(now));}
 function flashlightActorId(){return online.peer?.id||'local';}
 function resetFlashlightNpcRoom(){
+  vacuumToy.clear();vacuumSoundSeen.clear();vacuumWasReady=false;
   marketFight.clear();mirrorDispute=null;comic.clear();shockWitnesses.reset();stinkView.clear();stinkHost.clear();seenStinkProps.clear();stinkMirror={zones:[],reactions:[]};stinkTickAt=-Infinity;witnessPlanner.reset();flight=null;flyingPeers.clear();roadRageFx.clear();comicGas.reset();stopGas();gasVisuals.clear();gasPacket=null;lastPoopAt=-Infinity;poopPoseUntil=0;
   pendingDealerRecovery=null;lastDealerRecoveryId=0;localDealerIncidentUntil=0;
   flashlightEmergency.reset();flashlightEmergencyView.reset();resetFlashlightSocial();queueFlashlightCharge.reset();forecourt?.setQueueFlashlightMeters(new Map());lastEmergencyId=lastSharedRescueSent=retiredEmergencyDriver=0;forecourt?.holdEmergencyDriver(null);emergencyCaption.hidden=true;
@@ -9767,6 +9876,12 @@ function startPunch(offset=0){
   const now=performance.now();
   if(!canUsePunch()||localPunch||now<nextPunchAt)return false;
   preparePunchAudio();
+  if(vacuumEquipped()){
+    if(manualDoorForActor(manualDoorActor(),now))return false;
+    nextPunchAt=now+250;
+    if(isOnlineGuest()){sendOnlineState(now,true);sendSharedAction('vacuum-use',{});}else useVacuumToy(flashlightActorId(),localPlayerState());
+    return true;
+  }
   if(torchEquipped()){
     if(isOnlineGuest()){
       nextPunchAt=now+170;
@@ -12452,6 +12567,13 @@ function startGame(saveMode='solo',resume=false) {
   preparePunchAudio();
   warmFlashlightWarning();
   if(playerRig.characterId!==selectedCharacterId)makePlayerAvatar(activeCharacters,selectedCharacterId,selectedOutfitColor);
+  // Warm the actual selected reaction rig and the small pooled comic graphics
+  // in spare time; the first hit must not spend its entire arc compiling.
+  scheduleArrivalWarmup(()=>{
+    if(!gameActive)return;
+    const actor=ensureRescueAvatar();if(actor){primeFlightRig(actor);warmVehicleVisual(actor,{urgent:true});}
+    roadRageFx?.prime(root=>warmVehicleVisual(root,{urgent:true}));
+  });
   gameActive = true;
   startScreen.style.display = 'none';
   if(MOBILE_GPU_MODE)repairGameViewport();
@@ -12480,6 +12602,7 @@ function tryInteract() {
 }
 function toggleFlashlight() {
   if(comicGas.active)return;
+  if(vacuumEquipped())toggleVacuumToy();
   if(marketCleanupAction(marketActorId())?.kind==='trash')return;
   if(redCarSeat()>=0||localPunch||stationHome?.riding||stationHome?.action||localEmergencyDown())return;
   if(shiftState.carryingCrate || shiftState.carryingBox){
@@ -12908,6 +13031,7 @@ function openMobileQuickActions(){
   const actions=[];
   const add=(label,fn)=>actions.push({label,run:()=>{closeShiftPanel(false);fn();}});
   add('AYARLAR',()=>pauseMobileGame('settings'));
+  if(vacuumToy.player(flashlightActorId()).ready)add(vacuumEquipped()?'VAKUMU KALDIR':'VAKUMU AÇ',toggleVacuumToy);
   if(shiftState.carryingCrate&&!shiftState.carryingBox)add('KOLİYİ BIRAK',dropStockCrate);
   if(chooseNpcTalkTarget())add('KONUŞ',()=>npcTalkPanel.open());
   if(online.ready)add('SOHBET',()=>roomChat.open());
@@ -13624,7 +13748,7 @@ function snapshotSharedWorldState(){
   const courierPosition=courier.courier?.position;
   const parcelPosition=courier.parcel?.position;
   return {
-    vehicleGarage,stink:stinkHost.snapshot(performance.now()),flashlightNpcs:flashlightNpcView,flashlightSocial:flashlightSocial.snapshot(performance.now()),flashlightEmergency:flashlightEmergency.snapshot(performance.now()),fuel:forecourt?.snapshot(),redCar:redCarSharedSnapshot(),homeBus:stationHome?.snapshotBus(),desertRoutine:desertRoutine?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
+    vacuum:vacuumToy.snapshot(),vehicleGarage,stink:stinkHost.snapshot(performance.now()),flashlightNpcs:flashlightNpcView,flashlightSocial:flashlightSocial.snapshot(performance.now()),flashlightEmergency:flashlightEmergency.snapshot(performance.now()),fuel:forecourt?.snapshot(),redCar:redCarSharedSnapshot(),homeBus:stationHome?.snapshotBus(),desertRoutine:desertRoutine?.snapshot(),cash:shiftState.cash,stock:shiftState.stock,served:shiftState.served,
     stage:shiftState.stage,boxCount:shiftState.boxCount,
     stockCartonKinds:[...(shiftState.stockCartonKinds||[])],
     stockCrates:stockSupplyCrates.map(crate=>{
@@ -13761,6 +13885,7 @@ function applySharedWorldState(world){
   applyFlashlightSocial(world.flashlightSocial);
   syncGameEmergency(world.flashlightEmergency,performance.now());
   forecourt?.sync(world.fuel);
+  vacuumToy.sync(world.vacuum);
   applyRoadRageHits(world.fuel?.traffic?.rageHits??[world.fuel?.traffic?.rageHit]);
   if(world.vehicleGarage)vehicleGarage=normalizeGarage(world.vehicleGarage);
   syncRedCarShared(world.redCar);
@@ -15313,7 +15438,7 @@ function removeRemotePlayer(id) {
   if(remote.nameSprite?.material?.map)remote.nameSprite.material.map.dispose();
   remote.nameSprite?.material?.dispose();
   remote.remoteLamp?.dispose?.();
-  online.remotePlayers.delete(id);
+  online.remotePlayers.delete(id);vacuumToy.drop(id);
   if(online.isHost&&marketCleanup?.cancel(id,marketCleanupNow())){
     invalidateMarketCleanupCache();
     sendToAllGuests({type:'world',world:snapshotSharedWorldState()});
@@ -15359,9 +15484,17 @@ function applySharedAction(action,payload={},peerId){
       break;
     }
     case 'truck-cargo-take':handleTruckCargoGrant(peerId,payload);break;
+    case 'vacuum-toggle':
+    case 'vacuum-use':{
+      const r=online.remotePlayers.get(peerId),now=performance.now();
+      if(r&&r.activity==='standing'&&!r.seated&&!r.carryingCrate&&!r.carryingProduct&&now-r.lastSeen<800&&(forecourt?.redCar.seatOf(peerId)??-1)<0&&!stationHome?.passengerPose(peerId)&&!forecourt?.holdsNozzle(peerId)&&!marketCleanupAction(peerId)&&!forecourt?.trafficRageHits()?.some(h=>h.target===peerId&&h.remaining>0)&&!manualDoorForActor(peerId,now)){
+        if(action==='vacuum-toggle'){vacuumToy.toggle(peerId);publishVacuum();}
+        else useVacuumToy(peerId,{x:r.target.x,y:r.target.y,z:r.target.z,yaw:r.targetYaw,headYaw:r.targetHeadYaw||0});
+      }break;
+    }
     case 'torch-zap':{
       const remote=online.remotePlayers.get(peerId),time=performance.now();
-      if((remote?.flashlightOn||remote?.torchReady)&&remote.activity==='standing'&&!remote.seated&&!remote.carryingCrate&&!remote.carryingProduct&&
+      if(!vacuumToy.player(peerId).equipped&&(remote?.flashlightOn||remote?.torchReady)&&remote.activity==='standing'&&!remote.seated&&!remote.carryingCrate&&!remote.carryingProduct&&
         (forecourt?.redCar.seatOf(peerId)??-1)<0&&!stationHome?.passengerPose(peerId)&&!flashlightEmergencyView.isDown(peerId,time)&&
         time-remote.lastSeen<800&&!(remote.nextZap>time)){
         const offset=Number.isFinite(payload?.offset)?THREE.MathUtils.clamp(payload.offset,-1.15,1.15):0;
@@ -16478,7 +16611,7 @@ function setFootExteriorCamera(boarding=null,homeAction=false,delta=0){
   const move=boarding&&redCarBoardMoves.get(redCarId());
   if(move&&move.id!==boardingViewKey){boardingViewKey=move.id;boardingViewStart=priorExteriorView;}
   if(!move){boardingViewKey=0;boardingViewStart=null;}
-  const handAction=manualDoorForActor(manualDoorActor(),performance.now())||localPunch||shiftState.carryingCrate||shiftState.carryingBox||
+  const handAction=manualDoorForActor(manualDoorActor(),performance.now())||vacuumEquipped()||localPunch||shiftState.carryingCrate||shiftState.carryingBox||
     forecourt?.holdsNozzle(pumpActor())||marketDelivery?.state?.carrier===pumpActor();
   const shoulder=handAction ? .56 : torchEquipped() ? -.42 : 0;
   footExteriorShoulder=THREE.MathUtils.damp(footExteriorShoulder,shoulder,12,delta);
@@ -16765,7 +16898,7 @@ function broadcastSharedHomeBus(force=false){
 }
 function liveWorldNeedsFastSync(){
   const customer=shiftState.customer,car=forecourt?.redCar?.pose;
-  return Boolean(customer||staffStockDeliveryPending||staffDeliveryState.phase!=='idle'||
+  return Boolean(vacuumToy.active()||comicGas.active||[...online.remotePlayers.values()].some(r=>r.activity==='gas-flight')||customer||staffStockDeliveryPending||staffDeliveryState.phase!=='idle'||
     marketWaitState.rows.length||marketThief||marketOfficer||citationOfficer||marketTools.size||guardDog.mode==='pet'||
     marketDelivery?.state.carrier||manualDoorForActor(manualDoorActor(),performance.now())||
     (car&&Math.abs(car.speed)>.25)||forecourt?.activeService||redCarBoardMoves.size);
@@ -18332,6 +18465,7 @@ document.addEventListener('keydown', event => {
   if(event.code==='KeyZ'){event.preventDefault();if(!event.repeat)startGas();return;}
   if(event.code==='KeyX'){event.preventDefault();if(!event.repeat)startPoop();return;}
   if(comicGas.active){event.preventDefault();return;}
+  if(event.code==='KeyY'){event.preventDefault();if(!event.repeat)toggleVacuumToy();return;}
   if(event.code==='KeyV'){event.preventDefault();if(!event.repeat&&actionHolds.press('key:KeyV','strike',performance.now()))startPunch();return;}
   keys[event.code]=true;
   if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight'].includes(event.code))event.preventDefault();
@@ -18757,7 +18891,7 @@ function drawLocalFirstPersonBody(gait,{visible,moving,now,delta}){
   const activeDoor=manualDoorForActor(manualDoorActor(),now);
   const hingedDoor=activeDoor&&activeDoor.kind!=='garage';
   const handsBusy=!hingedDoor&&Boolean(h.scannerRig?.visible||h.inventoryAction||h.flashlightOn||h.flashlightRequested||h.flashlightProgress>.002||
-    localPunch||localMonitorTouch||shiftState.carryingCrate||shiftState.carryingBox||h.crateCarryProgress>.025||thiefCarryLocal()||
+    vacuumEquipped()||localPunch||localMonitorTouch||shiftState.carryingCrate||shiftState.carryingBox||h.crateCarryProgress>.025||thiefCarryLocal()||
     forecourt?.holdsNozzle(pumpActor())||marketCleanupAction(marketActorId(),now/1000)||
     activeDoor||marketShelfPlacement||guardDogPetFrame(guardDogId()));
   const worldArms=playerRig.localBody.pose({visible,turnYaw:hingedDoor?0:lookYawPivot.rotation.y,crouchAmount:crouchBlend,moving,campWalking,handsBusy,delta,turningAllowed:!hingedDoor&&!handsBusy&&!shiftState.panelMode&&!npcTalkPanel.isOpen()&&!roomChat.isOpen()&&!worldMinimap.isExpanded()});
@@ -19032,7 +19166,7 @@ function advanceGameFrame(timestamp){
   }
   if(localBoarding)setRedCarBoardCamera(localBoarding);
   footExteriorActive=Boolean(footExteriorPreferred&&gameActive&&(viewMode==='walk'||viewMode==='home-action'||localBoarding)&&
-    !emergency&&!comicGas.active&&!posZoomActive&&!staffMonitorZoomActive&&!vehicleDealership?.isOpen()&&playerRig.model&&
+    !emergency&&!flight&&!comicGas.active&&!posZoomActive&&!staffMonitorZoomActive&&!vehicleDealership?.isOpen()&&playerRig.model&&
     (!localBoarding||!redCarCockpitView)&&setFootExteriorCamera(localBoarding,viewMode==='home-action',delta));
   syncViewCameraControls();
   updatePunch(now);
@@ -19118,10 +19252,17 @@ function advanceGameFrame(timestamp){
   updateOpenSceneCuffs(now);
   tickGameShiftSave(now);
   shelfFeedback.tick(now);
+  drawVacuumToy(now);
   try{
     for(const [other,launch] of flyingPeers){
-      if(!other.avatar||!other.group.parent||now-launch.at>=4050)flyingPeers.delete(other);
-      else poseFlight(THREE,comic,other.group,contactBones(other.avatar),launch,now);
+      if(!other.avatar||!other.group.parent||now-launch.at>=FLIGHT_DONE*1000)flyingPeers.delete(other);
+      else{
+        const age=(now-launch.at)/1000,ground=other.group.position;
+        updateFlightLandings(launch,ground,age,now,false);
+        const bones=contactBones(other.avatar),f=poseFlight(THREE,comic,other.group,bones,launch,now,solveContactArm,true);
+        const head=bones.head?.getWorldPosition(new THREE.Vector3())||other.group.position;
+        roadRageFx.flight(other.id,head,other.group.position,launch.yaw,f,age,now);
+      }
     }
     for(const remote of online.remotePlayers.values()){
       const active=remote.group.visible&&!flashlightEmergencyView.state(remote.id,now);

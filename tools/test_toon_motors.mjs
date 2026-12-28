@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {registerMotor,createToonMotors,motorBeat} from '../son-cikis/toon-motors.mjs?v=vehicle-rig2';
+import {registerMotor,createToonMotors,motorBeat,primeExhaustPop,popSound} from '../son-cikis/toon-motors.mjs?v=vehicle-rig2';
 import {buildPlayerCarCabin,separateGlass} from '../son-cikis/assets/station-scenery/player-car-cabin.mjs?v=glass1';
 
 function rig(mobile=false){
@@ -196,4 +196,54 @@ test('explicit outside viewer does not lose cartoon motion when close to the car
   registerMotor(car,'sedan',{inside:()=>inside});view.position.set(.86,1.45,1.2);view.lookAt(0,.7,0);
   const base=car.matrix.clone();motors.draw(view,1.1,null);assert.notDeepEqual(car.matrix.elements,base.elements);motors.restore();
   inside=true;motors.draw(view,1.1,null);assert.deepEqual(car.matrix.elements,base.elements);motors.restore();
+});
+
+test('CC0 exhaust asset is compact PCM with two isolated source samples',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const dir=new URL('../son-cikis/assets/station-scenery/',import.meta.url);
+  const wav=await readFile(new URL('exhaust-pop.wav',dir));
+  assert.ok(wav.length<20000);
+  assert.equal(wav.toString('ascii',0,4),'RIFF');
+  assert.equal(wav.readUInt16LE(22),1);
+  assert.equal(wav.readUInt32LE(24),24000);
+  function peak(a,b){let peak=0;for(let i=Math.round(a*24000);i<Math.round(b*24000);i++)peak=Math.max(peak,Math.abs(wav.readInt16LE(44+i*2)));return peak;}
+  assert.ok(peak(0,.145)>20000);assert.equal(peak(.146,.169),0);assert.ok(peak(.17,.36)>20000);
+  const credits=await readFile(new URL('exhaust-pop-SOURCES.md',dir),'utf8');
+  assert.match(credits,/freesound.org\/people\/modusmogulus\/sounds\/797835/);
+  assert.match(credits,/CC0 1\.0 Universal/);
+});
+function audioMock(){
+  const records=[],bus={name:'master'},node=(kind)=>{
+    const n={kind,links:[],connect(dest){this.links.push(dest);},disconnect(){this.disconnected=true;}};
+    records.push(n);return n;
+  };
+  const param=()=>({setValueAtTime(value){this.value=value;},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}});
+  const ctx={state:'running',currentTime:1,decodeAudioData:async()=>({duration:.39}),
+    createGain(){return Object.assign(node('gain'),{gain:param()});},
+    createStereoPanner(){return Object.assign(node('pan'),{pan:param()});},
+    createBufferSource(){return Object.assign(node('sample'),{playbackRate:param(),start(...a){this.args=a;}});},
+    createOscillator(){return Object.assign(node('osc'),{frequency:param(),start(){},stop(){}});}
+  };return {records,bus,ctx};
+}
+test('exhaust sprite is fetched once, both samples use existing volume/pan bus and disconnect',async()=>{
+  const {ctx,bus,records}=audioMock();let fetches=0;
+  const loader=async url=>{fetches++;assert.ok(url.pathname.endsWith('exhaust-pop.wav'));return {ok:true,arrayBuffer:async()=>new ArrayBuffer(8)};};
+  await Promise.all([primeExhaustPop(ctx,loader),primeExhaustPop(ctx,loader)]);
+  popSound(ctx,bus,.4,.7,.72);popSound(ctx,bus,.8,-.5,1);
+  assert.equal(fetches,1);
+  const samples=records.filter(n=>n.kind==='sample'),gains=records.filter(n=>n.kind==='gain'),pans=records.filter(n=>n.kind==='pan');
+  assert.deepEqual(samples.map(n=>n.args),[[1,0,.145],[1,.17,.19]]);
+  assert.ok(Math.abs(gains[0].gain.value-.036)<1e-8);
+  assert.equal(gains[1].gain.value,.1);
+  assert.deepEqual(pans.map(n=>n.pan.value),[.7,-.5]);
+  assert.ok(pans.every(n=>n.links[0]===bus));
+  samples.forEach(n=>n.onended());assert.ok(records.every(n=>n.disconnected));
+});
+test('sample download failure preserves procedural fallback without retries',async()=>{
+  const {ctx,bus,records}=audioMock();let fetches=0;
+  const loader=async()=>{fetches++;throw Error('offline');};
+  assert.equal(await primeExhaustPop(ctx,loader),null);
+  popSound(ctx,bus,.5,0,1);popSound(ctx,bus,.3,0,.72);
+  assert.equal(fetches,1);assert.equal(records.filter(n=>n.kind==='osc').length,2);
+  assert.equal(records.filter(n=>n.kind==='sample').length,0);
 });
