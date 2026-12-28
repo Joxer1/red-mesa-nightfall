@@ -70,7 +70,11 @@ export const FUEL_HUD_MARKUP=`<strong class="vacuum-title" aria-hidden="true">KA
 <div class="vacuum-pct">0%</div><div class="vacuum-ammo" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><small aria-hidden="true"></small><button type="button" title="Vakum aç/kapat (Y)" aria-label="Vakum aç veya kaldır" hidden></button>`;
 export const FUEL_HUD_CSS=`
 @font-face{font-family:VacuumDigit;src:url("./assets/station-scenery/cartoon-vacuum/fuel-digits.ttf") format("truetype");font-display:swap}
-#vacuum-hud{position:fixed;z-index:35;right:max(12px,env(safe-area-inset-right));top:max(64px,12dvh);height:clamp(155px,37dvh,236px);aspect-ratio:887/1774;width:auto;color:#ffe6b5;font:600 11px/1.1 system-ui;pointer-events:none;filter:drop-shadow(1px 3px 3px #1b100b91)}
+#game-hud-dock #vacuum-fuel-toggle{flex:0 0 44px;justify-content:center;pointer-events:auto;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#game-hud-dock #vacuum-fuel-toggle[hidden]{display:none!important}
+#game-hud-dock #vacuum-fuel-toggle.fuel-ready{border-color:#e9bd70;color:#ffe6a4}
+#game-hud-dock #vacuum-fuel-toggle #vacuum-fuel-mini{font-size:9px;font-variant-numeric:tabular-nums}
+#vacuum-hud{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;position:fixed;z-index:35;right:max(12px,env(safe-area-inset-right));top:max(calc(max(12px,env(safe-area-inset-top)) + 51px),12dvh);height:clamp(155px,37dvh,236px);aspect-ratio:887/1774;width:auto;color:#ffe6b5;font:600 11px/1.1 system-ui;pointer-events:none;filter:drop-shadow(1px 3px 3px #1b100b91)}
 #vacuum-hud[hidden],#vacuum-hud [hidden]{display:none!important}
 #vacuum-hud .vacuum-title,#vacuum-hud small{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #vacuum-hud .vacuum-cylinder{display:block;height:100%;width:100%;position:absolute;inset:0}
@@ -84,6 +88,6 @@ export const FUEL_HUD_CSS=`
 #vacuum-hud .vf-bubble{fill:#ffd59529;stroke:#f9b678a0;stroke-width:.65;animation:vf-rise 2.6s linear infinite}
 #vacuum-hud .b2{animation-duration:3.1s;animation-delay:-1.4s}#vacuum-hud .b3{animation-duration:3.5s;animation-delay:-.6s}
 @keyframes vf-rise{0%{transform:translate(0,10px);opacity:.1}30%{opacity:.85}75%{opacity:.7}100%{transform:translate(1px,-118px);opacity:0}}
-@media(max-width:800px){#vacuum-hud{top:max(56px,12dvh);right:max(7px,env(safe-area-inset-right));height:clamp(137px,43dvh,170px)}#vacuum-hud .vacuum-pct{font-size:clamp(15px,4.8dvh,18px)}#vacuum-hud.is-ready .vacuum-pct{font-size:clamp(13px,4.5dvh,16px)}#vacuum-hud .vacuum-ammo i{width:4px;height:4px}#vacuum-hud button{font-size:7px;padding-bottom:3px}}
+@media(max-width:800px){#vacuum-hud{top:max(calc(max(8px,env(safe-area-inset-top)) + 51px),12dvh);right:max(7px,env(safe-area-inset-right));height:clamp(137px,43dvh,170px)}#vacuum-hud .vacuum-pct{font-size:clamp(15px,4.8dvh,18px)}#vacuum-hud.is-ready .vacuum-pct{font-size:clamp(13px,4.5dvh,16px)}#vacuum-hud .vacuum-ammo i{width:4px;height:4px}#vacuum-hud button{font-size:7px;padding-bottom:3px}}
 @media(prefers-reduced-motion:reduce){#vacuum-hud .vf-bubble{animation:none}}
 `;

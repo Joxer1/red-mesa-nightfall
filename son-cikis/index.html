@@ -466,6 +466,7 @@ body.torch-ready #mobile-actions #mobile-punch.charged{background:#9afcff;color:
       <div id="shift-stats"><div class="shift-stat hud-stat-cash"><span>Kasa</span><b id="shift-cash">₺500</b></div><div class="shift-stat"><span id="shift-day">Gün 1</span><b id="shift-time">06:00</b></div><div class="shift-stat"><span>Raf stoğu</span><b id="shift-stock">0 ürün</b></div><div class="shift-stat"><span>Depo kutusu</span><b id="shift-boxes">3 kutu</b></div><div class="shift-stat"><span>Hizmet verilen</span><b id="shift-served">0 müşteri</b></div></div><div id="fuel-status"></div>
     </div>
   </div>
+  <button id="vacuum-fuel-toggle" class="hud-dock-toggle" type="button" hidden aria-controls="vacuum-hud" aria-expanded="false" aria-label="Kaka yakıtını göster" aria-keyshortcuts="U" title="Kaka yakıtı · U"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M8 5h8M9 5v2l-3 4v7a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-7l-3-4V5"/><path d="M7 14c3-2 7 2 10 0v4a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z" fill="#aa6936" stroke="none"/><path d="M10 10h1m3 0h1M12 16h.01"/></svg><span id="vacuum-fuel-mini">0%</span><kbd aria-hidden="true">U</kbd></button>
 </aside><div id="overlay"></div>
 <div id="drive-ui"><strong id="drive-dial"></strong><p id="drive-caption"></p>
 <button type="button" id="drive-radio">Frekansı değiştir</button><button type="button" id="drive-skip">Sahneyi geç</button></div>
@@ -9224,6 +9225,23 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)vacuumVoice
 let vacuumToyModel=null,vacuumWasReady=false,vacuumUiKey='',vacuumSoundSeen=new Set();
 const vacuumHeld=new Map();
 const vacuumHud=document.createElement('div');vacuumHud.id='vacuum-hud';vacuumHud.hidden=true;
+vacuumHud.setAttribute('role','region');vacuumHud.setAttribute('aria-label','Kaka yakıtı ve vakum');
+const vacuumFuelToggle=document.getElementById('vacuum-fuel-toggle'),vacuumFuelMini=document.getElementById('vacuum-fuel-mini');
+let vacuumFuelOpen=false;
+function setVacuumFuelOpen(open){
+ vacuumFuelOpen=Boolean(open);
+ vacuumFuelToggle.setAttribute('aria-expanded',String(vacuumFuelOpen));
+ vacuumFuelToggle.setAttribute('aria-label',vacuumFuelOpen?'Kaka yakıtını gizle':'Kaka yakıtını göster');
+ if(!vacuumFuelOpen)vacuumHud.hidden=true;
+}
+function toggleVacuumFuelHud(){
+ if(!gameActive||vacuumFuelToggle.hidden)return;
+ const open=!vacuumFuelOpen;
+ if(open){setShiftHudCollapsed(true,false);setNetHudCollapsed(true,false);}
+ setVacuumFuelOpen(open);
+ if(MOBILE_GPU_MODE)resetMobileInput(false);
+}
+vacuumFuelToggle.addEventListener('click',toggleVacuumFuelHud);
 vacuumHud.innerHTML=FUEL_HUD_MARKUP;
 const vacuumSlosh=createFuelSlosh(),vacuumFuelNodes={liquid:vacuumHud.querySelector('#vf-fluid'),mask:vacuumHud.querySelector('#vf-fluid-mask'),surface:vacuumHud.querySelector('#vf-surface'),pct:vacuumHud.querySelector('.vacuum-pct'),ammo:vacuumHud.querySelector('.vacuum-ammo')};
 let vacuumSurfaceKey='';
@@ -9287,11 +9305,16 @@ function drawVacuumToy(now){
  const id=flashlightActorId(),a=vacuumToy.player(id),s=vacuumToy.snapshot();
  vacuumVoice.update(a,now);
  const occupiedHud=(shiftHudElement.style.display==='block'&&!shiftHudElement.classList.contains('shift-hud-collapsed'))||(netHud.style.display==='block'&&!netHud.classList.contains('net-hud-collapsed'));
- vacuumHud.hidden=!gameActive||!(a.fuel>0||a.ready)||occupiedHud||Boolean(shiftState.panelMode)||roomChat.isOpen()||worldMinimap.isExpanded();
+ const fuelHudAllowed=gameActive&&!forecourt?.driving&&!Boolean(shiftState.panelMode)&&!roomChat.isOpen()&&!worldMinimap.isExpanded()&&!npcTalkPanel.isOpen()&&!staffMonitorZoomActive&&!posZoomActive;
+ vacuumFuelToggle.hidden=!fuelHudAllowed;
+ if(!fuelHudAllowed||occupiedHud){if(vacuumFuelOpen)setVacuumFuelOpen(false);}
+ vacuumHud.hidden=!fuelHudAllowed||!vacuumFuelOpen||occupiedHud;
  const fill=a.ready?(5-a.fired)/5:a.fuel,n=Math.round(a.fuel*100),key=[n,a.ready,a.equipped,a.captured,a.fired].join(':');
  if(key!==vacuumUiKey){vacuumUiKey=key;vacuumHud.classList.toggle('is-ready',a.ready);
  vacuumHud.querySelector('strong').textContent=a.ready?'VAKUM':'KAKA YAKITI';
  vacuumFuelNodes.pct.textContent=a.ready?(5-a.fired)+'/5':n+'%';
+ vacuumFuelMini.textContent=vacuumFuelNodes.pct.textContent;
+ vacuumFuelToggle.classList.toggle('fuel-ready',a.ready);
  vacuumFuelNodes.ammo.hidden=!a.ready;
  [...vacuumFuelNodes.ammo.children].forEach((el,i)=>el.classList.toggle('on',i<5-a.fired));
  vacuumHud.querySelector('small').textContent=a.ready?(a.captured-a.fired)+' top · '+(5-a.fired)+' hak':'Uçarak doldur';
@@ -18479,6 +18502,7 @@ document.addEventListener('keydown', event => {
     event.preventDefault();toggleNetHud(true);return;
   }
   if(!MOBILE_GPU_MODE&&event.target?.closest?.('#game-hud-dock')&&['Enter','Space'].includes(event.code))return;
+  if(event.code==='KeyU'&&!event.repeat&&!event.isComposing&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.target?.closest?.('input,textarea,select,[contenteditable]')&&!vacuumFuelToggle.hidden){event.preventDefault();toggleVacuumFuelHud();return;}
   if(event.code==='KeyP'&&!event.repeat&&!event.isComposing&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&
      !event.target?.closest?.('input,textarea,select,[contenteditable]')){
     event.preventDefault();togglePlayerViewCamera();return;
